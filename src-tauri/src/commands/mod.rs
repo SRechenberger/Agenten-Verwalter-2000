@@ -16,6 +16,7 @@ pub mod dashboard;
 pub mod endpoints;
 pub mod environment;
 pub mod file_links;
+pub mod files;
 pub mod git;
 pub mod implementation;
 pub mod mcp;
