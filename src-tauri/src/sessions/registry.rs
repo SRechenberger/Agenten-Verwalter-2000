@@ -62,6 +62,7 @@ use crate::db::{
 use crate::endpoints::Provider;
 use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
+use crate::files::history::{HistoryInput, SessionRef as HistorySessionRef};
 use crate::filesystem::workspace::{home_dir, new_session_workspace, stored_session_workspace};
 use crate::git::model::GitBusySession;
 use crate::implementation::plan::{
@@ -2778,6 +2779,31 @@ impl SessionRegistry {
             since_ms,
             own,
         })
+    }
+
+    /// Für den Verlauf des Vorhabens: das `ChangesInput` der Reichweite `Project`, die Sessions des
+    /// Vorhabens und die Paare `(Session, Commit)`.
+    pub fn history_input(&self, session_id: &str) -> Result<HistoryInput, CommandError> {
+        let input = self.changes_input(session_id, ChangesReach::Project)?;
+        let session = self.get(session_id)?;
+        let mut sessions: Vec<HistorySessionRef> = Vec::new();
+        for member in self.home_members(&session) {
+            let state = member.lock();
+            sessions.push(HistorySessionRef {
+                id: member.id.clone(),
+                number: member.number,
+                name: state.name.clone(),
+                created_at: state.created_at,
+            });
+        }
+        let ids: Vec<String> = sessions
+            .iter()
+            .map(|session: &HistorySessionRef| session.id.clone())
+            .collect();
+        let pairs = self
+            .database
+            .with(|connection| session_commits::load_by_session(connection, &ids))?;
+        Ok((input, sessions, pairs))
     }
 
     /// Name und Arbeitsordner jedes Repositorys der Session — dort suchen Skills und Befehle.
