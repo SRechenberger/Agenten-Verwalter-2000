@@ -602,30 +602,58 @@ fn revoked_while_signing_in(host: &Host) -> Result<(), String> {
 }
 
 /// Ein Gast, der nichts mehr annimmt und schweigt, wird nach der Frist getrennt, auch wenn der
-/// Host gerade im Schreiben hängt.
+/// Host gerade im Schreiben hängt. Unter Last kann der Host schon während des Sendens trennen:
+/// Dann scheitert das Senden mit `BrokenPipe` oder `ConnectionReset`, und das gilt als Trennung.
+/// Jeder andere Sendefehler und eine Verbindung nach der Frist sind Fehlschläge.
 fn stalled_guest(folder: &Path) -> Result<(), String> {
     let host = Host::start(folder, "host-stau", SHORT)?;
     let mut raw = host.raw_signed_in()?;
     // Drei Antworten zu je 4 MiB: mehr, als die Socket-Puffer fassen, weniger als die Warteschlange.
     let payload = "x".repeat(4 * 1024 * 1024);
+    let first = Instant::now();
+    let mut sent = Vec::new();
+    let mut cut_while_sending = None;
     for id in 1..=3 {
-        raw.send(&wire::encode(&Frame::Call {
+        let result = raw.send(&wire::encode(&Frame::Call {
             id,
             command: "echo".to_owned(),
             args: json!(payload),
-        }))
-        .map_err(text)?;
+        }));
+        match result {
+            Ok(()) => sent.push(first.elapsed()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                cut_while_sending = Some(first.elapsed());
+                break;
+            }
+            Err(error) => {
+                host.server.stop();
+                return Err(format!(
+                    "Senden von Rahmen {id} nach {:?} scheitert: {error}; gesendet nach {sent:?}",
+                    first.elapsed()
+                ));
+            }
+        }
     }
-    let start = Instant::now();
     let online = || {
         host.server
             .devices()
             .is_ok_and(|devices| devices.iter().any(|device| device.online))
     };
-    let ended = wait_until(SHORT.idle_limit * 4, || !online());
-    let took = start.elapsed();
+    let limit = SHORT.idle_limit * 4;
+    let ended = wait_until(limit.saturating_sub(first.elapsed()), || !online());
+    let took = first.elapsed();
     host.server.stop();
-    ensure(ended, || format!("nach {took:?} noch verbunden"))
+    ensure(ended, || {
+        format!(
+            "nach {took:?} ab dem ersten Rahmen noch verbunden (Frist {limit:?}); gesendet nach \
+             {sent:?}, Senden gescheitert nach {cut_while_sending:?}"
+        )
+    })
 }
 
 /// Ein stiller Gast wird nach der Frist getrennt; einer, der `ping` schickt, bleibt.
