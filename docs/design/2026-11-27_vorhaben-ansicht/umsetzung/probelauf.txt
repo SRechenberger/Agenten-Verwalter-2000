@@ -104,8 +104,28 @@ K5 #336 Zeilen der Leiste
 
 Befund K4: Der Knopf der Kontext-Anzeige im Session-Kopf (`session-gauge__trigger`, SessionGauge.css, „0:00“ mit Ring) hat
 border-radius var(--radius-md) = 6 px und beim Überfahren und bei offenem Popover eine Fläche (--color-bg-hover/-selected):
-gerundete Fläche neben den eckigen `>_` und „Hintergrund“ (k4-gauge-hover-light.png, k4-gauge-hover-dark.png). Er steht in
-jedem Session-Kopf (Host und Gast). Alle übrigen Elemente der drei Köpfe sind 2 px (Punkte rund, Segment-Knöpfe 0).
+gerundete Fläche neben den eckigen `>_` und „Hintergrund“. Er steht in jedem Session-Kopf (Host und Gast). Alle übrigen
+Elemente der drei Köpfe sind 2 px (Punkte rund, Segment-Knöpfe 0). Die Bilder dieses Befunds ersetzt der zweite Lauf.
+
+Zweiter Lauf nach der Fix-Runde 3, Sa 28. Nov 2026, ~20:12–20:25 UTC (nur, was die Fix-Runde geändert hat)
+-----------------------------------------------------------------------------------------------------
+Aufbau wie oben (frische Wegwerf-HOMEs, Seed, Vite 1502 --strictPort, Fernsteuerung 1503, Xvfb :201/:202, Attrappe).
+K4 Kontext-Anzeige (gauge.py: Session wählen, Fenster 1440, Knopf echt überfahren, dann echt anklicken; Radius und Fläche
+   aus getComputedStyle, Bild k4-gauge-<hover|offen>-<host|guest>-<light|dark>.png; Host „Erledigt 4“, Gast „Geteilt eins“)
+  host  light  überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  guest light  überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  host  dark   überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  guest dark   überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  Erwartet: eckig wie `>_` und „Hintergrund“ → belegt. Das Popover selbst bleibt rund (tailwind.md: Popover außerhalb
+  des Chats behalten ihre Rundung). Der schwarze Balken unter dem Knopf ist der native Tooltip, den Xvfb ohne Text zeichnet.
+Hinweis der Vorhabenzeile (rows.py: Text, Breite und title jeder .sidebar-project__meta aus dem DOM; leiste-title-*.png)
+  host  „1 Session · wartet auf Wiedereinstieg · 2 Umsetzungen laufen“ (181 px, abgeschnitten) title = derselbe volle Text
+  host  „4 Sessions · 2 Umsetzungen laufen“ (abgeschnitten) title = voller Text; ebenso „1 Session · pausiert · Haiku 5.5 · …“
+  guest „kropotkin · 1 Session · 1 Umsetzung läuft“ (abgeschnitten) title = voller Text
+  Erwartet: abgeschnittene Zeile eines eigenen Vorhabens zeigt beim Überfahren den vollen Text → belegt (title im DOM).
+Getrennt (Gast über seine Prozessgruppe beendet; leiste-getrennt-host-*.png)
+  host  „Gast getrennt · 3:14 · 1 Umsetzung läuft“ title „Gast getrennt · frei in 3:14“ → eigener Hinweis bleibt.
+  Anmerkung: Dieser Hinweis nennt die Umsetzung nicht, die abgeschnittene Zeile zeigt „1 Umse…“.
 
 Log der Attrappe (Auszug, Zeit UTC):
 2026-11-28T19:49:54.530Z 1795895394530 pid=1206500 nachricht fall=frage text="attrappe:frage Bitte entscheide."
