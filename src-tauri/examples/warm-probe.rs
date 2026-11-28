@@ -1,13 +1,15 @@
 //! Misst, ob der Ping des Verwalters den Prompt-Cache einer ruhenden Session warmhält (ADR 082, Taiga
 //! 142, Freigabe W3) gegen die **echte** Kommandozeile. Zwei kleine Sessions mit denselben Optionen: Beide
-//! bekommen einen ersten Zug. Nach `n − 10` Minuten bekommt eine einen Ping über `run_ping`, dieselbe
-//! Funktion des Kerns wie in der App. Nach `n` Minuten bekommen beide einen echten Zug (`--resume`); je
-//! Session steht danach `cache_read_input_tokens` und `cache_creation_input_tokens` dieses Zugs in der Ausgabe.
+//! bekommen einen frischen `zug0` und gleich danach `zug1` mit `--resume`, den Maßstab. Den Präfix eines
+//! frischen ersten Zugs liest kein späterer Aufruf (ADR 082, Grenzen). Nach `n − 10` Minuten bekommt eine
+//! Session einen Ping über `run_ping`, dieselbe Funktion des Kerns wie in der App. Nach `n` Minuten bekommen
+//! beide einen echten Zug (`zug2`, `--resume`); je Session steht danach `cache_read_input_tokens` und
+//! `cache_creation_input_tokens` jedes Zugs in der Ausgabe.
 //! Aufruf (HOME vorher auf einen Wegwerf-Ordner setzen, der nur die Anmeldung von `~/.claude` verlinkt, und
 //! die `CLAUDE*`-Variablen der eigenen Session entfernen):
 //! `warm-probe --measure <Ausgabeordner> [--wait-minutes <n>]` (Standard 65): **kostet Kontingent**, läuft
 //! `n` Minuten und schreibt `messung.txt` in den Ausgabeordner.
-//! `--selftest` prüft Zeitplan, Beurteilung und Zeilen ohne Modell.
+//! `--selftest` prüft Zeitplan, Ablauf der Züge, Beurteilung und Zeilen ohne Modell.
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,13 +29,36 @@ const DEFAULT_WAIT_MINUTES: u64 = 65;
 const PING_LEAD_MINUTES: u64 = 10;
 const TURN_TIMEOUT: Duration = Duration::from_secs(240);
 const FIRST_PROMPT: &str = "Antworte nur mit dem einen Wort „bereit“.";
+const RESUMED_PROMPT: &str = "Antworte nur mit dem einen Wort „weiter“.";
 const LAST_PROMPT: &str = "Antworte nur mit dem einen Wort „fertig“.";
 /// Wie in der Messung des Wächters: ohne Hooks und Plugins des Benutzers und ohne seine MCP-Server.
 const MEASUREMENT_ARGS: [&str; 3] = ["--setting-sources", "project,local", "--strict-mcp-config"];
 /// Gelesen mindestens so viel des Präfixes: Der Cache hat gehalten.
 const WARM_SHARE: f64 = 0.9;
 
-/// Wann der Ping und der letzte Zug kommen, in Minuten nach dem ersten Zug.
+/// Ein Zug vor der Wartezeit: Name in der Ausgabe, `--resume` oder frisch mit `--session-id`, Text.
+struct Opening {
+    name: &'static str,
+    resume: bool,
+    prompt: &'static str,
+}
+
+/// `zug0` legt die Session frisch an, `zug1` setzt sie fort: Er ist der Maßstab, an dem der Ping und `zug2`
+/// lesen, wie in der App nach dem Ende des ruhenden Hauptprozesses.
+const OPENINGS: [Opening; 2] = [
+    Opening {
+        name: "zug0",
+        resume: false,
+        prompt: FIRST_PROMPT,
+    },
+    Opening {
+        name: "zug1",
+        resume: true,
+        prompt: RESUMED_PROMPT,
+    },
+];
+
+/// Wann der Ping und der letzte Zug kommen, in Minuten nach `zug1`.
 #[derive(Debug, PartialEq)]
 struct Schedule {
     ping_at: u64,
@@ -138,20 +163,27 @@ fn measure(out: &Path, wait_minutes: u64) -> Result<ExitCode, Box<dyn std::error
     }
     let mode = arms[0].options.mode.cli_value();
     let mut report: Vec<String> = vec![format!(
-        "wartezeit: {wait_minutes} Minuten · Modus der Züge: {mode} (Modus einer neuen Session in der App) · Modus des Pings: dontAsk"
+        "wartezeit: {wait_minutes} Minuten · zug0 frisch, zug1 mit --resume (Maßstab) · Modus der Züge: {mode} (Modus einer neuen Session in der App) · Modus des Pings: dontAsk"
     )];
     let say = |report: &mut Vec<String>, text: String| {
         println!("{text}");
         report.push(text);
     };
-    let start = Instant::now();
-    for arm in &arms {
-        match turn(arm, false, FIRST_PROMPT) {
-            Ok(answer) => say(&mut report, line(arm.label, "zug1", &answer)),
-            Err(error) => {
-                say(&mut report, format!("{} zug1 FEHLER: {error}", arm.label));
-                fs::write(out.join("messung.txt"), report.join("\n") + "\n")?;
-                return Ok(ExitCode::from(1));
+    // Der Zeitplan zählt ab `zug1`, dem Maßstab.
+    let mut start = Instant::now();
+    for opening in &OPENINGS {
+        start = Instant::now();
+        for arm in &arms {
+            match turn(arm, opening.resume, opening.prompt) {
+                Ok(answer) => say(&mut report, line(arm.label, opening.name, &answer)),
+                Err(error) => {
+                    say(
+                        &mut report,
+                        format!("{} {} FEHLER: {error}", arm.label, opening.name),
+                    );
+                    fs::write(out.join("messung.txt"), report.join("\n") + "\n")?;
+                    return Ok(ExitCode::from(1));
+                }
             }
         }
     }
@@ -232,6 +264,11 @@ fn selftest() -> ExitCode {
                 ping_at: 55,
                 last_at: 65,
             }),
+    );
+    check(
+        "zug0_starts_the_session_fresh_and_zug1_resumes_it_as_the_yardstick",
+        OPENINGS.map(|opening: Opening| (opening.name, opening.resume))
+            == [("zug0", false), ("zug1", true)],
     );
     check(
         "a_wait_of_ten_minutes_or_less_is_refused",
