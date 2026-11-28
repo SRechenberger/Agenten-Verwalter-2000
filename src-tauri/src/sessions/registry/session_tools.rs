@@ -18,8 +18,8 @@ use super::{
 use crate::agent_types::model::{AgentType, AgentTypeInput};
 use crate::agent_types::tools as agent_type_tools;
 use crate::agents::event::{
-    ChatEntry, OtherProject, Question, QuestionAnswer, QuestionKind, QuestionOption, SessionRef,
-    ToolRequest,
+    ChatEntry, ModelId, OtherProject, Question, QuestionAnswer, QuestionKind, QuestionOption,
+    SessionRef, ToolRequest,
 };
 use crate::dashboard::notify::{self, Call, Notification};
 use crate::db::implementations as implementation_rows;
@@ -342,8 +342,7 @@ impl SessionRegistry {
 
     pub fn tool_get_tldr(&self, app: &AppHandle, call: &ToolCall, session_id: &str) -> ToolReply {
         let caller = self.get(call.session_id).map_err(text_of)?;
-        let release = self.self_release(&caller)?;
-        let (target, verdict) = self.tool_target(&caller, session_id, Tool::Tldr, release.tldr)?;
+        let (target, release, model) = self.tldr_box(&caller, session_id)?;
         let has_history = {
             let state = target.lock_loaded().map_err(text_of)?;
             state.status != SessionStatus::New && !state.entries.is_empty()
@@ -358,8 +357,7 @@ impl SessionRegistry {
             ToolRequest::GetTldr {
                 target: session_ref(&target),
             },
-            // Über Vorhaben hinweg liest der Master ohne Kasten (K3).
-            Release::Free(verdict == Verdict::Pass),
+            release,
         )?;
         let decision = match gate {
             Gate::Auto(_) => "auto",
@@ -369,8 +367,22 @@ impl SessionRegistry {
                 return Ok(json!({ "decision": "denied", "denyReason": reason }));
             }
         };
-        let (tldr, reused) = self.session_tldr_now(app, &target, release.tldr_model)?;
+        let (tldr, reused) = self.session_tldr_now(app, &target, model)?;
         Ok(json!({ "decision": decision, "tldr": tldr, "reused": reused }))
+    }
+
+    /// Alles vor dem Kasten von `verwalter_get_session_tldr`, ohne `AppHandle`: die Selbstfreigabe,
+    /// `tool_target` (M1) und daraus das `Release` für `gate`; dazu das Modell des TL;DR.
+    fn tldr_box(
+        &self,
+        caller: &Session,
+        session_id: &str,
+    ) -> Result<(Arc<Session>, Release, ModelId), String> {
+        let release = self.self_release(caller)?;
+        let (target, verdict) = self.tool_target(caller, session_id, Tool::Tldr, release.tldr)?;
+        // Über Vorhaben hinweg liest der Master ohne Kasten (K3).
+        let free = Release::Free(verdict == Verdict::Pass);
+        Ok((target, free, release.tldr_model))
     }
 
     /// `verwalter_notify_user` (ADR 077): Ein Aufruf ohne `questions` merkt die Karte vor und antwortet

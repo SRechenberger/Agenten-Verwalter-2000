@@ -1,6 +1,6 @@
 //! Master über Vorhaben hinweg (Taiga 141): die Liste der fremden Master, die Kopfzeile der Nachricht,
-//! die Zielprüfung, der Kasten vor dem Senden und die Freigabe ohne Zurücksetzen der Kette, ohne
-//! `AppHandle`.
+//! die Zielprüfung, der Kasten vor dem Senden und vor dem TL;DR und die Freigabe ohne Zurücksetzen der
+//! Kette, ohne `AppHandle`.
 use std::sync::{Arc, mpsc};
 
 use serde_json::Value;
@@ -13,6 +13,7 @@ use crate::agents::event::{
 use crate::db::Database;
 use crate::db::implementations::{self, ImplementationRow};
 use crate::db::sessions as session_rows;
+use crate::implementation::master;
 use crate::remote::RemoteControl;
 use crate::session_tools::model::SelfRelease;
 use crate::session_tools::reach::{CHAIN_LIMIT, Tool};
@@ -423,4 +424,62 @@ fn approving_a_box_across_projects_keeps_the_sender_chain_and_within_one_resets_
         message: "Nein".to_owned(),
     };
     assert_eq!(chain_after(None, &deny), 4, "eine Ablehnung zählt nicht");
+}
+
+#[test]
+fn on_the_send_path_a_station_reaches_only_its_master_and_hears_the_station_refusal() {
+    let registry = world_with_stations();
+    let master = registry.master_of_station_in("ia").expect("Master von ia");
+    let refusal = master::send_refusal(Some(&master), "mb").expect("der Satz der Station");
+    // Der Master eines anderen Vorhabens und eine freie Session des eigenen.
+    for id in ["mb", "fa"] {
+        let Err(error) = send_box_of(&registry, "sa", &[id]) else {
+            panic!("sa an {id}");
+        };
+        assert_eq!(
+            error, refusal,
+            "sa an {id}: der Satz der Station, nicht der aus judge"
+        );
+    }
+    assert!(
+        send_box_of(&registry, "sa", &["ma"]).is_ok(),
+        "sa an ihren Master"
+    );
+}
+
+/// Ob `tldr_box` den TL;DR von `id` für `caller` ohne Kasten freigibt.
+fn tldr_free(registry: &SessionRegistry, caller: &str, id: &str) -> bool {
+    let caller = registry.get(caller).expect("Aufrufer");
+    match registry.tldr_box(&caller, id) {
+        Ok((target, Release::Free(free), _)) => {
+            assert_eq!(target.id, id);
+            free
+        }
+        Ok(_) => panic!("ein TL;DR zählt nicht für die Kette"),
+        Err(error) => panic!("{}: {error}", caller.id),
+    }
+}
+
+#[test]
+fn the_tldr_across_projects_needs_no_box_and_within_one_follows_self_release() {
+    let registry = world_with_stations();
+    for on in [false, true] {
+        for project in ["a", "b"] {
+            registry
+                .lock_projects()
+                .get_mut(project)
+                .expect("Vorhaben")
+                .self_release
+                .tldr = on;
+        }
+        assert!(
+            tldr_free(&registry, "ma", "mb"),
+            "über Vorhaben hinweg ohne Kasten (K3), Selbstfreigabe {on}"
+        );
+        assert_eq!(
+            tldr_free(&registry, "ma", "fa"),
+            on,
+            "im eigenen Vorhaben entscheidet die Selbstfreigabe"
+        );
+    }
 }
