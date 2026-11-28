@@ -1,0 +1,72 @@
+# Probelauf upstream-ui-3 (Taiga 304, 305, 306)
+App des Worktrees per pnpm tauri dev, Port 1497 (--strictPort), Xvfb :197, Wegwerf-HOME, Agent als Attrappe (kein Modell).
+Seed: Vorhaben „Probelauf upstream-ui“, Sessions #1 Artefakte (Antwort der Attrappe dauert 600 s, Laufzeit tickt), #2 MCP gut (Server connected), #3 MCP Problem (Server failed).
+Erster Lauf hell, zweiter Lauf neu geseedet dunkel (die Farbwahl zur Laufzeit erreicht WebKitGTK nicht).
+
+# K1 #304 Pfadtrenner
+## hell, nach „Im Chat besprechen“ am Artefakt probe-bericht.html: Wert des Eingabefelds (textarea)
+Zu Artefakt „Probe-Bericht“ (<wegwerf-home>/.verwalter/workspaces/80d622ea/.artefakte/probe-bericht.html): 
+
+## hell, danach an plan.md aus dem eingetragenen Ordner (Extern): Wert des Eingabefelds (textarea)
+Zu Artefakt „Probe-Bericht“ (<wegwerf-home>/.verwalter/workspaces/80d622ea/.artefakte/probe-bericht.html): Zu Datei „Plan aus dem eingetragenen Ordner“ (<wegwerf-home>/vault-ordner/notizen/plan.md): 
+
+## hell, danach am Scratchpad-Bild bilder/punkt.png: Wert des Eingabefelds (textarea)
+Zu Artefakt „Probe-Bericht“ (<wegwerf-home>/.verwalter/workspaces/80d622ea/.artefakte/probe-bericht.html): Zu Datei „Plan aus dem eingetragenen Ordner“ (<wegwerf-home>/vault-ordner/notizen/plan.md): Zu punkt.png: 
+
+## dunkel, alle drei nacheinander: Wert des Eingabefelds (textarea)
+Zu Artefakt „Probe-Bericht“ (<wegwerf-home>/.verwalter/workspaces/d66c402e/.artefakte/probe-bericht.html): Zu Datei „Plan aus dem eingetragenen Ordner“ (<wegwerf-home>/vault-ordner/notizen/plan.md): Zu punkt.png: 
+
+# K2 #305 Tooltip
+## hell: title-Attribut von .session-gauge__trigger (Leser im Vite-Treiber)
+# vor dem Daraufzeigen
+16:25:26.489Z  'Kontext 0 % belegt\nLaufzeit 0:38\nKlick für Details'
+16:25:28.742Z  'Kontext 0 % belegt\nLaufzeit 0:40\nKlick für Details'
+# daraufgezeigt t0
+16:25:30.192Z  'Kontext 0 % belegt\nLaufzeit 0:40\nKlick für Details'
+# daraufgezeigt t0+6s
+16:25:37.123Z  'Kontext 0 % belegt\nLaufzeit 0:40\nKlick für Details'
+# verlassen +3s
+16:25:40.826Z  'Kontext 0 % belegt\nLaufzeit 0:52\nKlick für Details'
+# erneut daraufgezeigt
+16:25:41.843Z  'Kontext 0 % belegt\nLaufzeit 0:52\nKlick für Details'
+
+## dunkel: title-Attribut von .session-gauge__trigger (Leser im Vite-Treiber)
+# vor dem Daraufzeigen
+16:29:00.182Z  'Kontext 0 % belegt\nLaufzeit 0:25\nKlick für Details'
+# daraufgezeigt t0
+16:29:00.997Z  'Kontext 0 % belegt\nLaufzeit 0:25\nKlick für Details'
+# daraufgezeigt t0+6s
+16:29:07.934Z  'Kontext 0 % belegt\nLaufzeit 0:25\nKlick für Details'
+# verlassen +3s
+16:29:11.606Z  'Kontext 0 % belegt\nLaufzeit 0:36\nKlick für Details'
+# erneut daraufgezeigt
+16:29:12.624Z  'Kontext 0 % belegt\nLaufzeit 0:36\nKlick für Details'
+
+# K3 #306 MCP-Knopf
+## hell, #2 MCP gut: .mcp-chip und Punkt
+[{"text": "MCP", "title": "MCP-Server anzeigen", "cls": "mcp-chip"}, {"text": "", "title": null, "cls": "mcp-chip__dot mcp-chip__dot--ok"}]
+
+## hell, #3 MCP Problem: .mcp-chip und Punkt
+[{"text": "MCP · 1 Problem", "title": "MCP-Server anzeigen", "cls": "mcp-chip"}, {"text": "", "title": null, "cls": "mcp-chip__dot"}]
+
+## hell, Betriebsart codex: .mcp-chip
+[]
+
+## hell, zurück auf claude: .mcp-chip
+[{"text": "MCP", "title": "MCP-Server anzeigen", "cls": "mcp-chip"}]
+
+## dunkel, #2 MCP gut
+[{"text": "MCP", "title": "MCP-Server anzeigen", "cls": "mcp-chip"}, {"text": "", "title": null, "cls": "mcp-chip__dot mcp-chip__dot--ok"}]
+
+## dunkel, #2 nach Klick: Dialogtitel
+[{"text": "MCP-Server", "title": null, "cls": "mcp-dialog__title"}]
+
+## dunkel, #3 MCP Problem
+[{"text": "MCP · 1 Problem", "title": "MCP-Server anzeigen", "cls": "mcp-chip"}, {"text": "", "title": null, "cls": "mcp-chip__dot"}]
+
+## dunkel, #3 nach Klick: Dialogtitel
+[{"text": "MCP-Server", "title": null, "cls": "mcp-dialog__title"}]
+
+## dunkel, Betriebsart codex: .mcp-chip
+[]
+
