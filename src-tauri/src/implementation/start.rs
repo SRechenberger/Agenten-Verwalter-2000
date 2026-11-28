@@ -478,12 +478,20 @@ pub fn start_now(
     ) {
         return super::message::start_message(app, implementation_id, station_id, Trigger::User);
     }
+    // Ein wartender Neustart nach „Bei Fehler“ (Taiga 288, „Jetzt einspielen“): dieselbe Session startet
+    // neu, ohne Tor.
+    let registry = app.state::<SessionRegistry>();
+    let view = registry.implementation_view(implementation_id)?;
+    if station_in(&view, station_id)?.1.restarting {
+        registry.claim_start(implementation_id, station_id)?;
+        restart_station(app, implementation_id, station_id);
+        return Ok(());
+    }
     if let Err(error) = start(app, implementation_id, station_id, Trigger::User) {
         // Ein beendeter Countdown gibt seinen Platz frei (ADR 068).
         refill(app);
         return Err(error);
     }
-    let registry = app.state::<SessionRegistry>();
     if super::resumes_queue(&registry.implementation_view(implementation_id)?) {
         schedule_ready(app, implementation_id)?;
     }

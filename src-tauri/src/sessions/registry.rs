@@ -10130,6 +10130,63 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
+    /// Taiga 288, A1: Das Tor hält jeden Wartenden eines pausierten Vorhabens, nur den wartenden
+    /// Compact nicht. `waiters` gibt ihm die Stufe `Low`, ein fälliges Fortsetzen behält `Paused`.
+    #[test]
+    fn a_waiting_compact_passes_in_a_paused_project_but_a_due_resume_there_does_not() {
+        use crate::implementation::slots::QueueKind;
+        let base = temp_base("compact-paused");
+        let (registry, session) = registry_with_full_limit(&base);
+        registry.add_project_for_test("p", "Vorhaben");
+        registry
+            .lock_projects()
+            .get_mut("p")
+            .expect("Vorhaben")
+            .priority = ProjectPriority::Paused;
+        session.lock().compact_phase = Some(CompactPhase::Ready);
+        // Gegenfall im selben Vorhaben: am Kontingent pausiert, das Fortsetzen ist fällig.
+        registry.add_session_for_test("r", "p", SessionStatus::Paused);
+        registry.get("r").expect("Session").lock().pause_reason = Some(PauseReason::Quota {
+            resets_at: Some(1.0),
+            auto_resume: true,
+        });
+        let now = crate::sessions::auto_resume::due_at(1.0);
+        let waiters = slots::without_held_resumes(registry.waiters(now), &[]);
+        let stage = |key: &str| {
+            waiters
+                .iter()
+                .find(|waiter: &&slots::Waiter| waiter.key == key)
+                .map(|waiter: &slots::Waiter| (waiter.entry.kind, waiter.entry.priority))
+        };
+        assert_eq!(
+            stage("q"),
+            Some((QueueKind::Resume, ProjectPriority::Low)),
+            "der Compact geht mit der Stufe niedrig"
+        );
+        assert_eq!(
+            stage("r"),
+            Some((QueueKind::Resume, ProjectPriority::Paused)),
+            "das Fortsetzen trägt die Stufe des Vorhabens"
+        );
+        let mut countdowns = Countdowns::default();
+        let seen = countdowns.releases();
+        let claimed: Vec<String> = countdowns
+            .pass(seen, Some(5), &[], waiters, now, now + 1.0)
+            .expect("frische Zählung")
+            .into_iter()
+            .map(|(waiter, _): slots::Claimed| waiter.key)
+            .collect();
+        assert_eq!(claimed, ["q"], "Platz frei: nur der Compact bekommt ihn");
+        let held: Vec<(Option<&str>, u32)> = countdowns
+            .queue()
+            .entries
+            .iter()
+            .map(|entry: &slots::QueueEntry| (entry.session_id.as_deref(), entry.position))
+            .collect();
+        assert_eq!(held, [(Some("r"), 0)], "das Fortsetzen wartet ohne Platz");
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn an_aborted_preparation_turn_ends_without_a_new_request_once() {
         for phase in [CompactPhase::Preparing, CompactPhase::Reminded] {

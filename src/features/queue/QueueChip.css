@@ -98,6 +98,7 @@
     background: transparent;
     color: var(--color-fg-secondary);
     font: inherit;
+    white-space: nowrap;
     cursor: pointer;
 
     &:hover {
@@ -108,6 +109,11 @@
       outline: 2px solid var(--color-accent);
       outline-offset: 1px;
     }
+  }
+
+  &__held-head td {
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
   }
 
   &__project {

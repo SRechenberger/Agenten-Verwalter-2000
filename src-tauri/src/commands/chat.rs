@@ -48,6 +48,17 @@ pub async fn chat_send_now(
     registry.send_queued_now(&app, &session_id)
 }
 
+/// „Jetzt einspielen“ (Taiga 288): spielt die wartenden Nachrichten der Session ein, sonst ihr fälliges
+/// Fortsetzen, ohne Tor und ohne die übrigen Wartenden des Vorhabens.
+#[tauri::command]
+pub async fn queue_force_session(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    session_id: String,
+) -> Result<(), CommandError> {
+    registry.force_session(&app, &session_id)
+}
+
 /// „Jetzt zusammenfassen“ (ADR 070, Nachtrag „Compact mit Vorbereitung“): gibt den Compact frei, ohne die
 /// Meldung der Session abzuwarten.
 #[tauri::command]

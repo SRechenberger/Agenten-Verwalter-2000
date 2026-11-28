@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useNow } from '@/features/background/useNow';
 import { SlotsMeter } from '@/features/queue/SlotsMeter';
 import {
+  entryRank,
   entrySinceText,
   entryStage,
+  FORCE_LABEL,
+  FORCE_TITLE,
+  HELD_DIVIDER,
   entryWhat,
   ALREADY_SENT_TEXT,
   DISCARD_LABEL,
@@ -24,7 +28,9 @@ import {
   type QueueSection,
 } from '@/features/queue/queueTexts';
 import { commandErrorText } from '@/lib/errors';
+import { forceSession } from '@/lib/agentQueue';
 import { discardQueued } from '@/lib/inbox';
+import { startStation } from '@/lib/implementation';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
 import type { QueueEntry } from '@/lib/bindings/QueueEntry';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
@@ -147,6 +153,16 @@ function MessagesTab({
       });
   }
 
+  function force(action: Promise<void>): void {
+    action
+      .then(() => {
+        setNote('');
+      })
+      .catch((reason: unknown) => {
+        setNote(commandErrorText(reason));
+      });
+  }
+
   const shown = parts.filter((part) => part.messages.length > 0);
   if (shown.length === 0 || (sections.length === 0 && own.length === 0)) {
     return (
@@ -192,6 +208,19 @@ function MessagesTab({
                   </td>
                   <td className="queue-chip__since">{waitingSinceText(message.createdAt, now)}</td>
                   <td>
+                    {message.waitsFor === 'projectPaused' && (
+                      <button
+                        type="button"
+                        className="queue-chip__discard"
+                        title={FORCE_TITLE}
+                        aria-label={FORCE_LABEL}
+                        onClick={(): void => {
+                          force(forceSession(message.sessionId));
+                        }}
+                      >
+                        {FORCE_LABEL}
+                      </button>
+                    )}
                     {message.fromUser && message.entrySeq !== null && (
                       <button
                         type="button"
@@ -222,6 +251,27 @@ function MessagesTab({
 
 function SlotsTab({ sections, projects, onClose }: QueueListProps): ReactElement {
   const now: number = useNow(true);
+  const [note, setNote] = useState<string>('');
+
+  /** „Jetzt einspielen“ (Taiga 288): eine Station startet wie mit „Jetzt starten“, eine Session spielt ihre
+   *  wartenden Nachrichten ein oder setzt fort. */
+  function force(entry: QueueEntry): void {
+    const action: Promise<void> | null =
+      entry.kind === 'station'
+        ? entry.implementationId !== null && entry.stationId !== null
+          ? startStation(entry.implementationId, entry.stationId)
+          : null
+        : entry.sessionId === null
+          ? null
+          : forceSession(entry.sessionId);
+    action
+      ?.then(() => {
+        setNote('');
+      })
+      .catch((reason: unknown) => {
+        setNote(commandErrorText(reason));
+      });
+  }
 
   function projectName(projectId: string): string {
     return projects.find((project: ProjectSummary) => project.id === projectId)?.name ?? '–';
@@ -245,17 +295,43 @@ function SlotsTab({ sections, projects, onClose }: QueueListProps): ReactElement
                   <th>Vorhaben</th>
                   <th>Stufe</th>
                   <th>wartet</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {section.queue.entries.map((entry: QueueEntry) => (
-                  <tr key={`${entry.kind}:${entry.stationId ?? entry.sessionId ?? entry.title}`}>
-                    <td className="queue-chip__rank">{entry.position}</td>
-                    <td>{entryWhat(entry)}</td>
-                    <td>{projectName(entry.projectId)}</td>
-                    <td>{entryStage(entry)}</td>
-                    <td className="queue-chip__since">{entrySinceText(entry, now)}</td>
-                  </tr>
+                {section.queue.entries.map((entry: QueueEntry, index: number) => (
+                  <Fragment
+                    key={`${entry.kind}:${entry.stationId ?? entry.sessionId ?? entry.title}`}
+                  >
+                    {entry.priority === 'paused' &&
+                      section.queue.entries[index - 1]?.priority !== 'paused' && (
+                        <tr className="queue-chip__held-head">
+                          <td colSpan={6}>{HELD_DIVIDER}</td>
+                        </tr>
+                      )}
+                    <tr>
+                      <td className="queue-chip__rank">{entryRank(entry)}</td>
+                      <td>{entryWhat(entry)}</td>
+                      <td>{projectName(entry.projectId)}</td>
+                      <td>{entryStage(entry)}</td>
+                      <td className="queue-chip__since">{entrySinceText(entry, now)}</td>
+                      <td>
+                        {entry.priority === 'paused' && (
+                          <button
+                            type="button"
+                            className="queue-chip__discard"
+                            title={FORCE_TITLE}
+                            aria-label={FORCE_LABEL}
+                            onClick={(): void => {
+                              force(entry);
+                            }}
+                          >
+                            {FORCE_LABEL}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -263,6 +339,11 @@ function SlotsTab({ sections, projects, onClose }: QueueListProps): ReactElement
         </div>
       ))}
       {waitingCount(sections) > 0 && <p className="queue-chip__note">{QUEUE_ORDER_NOTE}</p>}
+      {note !== '' && (
+        <p className="queue-chip__note" role="status">
+          {note}
+        </p>
+      )}
     </>
   );
 }

@@ -511,6 +511,9 @@ export function rowStateText(station: StationView, now: number, isQuotaHeld = fa
       if (!station.restarting) {
         return 'Fehler';
       }
+      if (station.queuePosition === 0) {
+        return 'Fehler · wartet · Vorhaben pausiert';
+      }
       return isQuotaHeld ? `Fehler · ${QUOTA_WAIT_TEXT}` : 'Fehler · startet neu';
     case 'countdown':
       return countdownText(station, now);

@@ -3,4 +3,4 @@
 /**
  * Worauf eine wartende Nachricht wartet (Taiga-Story 218, Taiga-Story 215).
  */
-export type WaitsFor = "slot" | "turnEnd" | "answer" | "paused" | "start" | "compact";
+export type WaitsFor = "slot" | "turnEnd" | "answer" | "paused" | "start" | "compact" | "projectPaused";

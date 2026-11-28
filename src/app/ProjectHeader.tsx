@@ -97,10 +97,12 @@ export function ProjectHeader({
         {urgent !== null && (
           <span
             className={`session-header__status session-header__status--${headerStatus(urgent)}`}
-            title={urgent.awaitedScript?.title}
+            title={urgent.awaitedScript?.title ?? headerStatusLabel(urgent, scriptNow)}
           >
             <StatusIcon status={headerStatus(urgent)} size={10} />
-            <span>{headerStatusLabel(urgent, scriptNow)}</span>
+            <span className="session-header__status-label">
+              {headerStatusLabel(urgent, scriptNow)}
+            </span>
           </span>
         )}
       </div>
@@ -129,7 +131,10 @@ export function ProjectHeader({
       <div className="session-header__tools">
         <ProjectPrioritySegment project={project} onProjectChanged={onProjectChanged} />
         <RemoteHostBadge projectId={project.id} />
-        <span className="session-header__mono" title="Laufzeit aller Sessions des Vorhabens">
+        <span
+          className="session-header__mono session-header__runtime"
+          title="Laufzeit aller Sessions des Vorhabens"
+        >
           {sessionCountLabel} · {formatRuntime(totalRuntimeMs)}
         </span>
         <button

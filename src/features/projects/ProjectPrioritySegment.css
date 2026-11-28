@@ -4,6 +4,12 @@
   align-items: center;
   white-space: nowrap;
 
+  /* Im Kopf einzeilig (Taiga 288): Die Mindestbreite der Werkzeugleiste ist dann das ganze Segment,
+     der Titel links weicht mit Ellipse, statt dass das Segment über den 48 px hohen Kopf wächst. */
+  & .segment-group {
+    flex-wrap: nowrap;
+  }
+
   &__error {
     max-width: 220px;
     overflow: hidden;
