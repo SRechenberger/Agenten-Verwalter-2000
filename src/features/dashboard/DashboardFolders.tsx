@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { byPosition } from '@/app/sidebarOrder';
 import {
   FLOW_STATE_LABEL,
   flowTone,
@@ -177,40 +178,42 @@ export function DashboardFolders({
         </>
       )}
       <p className="postfach__section">Vorhaben</p>
-      {groupProjects(projects, groups, tasks).map((node: ProjectGroupNode) => {
-        // Ohne eine einzige Gruppe steht kein Kopf „Ohne Gruppe“ über den Vorhaben.
-        if (node.groupId === null) {
+      {groupProjects([...projects].sort(byPosition), groups, tasks).map(
+        (node: ProjectGroupNode) => {
+          // Ohne eine einzige Gruppe steht kein Kopf „Ohne Gruppe“ über den Vorhaben.
+          if (node.groupId === null) {
+            return (
+              <div key="no-group">
+                {groups.length > 0 && (
+                  <p className="postfach__group postfach__group--static">{node.name}</p>
+                )}
+                {node.projects.map(renderProject)}
+              </div>
+            );
+          }
+          const groupId: string = node.groupId;
+          const isOpen: boolean = collapsed[groupId] !== true;
           return (
-            <div key="no-group">
-              {groups.length > 0 && (
-                <p className="postfach__group postfach__group--static">{node.name}</p>
-              )}
-              {node.projects.map(renderProject)}
+            <div key={groupId}>
+              <button
+                type="button"
+                className="postfach__group"
+                aria-expanded={isOpen}
+                onClick={(): void => {
+                  onToggleGroup(groupId);
+                }}
+              >
+                <span className="postfach__chevron" aria-hidden="true">
+                  {isOpen ? '▾' : '▸'}
+                </span>
+                {node.name}
+                <span className="postfach__group-count">{node.count === 0 ? '' : node.count}</span>
+              </button>
+              {isOpen && node.projects.map(renderProject)}
             </div>
           );
-        }
-        const groupId: string = node.groupId;
-        const isOpen: boolean = collapsed[groupId] !== true;
-        return (
-          <div key={groupId}>
-            <button
-              type="button"
-              className="postfach__group"
-              aria-expanded={isOpen}
-              onClick={(): void => {
-                onToggleGroup(groupId);
-              }}
-            >
-              <span className="postfach__chevron" aria-hidden="true">
-                {isOpen ? '▾' : '▸'}
-              </span>
-              {node.name}
-              <span className="postfach__group-count">{node.count === 0 ? '' : node.count}</span>
-            </button>
-            {isOpen && node.projects.map(renderProject)}
-          </div>
-        );
-      })}
+        },
+      )}
       {looseSessions.length > 0 && (
         <>
           <p className="postfach__section">Sessions ohne Ablauf</p>

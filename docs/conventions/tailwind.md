@@ -65,7 +65,7 @@ Umgesetzt in `src/styles/theme.css`: `@import 'tailwindcss' source(none);` schal
 
 ## Flacher Stil für Inhalte
 
-Chat, Karten und Hinweise über dem Eingabefeld, die Popups des Dashboards, die Übersicht des Vorhabens (Block „Fernsteuerung“, Automatik-Block, Session-Karten, Intro „Neue Session“, TL;DR-Karte und -Knöpfe, Pillen der Warteschlange, „Übernehmen“) und „Neues Vorhaben“ (Kasten, Knöpfe, Liste der Repositories), jeweils ohne Ausnahme, und die Eingabesperre (Taiga 236, 255, 256, 269; `docs/design/2026-11-25_chat-flach/`, `docs/design/2026-11-25_flacher-stil-reste/`):
+Chat, Karten und Hinweise über dem Eingabefeld, die Kopfzeilen von Vorhaben, Session und Umsetzung (`SessionHeader.css`: Vorhabenname, Status, Reiter samt Zähler, `>_`, Knöpfe; nur `__menu-item` behält die Rundung des Menüs) samt der Prioritätsgruppe `SegmentGroup`, die Popups des Dashboards, die Übersicht des Vorhabens (Block „Fernsteuerung“, Automatik-Block, Session-Karten, Intro „Neue Session“, TL;DR-Karte und -Knöpfe, Pillen der Warteschlange, „Übernehmen“) und „Neues Vorhaben“ (Kasten, Knöpfe, Liste der Repositories), jeweils ohne Ausnahme, und die Eingabesperre (Taiga 236, 255, 256, 269, 335; `docs/design/2026-11-25_chat-flach/`, `docs/design/2026-11-25_flacher-stil-reste/`):
 
 - Keine runden Kästen mit eigener Fläche. Die Art eines Eintrags zeigt eine 2-px-Linie links (`border-left`) in ihrer Farbe.
 - Listen sind Zeilen mit Haarlinien (`--color-border-subtle`).

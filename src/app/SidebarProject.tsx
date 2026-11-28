@@ -3,7 +3,7 @@ import type { MouseEvent, PointerEvent, ReactElement } from 'react';
 import { Popover } from '@/components/Popover';
 import { StatusIcon } from '@/components/StatusIcon';
 import { RenameField } from '@/app/SidebarItem';
-import { runningImplementationsText } from '@/app/sidebarMarks';
+import { projectRowText } from '@/app/sidebarMarks';
 import { useNow } from '@/features/background/useNow';
 import {
   hasUnread,
@@ -169,11 +169,11 @@ export function SidebarProject({
       lock,
       reservedLeft,
     );
-    const parts: string[] = [
+    const meta: string | null = projectRowText(
+      visibleSessions(sessions).length,
       remote.text,
-      runningImplementationsText(runningImplementations),
-    ].filter((part: string | null): part is string => part !== null);
-    const meta: string | null = parts.length === 0 ? null : parts.join(' · ');
+      runningImplementations,
+    );
     const markTitle: string | null = markTitleOf();
     const priority: PriorityMark | null = priorityMark(project.priority);
     const isDone: boolean =
