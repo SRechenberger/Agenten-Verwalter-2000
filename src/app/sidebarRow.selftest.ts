@@ -4,6 +4,7 @@ import {
   countRunningImplementations,
   headerImplementationsText,
   projectRowText,
+  sessionsMetaText,
 } from './sidebarMarks.ts';
 
 const open = { finishedAt: null, cancelledAt: null };
@@ -43,29 +44,66 @@ const cases: [string, string | null | number, string | null | number][] = [
   ['Fehler bleibt trotz Umsetzung', headerImplementationsText('error', 2), null],
   ['läuft bleibt trotz Umsetzung', headerImplementationsText('running', 2), null],
   ['Skript bleibt trotz Umsetzung', headerImplementationsText('script', 2), null],
-  ['keine Session, keine Umsetzung: keine Zeile', projectRowText(0, null, 0), null],
+  [
+    'keine Session, keine Umsetzung: keine Zeile',
+    projectRowText(sessionsMetaText(0, null), 0),
+    null,
+  ],
   [
     'keine sichtbare Session: nur die Umsetzungen',
-    projectRowText(0, null, 2),
+    projectRowText(sessionsMetaText(0, null), 2),
     '2 Umsetzungen laufen',
   ],
-  ['eine Session: Zahl vor dem Text', projectRowText(1, 'läuft', 0), '1 Session · läuft'],
-  ['eine erledigte Session ohne Text: nur die Zahl', projectRowText(1, null, 0), '1 Session'],
+  [
+    'eine Session: Zahl vor dem Text',
+    projectRowText(sessionsMetaText(1, 'läuft'), 0),
+    '1 Session · läuft',
+  ],
+  [
+    'eine erledigte Session ohne Text: nur die Zahl',
+    projectRowText(sessionsMetaText(1, null), 0),
+    '1 Session',
+  ],
   [
     'mehrere Sessions mit Zahl im Text: nicht doppelt',
-    projectRowText(4, '4 Sessions · #4 läuft', 2),
+    projectRowText(sessionsMetaText(4, '4 Sessions · #4 läuft'), 2),
     '4 Sessions · #4 läuft · 2 Umsetzungen laufen',
   ],
-  ['mehrere erledigte Sessions: Zahl allein', projectRowText(3, null, 0), '3 Sessions'],
+  [
+    'mehrere erledigte Sessions: Zahl allein',
+    projectRowText(sessionsMetaText(3, null), 0),
+    '3 Sessions',
+  ],
   [
     'eine Session mit Umsetzung',
-    projectRowText(1, 'wartet auf deine Antwort', 1),
+    projectRowText(sessionsMetaText(1, 'wartet auf deine Antwort'), 1),
     '1 Session · wartet auf deine Antwort · 1 Umsetzung läuft',
   ],
   [
-    'Fernsteuerung behält ihren Text',
-    projectRowText(2, 'Gesteuert von Laptop', 0),
-    '2 Sessions · Gesteuert von Laptop',
+    'Gast: Zahl aus der Meta-Zeile steht nicht doppelt',
+    projectRowText(`Laptop · ${String(sessionsMetaText(4, '#4 läuft'))}`, 2),
+    'Laptop · 4 Sessions · #4 läuft · 2 Umsetzungen laufen',
+  ],
+  [
+    'Gast, eine Session',
+    projectRowText(`Laptop · ${String(sessionsMetaText(1, 'läuft'))}`, 0),
+    'Laptop · 1 Session · läuft',
+  ],
+  [
+    'Gast nicht erreichbar: Text bleibt, Umsetzung angehängt',
+    projectRowText('Laptop nicht erreichbar', 1),
+    'Laptop nicht erreichbar · 1 Umsetzung läuft',
+  ],
+  ['Gast, nicht gehalten: Text bleibt', projectRowText('Frei · Laptop', 0), 'Frei · Laptop'],
+  [
+    'Host, geteiltes Vorhaben: Text der Fernsteuerung ohne Zahl',
+    projectRowText('Gesteuert von Laptop', 0),
+    'Gesteuert von Laptop',
+  ],
+  [
+    'Host, freigegeben: Text bleibt',
+    projectRowText('Für Gäste freigegeben', 0),
+    'Für Gäste freigegeben',
   ],
 ];
 

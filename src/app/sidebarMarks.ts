@@ -1,3 +1,5 @@
+import type { SessionStatus } from '../lib/bindings/SessionStatus.ts';
+
 /** Marke an einer Session, die als Rückfrage zu einer Umsetzung angelegt wurde (ADR 076, Taiga 254). */
 export const INQUIRY_MARK = 'Rückfrage';
 export const INQUIRY_MARK_TITLE =
@@ -31,25 +33,31 @@ export function countRunningImplementations(
 /** Text des Kopfs, wenn laufende Umsetzungen den „Abgeschlossen“ der Sessions ablösen (Taiga 326).
  *  `status` ist der Status, den der Kopf zeigt (`headerStatus` der dringendsten Session), `null` ohne Session; jeder andere als
  *  `completed` und `cancelled` bleibt, wie er ist. `null`: Der Kopf zeigt den Status der Sessions. */
-export function headerImplementationsText(status: string | null, running: number): string | null {
+export function headerImplementationsText(
+  status: SessionStatus | 'script' | null,
+  running: number,
+): string | null {
   const isDone: boolean = status === null || status === 'completed' || status === 'cancelled';
   return isDone ? runningImplementationsText(running) : null;
 }
 
-/** Zeile des Vorhabens in der Leiste (Taiga 336): „n Sessions“ der sichtbaren Sessions, der übrige Text
- *  (`base`: Meta- oder Fernsteuerungstext), dann die laufenden Umsetzungen. Beginnt `base` schon mit der
- *  Zahl der Sessions, steht sie nicht doppelt. `null`, wenn nichts zu sagen ist. */
-export function projectRowText(
-  visibleCount: number,
-  base: string | null,
-  running: number,
-): string | null {
+/** Meta-Text des Vorhabens mit der Zahl der sichtbaren Sessions davor (Taiga 336): „4 Sessions · #4 läuft“.
+ *  Beginnt `base` (der Text von `projectMetaLine`) schon mit der Zahl, steht sie nicht doppelt. Ohne sichtbare
+ *  Session bleibt `base`. Dieser Text geht als `base` an `remoteMeta`, damit der Host davor steht. */
+export function sessionsMetaText(visibleCount: number, base: string | null): string | null {
   const count: string = visibleCount === 1 ? '1 Session' : `${String(visibleCount)} Sessions`;
-  const parts: (string | null)[] = [
-    visibleCount > 0 && !(base ?? '').startsWith(count) ? count : null,
-    base,
-    runningImplementationsText(running),
-  ];
-  const text: string[] = parts.filter((part): part is string => part !== null);
-  return text.length === 0 ? null : text.join(' · ');
+  if (visibleCount <= 0 || (base ?? '').startsWith(count)) {
+    return base;
+  }
+  return base === null ? count : `${count} · ${base}`;
+}
+
+/** Zeile des Vorhabens in der Leiste: der Text von `remoteMeta`, dann die laufenden Umsetzungen.
+ *  `null`, wenn nichts zu sagen ist. */
+export function projectRowText(text: string | null, running: number): string | null {
+  const implementations: string | null = runningImplementationsText(running);
+  if (implementations === null) {
+    return text;
+  }
+  return text === null ? implementations : `${text} · ${implementations}`;
 }
