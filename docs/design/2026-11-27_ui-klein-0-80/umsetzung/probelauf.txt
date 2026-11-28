@@ -53,24 +53,35 @@ K2 (Taiga 329), Einstellungen > App > Ordner für Artefakte, Host hell und dunke
   Zeile "/":     Name "/" , keine Pfadzeile
   Zeile "vault": Name "vault" (x 504, y 310), Pfad daneben (x 547, y 310), nicht darunter; Layout unverändert gegen dev
 
-K3 (Taiga 337): Kommentarfeld per echtem Klick/Ziehen geöffnet, Rechtecke im Fuß (x, y, Breite, Höhe):
-  host hell   artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  host hell   bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  host hell   changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
-  host dunkel artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  host dunkel bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  host dunkel changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
-  gast hell   artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  gast hell   bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  gast hell   changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
-  gast dunkel artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  gast dunkel bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
-  gast dunkel changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
+K3 (Taiga 337), Probelauf ui-klein-7 nach der Fix-Runde (Hinweis per clamp-Schwelle 560 px Inhalt), ersetzt die Messung
+von ui-klein-3. Kommentarfeld per echtem Klick/Ziehen geöffnet, Rechtecke im Fuß (x, y, Breite, Höhe). Zwischenbreiten in
+Changes: Griff der Dateiliste per echtem Ziehen um 150 bzw. 90 px nach rechts (Detail 824 -> 674 bzw. 734 px), danach zurück.
+Spalten: Hinweis über beiden Knöpfen / Knöpfe in einer Zeile / Hinweis in voller Breite (>= Fuß - 24).
+  host hell   artefakt   Fuß 601,411 418x80  Hinweis 613,417 398x32  Abbrechen 751,455 93x28  Hinzufügen 852,455 159x28 ja/ja/ja
+  host hell   bild       Fuß 302,492 418x80  Hinweis 314,498 398x32  Abbrechen 452,536 93x28  Hinzufügen 553,536 159x28 ja/ja/ja
+  host hell   changes    Fuß 733,332 690x46  Hinweis 745,338 402x32  Abbrechen 1155,340 93x28 Hinzufügen 1256,340 159x28 nein/ja/nein
+  host hell   changes540 Fuß 883,332 540x80  Hinweis 895,338 520x32  Abbrechen 1155,376 93x28 Hinzufügen 1256,376 159x28 ja/ja/ja
+  host hell   changes600 Fuß 823,332 600x62  Hinweis 835,338 312x48  Abbrechen 1155,348 93x28 Hinzufügen 1256,348 159x28 nein/ja/nein
+  host dunkel artefakt   Fuß 601,411 418x80  Hinweis 613,417 398x32  Abbrechen 751,455 93x28  Hinzufügen 852,455 159x28 ja/ja/ja
+  host dunkel bild       Fuß 302,492 418x80  Hinweis 314,498 398x32  Abbrechen 452,536 93x28  Hinzufügen 553,536 159x28 ja/ja/ja
+  host dunkel changes    Fuß 733,332 690x46  Hinweis 745,338 402x32  Abbrechen 1155,340 93x28 Hinzufügen 1256,340 159x28 nein/ja/nein
+  host dunkel changes540 Fuß 883,332 540x80  Hinweis 895,338 520x32  Abbrechen 1155,376 93x28 Hinzufügen 1256,376 159x28 ja/ja/ja
+  host dunkel changes600 Fuß 823,332 600x62  Hinweis 835,338 312x48  Abbrechen 1155,348 93x28 Hinzufügen 1256,348 159x28 nein/ja/nein
+  gast hell   artefakt   Fuß 601,411 418x80  Hinweis 613,417 398x32  Abbrechen 751,455 93x28  Hinzufügen 852,455 159x28 ja/ja/ja
+  gast hell   bild       Fuß 302,492 418x80  Hinweis 314,498 398x32  Abbrechen 452,536 93x28  Hinzufügen 553,536 159x28 ja/ja/ja
+  gast hell   changes    Fuß 733,332 690x46  Hinweis 745,338 402x32  Abbrechen 1155,340 93x28 Hinzufügen 1256,340 159x28 nein/ja/nein
+  gast hell   changes540 Fuß 883,332 540x80  Hinweis 895,338 520x32  Abbrechen 1155,376 93x28 Hinzufügen 1256,376 159x28 ja/ja/ja
+  gast hell   changes600 Fuß 823,332 600x62  Hinweis 835,338 312x48  Abbrechen 1155,348 93x28 Hinzufügen 1256,348 159x28 nein/ja/nein
+  gast dunkel artefakt   Fuß 601,411 418x80  Hinweis 613,417 398x32  Abbrechen 751,455 93x28  Hinzufügen 852,455 159x28 ja/ja/ja
+  gast dunkel bild       Fuß 302,492 418x80  Hinweis 314,498 398x32  Abbrechen 452,536 93x28  Hinzufügen 553,536 159x28 ja/ja/ja
+  gast dunkel changes    Fuß 733,332 690x46  Hinweis 745,338 402x32  Abbrechen 1155,340 93x28 Hinzufügen 1256,340 159x28 nein/ja/nein
+  gast dunkel changes540 Fuß 883,332 540x80  Hinweis 895,338 520x32  Abbrechen 1155,376 93x28 Hinzufügen 1256,376 159x28 ja/ja/ja
+  gast dunkel changes600 Fuß 823,332 600x62  Hinweis 835,338 312x48  Abbrechen 1155,348 93x28 Hinzufügen 1256,348 159x28 nein/ja/nein
 
-Befund K3: Am Artefakt und am Bild (Fuß 418 px) steht der Hinweis (297 px, drei Zeilen) neben "Abbrechen";
-"Zum Chat hinzufügen" bricht allein in die zweite Zeile. Grund: Basis 260 px + 8 + Abbrechen 93 = 361 <= 398 px Inhalt,
-also bleibt "Abbrechen" in Zeile 1; erst beide Knöpfe (260 + 8 + 93 + 8 + 159 = 528) reichten für den Umbruch des Hinweises.
-Host und Gast, hell und dunkel, sind gleich. In Changes (Fuß 690 px) steht der Hinweis daneben, beide Knöpfe in einer Zeile.
+Ergebnis K3: Am Artefakt und am Bild (Fuß 418 px) steht der Hinweis allein in Zeile 1 in voller Breite (398 px, zwei Zeilen Text),
+beide Knöpfe zusammen rechts in Zeile 2. In Changes (Fuß 690 px) steht er daneben, 402 px wie vor der Lane, beide Knöpfe in
+einer Zeile. Zwischenbreite 540 px: gestapelt wie am Artefakt; 600 px: eine Zeile, Hinweis 312 px (drei Zeilen Text).
+Host und Gast, hell und dunkel, liefern dieselben Rechtecke.
 
-Zusatz Master: Kommentarfeld am Artefakt offen, dann die Warteschlange (900 px) darüber geöffnet: elementFromPoint im
+Zusatz Master (Messung von ui-klein-3; die Fix-Runde ändert nur die Basis des Hinweises, keinen z-Wert): Kommentarfeld am Artefakt offen, dann die Warteschlange (900 px) darüber geöffnet: elementFromPoint im
 Überlappungsbereich (3 Punkte) -> Popover. Das Kontingent-Popover (bis x 390) erreicht das Kommentarfeld (ab x 576) nicht.
