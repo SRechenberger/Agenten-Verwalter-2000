@@ -42,7 +42,7 @@ const cases: [string, string | null | number, string | null | number][] = [
   ['Rückfrage bleibt trotz Umsetzung', headerImplementationsText('waiting', 2), null],
   ['Fehler bleibt trotz Umsetzung', headerImplementationsText('error', 2), null],
   ['läuft bleibt trotz Umsetzung', headerImplementationsText('running', 2), null],
-  ['Wiedereinstieg bleibt trotz Umsetzung', headerImplementationsText('handoff', 2), null],
+  ['Skript bleibt trotz Umsetzung', headerImplementationsText('script', 2), null],
   ['keine Session, keine Umsetzung: keine Zeile', projectRowText(0, null, 0), null],
   [
     'keine sichtbare Session: nur die Umsetzungen',

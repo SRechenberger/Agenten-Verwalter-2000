@@ -29,7 +29,7 @@ export function countRunningImplementations(
 }
 
 /** Text des Kopfs, wenn laufende Umsetzungen den „Abgeschlossen“ der Sessions ablösen (Taiga 326).
- *  `status` ist der Anzeigestatus der dringendsten Session, `null` ohne Session; jeder andere als
+ *  `status` ist der Status, den der Kopf zeigt (`headerStatus` der dringendsten Session), `null` ohne Session; jeder andere als
  *  `completed` und `cancelled` bleibt, wie er ist. `null`: Der Kopf zeigt den Status der Sessions. */
 export function headerImplementationsText(status: string | null, running: number): string | null {
   const isDone: boolean = status === null || status === 'completed' || status === 'cancelled';

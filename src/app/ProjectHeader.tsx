@@ -8,7 +8,7 @@ import { useNow } from '@/features/background/useNow';
 import { ProjectPrioritySegment } from '@/features/projects/ProjectPrioritySegment';
 import { mostUrgent } from '@/features/projects/projectStatus';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
-import { displayStatus, headerStatus, headerStatusLabel } from '@/features/sessions/sessionStatus';
+import { headerStatus, headerStatusLabel } from '@/features/sessions/sessionStatus';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { PROJECT_VIEWS, type ProjectView } from '@/stores/sessions';
@@ -92,7 +92,7 @@ export function ProjectHeader({
       (view === 'artifacts' && artifactCount > 0),
   );
   const implementationsText: string | null = headerImplementationsText(
-    urgent === null ? null : displayStatus(urgent, sessions),
+    urgent === null ? null : headerStatus(urgent),
     runningImplementations,
   );
   const sessionCountLabel: string =
