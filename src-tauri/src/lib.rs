@@ -242,6 +242,7 @@ pub fn run() {
             commands::chat::chat_history,
             commands::chat::chat_send,
             commands::chat::chat_send_now,
+            commands::chat::queue_force_session,
             commands::chat::chat_discard_queued,
             commands::chat::chat_compact_now,
             commands::chat::chat_compact_abort,

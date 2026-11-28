@@ -238,6 +238,14 @@ impl SessionRegistry {
         }
     }
 
+    /// Steht das Vorhaben auf „pausiert“ (Taiga 288)? Die einzige Abfrage dafür im Kern; ein unbekanntes
+    /// Vorhaben gilt als nicht pausiert.
+    pub fn project_is_paused(&self, project_id: &str) -> bool {
+        self.lock_projects()
+            .get(project_id)
+            .is_some_and(|project| project.priority == ProjectPriority::Paused)
+    }
+
     pub(crate) fn release_session_slot(&self, session_id: &str) {
         self.lock_countdowns().release_session(session_id);
     }
@@ -402,9 +410,12 @@ impl SessionRegistry {
                 });
             } else if let Some(since) = compact_waits {
                 // Der Compact nach der Meldung wartet wie ein Fortsetzen auf einen Platz (C9), seit der
-                // Schritt fällig wurde.
+                // Schritt fällig wurde. Er geht auch in einem pausierten Vorhaben durch (Taiga 288):
+                // Sein Eintrag trägt dort die Stufe `Low`, das Tor hält nur `Paused`.
+                let mut compact = entry(QueueKind::Resume, since);
+                compact.priority = slots::compact_stage(compact.priority);
                 waiters.push(Waiter {
-                    entry: entry(QueueKind::Resume, since),
+                    entry: compact,
                     key: session.id.clone(),
                     start: Start::Session,
                     master_message: false,

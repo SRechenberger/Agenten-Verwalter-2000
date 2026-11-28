@@ -10097,3 +10097,4 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
 }
 
 mod message_station;
+mod paused;

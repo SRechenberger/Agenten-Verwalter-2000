@@ -214,3 +214,7 @@ Der Host erlaubt einzelnen Geräten, Vorhaben bei ihm anzulegen (Migration 39: `
 - **Scheitert Freigabe oder Übernahme nach dem Anlegen,** gibt es keinen Rückbau: Scheitert die Freigabe, bleibt das Vorhaben unfreigegeben; scheitert nur die Übernahme, ist es freigegeben, aber von niemandem gehalten. Der Gast erhält in beiden Fällen den Fehler.
 - **Grenzen:** keine Zahl begrenzt die Vorhaben (die Warteschlange begrenzt die Agenten). Archivieren und Löschen bleiben Klasse D auch für Vorhaben, die der Gast angelegt hat. Kein `repository_add`, kein Ordnerdialog, kein /-Menü mit Skills des Hosts.
 - **Nicht gemessen:** Das Verhalten mit zwei echten Instanzen steht im Probelauf der Lane, nicht hier.
+
+### Nachtrag 2026-11-28: Protokoll 5 (Taiga 288)
+
+`PROTOCOL` steigt von 4 auf 5 (E12). Grund: Die neuen Werte `ProjectPriority::Paused` (`"paused"`) und `WaitsFor::ProjectPaused` (`"projectPaused"`) brächten einen Gast mit Protokoll 4 still um das pausierte Vorhaben (`project_list` filtert es heraus), und `agent_queue` und `inbox_list` scheiterten ganz beim Lesen. Ein Gast mit Protokoll 4 wird beim Verbinden mit der vorhandenen Meldung abgelehnt. Ein Gast sieht „pausiert“ und darf es bei freigegebenen Vorhaben setzen (Klasse von `project_set_priority` unverändert); der neue Befehl `queue_force_session` ist Klasse C mit Session-ID wie `chat_send_now`.

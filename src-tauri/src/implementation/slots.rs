@@ -15,7 +15,8 @@ use crate::projects::model::ProjectPriority;
 use crate::sessions::model::SessionStatus;
 use crate::usage::QuotaHold;
 
-// Ein Wartender, wie die Liste der Warteschlange ihn zeigt (ADR 068). `position` ist 1-basiert,
+// Ein Wartender, wie die Liste der Warteschlange ihn zeigt (ADR 068). `position` ist 1-basiert, 0 bei
+// einem Wartenden eines pausierten Vorhabens (Taiga 288: er steht hinter allen und hat keinen Platz),
 // `since_ms` der Zeitpunkt, seit dem er wartet (eine Nachricht: ihr Eingang; ein Fortsetzen: seit es
 // fällig ist).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -187,6 +188,16 @@ fn advance_master_messages(waiters: &mut Vec<Waiter>) {
     }
 }
 
+/// Die Stufe, mit der der wartende Compact eines Vorhabens in die Warteschlange geht: Er geht auch in
+/// einem pausierten Vorhaben durch (Taiga 288), das Tor hält nur `Paused`, ein Fortsetzen nach dem
+/// Kontingent trägt sie darum unverändert.
+pub fn compact_stage(priority: ProjectPriority) -> ProjectPriority {
+    match priority {
+        ProjectPriority::Paused => ProjectPriority::Low,
+        other => other,
+    }
+}
+
 fn renumber<'a>(entries: impl Iterator<Item = &'a mut QueueEntry>) {
     for (index, entry) in entries.enumerate() {
         entry.position = u32::try_from(index + 1).unwrap_or(u32::MAX);
@@ -305,8 +316,16 @@ impl Countdowns {
         let mut used = self.used(busy);
         let mut claimed: Vec<Claimed> = Vec::new();
         let mut waiting: Vec<QueueEntry> = Vec::new();
+        let mut paused: Vec<QueueEntry> = Vec::new();
         let mut quota_held = false;
         for waiter in waiters {
+            // Vorhaben pausiert (Taiga 288): hält jeden Wartenden, alle `Start`-Arten, ohne Platz und
+            // ohne jemanden aufzuhalten. Geht dem Halt des Kontingents vor. Den Compact nimmt
+            // `waiters` aus (sein Eintrag trägt dort die Stufe `Low`).
+            if waiter.entry.priority == ProjectPriority::Paused {
+                paused.push(waiter.entry);
+                continue;
+            }
             let holds = busy.contains(&waiter.key);
             let station_held = self.quota_hold.is_some() && waiter.start != Start::Session;
             if station_held || (!holds && !has_room(limit, used)) {
@@ -335,6 +354,11 @@ impl Countdowns {
             claimed.push((waiter, token));
         }
         renumber(waiting.iter_mut());
+        // Die Gehaltenen stehen hinter allen anderen, ohne Platz (`position` 0).
+        for entry in &mut paused {
+            entry.position = 0;
+        }
+        waiting.extend(paused);
         self.queue = AgentQueue {
             limit,
             used: u32::try_from(used).unwrap_or(u32::MAX),

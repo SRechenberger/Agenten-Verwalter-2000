@@ -110,6 +110,11 @@
     }
   }
 
+  &__held-head td {
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+  }
+
   &__project {
     display: block;
     color: var(--color-fg-muted);

@@ -47,27 +47,35 @@ export const PRIORITY_LABEL: Record<ProjectPriority, string> = {
   high: 'hoch',
   normal: 'normal',
   low: 'niedrig',
+  paused: 'pausiert',
 };
 
 /** Reihenfolge der Stufen im Kopf des Vorhabens. */
-export const PRIORITY_ORDER: readonly ProjectPriority[] = ['high', 'normal', 'low'];
+export const PRIORITY_ORDER: readonly ProjectPriority[] = ['high', 'normal', 'low', 'paused'];
+
+/** Der Platz 0 hält einen Wartenden eines pausierten Vorhabens (Taiga 288): hinter allen, ohne Rang. */
+const HELD_POSITION = 0;
+/** Der Grund, immer so geschrieben; „Pausiert“ allein ist der Status einer Session (ADR 051). */
+const PROJECT_PAUSED_TEXT = 'Vorhaben pausiert';
 
 export const PRIORITY_GROUP_LABEL = 'Priorität';
 export const PRIORITY_TITLE =
-  'Ordnet die globale Warteschlange: Wartende hoher Vorhaben rücken vor normalen nach, niedrige zuletzt. Läuft nichts über der Grenze, wirkt sie nicht.';
+  'Ordnet die globale Warteschlange: Wartende hoher Vorhaben rücken vor normalen nach, niedrige zuletzt. Läuft nichts über der Grenze, wirkt sie nicht. Pausiert: Der Verwalter startet aus diesem Vorhaben nichts von selbst, Wartende bleiben in der Warteschlange. Was läuft, läuft weiter.';
 
 export interface PriorityMark {
   glyph: string;
   title: string;
 }
 
-/** Marke in der Sidebar: ▲ bei hoch, ▼ bei niedrig, sonst nichts. */
+/** Marke in der Sidebar: ▲ bei hoch, ▼ bei niedrig, ⏸ bei pausiert, sonst nichts. */
 export function priorityMark(priority: ProjectPriority): PriorityMark | null {
   switch (priority) {
     case 'high':
       return { glyph: '▲', title: 'Priorität hoch' };
     case 'low':
       return { glyph: '▼', title: 'Priorität niedrig' };
+    case 'paused':
+      return { glyph: '⏸', title: 'Priorität pausiert' };
     case 'normal':
       return null;
   }
@@ -150,14 +158,26 @@ export function sessionWaitPosition(
   return null;
 }
 
-/** Zeile einer Session oder Station: „Nachricht wartet · Platz 2“. */
+/** Spalte „Rang“: „–“ für einen Wartenden eines pausierten Vorhabens, sonst der Platz. */
+export function entryRank(entry: QueueEntry): string {
+  return entry.priority === 'paused' ? '–' : String(entry.position);
+}
+
+/** Zeile einer Session oder Station: „Nachricht wartet · Platz 2“, im pausierten Vorhaben „… · Vorhaben
+ *  pausiert“. */
 export function messageWaitText(position: number): string {
+  if (position === HELD_POSITION) {
+    return `Nachricht wartet · ${PROJECT_PAUSED_TEXT}`;
+  }
   return `Nachricht wartet · Platz ${String(position)}`;
 }
 
 /** Marke an der Blase einer eigenen Nachricht, die auf einen Platz wartet (Taiga-Story 190): „wartet · Platz 2“;
  *  ohne Platz (Warteschlange noch nicht gelesen) nur „wartet“. */
 export function queuedMarkText(position: number | null): string {
+  if (position === HELD_POSITION) {
+    return `wartet · ${PROJECT_PAUSED_TEXT}`;
+  }
   return position === null ? 'wartet' : `wartet · Platz ${String(position)}`;
 }
 
@@ -166,7 +186,10 @@ export function queuedMarkText(position: number | null): string {
 export function queuedHintText(count: number, position: number | null): string {
   const subject: string =
     count === 1 ? 'Deine Nachricht wartet' : `Deine ${String(count)} Nachrichten warten`;
-  const place: string = position === null ? '' : ` (Platz ${String(position)})`;
+  const place: string =
+    position === null
+      ? ''
+      : ` (${position === HELD_POSITION ? PROJECT_PAUSED_TEXT : `Platz ${String(position)}`})`;
   return `${subject} auf einen freien Platz${place}.`;
 }
 
@@ -174,16 +197,28 @@ export const SEND_NOW_LABEL = 'Jetzt senden';
 export const SEND_NOW_TITLE =
   'Schickt die wartenden Nachrichten dieser Session sofort ab, auch über der Grenze.';
 
-/** Dasselbe kurz für die schmalen Zeilen der Sidebar: „✉ Platz 2“. */
+export const FORCE_LABEL = 'Jetzt einspielen';
+export const FORCE_TITLE =
+  'Startet nur diesen Wartenden sofort, auch über der Grenze. Die übrigen des Vorhabens warten weiter.';
+export const HELD_DIVIDER = '⏸ Vorhaben pausiert · warten, bis die Priorität wieder steht';
+
+/** Dasselbe kurz für die schmalen Zeilen der Sidebar: „✉ Platz 2“, im pausierten Vorhaben „✉ ⏸“. */
 export function messageWaitShort(position: number): string {
+  if (position === HELD_POSITION) {
+    return '✉ ⏸';
+  }
   return `✉ Platz ${String(position)}`;
 }
 
 /** Zeile einer bereiten Station: „bereit“, in der Warteschlange „bereit · Warteschlange 2“, beim Halt wegen des
- *  Kontingents „wartet auf Kontingent“. */
+ *  Kontingents „wartet auf Kontingent“, im pausierten Vorhaben „wartet · Vorhaben pausiert“ (das geht dem Halt
+ *  wegen des Kontingents vor). */
 export function readyStationText(position: number | null, isQuotaHeld: boolean): string {
   if (position === null) {
     return 'bereit';
+  }
+  if (position === HELD_POSITION) {
+    return `wartet · ${PROJECT_PAUSED_TEXT}`;
   }
   return isQuotaHeld ? QUOTA_WAIT_TEXT : `bereit · Warteschlange ${String(position)}`;
 }
@@ -199,7 +234,9 @@ export function quotaHeldUntil(
   for (const queue of queues) {
     if (
       queue?.quotaUntil !== undefined &&
-      queue.entries.some((entry: QueueEntry) => entry.stationId === stationId)
+      queue.entries.some(
+        (entry: QueueEntry) => entry.stationId === stationId && entry.priority !== 'paused',
+      )
     ) {
       return queue.quotaUntil;
     }
@@ -357,6 +394,7 @@ const WAITS_FOR_TEXT: Record<Exclude<WaitsFor, 'slot'>, string> = {
   paused: 'pausiert',
   start: 'bis die Session startet',
   compact: 'bis der Compact fertig ist',
+  projectPaused: PROJECT_PAUSED_TEXT,
 };
 
 /** Marke einer wartenden Nachricht mit ihrem Grund: „Platz 2“, „bis der Zug endet“, … */

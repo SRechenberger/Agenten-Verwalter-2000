@@ -12,6 +12,14 @@ export function loadAgentQueue(): Promise<AgentQueue> {
   return invoke<AgentQueue>('agent_queue');
 }
 
+/** „Jetzt einspielen“ an einer Zeile einer Session (Taiga 288): spielt ihre wartenden Nachrichten ein, sonst ihr
+ *  fälliges Fortsetzen, ohne Tor und ohne die übrigen Wartenden des Vorhabens. Eine Stationszeile nimmt
+ *  `startStation`.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `sessionClosed`, `agentStopped`, `implementation` */
+export async function forceSession(sessionId: string): Promise<void> {
+  await invoke('queue_force_session', { sessionId });
+}
+
 /** Das Ereignis trägt nichts: Wer es hört, liest `agent_queue` neu. */
 export function onAgentQueueChanged(callback: () => void): Promise<UnlistenFn> {
   return listen(AGENT_QUEUE_CHANGED_EVENT, () => {

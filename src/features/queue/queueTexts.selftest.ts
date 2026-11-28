@@ -7,6 +7,7 @@ import {
   foreignWaitingOf,
   inboxRouteText,
   waitsForText,
+  entryRank,
   entrySinceText,
   entryStage,
   entryWhat,
@@ -482,6 +483,78 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     expected: 'on,on',
   },
   { name: 'cells_capped_at_twelve', actual: () => slotCells(queue(50, 1)).length, expected: 12 },
+  // Vorhaben pausiert (Taiga 288): Platz 0 hält den Wartenden hinter allen anderen.
+  {
+    name: 'mark_paused_is_pause_with_its_title',
+    actual: () => JSON.stringify(priorityMark('paused')),
+    expected: '{"glyph":"⏸","title":"Priorität pausiert"}',
+  },
+  {
+    name: 'held_station_says_waits_project_paused',
+    actual: () => readyStationText(0, false),
+    expected: 'wartet · Vorhaben pausiert',
+  },
+  {
+    name: 'held_station_beats_the_quota_hold_text',
+    actual: () => readyStationText(0, true),
+    expected: 'wartet · Vorhaben pausiert',
+  },
+  {
+    name: 'held_message_in_the_sidebar_is_envelope_pause',
+    actual: () => messageWaitShort(0),
+    expected: '✉ ⏸',
+  },
+  {
+    name: 'held_message_in_the_timeline_says_project_paused',
+    actual: () => messageWaitText(0),
+    expected: 'Nachricht wartet · Vorhaben pausiert',
+  },
+  {
+    name: 'waits_for_project_paused_reads_project_paused',
+    actual: () => waitsForText({ waitsFor: 'projectPaused', position: null }),
+    expected: 'Vorhaben pausiert',
+  },
+  {
+    name: 'held_entry_has_a_dash_as_rank_and_paused_as_stage',
+    actual: (): string => {
+      const held: QueueEntry = entry({ position: 0, priority: 'paused' });
+      return `${entryRank(held)}|${entryStage(held)}`;
+    },
+    expected: '–|pausiert',
+  },
+  {
+    name: 'chip_counts_held_entries',
+    actual: () =>
+      chipCount(
+        [
+          {
+            hostId: null,
+            hostName: null,
+            queue: {
+              ...queue(2, 2),
+              entries: [entry({}), entry({ position: 0, priority: 'paused' })],
+            },
+          },
+        ],
+        0,
+      ),
+    expected: 2,
+  },
+  {
+    name: 'held_station_is_not_reported_as_waiting_for_the_quota',
+    actual: () =>
+      quotaHeldUntil(
+        [
+          {
+            ...queue(2, 2),
+            quotaUntil: '2026-11-28T15:00:00Z',
+            entries: [entry({ stationId: 'held', position: 0, priority: 'paused' })],
+          },
+        ],
+        'held',
+      ),
+    expected: null,
+  },
 ];
 
 let failed = 0;

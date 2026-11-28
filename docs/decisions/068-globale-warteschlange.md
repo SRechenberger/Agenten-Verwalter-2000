@@ -140,3 +140,16 @@ Die Liste der Warteschlange hat zwei Reiter: „Plätze“ (wie bisher) und „N
 ### Nachtrag 2026-11-25: Compact sperrt den Empfang (Taiga #215)
 
 Steht ein Master im Compact mit Vorbereitung ([ADR 070](070-master-session.md), Nachtrag), nimmt der Durchgang keine Nachricht an ihn ab: `waiters` lässt `takes_oldest` und `takes_user_messages` für ihn aus, und `inbox_list` nennt als Grund `compact`. Nach der Meldung steht die Session selbst als Wartende der Art `Resume` in der Warteschlange (Vorrang eines Fortsetzens, E3), weil der Compact-Zug einen Platz braucht und nicht mehr entfallen soll; die Erinnerung nach einem Zug ohne Meldung geht denselben Weg. Fällt die Sperre, folgt ein Durchgang, der die wartenden Nachrichten abholt: eigene zusammen (Story 190), fremde je Zugende.
+
+### Nachtrag 2026-11-28: Vorhaben pausiert (Taiga 288)
+
+Eine vierte Priorität `ProjectPriority::Paused` („pausiert“, serde `"paused"`, hinter `Low`) hält alle Wartenden eines Vorhabens in der Warteschlange. Keine Migration: `projects.priority` ist `TEXT` ohne `CHECK`.
+
+- **A1, Tor:** `slots::Countdowns::pass` hält jeden Wartenden mit der Stufe `Paused`, alle `Start`-Arten (Countdown, Neustart, Nachricht, Fortsetzen). Er belegt keinen Platz und hält niemanden auf; der Halt gilt vor dem Halt des Kontingents (`quota_until` nennt ihn nicht). Er steht in `AgentQueue.entries` hinter allen anderen, mit `position` 0; die übrigen zählen ohne Lücke ab 1. Der wartende Compact geht durch: `slots::compact_stage` setzt seinen Eintrag in `waiters` von `Paused` auf `Low`, ein Fortsetzen nach dem Kontingent trägt `Paused` und wartet.
+- **A2, Zustellung:** `deliver` beansprucht in einem pausierten Vorhaben keinen Platz (`claims_slot(Registry::project_is_paused, …)`); die Nachricht wartet im Posteingang, der Absender bekommt `queued`. Das gilt für alle Aufrufer (`verwalter_send_message_to`, `wake_master`, `tell_master`, `send_to_station`, die Station „Nachricht“). Unberührt bleiben die Wege aus E2 der Story. `Registry::project_is_paused` ist die einzige Abfrage dafür im Kern.
+- **A3, Kontingent:** Eine pausierte Station zeigt „wartet · Vorhaben pausiert“, nie „wartet auf Kontingent“ (`quotaHeldUntil` überspringt Einträge der Stufe `paused`).
+- **A6, Neustart der App:** Beide Wege laufen über das Tor: `deliver_inbox_on_start` ist ein Durchgang (`pass` hält), `wake_reported_on_start` weckt über `deliver`.
+- **Grund der Nachricht:** `WaitsFor::ProjectPaused` (`"projectPaused"`, „Vorhaben pausiert“) für Platz 0 (`inbox::waits_for`).
+- **Jetzt einspielen:** Eine Stationszeile (Countdown, Neustart) ruft `implementation_start_station`; `start_now` startet auch den wartenden Neustart nach „Bei Fehler“ (`restart_station`, ohne Tor). Eine Sessionzeile ruft den neuen Befehl `queue_force_session(sessionId)` (`SessionRegistry::force_session`): alle wartenden Nachrichten der Session, eigene und fremde in der Reihenfolge ihres Eingangs, sonst ihr fälliges Fortsetzen, ohne Tor und ohne die übrigen Wartenden. Klasse wie `chat_send_now`.
+- **Fernsteuerung:** `PROTOCOL` 5, siehe [ADR 059](059-remote-sessions.md), Nachtrag 2026-11-28.
+- **Prüfung:** `cargo test --manifest-path src-tauri/Cargo.toml --lib -- implementation::tests::paused sessions::registry::session_tools::paused` und `pnpm selftest` (`queueTexts.selftest.ts`).
