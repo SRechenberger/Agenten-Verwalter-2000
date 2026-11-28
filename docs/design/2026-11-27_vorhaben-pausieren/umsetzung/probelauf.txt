@@ -75,3 +75,52 @@ Log der Attrappe (Zeit, Session, Ereignis):
 17:44:55.000  P Master         start  art=--resume
 17:44:55.006  P Nachricht      nachricht fall=normal text="[Nachricht von Session 95 „Seed K6“, ID seed-95]\n\nK6: Nachricht an P Nachricht."
 17:44:55.010  P Master         nachricht fall=normal text="[Nachricht von Session 95 „Seed K6“, ID seed-95]\n\nK6: Nachricht an P Master."
+
+==== Probelauf 2 (pause-9), Sa 28. Nov 2026 ~18:35 UTC, Head af39629f ====
+Nur K1 (Host-Kopf), K3 (Knopf „Jetzt einspielen“ in beiden Reitern) und K7 (Gast-Kopf), nach Fix-Runde 2 (652db589, 22cf383a, af39629f).
+Aufbau: wie Lauf 1. Vite 1491 --strictPort, Fernsteuerung 1492, Xvfb :191 Host / :192 Gast, Wegwerf-HOME, Attrappe, Grenze 1.
+Seed wie Lauf 1, dazu Session „P läuft“ (attrappe:halt) im pausierten Vorhaben, per „Jetzt einspielen“ (queue_force_session) gestartet,
+damit der Kopf von P den Status „Läuft“ trägt. Fenstergröße per Xlib XResizeWindow (ohne Fenstermanager), Hauptbereich = Fenster − 256.
+Farbschema per echtem Klick in Einstellungen › Allgemein › Farbschema.
+Spalten Kopf: Koordinaten relativ zum Kopf in px; „rechts“ = rechter Rand der Werkzeugleiste − rechter Rand des Kopfs;
+„4×klickbar“ = elementFromPoint an Mitte und Unterkante−1 jedes Knopfs liefert den Knopf; „tooltip“ = nächster [title] am Treffer in der Chip-Mitte;
+„status−tabs“ = rechter Rand des Chips − linker Rand der Tabs (nur in der einzeiligen Stufe sinnvoll).
+
+-- Kopf (K1 Host, K7 Gast) --
+host  light fenster 1440 haupt 1184: kopf h  48; segment x 888–1124 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 548–642 y 8–40; titel w 516; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -365; wort „Priorität“ weg; laufzeit weg; zurückgeben –
+host  light fenster 1356 haupt 1100: kopf h  48; segment x 804–1040 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 506–600 y 8–40; titel w 474; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -323; wort „Priorität“ weg; laufzeit weg; zurückgeben –
+host  light fenster 1156 haupt  900: kopf h  79; segment x 475–711 y 44–65 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 38–70; titel w 866; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben –
+host  light fenster 1157 haupt  901: kopf h  48; segment x 605–841 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 407–501 y 8–40; titel w 375; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -223; wort „Priorität“ weg; laufzeit weg; zurückgeben –
+host  light fenster  900 haupt  644: kopf h  79; segment x 219–455 y 44–65 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 38–70; titel w 610; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben –
+host  dark  fenster 1440 haupt 1184: kopf h  48; segment x 888–1124 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 548–642 y 8–40; titel w 516; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -365; wort „Priorität“ weg; laufzeit weg; zurückgeben –
+host  dark  fenster 1356 haupt 1100: kopf h  48; segment x 804–1040 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 506–600 y 8–40; titel w 474; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -323; wort „Priorität“ weg; laufzeit weg; zurückgeben –
+host  dark  fenster 1157 haupt  901: kopf h  48; segment x 605–841 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 407–501 y 8–40; titel w 375; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -223; wort „Priorität“ weg; laufzeit weg; zurückgeben –
+host  dark  fenster 1156 haupt  900: kopf h  79; segment x 475–711 y 44–65 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 38–70; titel w 866; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben –
+host  dark  fenster  900 haupt  644: kopf h  79; segment x 219–455 y 44–65 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 38–70; titel w 610; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben –
+guest light fenster 1440 haupt 1184: kopf h  48; segment x 679–914 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 548–642 y 8–40; titel w 516; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -365; wort „Priorität“ weg; laufzeit weg; zurückgeben x 1073–1170 ganz sichtbar True
+guest light fenster 1181 haupt  925: kopf h  48; segment x 420–655 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 314–408 y 8–40; titel w 282; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -131; wort „Priorität“ weg; laufzeit weg; zurückgeben x 814–911 ganz sichtbar True
+guest light fenster 1157 haupt  901: kopf h  48; segment x 396–631 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 290–384 y 8–40; titel w 258; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -107; wort „Priorität“ weg; laufzeit weg; zurückgeben x 790–887 ganz sichtbar True
+guest light fenster 1156 haupt  900: kopf h  79; segment x 266–501 y 44–65 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 38–70; titel w 866; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben x 789–886 ganz sichtbar True
+guest light fenster  900 haupt  644: kopf h 105; segment x 292–527 y 40–61 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 51–83; titel w 610; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben x 533–630 ganz sichtbar True
+guest dark  fenster 1440 haupt 1184: kopf h  48; segment x 679–914 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 548–642 y 8–40; titel w 516; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -365; wort „Priorität“ weg; laufzeit weg; zurückgeben x 1073–1170 ganz sichtbar True
+guest dark  fenster 1181 haupt  925: kopf h  48; segment x 420–655 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 314–408 y 8–40; titel w 282; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -131; wort „Priorität“ weg; laufzeit weg; zurückgeben x 814–911 ganz sichtbar True
+guest dark  fenster 1157 haupt  901: kopf h  48; segment x 396–631 y 13–34 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 290–384 y 8–40; titel w 258; rechts -14; chip w 24 text weg tooltip „Läuft“ status−tabs -107; wort „Priorität“ weg; laufzeit weg; zurückgeben x 790–887 ganz sichtbar True
+guest dark  fenster 1156 haupt  900: kopf h  79; segment x 266–501 y 44–65 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 38–70; titel w 866; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben x 789–886 ganz sichtbar True
+guest dark  fenster  900 haupt  644: kopf h 105; segment x 292–527 y 40–61 einzeilig True im-kopf True 4×klickbar True gewählt ['pausiert']; tabs x 20–114 y 51–83; titel w 610; rechts -14; chip w 60 text sichtbar tooltip „Läuft“ status−tabs 199; wort „Priorität“ da; laufzeit da; zurückgeben x 533–630 ganz sichtbar True
+
+-- K3 Liste der Warteschlange (Host) --
+dark  fenster 1440 „Plätze“ marke „7 warten“: 2× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 45, 26, 45, 45]; trennzeile ['⏸ Vorhaben pausiert · warten, bis die Priorität wieder steht']; rang ['1', '–', '–']
+dark  fenster 1440 „Nachrichten (4)“ marke „7 warten“: 3× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 44, 44, 44, 44]; trennzeile []; rang []
+dark  fenster  900 „Plätze“ marke „7 warten“: 2× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 45, 26, 45, 45]; trennzeile ['⏸ Vorhaben pausiert · warten, bis die Priorität wieder steht']; rang ['1', '–', '–']
+dark  fenster  900 „Nachrichten (4)“ marke „7 warten“: 3× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 44, 44, 44, 44]; trennzeile []; rang []
+light fenster 1440 „Plätze“ marke „7 warten“: 2× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 45, 26, 45, 45]; trennzeile ['⏸ Vorhaben pausiert · warten, bis die Priorität wieder steht']; rang ['1', '–', '–']
+light fenster 1440 „Nachrichten (4)“ marke „7 warten“: 3× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 44, 44, 44, 44]; trennzeile []; rang []
+light fenster  900 „Plätze“ marke „7 warten“: 2× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 45, 26, 45, 45]; trennzeile ['⏸ Vorhaben pausiert · warten, bis die Priorität wieder steht']; rang ['1', '–', '–']
+light fenster  900 „Nachrichten (4)“ marke „7 warten“: 3× „Jetzt einspielen“ maße [(114, 20)]; zeilen h [24, 44, 44, 44, 44]; trennzeile []; rang []
+title des Knopfs: „Startet nur diesen Wartenden sofort, auch über der Grenze. Die übrigen des Vorhabens warten weiter.“
+Zeilen von 44–45 px kommen vom Umbruch in „Was“/„Vorhaben“ (z. B. „Probelauf pausiert“), die Zeile „Q wartet“ ohne Knopf ist ebenso hoch.
+
+-- Echte Klicks (XTest) --
+Host, Hauptbereich 1100: Klick auf Unterkante−1 von „niedrig“ → Host-DB low, Warteschlange 1 Q wartet, 2 P Nachricht (low), 3 P Fortsetzen (low);
+  Klick auf Unterkante−1 von „pausiert“ → paused, beide wieder position 0. Kein Start (2 von 1 belegt).
+Gast, Hauptbereich 925: Klick auf Unterkante−1 von „niedrig“ (814,32) → Host-DB low; „pausiert“ (877,32) → Host-DB paused.
