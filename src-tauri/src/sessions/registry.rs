@@ -7668,12 +7668,14 @@ mod tests {
                 returns: 0,
                 turn: 1,
                 stopped: false,
+                reason: None,
             },
             wake::WakeEvent::Failed {
                 station_id: "st".to_owned(),
                 returns: 0,
                 turn: 1,
                 stopped: true,
+                reason: None,
             },
             wake::WakeEvent::Interrupted {
                 station_id: "st".to_owned(),

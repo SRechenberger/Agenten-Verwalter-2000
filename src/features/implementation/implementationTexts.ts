@@ -673,6 +673,16 @@ export function autoStartHint(isAutomatic: boolean): string {
   return `Startet die Station nach ihren Vorgängern von selbst (Countdown) oder erst auf ▶. Jetzt: ${isAutomatic ? 'von selbst' : 'auf ▶'}.`;
 }
 
+/** Station „Nachricht“: ohne Countdown, Platz und Fortsetzen; „Jetzt: von selbst“ oder „Jetzt: auf ▶“. */
+export function messageAutoStartHint(isAutomatic: boolean): string {
+  return `Startet von selbst, sobald die Vorgänger fertig sind; aus: erst auf ▶. Jetzt: ${isAutomatic ? 'von selbst' : 'auf ▶'}.`;
+}
+
+/** Kopfzeile „Automatik“ einer Station „Nachricht“: „starten: wie Umsetzung“. */
+export function messageAutomationSummary(autoStart: boolean | null): string {
+  return `starten: ${inheritedText(autoStart)}`;
+}
+
 /** „Läuft mit: an (von der Umsetzung).“ unter der Wahl „Automatisch fortsetzen“ der Kartei. */
 export function autoResumeHint(resumes: boolean, isOwn: boolean): string {
   return `Läuft mit: ${resumes ? 'an' : 'aus'} (${isOwn ? 'nur diese Station' : 'von der Umsetzung'}). Setzt nach leerem Kontingent von selbst fort; änderbar, bis die Station fertig ist, auch während sie läuft.`;

@@ -1,0 +1,47 @@
+Probelauf meldungen-3 (Taiga #325, #332, #333), 2026-11-28 UTC. App des Worktrees per tauri dev, Port 1498 (--strictPort),
+Xvfb :198, Wegwerf-HOME, Agent = Attrappe der Kommandozeile (kein Modell, kein Kontingent), gh = Attrappe (Exit 3 außer --version).
+Die Umsetzungen legte die Attrappe jedes Masters über den MCP-Zugang der App an (implementation_create), gestartet mit implementation_start.
+
+== K1 #325: Weckruf an den Master (Posteingang der Attrappe, ATTRAPPE_LOG) ==
+2026-11-28T16:43:19.457Z  Meldung des Verwalters: In der Umsetzung „K1 Nachricht ohne Session“, die du leitest, endet der Zug von N-1 · Nachricht (station_id: ba05124b-4cb4-4c03-a089-91e7f6dccb2b) mit einem Fehler: Die Station „Z-1 · Ziel“ hat keine Session.
+2026-11-28T16:43:19.683Z  Meldung des Verwalters: In der Umsetzung „K1 Befehl scheitert“, die du leitest, endet der Zug von B-1 · Befehl (station_id: 15d86384-0faa-4d6a-badf-d3d22434c5c2) mit einem Fehler: Schritt 1: Exit 3.
+2026-11-28T16:43:30.014Z  Meldung des Verwalters: In der Umsetzung „K1 Agent scheitert“, die du leitest, endet der Zug von A-1 · Agent (station_id: 7020253a-06a1-40ed-b49b-0b272630fdde) mit einem Fehler.
+
+== K1 #325: Karte im Dashboard (dashboard_get, Feld detail) ==
+N-1 · Nachricht: title='Die Station ist im Fehler.' detail='Die Station „Z-1 · Ziel“ hat keine Session.'
+B-1 · Befehl: title='Die Station ist im Fehler.' detail='Schritt 1: Exit 3'
+A-1 · Agent: title='Die Station ist im Fehler.' detail=None
+
+== K1 #325: Popup der Karte (DOM .popup-code/.popup-note), hell und dunkel ==
+n [('popup-code', 'Die Station ist im Fehler.'), ('popup-note', 'Die Station „Z-1 · Ziel“ hat keine Session.')]
+b [('popup-code', 'Die Station ist im Fehler.'), ('popup-note', 'Schritt 1: Exit 3')]
+a [('popup-code', 'Die Station ist im Fehler.'), ('popup-note', 'Mit „Gelesen“ verschwindet die Karte aus der Liste. Sie kommt zurück, wenn die Station danach erneut pausiert, einen Fehler meldet oder neu aktiv wird. Zustand und Zahl des Ablaufs ändern sich nicht.')]
+n dunkel [('popup-code', 'Die Station ist im Fehler.'), ('popup-note', 'Die Station „Z-1 · Ziel“ hat keine Session.')]
+b dunkel [('popup-code', 'Die Station ist im Fehler.'), ('popup-note', 'Schritt 1: Exit 3')]
+a dunkel [('popup-code', 'Die Station ist im Fehler.'), ('popup-note', 'Mit „Gelesen“ verschwindet die Karte aus der Liste. Sie kommt zurück, wenn die S')]
+
+== K2 #332: Abschnitt „Automatik“ (DOM .station-card__section) ==
+hell M-1: 620 ▾Automatikstarten: wie UmsetzungAutomatisch startenwie Umsetzung (an)anausStartet von selbst, sobald die Vorgänger fertig sind; aus: erst auf ▶. Jetzt: von selbst.
+hell M-1: ▾Automatikstarten: ausAutomatisch startenwie Umsetzung (an)anausStartet von selbst, sobald die Vorgänger fertig sind; aus: erst auf ▶. Jetzt: auf ▶.
+hell C-1/G-1: 584 ▾Automatikstarten: wie Umsetzung · fortsetzen: wie Umsetzung · Fehler: anhaltenAutomatisch startenwie Umsetzung (an)anausStartet die Station nach ihren Vorgängern von selbst (Countdown) oder erst auf ▶. Jetzt: von selbst.Automatisch fortsetzenwie Umsetzung (aus)anausLäuft mit: aus (von der Umsetzung). Setzt nach leerem Kontingent von selbst fort; änderbar, bis die Station fertig ist, auch während
+hell C-1/G-1: 1126.5625 ▾Automatikstarten: wie Umsetzung · fortsetzen: wie Umsetzung · Fehler: anhaltenAutomatisch startenwie Umsetzung (an)anausStartet die Station nach ihren Vorgängern von selbst (Countdown) oder erst auf ▶. Jetzt: von selbst.Automatisch fortsetzenwie Umsetzung (aus)anausLäuft mit: aus (von der Umsetzung). Setzt nach leerem Kontingent von selbst fort; änderbar, bis die Station fertig ist, auch während
+dunkel: 703 ▾Automatikstarten: ausAutomatisch startenwie Umsetzung (an)anausStartet von selbst, sobald die Vorgänger fertig sind; aus: erst auf ▶. Jetzt: auf ▶.
+dunkel: C-1 655 ▾Automatikstarten: wie Umsetzung · fortsetzen: wie Umsetzung · Fehler: anhaltenAutomatisch startenwie Umsetzung (an)anausStartet die Station nach ihren Vorgängern von selbst (Countdown) oder erst auf
+dunkel: G-1 547.5625 ▾Automatikstarten: wie Umsetzung · fortsetzen: wie Umsetzung · Fehler: anhaltenAutomatisch startenwie Umsetzung (an)anausStartet die Station nach ihren Vorgängern von selbst (Countdown) oder erst auf
+
+== K2 #332: „Automatisch starten: aus“ an M-1 (per Klick), Ablauf ==
+16:45:44Z  V-1 per Klick „Erledigt“ (Bestätigung „Trotzdem erledigt?“) fertig; C-1 (gh --version) und G-1 starten von selbst:
+           gh.log: 2026-11-28T16:45:44Z gh --version
+16:46:04Z  M-1 steht auf „bereit“ mit ▶, keine Nachricht „K2: …“ im Posteingang des Masters (Bild k2-m1-wartet-hell)
+16:46:11.667Z  Klick auf ▶ an M-1
+2026-11-28T16:46:11.912Z  Posteingang Master K2: K2: M-1 · Nachricht nach V-1 · Vorgänger
+
+== K3 #333: Antwort nur aus UUIDs / gemischte Antwort (DOM .unsourced, Zeile „… ohne Fundstelle“) ==
+uuids hell markierungen 0
+uuids hell zeilen []
+gemischt hell markierungen 3 ['4711', 'src/lib/foo.rs:42', '2026']
+gemischt hell zeilen ['17:433 Angaben ohne Fundstelle', '3 Angaben ohne Fundstelle']
+uuids dunkel markierungen 0
+uuids dunkel zeilen []
+gemischt dunkel markierungen 3 ['4711', 'src/lib/foo.rs:42', '2026']
+gemischt dunkel zeilen ['3 Angaben ohne Fundstelle']

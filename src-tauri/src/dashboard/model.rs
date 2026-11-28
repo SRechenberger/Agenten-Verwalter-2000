@@ -99,6 +99,11 @@ pub struct DashboardTask {
     // `seenAt == null || seenAt < since` (`is_unread`). `default`: Ein älterer Host schickt es nicht.
     #[serde(default)]
     pub seen_at: Option<f64>,
+    // `error`: der Grund des Fehlers der Station (Nachricht, Befehl), unter dem Titel. `default`: Ein
+    // älterer Host schickt ihn nicht.
+    #[serde(default)]
+    #[ts(optional)]
+    pub detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -293,4 +298,6 @@ pub struct StationFacts {
     pub reported_at: Option<f64>,
     pub returns_left: u32,
     pub released: bool,
+    /// Der Grund eines Fehlers der Station (`StationView::start_error`).
+    pub error: Option<String>,
 }
