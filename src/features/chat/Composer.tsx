@@ -626,7 +626,7 @@ function ComposerForm({
               />
             )}
           </div>
-          {hasMcp && session.mcpProblems > 0 && (
+          {hasMcp && (
             <McpProblemChip
               count={session.mcpProblems}
               onOpen={(): void => {
