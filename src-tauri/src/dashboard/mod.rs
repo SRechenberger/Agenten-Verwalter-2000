@@ -171,6 +171,7 @@ impl<'a> Context<'a> {
             link: None,
             reported: false,
             seen_at: None,
+            detail: None,
         }
     }
 
@@ -530,6 +531,9 @@ fn station_card_of(
     };
     let mut task = context.station_card(project, flow, station, kind, since, title);
     task.released = kind == DashboardTaskKind::ByYou && station.released;
+    if kind == DashboardTaskKind::Error {
+        task.detail.clone_from(&station.error);
+    }
     if let Some(session) = session {
         task.session_id = Some(session.id.clone());
         task.session_number = Some(session.number);
@@ -728,6 +732,7 @@ pub fn flow_facts(view: &ImplementationView) -> FlowFacts {
                     reported_at: station.report.as_ref().map(|report| report.reported_at),
                     returns_left: station.returns_left,
                     released: station.released,
+                    error: station.start_error.clone(),
                 })
             })
             .collect(),

@@ -58,6 +58,8 @@ pub enum WakeEvent {
         returns: u32,
         turn: u64,
         stopped: bool,
+        /// Der Grund einer Nachricht- oder Befehls-Station; er geht nicht in `key()` ein. Agent-Stationen: `None`.
+        reason: Option<String>,
     },
     /// Die gemeldete Station ist beim App-Start unterbrochen (Neustart oder Pause) und setzt mit der nächsten
     /// Nachricht fort; ohne Zugmarke, einmal je Lauf der App und Rückgabe.
@@ -198,6 +200,7 @@ pub fn event_after_turn(turn: &TurnEnd) -> Option<WakeEvent> {
             returns,
             turn: turn_marker,
             stopped,
+            reason: None,
         },
         Outcome::Silent => WakeEvent::Unreported {
             station_id,
@@ -369,6 +372,15 @@ fn message(event: &WakeEvent, facts: &WakeFacts) -> String {
              {label} (station_id: {id}) ihren Zug beendet, ohne sich zu melden. Schluss ihrer \
              Antwort: „{text}“"
         ),
+        WakeEvent::Failed {
+            stopped: false,
+            reason: Some(reason),
+            ..
+        } => format!(
+            "{SOURCE}: In der Umsetzung „{implementation}“, die du leitest, endet der Zug von \
+             {label} (station_id: {id}) mit einem Fehler: {}.",
+            shorten(reason).trim_end_matches('.')
+        ),
         WakeEvent::Failed { stopped: false, .. } => format!(
             "{SOURCE}: In der Umsetzung „{implementation}“, die du leitest, endet der Zug von \
              {label} (station_id: {id}) mit einem Fehler."
@@ -474,12 +486,14 @@ mod tests {
                 returns: 0,
                 turn: 1,
                 stopped: false,
+                reason: None,
             },
             WakeEvent::Failed {
                 station_id: "st-9".to_owned(),
                 returns: 0,
                 turn: 1,
                 stopped: true,
+                reason: None,
             },
         ];
         for event in &events {
@@ -511,6 +525,7 @@ mod tests {
                 returns: 0,
                 turn: 1,
                 stopped: true,
+                reason: None,
             },
         ];
         for event in &station_events {
@@ -543,6 +558,7 @@ mod tests {
                 returns: 0,
                 turn: 1,
                 stopped: false,
+                reason: None,
             },
             WakeEvent::Asking {
                 station_id: "s5".to_owned(),
@@ -588,6 +604,7 @@ mod tests {
                 returns: 0,
                 turn: 1,
                 stopped: true,
+                reason: None,
             },
             WakeEvent::Asking {
                 station_id: "s1".to_owned(),

@@ -490,6 +490,7 @@ export function ErrorBody(props: PopupProps): ReactElement {
       }
     >
       <div className="popup-code">{task.title}</div>
+      {task.detail != null && <p className="popup-note">{task.detail}</p>}
       <StationReadNote task={task} />
     </Layout>
   );
