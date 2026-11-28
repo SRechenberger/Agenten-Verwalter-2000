@@ -32,7 +32,7 @@ Status-Farben tragen die Absicht, nicht den Farbton, und folgen dem Session-Stat
 
 - Sprechende Namen statt Zahlen: `--space-md` statt `--spacing-3`, `--z-modal` statt `--z-400`
 - Abstände und Radien in T-Shirt-Größen (`2xs` … `2xl`)
-- Z-Index nach Ebene: `base`, `dropdown`, `sticky`, `overlay`, `modal`, `toast`, `tooltip`
+- Z-Index nach Ebene: `base`, `dropdown`, `sticky`, `overlay`, `modal`, `toast`, `tooltip`. Ein Menü (`Popover`) liegt auf `overlay`: Der Griff einer Leiste (`ResizeHandle`, `sticky`) ragt 3 px in beide Nachbarn und fängt sonst die Klicks auf ein Menü, das über die Kante reicht.
 - Feste Präfixe: `--color-`, `--space-`, `--radius-`, `--shadow-`, `--z-`, `--duration-`, `--ease-`, `--font-`, `--font-size-`
 
 ## Projektregel — BEM + CSS-Datei pro Komponente, keine Utility-Klassen im JSX
