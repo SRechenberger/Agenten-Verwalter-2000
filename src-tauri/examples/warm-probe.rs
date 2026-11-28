@@ -136,7 +136,10 @@ fn measure(out: &Path, wait_minutes: u64) -> Result<ExitCode, Box<dyn std::error
             options: options(&exe, &folder, &session_id, false),
         });
     }
-    let mut report: Vec<String> = vec![format!("wartezeit: {wait_minutes} Minuten")];
+    let mode = arms[0].options.mode.cli_value();
+    let mut report: Vec<String> = vec![format!(
+        "wartezeit: {wait_minutes} Minuten · Modus der Züge: {mode} (Modus einer neuen Session in der App) · Modus des Pings: dontAsk"
+    )];
     let say = |report: &mut Vec<String>, text: String| {
         println!("{text}");
         report.push(text);

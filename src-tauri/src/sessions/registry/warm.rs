@@ -22,8 +22,12 @@ const HOUR_MS: f64 = 3_600_000.0;
 
 /// Was die Regel wissen muss; jedes Feld ist eine Bedingung des Vertrags V-W.
 pub(super) struct Facts {
-    /// `prompt_cache.anchor_at` oder der letzte Ping, je nachdem, was später war.
+    /// `prompt_cache.anchor_at` oder der letzte Versuch, je nachdem, was später war: bestimmt den
+    /// Zeitpunkt des Pings.
     pub(super) last_request_at: f64,
+    /// `prompt_cache.anchor_at`: die letzte erfolgreiche Anfrage. Bestimmt mit `ttl_ms`, ob der Cache
+    /// noch warm ist.
+    pub(super) cache_anchor_at: f64,
     pub(super) ttl_ms: u32,
     /// `prompt_cache.compacted_at` ist gesetzt: Der Cache ist leer, bis der nächste Zug ihn füllt.
     pub(super) compacted: bool,
@@ -56,8 +60,14 @@ pub(super) fn next_ping_at(facts: &Facts) -> Option<f64> {
     if !warm_candidate {
         return None;
     }
+    // Ein verfallener Cache wird nicht „aufgewärmt“: Der Ping schriebe den ganzen Verlauf neu (etwa 2×
+    // statt 0,1×), und der nächste echte Zug hätte genau einmal geschrieben. Das trifft eine Pause der
+    // App und einen gescheiterten Ping (Anker T, Versuch T+55, T+110 ist zu spät) bis zum nächsten Zug.
+    if facts.now >= facts.cache_anchor_at + f64::from(facts.ttl_ms) {
+        return None;
+    }
     let due = facts.last_request_at + PING_AFTER_MS;
-    // Auch ein überfälliger Ping (App war aus) hält die Ruhezeit ein.
+    // Auch ein überfälliger Ping hält die Ruhezeit ein.
     let idle_ms = due.max(facts.now) - facts.last_activity_at;
     (idle_ms < f64::from(hours) * HOUR_MS).then_some(due)
 }
@@ -102,6 +112,7 @@ impl SessionRegistry {
         let cache = state.prompt_cache.as_ref()?;
         Some(Facts {
             last_request_at: cache.anchor_at.max(state.warm_ping_at.unwrap_or_default()),
+            cache_anchor_at: cache.anchor_at,
             ttl_ms: cache.ttl_ms,
             compacted: cache.compacted_at.is_some(),
             master_of_open_implementation: false,
@@ -211,6 +222,7 @@ mod tests {
     fn due_facts() -> Facts {
         Facts {
             last_request_at: T0,
+            cache_anchor_at: T0,
             ttl_ms: TTL_1H_MS,
             compacted: false,
             master_of_open_implementation: true,
@@ -232,10 +244,31 @@ mod tests {
     fn after_a_ping_the_next_one_counts_from_the_ping() {
         let facts = Facts {
             last_request_at: T0 + 55.0 * MINUTE,
-            now: T0 + 60.0 * MINUTE,
+            cache_anchor_at: T0 + 55.0 * MINUTE,
+            now: T0 + 111.0 * MINUTE,
             ..due_facts()
         };
         assert_eq!(next_ping_at(&facts), Some(T0 + 110.0 * MINUTE));
+    }
+
+    #[test]
+    fn no_ping_once_the_cache_has_expired_after_a_pause_of_the_app() {
+        let facts = Facts {
+            now: T0 + 70.0 * MINUTE,
+            ..due_facts()
+        };
+        assert_eq!(next_ping_at(&facts), None);
+    }
+
+    #[test]
+    fn no_ping_after_a_failed_ping_until_the_next_turn_sets_a_new_anchor() {
+        // Anker T, gescheiterter Versuch bei T+55: bei T+110 ist der Cache längst verfallen.
+        let facts = Facts {
+            last_request_at: T0 + 55.0 * MINUTE,
+            now: T0 + 110.0 * MINUTE,
+            ..due_facts()
+        };
+        assert_eq!(next_ping_at(&facts), None);
     }
 
     #[test]
@@ -329,15 +362,6 @@ mod tests {
         assert!(next_ping_at(&at(7.9)).is_some(), "unter 8 Stunden");
         assert_eq!(next_ping_at(&at(8.0)), None, "genau 8 Stunden");
         assert_eq!(next_ping_at(&at(9.0)), None, "über 8 Stunden");
-    }
-
-    #[test]
-    fn an_overdue_ping_after_a_long_app_pause_still_respects_the_idle_time() {
-        let facts = Facts {
-            now: T0 + 20.0 * 60.0 * MINUTE,
-            ..due_facts()
-        };
-        assert_eq!(next_ping_at(&facts), None);
     }
 
     #[test]

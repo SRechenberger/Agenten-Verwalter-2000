@@ -56,11 +56,12 @@ pub fn run_ping(options: SpawnOptions) -> Result<SideAnswer, String> {
 }
 
 /// Ein echter Zug auf der Session selbst, ohne Fork und mit Transkript: `options.resume` wählt
-/// `--resume` oder `--session-id`. Nur für die Messung `warm-probe`; die App führt ihre Züge über den
-/// Hauptprozess.
+/// `--resume` oder `--session-id`, und der Rechte-Modus ist wie beim Hauptprozess der der Session
+/// (`options.mode`), nicht `dontAsk` des Pings. Nur für die Messung `warm-probe`; die App führt ihre
+/// Züge über den Hauptprozess.
 pub fn run_turn(request: &SideRequest) -> Result<SideAnswer, String> {
     let options = &request.options;
-    let mut command = side_command_base(options);
+    let mut command = side_command_base(options, options.mode.cli_value());
     command
         .arg(if options.resume {
             "--resume"
@@ -83,7 +84,7 @@ fn run(request: &SideRequest, command: Command) -> Result<SideAnswer, String> {
     side_answer(&output?)
 }
 
-fn side_command_base(options: &SpawnOptions) -> Command {
+fn side_command_base(options: &SpawnOptions, permission_mode: &str) -> Command {
     let mut command = processes::command(&options.exe);
     command
         .args(&options.leading_args)
@@ -92,12 +93,12 @@ fn side_command_base(options: &SpawnOptions) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .arg("-p");
-    common_args(&mut command, options, PERMISSION_MODE);
+    common_args(&mut command, options, permission_mode);
     command
 }
 
 fn side_command(options: &SpawnOptions) -> Command {
-    let mut command = side_command_base(options);
+    let mut command = side_command_base(options, PERMISSION_MODE);
     command
         .arg("--resume")
         .arg(&options.session_id)
