@@ -341,24 +341,27 @@
     }
   }
 
-  /* Eng: Status nur noch als farbiges Symbol, Branch-Pille ohne Namen (Zweig, ↑↓, Punkt bleiben). */
+  /* Eng: Status nur noch als farbiges Symbol, Branch-Pille ohne Namen (Zweig, ↑↓, Punkt bleiben),
+     das Segment der Priorität ohne das Wort davor (es steht weiter im Tooltip und im aria-label). */
   @container main (max-width: 1200px) {
     &__status {
       padding: 0 var(--space-sm);
     }
 
     &__status-label,
-    & .git-branch-pill__branch {
+    & .git-branch-pill__branch,
+    & .project-priority__label {
       display: none;
     }
   }
 
   /* Schmal: zwei Zeilen — Titel oben über die ganze Breite, darunter Tabs links und
      Werkzeuge rechts. Die Höhe wächst mit dem Inhalt statt ihn zu überlagern. Der Titel hat jetzt
-     eine eigene Zeile, Status und Branch dürfen wieder ausgeschrieben sein. */
+     eine eigene Zeile, Status, Branch und „Priorität“ dürfen wieder ausgeschrieben sein. */
   @container main (max-width: 900px) {
     &__status-label,
-    & .git-branch-pill__branch {
+    & .git-branch-pill__branch,
+    & .project-priority__label {
       display: inline;
     }
 
