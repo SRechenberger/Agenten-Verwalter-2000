@@ -214,3 +214,40 @@ fn queue_force_session_has_a_class_in_the_remote_table() {
         "ein neuer Befehl braucht eine Klasse (ADR 059)"
     );
 }
+
+#[test]
+fn a_forced_waiter_starts_alone_and_the_others_of_the_paused_project_keep_position_zero() {
+    let held = |key: &str| {
+        in_project(
+            "p",
+            session_waiter(key, slots::QueueKind::Message, ProjectPriority::Paused, 0.5),
+        )
+    };
+    let mut countdowns = Countdowns::default();
+    assert!(pass_with(&mut countdowns, Some(2), vec![held("a"), held("b")]).is_empty());
+    // „Jetzt einspielen“ an A, ohne Tor: A läuft und zählt (`busy`). B wartet weiter ohne Platz,
+    // obwohl einer frei ist; den bekommt der Wartende eines anderen Vorhabens.
+    let seen = countdowns.releases();
+    let claimed = countdowns
+        .pass(
+            seen,
+            Some(2),
+            &["a".to_owned()],
+            vec![
+                held("b"),
+                in_project("q", station_waiter("other", ProjectPriority::Low, 0)),
+            ],
+            1.0,
+            2.0,
+        )
+        .expect("frische Zählung");
+    assert_eq!(claimed_keys(claimed), ["other"]);
+    assert_eq!(countdowns.queue().used, 2);
+    let rows: Vec<(&str, u32)> = countdowns
+        .queue()
+        .entries
+        .iter()
+        .map(|entry: &slots::QueueEntry| (entry.title.as_str(), entry.position))
+        .collect();
+    assert_eq!(rows, [("b", 0)]);
+}

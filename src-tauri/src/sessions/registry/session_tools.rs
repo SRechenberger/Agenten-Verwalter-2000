@@ -858,8 +858,10 @@ impl SessionRegistry {
 
 impl SessionRegistry {
     /// `queue_force_session` („Jetzt einspielen“, Taiga 288): spielt alle wartenden Nachrichten der
-    /// Session ein, eigene und fremde in der Reihenfolge ihres Eingangs, sonst ihr fälliges Fortsetzen,
-    /// ohne Platz vom Tor und ohne die übrigen Wartenden des Vorhabens. Nie unter einer Sperre aufrufen.
+    /// Session ein, eigene und fremde, sonst ihr fälliges Fortsetzen, ohne Platz vom Tor und ohne die
+    /// übrigen Wartenden des Vorhabens. Die älteste Zeile geht zuerst; ist sie eine eigene, gehen alle
+    /// eigenen hintereinander (Vorrang aus Taiga-Story 190), danach die übrigen fremden in der
+    /// Reihenfolge ihres Eingangs (`force_step`). Nie unter einer Sperre aufrufen.
     pub fn force_session(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
         let (status, has_pending) = {
@@ -869,31 +871,28 @@ impl SessionRegistry {
         if matches!(status, SessionStatus::Cancelled | SessionStatus::Error) || has_pending {
             return Err(refuses_now(status, has_pending));
         }
+        let mut previous: Option<i64> = None;
         let mut sent_any = false;
         // Jede Runde nimmt mindestens eine Zeile; ein Fehler oder ein Stillstand beendet sie.
-        while let Some(row) = session
-            .database
-            .with(|connection| session_inbox::oldest(connection, &session.id))?
-        {
-            if row.entry_seq.is_some() {
-                self.deliver_user_messages(app, &session, true)?;
-            } else if !self.deliver_oldest_as(app, &session, true) {
-                break;
-            }
-            let next = session
+        loop {
+            let oldest = session
                 .database
-                .with(|connection| session_inbox::oldest(connection, &session.id))?;
-            if next.as_ref().map(|next: &InboxRow| next.id) == Some(row.id) {
-                break;
+                .with(|connection| session_inbox::oldest(connection, &session.id))?
+                .map(|row: InboxRow| (row.id, row.entry_seq.is_some()));
+            // Steht nach einer Runde eine andere Zeile vorn, hat die Runde zugestellt.
+            sent_any |= previous.is_some() && oldest.map(|(id, _)| id) != previous;
+            match force_step(oldest, previous) {
+                Some(ForceStep::OwnMessages) => self.deliver_user_messages(app, &session, true)?,
+                Some(ForceStep::Oldest) => {
+                    if !self.deliver_oldest_as(app, &session, true) {
+                        break;
+                    }
+                }
+                None => break,
             }
-            sent_any = true;
+            previous = oldest.map(|(id, _)| id);
         }
-        if !sent_any
-            && session
-                .lock()
-                .resume_due_at()
-                .is_some_and(|due_at: f64| due_at <= now_ms())
-        {
+        if force_resumes(sent_any, session.lock().resume_due_at(), now_ms()) {
             self.resume_or_compact_claimed(app, session_id);
         }
         schedule_pass(app);
@@ -1233,6 +1232,32 @@ fn store_message(
 /// Nachricht wartet im Posteingang (`queued`); sonst entscheidet `claim`.
 pub(super) fn claims_slot(paused: bool, claim: impl FnOnce() -> bool) -> bool {
     !paused && claim()
+}
+
+/// Was „Jetzt einspielen“ (`force_session`, Taiga 288) mit der ältesten wartenden Zeile tut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ForceStep {
+    /// Alle eigenen Nachrichten hintereinander (Vorrang aus Taiga-Story 190).
+    OwnMessages,
+    /// Die älteste Nachricht einer anderen Session.
+    Oldest,
+}
+
+/// Der nächste Schritt von „Jetzt einspielen“, ohne Tor: `oldest` ist die älteste wartende Zeile (ID,
+/// eigene?), `previous` die älteste der vorigen Runde. `None` beendet die Nachrichten: keine Zeile
+/// mehr, oder dieselbe Zeile steht noch vorn (Stillstand, etwa im Compact).
+fn force_step(oldest: Option<(i64, bool)>, previous: Option<i64>) -> Option<ForceStep> {
+    match oldest {
+        Some((id, _)) if previous == Some(id) => None,
+        Some((_, true)) => Some(ForceStep::OwnMessages),
+        Some((_, false)) => Some(ForceStep::Oldest),
+        None => None,
+    }
+}
+
+/// „Jetzt einspielen“ setzt die Session fort, wenn keine Nachricht ging und das Fortsetzen fällig ist.
+fn force_resumes(sent_any: bool, resume_due_at: Option<f64>, now: f64) -> bool {
+    !sent_any && resume_due_at.is_some_and(|due_at: f64| due_at <= now)
 }
 
 /// Was `deliver` über den Weg einer Nachricht wissen muss.
