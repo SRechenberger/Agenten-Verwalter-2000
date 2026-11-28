@@ -129,7 +129,10 @@ export function ProjectHeader({
       <div className="session-header__tools">
         <ProjectPrioritySegment project={project} onProjectChanged={onProjectChanged} />
         <RemoteHostBadge projectId={project.id} />
-        <span className="session-header__mono" title="Laufzeit aller Sessions des Vorhabens">
+        <span
+          className="session-header__mono session-header__runtime"
+          title="Laufzeit aller Sessions des Vorhabens"
+        >
           {sessionCountLabel} · {formatRuntime(totalRuntimeMs)}
         </span>
         <button

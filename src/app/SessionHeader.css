@@ -244,6 +244,11 @@
     font-size: 11.5px;
   }
 
+  /* „N Sessions · Laufzeit“ im Kopf des Vorhabens: bricht nie um, fällt in der engen Stufe weg. */
+  &__runtime {
+    white-space: nowrap;
+  }
+
   &__menu-item {
     display: flex;
     align-items: center;
@@ -342,7 +347,8 @@
   }
 
   /* Eng: Status nur noch als farbiges Symbol, Branch-Pille ohne Namen (Zweig, ↑↓, Punkt bleiben),
-     das Segment der Priorität ohne das Wort davor (es steht weiter im Tooltip und im aria-label). */
+     das Segment der Priorität ohne das Wort davor (es steht weiter im Tooltip und im aria-label),
+     im Kopf des Vorhabens ohne „N Sessions · Laufzeit“ (wie die Laufzeit im Session-Kopf ab 1400). */
   @container main (max-width: 1200px) {
     &__status {
       padding: 0 var(--space-sm);
@@ -350,18 +356,21 @@
 
     &__status-label,
     & .git-branch-pill__branch,
-    & .project-priority__label {
+    & .project-priority__label,
+    &__runtime {
       display: none;
     }
   }
 
   /* Schmal: zwei Zeilen — Titel oben über die ganze Breite, darunter Tabs links und
      Werkzeuge rechts. Die Höhe wächst mit dem Inhalt statt ihn zu überlagern. Der Titel hat jetzt
-     eine eigene Zeile, Status, Branch und „Priorität“ dürfen wieder ausgeschrieben sein. */
+     eine eigene Zeile, Status, Branch, „Priorität“ und die Laufzeit des Vorhabens dürfen wieder
+     ausgeschrieben sein. */
   @container main (max-width: 900px) {
     &__status-label,
     & .git-branch-pill__branch,
-    & .project-priority__label {
+    & .project-priority__label,
+    &__runtime {
       display: inline;
     }
 
