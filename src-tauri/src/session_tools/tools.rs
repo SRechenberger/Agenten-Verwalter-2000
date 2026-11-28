@@ -33,8 +33,9 @@ impl ToolSet for SessionTools {
         vec![
             ToolSpec {
                 name: SEND_MESSAGE,
-                description: "Sendet eine Nachricht an eine oder mehrere Sessions desselben Vorhabens. \
-                    Der Nutzer kann sie erlauben, ablehnen oder ändern; das Ergebnis sagt, was passiert ist \
+                description: "Sendet eine Nachricht an eine oder mehrere Sessions desselben Vorhabens; \
+                    ein Master einer laufenden Umsetzung erreicht so auch die Master anderer Vorhaben, \
+                    dann immer mit Freigabe des Nutzers. Der Nutzer kann sie erlauben, ablehnen oder ändern; das Ergebnis sagt, was passiert ist \
                     und ob jeder Empfänger sie bekommen hat (delivered), sie wartet (queued) oder sie nicht \
                     zustellbar ist (undeliverable).",
                 input_schema: json!({
@@ -58,15 +59,18 @@ impl ToolSet for SessionTools {
             },
             ToolSpec {
                 name: GET_SESSIONS,
-                description: "Nennt ID und Titel der laufenden Sessions im selben Vorhaben, ohne die eigene. \
+                description: "Nennt ID und Titel der laufenden Sessions im selben Vorhaben, ohne die eigene; \
+                    einem Master zusätzlich im Feld otherProjectMasters die Master der anderen Vorhaben \
+                    (id, title, project, implementation). \
                     Eine geöffnete Session, die noch auf einen freien Platz wartet, trägt waitsForSlot: true; \
                     Nachrichten an sie warten (queued).",
                 input_schema: json!({ "type": "object", "properties": {} }),
             },
             ToolSpec {
                 name: GET_TLDR,
-                description: "Liefert die Kurzfassung (TL;DR) einer anderen Session desselben Vorhabens. \
-                    Der Nutzer muss das bestätigen.",
+                description: "Liefert die Kurzfassung (TL;DR) einer anderen Session desselben Vorhabens \
+                    oder, für einen Master, die eines Masters eines anderen Vorhabens (ohne Bestätigung). \
+                    Im eigenen Vorhaben muss der Nutzer das bestätigen.",
                 input_schema: json!({
                     "type": "object",
                     "properties": { "session_id": { "type": "string" } },

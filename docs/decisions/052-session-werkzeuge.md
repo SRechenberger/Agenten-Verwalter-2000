@@ -151,3 +151,17 @@ Der Name vor „möchte …“, „wartet auf deine Entscheidung“ und „hat g
 ### Nachtrag 2026-11-25: kein `verwalter_open_session` mehr ([ADR 076](076-umsetzungen-je-session.md), Taiga #216)
 
 Das Werkzeug `verwalter_open_session` ist aus dem Werkzeugsatz verschwunden; der Satz hat vier Werkzeuge (`verwalter_send_message_to`, `verwalter_get_sessions`, `verwalter_get_session_tldr`, `verwalter_read_message`), und `tools/list` nennt es nicht mehr. `ToolRequest::OpenSession` und die Spalte `self_release_open_session` bleiben für alte Einträge, die Zeile „Selbstfreigabe für neue Sessions“ ist aus Übersicht und Einstellungen entfernt. Neue Sessions legt ein Agent nur über eine Umsetzung an (`implementation_create`).
+
+### Nachtrag: Master über Vorhaben (Taiga 141)
+
+Die Grenze des Vorhabens bleibt, mit einer Ausnahme: Master sprechen über Vorhaben hinweg. Der Nutzer behält jede Nachricht in der Hand.
+
+1. **M1 Wer darf:** Über Vorhaben hinweg nur ein Master einer unfertigen Umsetzung an einen Master einer unfertigen Umsetzung, beim Senden und beim TL;DR. Jede andere Kombination lehnt `tool_target` mit „… gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master …“ ab. Die Sperre „Station spricht nur mit ihrem Master“ (ADR 070, D9) läuft weiter vor allem anderen. `verwalter_read_message` liest nur Zeilen des Empfängers und ändert sich nicht.
+2. **M2 Kasten:** Über Vorhaben hinweg öffnet `gate` den Kasten immer, gleich wie die Selbstfreigabe beider Vorhaben steht. Er erscheint nur im Chat des Absenders und als Karte im Dashboard. `ToolRequest::SendMessage` trägt `otherProjects` (Session und Name des fremden Vorhabens je Empfänger) und `chain`; die Oberfläche zeigt den Chip mit „· Vorhaben „<Name>““, keinen Schalter „Künftig ohne Nachfrage“ und den Hinweis „Über Vorhaben hinweg immer mit Freigabe. Kette <k> von 6.“.
+3. **M3 Bremse:** Über Vorhaben hinweg setzt die Freigabe den Zähler des Absenders (`auto_chain`) nicht auf 0, und der Empfänger bekommt `max(eigener, Absender + 1)`; so zählt die Kettenbremse über beide Vorhaben. Innerhalb eines Vorhabens bleibt alles wie vorher. Die Entscheidung steht in der reinen Funktion `session_tools::reach::judge` (abgelehnt, Kasten, ohne Kasten, Zähler), die die Tests mit allen Kombinationen aufrufen.
+4. **M4 TL;DR:** Ein Master liest den TL;DR eines Masters eines anderen Vorhabens ohne Kasten (er liest nur).
+5. **M5 Liste:** Kein neues Werkzeug. `verwalter_get_sessions` nennt einem Master zusätzlich im Feld `otherProjectMasters` die Master der anderen Vorhaben (`id`, `title`, `project`, `implementation`); die bisherige Liste bleibt gleich, anderen Sessions nennt es nichts Neues. Ein Master einer fertigen oder abgebrochenen Umsetzung und eine Session ohne laufenden Agenten fehlen. `sessionLinks.ts` liest nur `recipients` und `sessionId`; die Verweise auf fremde Master bleiben Text.
+6. **M6 Pausiert:** Ist das empfangende Vorhaben pausiert (ADR 068, Taiga 288), wartet die Nachricht im Posteingang; der Absender liest `queued`.
+7. **V-K Kopfzeile:** Im selben Vorhaben bleibt die erste Zeile `[Nachricht von Session <Nummer> „<Titel>“, ID <uuid>]`. Über Vorhaben hinweg lautet sie `[Nachricht von Session <Nummer> „<Titel>“ aus Vorhaben „<Vorhaben>“, ID <uuid>]`. Das Vorhaben liest `agent_message` beim Zustellen aus der Session des Absenders (`db::sessions::project_of`), der Posteingang bekommt keine Spalte. Der Systemprompt nennt beide Formen.
+
+Entwurf: `docs/design/2026-11-27_master-ueber-vorhaben/`.

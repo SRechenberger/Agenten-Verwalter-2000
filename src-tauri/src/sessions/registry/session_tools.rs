@@ -18,12 +18,15 @@ use super::{
 use crate::agent_types::model::{AgentType, AgentTypeInput};
 use crate::agent_types::tools as agent_type_tools;
 use crate::agents::event::{
-    ChatEntry, Question, QuestionAnswer, QuestionKind, QuestionOption, SessionRef, ToolRequest,
+    ChatEntry, OtherProject, Question, QuestionAnswer, QuestionKind, QuestionOption, SessionRef,
+    ToolRequest,
 };
 use crate::dashboard::notify::{self, Call, Notification};
+use crate::db::implementations as implementation_rows;
 use crate::db::projects as project_rows;
 use crate::db::session_inbox::{self, InboxRow, Reference};
 use crate::db::session_messages;
+use crate::db::sessions as session_rows;
 use crate::error::CommandError;
 use crate::implementation::master::{self, MasterRef};
 use crate::implementation::slots;
@@ -32,12 +35,11 @@ use crate::projects::model::ProjectSummary;
 use crate::prompt_templates::model::{PromptTemplate, PromptTemplateInput};
 use crate::review::model::ReviewComment;
 use crate::session_tools::model::SelfRelease;
+use crate::session_tools::reach::{self, Parties, Tool, Verdict};
 use crate::session_tools::reference as message_text;
 use crate::session_tools::tools::ToolReply;
 use crate::sessions::model::SessionStatus;
 
-/// Kettenbremse: So viele selbst freigegebene Aufrufe in Folge, danach erscheint der Kasten (ADR 052).
-const CHAIN_LIMIT: u32 = 6;
 const NO_RECIPIENTS: &str = "Die Liste der Empfänger ist leer.";
 const UNKNOWN_REFERENCE: &str = "Unbekannte Referenz.";
 const EMPTY_MESSAGE: &str = "Die Nachricht ist leer.";
@@ -162,7 +164,49 @@ impl SessionRegistry {
                 is_running.then(|| json!({ "id": member.id, "title": state.name }))
             })
             .collect();
-        Ok(json!({ "sessions": sessions }))
+        let mut reply = json!({ "sessions": sessions });
+        // Nur ein Master sieht die Master der anderen Vorhaben (M5); die bisherige Liste bleibt gleich.
+        if caller.lock().station_of.is_none() && self.is_master_of_open_implementation(&caller.id) {
+            reply["otherProjectMasters"] = json!(self.other_project_masters(&caller));
+        }
+        Ok(reply)
+    }
+
+    /// Die Master unfertiger Umsetzungen in anderen Vorhaben, die ein Master erreicht: Vorhaben,
+    /// Umsetzung und Titel. Ein Master einer fertigen oder abgebrochenen Umsetzung, einer Session ohne
+    /// laufenden Agenten und eines archivierten Vorhabens fehlt. Die Datenbank ohne Session-Sperre.
+    fn other_project_masters(&self, caller: &Session) -> Vec<Value> {
+        let all = self
+            .database
+            .with(|connection| implementation_rows::load_all(connection))
+            .unwrap_or_default();
+        let open = all.iter().map(|stored| &stored.row).filter(|row| {
+            row.finished_at.is_none()
+                && row.cancelled_at.is_none()
+                && row.project_id != caller.project_id
+        });
+        open.filter_map(|row| {
+            let master = self.get(row.master_session_id.as_deref()?).ok()?;
+            // Der Master gehört zum Vorhaben seiner Umsetzung, nicht zu dem einer Rückfrage.
+            if master.project_id != row.project_id {
+                return None;
+            }
+            let project = self.lock_projects().get(&row.project_id)?.name.clone();
+            let state = master.lock();
+            let is_running = !matches!(
+                state.status,
+                SessionStatus::New | SessionStatus::Cancelled | SessionStatus::Error
+            );
+            is_running.then(|| {
+                json!({
+                    "id": master.id,
+                    "title": state.name,
+                    "project": project,
+                    "implementation": row.name,
+                })
+            })
+        })
+        .collect()
     }
 
     pub fn tool_send_message(
@@ -183,8 +227,11 @@ impl SessionRegistry {
         // Eine Station spricht nur mit ihrem Master (ADR 070, D9): im Sendeweg, nicht in `tool_target`,
         // denn das nutzt auch `get_tldr`, und das bleibt offen.
         let station_lock = self.station_lock(&caller);
+        // Die Selbstfreigabe des Absender-Vorhabens; über Vorhaben hinweg gilt sie nie (M2).
+        let release = self.self_release(&caller)?;
         let mut seen: HashSet<&str> = HashSet::new();
         let mut targets: Vec<Arc<Session>> = Vec::new();
+        let mut abroad = false;
         for id in session_ids {
             if let Some(master) = &station_lock
                 && let Some(refusal) = master::send_refusal(master.as_ref(), id)
@@ -192,12 +239,25 @@ impl SessionRegistry {
                 return Err(refusal);
             }
             if seen.insert(id.as_str()) {
-                targets.push(self.tool_target(&caller, id)?);
+                let (target, verdict) =
+                    self.tool_target(&caller, id, Tool::Send, release.messages)?;
+                abroad |= matches!(verdict, Verdict::Ask { resets: false, .. });
+                targets.push(target);
             }
         }
         let recipients: Vec<SessionRef> =
             targets.iter().map(|target| session_ref(target)).collect();
-        let release = self.self_release(&caller)?;
+        let other_projects: Vec<OtherProject> = targets
+            .iter()
+            .filter_map(|target: &Arc<Session>| {
+                Some(OtherProject {
+                    session_id: target.id.clone(),
+                    project: self.project_name_abroad(&caller, target)?,
+                })
+            })
+            .collect();
+        // „Kette k von 6“: der Zähler, den der Empfänger nach der Freigabe bekommt.
+        let chain_hint: Option<u32> = abroad.then(|| caller.lock().auto_chain.saturating_add(1));
         let gate = self.gate(
             app,
             &caller,
@@ -206,13 +266,17 @@ impl SessionRegistry {
                 recipients: recipients.clone(),
                 message: message.to_owned(),
                 subject: Some(subject.to_owned()),
+                other_projects,
+                chain: chain_hint,
             },
-            Release::Chained(release.messages),
+            Release::Chained(release.messages && !abroad),
         )?;
         let (decision, sent_text, chain): (&str, Option<String>, u32) = match gate {
             Gate::Auto(chain) => ("auto", None, chain),
-            Gate::Allowed => ("allowed", None, 0),
-            Gate::Edited { message, .. } => ("edited", Some(message), 0),
+            Gate::Allowed => ("allowed", None, self.carried_chain(&caller, abroad)),
+            Gate::Edited { message, .. } => {
+                ("edited", Some(message), self.carried_chain(&caller, abroad))
+            }
             Gate::Denied(reason) => {
                 return Ok(json!({ "decision": "denied", "denyReason": reason, "recipients": [] }));
             }
@@ -244,6 +308,16 @@ impl SessionRegistry {
         Ok(result)
     }
 
+    /// Der Zähler, den der Empfänger nach einer Freigabe bekommt: im eigenen Vorhaben 0 (die Freigabe
+    /// setzt zurück), über Vorhaben hinweg der Zähler des Absenders + 1 (M3).
+    fn carried_chain(&self, caller: &Session, abroad: bool) -> u32 {
+        if abroad {
+            caller.lock().auto_chain.saturating_add(1)
+        } else {
+            0
+        }
+    }
+
     /// `verwalter_read_message`: nur der Empfänger liest; fremde, gelöschte und falsche Referenzen
     /// sind „Unbekannte Referenz“.
     pub fn tool_read_message(&self, caller_id: &str, reference: &str) -> ToolReply {
@@ -256,7 +330,8 @@ impl SessionRegistry {
 
     pub fn tool_get_tldr(&self, app: &AppHandle, call: &ToolCall, session_id: &str) -> ToolReply {
         let caller = self.get(call.session_id).map_err(text_of)?;
-        let target = self.tool_target(&caller, session_id)?;
+        let release = self.self_release(&caller)?;
+        let (target, verdict) = self.tool_target(&caller, session_id, Tool::Tldr, release.tldr)?;
         let has_history = {
             let state = target.lock_loaded().map_err(text_of)?;
             state.status != SessionStatus::New && !state.entries.is_empty()
@@ -264,7 +339,6 @@ impl SessionRegistry {
         if !has_history {
             return Err(super::tldr::NO_SESSION_HISTORY.to_owned());
         }
-        let release = self.self_release(&caller)?;
         let gate = self.gate(
             app,
             &caller,
@@ -272,7 +346,8 @@ impl SessionRegistry {
             ToolRequest::GetTldr {
                 target: session_ref(&target),
             },
-            Release::Free(release.tldr),
+            // Über Vorhaben hinweg liest der Master ohne Kasten (K3).
+            Release::Free(matches!(verdict, Verdict::Pass { .. })),
         )?;
         let decision = match gate {
             Gate::Auto(_) => "auto",
@@ -444,20 +519,49 @@ impl SessionRegistry {
             })
     }
 
-    /// Die Zielprüfung vor dem Kasten: unbekannt, anderes Vorhaben und eigene ID sind Fehler.
-    fn tool_target(&self, caller: &Session, id: &str) -> Result<Arc<Session>, String> {
+    /// Die Zielprüfung vor dem Kasten: unbekannt und eigene ID sind Fehler, ein anderes Vorhaben nur,
+    /// wenn nicht Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung spricht (M1).
+    /// Der Zähler des Absenders und die Selbstfreigabe fließen in die Entscheidung `reach::judge` ein.
+    fn tool_target(
+        &self,
+        caller: &Session,
+        id: &str,
+        tool: Tool,
+        release: bool,
+    ) -> Result<(Arc<Session>, Verdict), String> {
         if id == caller.id {
             return Err(OWN_SESSION.to_owned());
         }
         let target = self
             .get(id)
             .map_err(|_| format!("Unbekannte Session: {id}"))?;
-        if target.project_id != caller.project_id {
-            return Err(format!(
-                "Die Session {id} gehört zu einem anderen Vorhaben."
-            ));
+        let same_project = target.project_id == caller.project_id;
+        // Nur über Vorhaben hinweg sind die Rollen wichtig; die Datenbank ohne Session-Sperre.
+        let parties = Parties {
+            sender_is_master: !same_project && self.is_master_of_open_implementation(&caller.id),
+            sender_is_station: !same_project && caller.lock().station_of.is_some(),
+            recipient_is_master: !same_project && self.is_master_of_open_implementation(&target.id),
+            same_project,
+        };
+        let chain = caller.lock().auto_chain;
+        match reach::judge(tool, parties, release, chain) {
+            Verdict::Refused => Err(format!(
+                "Die Session {id} gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen \
+                 nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung."
+            )),
+            verdict => Ok((target, verdict)),
         }
-        Ok(target)
+    }
+
+    /// Der Name des Vorhabens, in dem die Session liegt, wenn es nicht das des Aufrufers ist.
+    fn project_name_abroad(&self, caller: &Session, target: &Session) -> Option<String> {
+        (target.project_id != caller.project_id)
+            .then(|| {
+                self.lock_projects()
+                    .get(&target.project_id)
+                    .map(|project| project.name.clone())
+            })
+            .flatten()
     }
 
     fn self_release(&self, session: &Session) -> Result<SelfRelease, String> {
@@ -487,11 +591,13 @@ impl SessionRegistry {
                 }
                 match release {
                     Release::Free(true) => return Ok(Some(state.auto_chain)),
-                    Release::Chained(true) if state.auto_chain < CHAIN_LIMIT => {
-                        state.auto_chain += 1;
-                        return Ok(Some(state.auto_chain));
+                    Release::Chained(on) => {
+                        if let Some(next) = reach::chained_pass(on, state.auto_chain) {
+                            state.auto_chain = next;
+                            return Ok(Some(next));
+                        }
                     }
-                    _ => {}
+                    Release::Free(false) => {}
                 }
                 // Hier angekommen und freigegeben: Nur die Bremse oben kann das verhindert haben.
                 let chain_limited = matches!(release, Release::Chained(true));
@@ -1039,6 +1145,11 @@ pub(super) fn takes_user_messages(
         && matches!(status, SessionStatus::Completed | SessionStatus::Paused)
 }
 
+/// Hat der Kasten Empfänger aus einem anderen Vorhaben (M2)?
+fn is_abroad(request: &ToolRequest) -> bool {
+    matches!(request, ToolRequest::SendMessage { other_projects, .. } if !other_projects.is_empty())
+}
+
 /// Beantwortet einen Kasten über den Kanal; an den Agenten geht keine Zeile. `position` ist gültig.
 pub(super) fn apply_tool_answer(
     state: &mut SessionState,
@@ -1065,8 +1176,11 @@ pub(super) fn apply_tool_answer(
         return Err(CommandError::Internal(WRONG_ANSWER.to_owned()));
     }
     let label = tool_answer_label(&tool.request, answer)?;
+    // Über Vorhaben hinweg trägt die Freigabe den Zähler weiter, damit die Bremse über beide Vorhaben
+    // zählt (M3).
+    let resets_chain = !is_abroad(&tool.request);
     let (_, request) = state.pending.remove(position);
-    if matches!(answer, QuestionAnswer::Allow | QuestionAnswer::Edit { .. }) {
+    if resets_chain && matches!(answer, QuestionAnswer::Allow | QuestionAnswer::Edit { .. }) {
         state.auto_chain = 0;
     }
     // `tool_answer_label` hat einen Vorschlag schon abgewiesen; nur ein Session-Werkzeug bleibt.
@@ -1193,15 +1307,29 @@ pub(super) fn agent_message(
     text: &str,
     reference: Option<Reference<'_>>,
 ) -> Result<String, CommandError> {
+    // Über Vorhaben hinweg nennt die Kopfzeile das Vorhaben des Absenders (V-K, Taiga 141).
+    let project: Option<String> = sender_project_abroad(session, sender);
+    let project: Option<&str> = project.as_deref();
     let Some(reference) = reference else {
-        return Ok(message_text::direct(sender, text));
+        return Ok(message_text::direct_from(sender, project, text));
     };
     let content: &str = reference.note.unwrap_or(text);
     let id = store_message(session, sender, reference.subject, content)?;
     Ok(match reference.note {
-        None => message_text::by_reference(sender, reference.subject, id),
-        Some(note) => message_text::by_note(sender, text, note, id),
+        None => message_text::by_reference_from(sender, project, reference.subject, id),
+        Some(note) => message_text::by_note_from(sender, project, text, note, id),
     })
+}
+
+/// Der Name des Vorhabens des Absenders, wenn es nicht das der Empfängerin ist; sonst (auch ohne
+/// Session des Absenders, etwa der Verwalter) `None`. Die Datenbank unter der Session-Sperre ist erlaubt.
+fn sender_project_abroad(session: &Session, sender: &SessionRef) -> Option<String> {
+    let (project_id, name) = session
+        .database
+        .with(|connection| session_rows::project_of(connection, &sender.id))
+        .ok()
+        .flatten()?;
+    (project_id != session.project_id).then_some(name)
 }
 
 /// Die erste Nachricht einer Station: `/<skill>` bleibt allein vorn, der Rest wird der Inhalt (ADR 072).
@@ -1352,6 +1480,7 @@ fn tool_question(request: &ToolRequest) -> Question {
             recipients,
             message,
             subject,
+            ..
         } => {
             let names: Vec<String> = recipients.iter().map(describe).collect();
             format!(
@@ -1547,6 +1676,8 @@ fn text_of(error: CommandError) -> String {
     error.to_string()
 }
 
+#[cfg(test)]
+mod abroad;
 #[cfg(test)]
 mod agent_types;
 #[cfg(test)]

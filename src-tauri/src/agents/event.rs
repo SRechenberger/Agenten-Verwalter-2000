@@ -171,6 +171,15 @@ pub struct SessionRef {
     pub title: String,
 }
 
+/// Ein Empfänger aus einem anderen Vorhaben im Kasten (Taiga 141): der Name dieses Vorhabens, damit die
+/// Oberfläche ihn nicht aus eigenen Listen raten muss, auch beim Gast.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherProject {
+    pub session_id: String,
+    pub project: String,
+}
+
 /// Worum ein Agent im Kasten bittet.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(
@@ -185,6 +194,12 @@ pub enum ToolRequest {
         /// Einträge von vorher haben den Betreff nicht (ADR 072).
         #[serde(default)]
         subject: Option<String>,
+        /// Empfänger aus einem anderen Vorhaben (Taiga 141); bei einem älteren Eintrag leer.
+        #[serde(default)]
+        other_projects: Vec<OtherProject>,
+        /// Über Vorhaben hinweg die Kette, die der Empfänger nach der Freigabe hat („Kette k von 6“).
+        #[serde(default)]
+        chain: Option<u32>,
     },
     GetTldr {
         target: SessionRef,

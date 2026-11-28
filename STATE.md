@@ -1,6 +1,7 @@
 # STATE
 
 **In Arbeit (Version 0.80.0):** Upstream-Übernahmen der Oberfläche (Taiga 304, 305, 306; Lane `upstream-ui`): Pfad mit dem Trenner des Ordners bei „Im Chat besprechen“ an Artefakten (`joinPath`), Tooltip der Session-Anzeige friert beim Daraufzeigen ein, MCP-Knopf in der Eingabeleiste immer sichtbar.
+**In Arbeit (Version 0.80.0):** Master über Vorhaben (Nachtrag ADR 052, Satz in ADR 070, keine Migration; Taiga 141, Lane `master-vorhaben`): Master einer unfertigen Umsetzung schreiben den Mastern anderer Vorhaben und lesen deren TL;DR, Nachrichten immer mit Kasten und ohne Zurücksetzen der Kettenbremse (`session_tools::reach::judge`), erste Zeile „aus Vorhaben „…““, `verwalter_get_sessions` nennt Mastern `otherProjectMasters`.
 **Aktiver Plan:** (kein aktiver Plan)
 **In Arbeit (Version 0.80.0):** Gast-Artefakte (Nachtrag ADR 026, keine Migration; Taiga 330, 331, Lane `gast-artefakte`): Der Betrachter am Gast (`?view=1`) fragt den Host und antwortet mit dessen Status (404, 403, 502); `.extern.json` bleibt über `remote_file` für den Gast lesbar.
 **Nächster Schritt:** Abnahme des Kandidaten v0.77.0 und Merge des Release-PR. Danach offen sind die Phasen 1 und 2 des Plans `mitgelieferte-befehle`, siehe „Außerdem offen“.

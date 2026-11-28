@@ -3,6 +3,7 @@ import type { AgentType } from "./AgentType";
 import type { AgentTypeInput } from "./AgentTypeInput";
 import type { Effort } from "./Effort";
 import type { ModelId } from "./ModelId";
+import type { OtherProject } from "./OtherProject";
 import type { PromptTemplate } from "./PromptTemplate";
 import type { PromptTemplateInput } from "./PromptTemplateInput";
 import type { SessionRef } from "./SessionRef";
@@ -14,4 +15,12 @@ export type ToolRequest = { "kind": "sendMessage", recipients: Array<SessionRef>
 /**
  * Einträge von vorher haben den Betreff nicht (ADR 072).
  */
-subject: string | null, } | { "kind": "getTldr", target: SessionRef, } | { "kind": "openSession", message: string, subject: string | null, model: ModelId, effort: Effort, } | { "kind": "agentType", base: AgentType | null, proposal: AgentTypeInput, } | { "kind": "promptTemplate", base: PromptTemplate | null, proposal: PromptTemplateInput, };
+subject: string | null, 
+/**
+ * Empfänger aus einem anderen Vorhaben (Taiga 141); bei einem älteren Eintrag leer.
+ */
+otherProjects: Array<OtherProject>, 
+/**
+ * Über Vorhaben hinweg die Kette, die der Empfänger nach der Freigabe hat („Kette k von 6“).
+ */
+chain: number | null, } | { "kind": "getTldr", target: SessionRef, } | { "kind": "openSession", message: string, subject: string | null, model: ModelId, effort: Effort, } | { "kind": "agentType", base: AgentType | null, proposal: AgentTypeInput, } | { "kind": "promptTemplate", base: PromptTemplate | null, proposal: PromptTemplateInput, };
