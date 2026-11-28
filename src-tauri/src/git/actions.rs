@@ -250,25 +250,36 @@ pub fn create_ticket_worktree(main_dir: &Path, name: &str) -> Result<String, Com
     Ok(folder)
 }
 
-/// `code <dir>`; unter Windows über `cmd`, weil `code` dort ein `.cmd`-Skript ist, das ein direkter
-/// Start nicht findet.
-pub fn open_in_vs_code(dir: &Path) -> Result<(), CommandError> {
-    let mut command = if cfg!(windows) {
-        let mut through_cmd = processes::command("cmd");
-        through_cmd.args(["/C", "code"]);
-        through_cmd
-    } else {
-        processes::command("code")
-    };
+/// Das Programm, das VS Code öffnet: unter Windows `code.cmd`, weil `code` dort ein `.cmd`-Skript ist,
+/// das ein direkter Start ohne Endung nicht findet.
+fn vs_code_program(windows: bool) -> &'static str {
+    if windows { "code.cmd" } else { "code" }
+}
+
+/// `code <dir>`, ohne `cmd /C`: Rust maskiert die Argumente für `.cmd` selbst, ein Ordnername mit `&`,
+/// `%VAR%` oder `^` führt so nichts aus.
+fn vs_code_command(windows: bool, dir: &Path) -> std::process::Command {
+    let mut command = processes::command(vs_code_program(windows));
     command.arg(dir).stdin(Stdio::null());
+    command
+}
+
+pub fn open_in_vs_code(dir: &Path) -> Result<(), CommandError> {
+    let mut command = vs_code_command(cfg!(windows), dir);
     hide_console(&mut command);
-    let output = command.output()?;
+    let not_found =
+        || CommandError::Git("VS Code nicht gefunden (Befehl „code“ fehlt im PATH).".to_owned());
+    let output = command.output().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            not_found()
+        } else {
+            error.into()
+        }
+    })?;
     if output.status.success() {
         return Ok(());
     }
-    Err(CommandError::Git(
-        "VS Code nicht gefunden (Befehl „code“ fehlt im PATH).".to_owned(),
-    ))
+    Err(not_found())
 }
 
 /// Die Eingabe für den Nachrichtenvorschlag: die Konvention des Ordners, falls es eine gibt, dann der
@@ -314,5 +325,34 @@ pub fn abort_operation(dir: &Path) -> Result<(), CommandError> {
         GitOperation::None => Err(CommandError::Git(
             "Kein Merge oder Rebase im Gang.".to_owned(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(command: &std::process::Command) -> Vec<String> {
+        command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn vs_code_starts_code_cmd_directly_on_windows_without_cmd_or_slash_c() {
+        for name in ["plain", "a&b", "%PATH%", "x^y", "a & calc"] {
+            let dir = Path::new("C:\\work").join(name);
+            let command = vs_code_command(true, &dir);
+            assert_eq!(command.get_program(), "code.cmd");
+            assert_eq!(args(&command), [dir.to_string_lossy().into_owned()]);
+        }
+    }
+
+    #[test]
+    fn vs_code_starts_code_elsewhere() {
+        let command = vs_code_command(false, Path::new("/tmp/a&b"));
+        assert_eq!(command.get_program(), "code");
+        assert_eq!(args(&command), ["/tmp/a&b"]);
     }
 }
