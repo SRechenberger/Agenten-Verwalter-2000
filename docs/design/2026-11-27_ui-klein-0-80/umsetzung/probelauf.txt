@@ -1,0 +1,76 @@
+Probelauf ui-klein-3 (Taiga 328, 329, 337): echte App, WebKitGTK, Host über tauri dev (Vite 1496, strictPort),
+Fernsteuerung des Hosts 1501, Gast aus dem Debug-Binary, je ein Wegwerf-HOME, Xvfb, Agent als Attrappe.
+
+K1 (Taiga 328): elementFromPoint an 9 Punkten im Streifen des Griffs (x = Kante-2, Kante, Kante+2; 3 Höhen im
+Popover), danach ein echter Klick (XTest) auf die Kante: Ziel von pointerdown/click, Popover offen, Breite der Leiste.
+Treffer = Element im Popover; Griff = Element im Griff.
+
+wer   schema  leiste  popover        über Griff  Treffer  Griff  Klickziel     offen danach  Breite danach
+host  hell       200 kontingent     ja          9/9     0/9   Popover       ja            200
+host  hell       200 tempo          ja          9/9     0/9   Popover       ja            200
+host  hell       200 warteschlange  ja          9/9     0/9   Popover       ja            200
+host  hell       200 kontextmenue   ja          9/9     0/9   Popover       nein (Menüpunkt gewählt) 200
+host  hell       256 kontingent     ja          9/9     0/9   Popover       ja            256
+host  hell       256 tempo          ja          9/9     0/9   Popover       ja            256
+host  hell       256 warteschlange  ja          9/9     0/9   Popover       ja            256
+host  hell       256 kontextmenue   nein (Popover endet bei x=210)
+host  dunkel     200 kontingent     ja          9/9     0/9   Popover       ja            200
+host  dunkel     200 tempo          ja          9/9     0/9   Popover       ja            200
+host  dunkel     200 warteschlange  ja          9/9     0/9   Popover       ja            200
+host  dunkel     200 kontextmenue   ja          9/9     0/9   Popover       nein (Menüpunkt gewählt) 200
+host  dunkel     256 kontingent     ja          9/9     0/9   Popover       ja            256
+host  dunkel     256 tempo          ja          9/9     0/9   Popover       ja            256
+host  dunkel     256 warteschlange  ja          9/9     0/9   Popover       ja            256
+host  dunkel     256 kontextmenue   nein (Popover endet bei x=210)
+gast  hell       200 kontingent     ja          9/9     0/9   Popover       ja            200
+gast  hell       200 tempo          ja          9/9     0/9   Popover       ja            200
+gast  hell       200 warteschlange  ja          9/9     0/9   Popover       ja            200
+gast  hell       200 kontextmenue   ja          9/9     0/9   Popover       nein (Menüpunkt gewählt) 200
+gast  hell       256 kontingent     ja          9/9     0/9   Popover       ja            256
+gast  hell       256 tempo          ja          9/9     0/9   Popover       ja            256
+gast  hell       256 warteschlange  ja          9/9     0/9   Popover       ja            256
+gast  hell       256 kontextmenue   nein (Popover endet bei x=210)
+gast  dunkel     200 kontingent     ja          9/9     0/9   Popover       ja            200
+gast  dunkel     200 tempo          ja          9/9     0/9   Popover       ja            200
+gast  dunkel     200 warteschlange  ja          9/9     0/9   Popover       ja            200
+gast  dunkel     200 kontextmenue   ja          9/9     0/9   Popover       nein (Menüpunkt gewählt) 200
+gast  dunkel     256 kontingent     ja          9/9     0/9   Popover       ja            256
+gast  dunkel     256 tempo          ja          9/9     0/9   Popover       ja            256
+gast  dunkel     256 warteschlange  ja          9/9     0/9   Popover       ja            256
+gast  dunkel     256 kontextmenue   nein (Popover endet bei x=210)
+
+Ohne Popover, Ziehen per XTest um +60 bzw. +50 px:
+  host hell: Griff Seitenleiste: 256 -> 316 px
+  host hell: Griff Ordnerspalte: 466 -> 516 px
+  host dunkel: Griff Seitenleiste: 256 -> 316 px
+  host dunkel: Griff Ordnerspalte: 466 -> 516 px
+  gast hell: Griff Seitenleiste: 256 -> 316 px
+  gast dunkel: Griff Seitenleiste: 256 -> 316 px
+  gast dunkel: Griff Ordnerspalte: 466 -> 516 px
+Menü im Dialog (Agententyp anlegen, Modellmenü, z 41 über dem Dialog 40): elementFromPoint an 3 Punkten im Menü -> Menü.
+
+K2 (Taiga 329), Einstellungen > App > Ordner für Artefakte, Host hell und dunkel gleich:
+  Zeile "/":     Name "/" , keine Pfadzeile
+  Zeile "vault": Name "vault" (x 504, y 310), Pfad daneben (x 547, y 310), nicht darunter; Layout unverändert gegen dev
+
+K3 (Taiga 337): Kommentarfeld per echtem Klick/Ziehen geöffnet, Rechtecke im Fuß (x, y, Breite, Höhe):
+  host hell   artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  host hell   bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  host hell   changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
+  host dunkel artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  host dunkel bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  host dunkel changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
+  gast hell   artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  gast hell   bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  gast hell   changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
+  gast dunkel artefakt Fuß 601,411 418x96    Hinweis 613,417 297x48    Abbrechen 918,427 93x28    Hinzufügen 613,471 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  gast dunkel bild     Fuß 302,492 418x96    Hinweis 314,498 297x48    Abbrechen 619,508 93x28    Hinzufügen 314,552 159x28   Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: nein
+  gast dunkel changes  Fuß 733,332 690x46    Hinweis 745,338 402x32    Abbrechen 1155,340 93x28   Hinzufügen 1256,340 159x28  Hinweis über Knöpfen: nein, Knöpfe in einer Zeile: ja
+
+Befund K3: Am Artefakt und am Bild (Fuß 418 px) steht der Hinweis (297 px, drei Zeilen) neben "Abbrechen";
+"Zum Chat hinzufügen" bricht allein in die zweite Zeile. Grund: Basis 260 px + 8 + Abbrechen 93 = 361 <= 398 px Inhalt,
+also bleibt "Abbrechen" in Zeile 1; erst beide Knöpfe (260 + 8 + 93 + 8 + 159 = 528) reichten für den Umbruch des Hinweises.
+Host und Gast, hell und dunkel, sind gleich. In Changes (Fuß 690 px) steht der Hinweis daneben, beide Knöpfe in einer Zeile.
+
+Zusatz Master: Kommentarfeld am Artefakt offen, dann die Warteschlange (900 px) darüber geöffnet: elementFromPoint im
+Überlappungsbereich (3 Punkte) -> Popover. Das Kontingent-Popover (bis x 390) erreicht das Kommentarfeld (ab x 576) nicht.
