@@ -1,0 +1,77 @@
+Probelauf Vorhaben pausieren (Taiga 288), 2026-11-28, Zeiten UTC
+==================================================================
+Aufbau: App aus dem Worktree (pnpm tauri dev), Vite auf 1491 mit --strictPort, Fernsteuerung des Hosts auf 1492,
+private Xvfb-Displays :191 (Host) und :192 (Gast), Wegwerf-HOME mit frischer Datenbank (Seed), Agent als Attrappe
+(kein echtes Modell, kein Kontingent). Grenze „Gleichzeitige Agenten max.“ = 1.
+
+Seed: Vorhaben „Anderes Vorhaben“ (normal): „Läuft“ hält per attrappe:halt den einen Platz, „Q wartet“ hat eine
+Nachricht. Vorhaben „Probelauf pausiert“ (Stufe paused direkt in der Datenbank, für Gäste freigegeben): Umsetzung
+„Umsetzung P“ mit a-1 und b-1, „P Nachricht“ mit zwei fremden Nachrichten, „P Fortsetzen“ mit attrappe:quota-5s.
+
+Warteschlange (agent_queue) nach dem ersten Start und „Umsetzung starten“, 17:34:
+  limit 1, used 1
+  1 message Q wartet normal
+  0 message P Nachricht paused
+  0 message P Fortsetzen paused
+  0 station Umsetzung P · a-1 · Umsetzung paused
+  0 station Umsetzung P · b-1 · Review paused
+
+Alle Arten gehalten (nach Fehler von b-1, Kontingent von P Fortsetzen, eigener Nachricht), 17:38:
+  1 message Q wartet normal
+  0 message P Master paused            (Wecken des Masters über deliver: gehalten)
+  0 message P Nachricht paused user=True
+  0 resume  P Fortsetzen paused        (fälliges Fortsetzen nach dem Kontingent)
+  0 station Umsetzung P · b-1 · Review paused   (wartender Neustart „Bei Fehler“)
+
+K4 Nachrichtenzeile („Jetzt einspielen“ an Seed A → P Nachricht, Reiter Nachrichten), 17:41:12: siehe Log unten,
+  drei Nachrichten in einem Lauf; danach weiter gehalten: P Master, P Fortsetzen (resume), b-1, a-1 (Nachricht).
+K4 Neustart („Jetzt einspielen“ an b-1, Liste Plätze), 17:41:35: b-1 startet mit --resume und dem Neustart-Text,
+  restarts in der Datenbank 0 → 1; danach weiter gehalten: P Master, P Fortsetzen, a-1.
+
+K5 Segment auf „niedrig“ (Klick), 17:42:21:
+  vorher: 1 Q wartet normal | 0 P Master paused | 0 P Fortsetzen paused | 0 a-1 paused
+  0,4 s danach: 1 Q wartet normal | 2 P Master low | 3 P Fortsetzen (resume) low | 4 a-1 low; keiner gestartet (used 1/1)
+  Platz frei (Läuft beendet), 17:42:41: Start in dieser Reihenfolge: Q wartet, P Master, P Fortsetzen, a-1.
+
+K6 „pausiert“ per Klick, zwei neue Nachrichten in P, Grenze unbegrenzt, 17:43:
+  limit None, used 0 | 0 P Master paused | 0 P Nachricht paused → nichts gestartet trotz freier Plätze.
+  Host beendet, Nachricht an „Q wartet“ dazu, Neustart mit derselben Datenbank:
+  gestartet nur Q wartet (17:43:42); P Master und P Nachricht nach 30 s weiter Platz 0, Nachrichten im Posteingang.
+
+K7 Gast (eigene Wegwerf-DB, gekoppelt über Port 1492, Vorhaben übernommen):
+  listProjects am Gast: „Probelauf pausiert“ priority paused; Segment „pausiert“ gewählt, Marke ⏸ „Priorität pausiert“.
+  Klick „niedrig“ am Gast → Host-Datenbank low, Durchgang startet beide Nachrichten (17:44:55).
+  Klick „pausiert“ am Gast → Host-Datenbank paused, Host-Segment „pausiert“. Die untere Hälfte des Knopfs „pausiert“
+  liegt am Gast unter dem Inhalt (elementFromPoint bei y 48–56: project-overview__column), siehe Befund.
+
+Log der Attrappe (Zeit, Session, Ereignis):
+17:33:50.623  Läuft            start  art=--session-id
+17:33:50.633  Läuft            nachricht fall=halt text="[Nachricht von Session 99 „Seed“, ID seed-99]\n\nattrappe:halt"
+17:35:40.706  a-1 (Station)    start  art=--session-id
+17:35:40.713  a-1 (Station)    nachricht fall=normal text="[Nachricht von Session 0 „Verwalter“, ID verwalter]\nBetreff: Auftrag: a-1 · Umsetzung in „Umsetzung "
+17:36:32.042  b-1 (Station)    start  art=--session-id
+17:36:32.050  b-1 (Station)    nachricht fall=fehler text="[Nachricht von Session 0 „Verwalter“, ID verwalter]\nBetreff: Auftrag: b-1 · Review in „Umsetzung P“\n"
+17:37:24.357  P Fortsetzen     start  art=--session-id
+17:37:24.364  P Fortsetzen     nachricht fall=quota-5s text="[Nachricht von Session 99 „Seed“, ID seed-99]\n\nattrappe:quota-5s Bitte arbeite."
+17:37:24.401  P Fortsetzen     quota resetsAt=1795887449
+17:41:12.156  P Nachricht      start  art=--session-id
+17:41:12.165  P Nachricht      nachricht fall=normal text="[Nachricht von Session 98 „Seed A“, ID seed-98]\n\nErste fremde Nachricht an P Nachricht."
+17:41:12.204  P Nachricht      nachricht fall=normal text="[Nachricht von Session 97 „Seed B“, ID seed-97]\n\nZweite fremde Nachricht an P Nachricht."
+17:41:12.219  P Nachricht      nachricht fall=normal text="Eigene Nachricht an P Nachricht"
+17:41:35.168  b-1 (Station)    start  art=--resume
+17:41:35.175  b-1 (Station)    nachricht fall=normal text="Der vorige Lauf dieser Station endete mit einem Fehler; der Verwalter startet sie neu („Bei Fehler“)"
+17:42:41.972  Läuft            halt beendet
+17:42:42.037  Q wartet         start  art=--session-id
+17:42:42.044  Q wartet         nachricht fall=normal text="[Nachricht von Session 99 „Seed“, ID seed-99]\n\nHallo aus Q, bitte antworten."
+17:42:42.114  P Master         start  art=--session-id
+17:42:42.120  P Master         nachricht fall=normal text="[Nachricht von Session 0 „Verwalter“, ID verwalter]\n\nMeldung des Verwalters: In der Umsetzung „Umset"
+17:42:42.142  P Master         nachricht fall=normal text="[Nachricht von Session 0 „Verwalter“, ID verwalter]\n\nMeldung des Verwalters: In der Umsetzung „Umset"
+17:42:42.150  P Fortsetzen     nachricht fall=normal text="Das Kontingent ist zurückgesetzt. Mach bitte dort weiter, wo du aufgehört hast."
+17:42:42.160  a-1 (Station)    nachricht fall=normal text="[Nachricht von Session 96 „Seed C“, ID seed-96]\n\nNachricht an a-1."
+17:42:42.171  P Master         nachricht fall=normal text="[Nachricht von Session 0 „Verwalter“, ID verwalter]\n\nMeldung des Verwalters: In der Umsetzung „Umset"
+17:43:42.497  Q wartet         start  art=--resume
+17:43:42.504  Q wartet         nachricht fall=normal text="[Nachricht von Session 94 „Seed K6“, ID seed-94]\n\nK6: Nachricht an Q wartet."
+17:44:54.998  P Nachricht      start  art=--resume
+17:44:55.000  P Master         start  art=--resume
+17:44:55.006  P Nachricht      nachricht fall=normal text="[Nachricht von Session 95 „Seed K6“, ID seed-95]\n\nK6: Nachricht an P Nachricht."
+17:44:55.010  P Master         nachricht fall=normal text="[Nachricht von Session 95 „Seed K6“, ID seed-95]\n\nK6: Nachricht an P Master."
