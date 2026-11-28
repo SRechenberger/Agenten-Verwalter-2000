@@ -46,10 +46,12 @@
     padding: 6px 8px 8px 12px;
   }
 
-  /* Die Mindestbreite lässt den Hinweis in eine eigene Zeile über den Knöpfen umbrechen, wo neben ihnen zu wenig
-     Platz ist (Artefakt, Bild); in der breiten Diff-Ansicht steht er daneben. */
+  /* Der Hinweis steht neben den Knöpfen, wenn beide Platz haben, sonst in eigener Zeile über ihnen (Artefakt,
+     Bild); die Knöpfe bleiben dann zusammen rechts. Schwelle 560 px Fußbreite im Inhalt = Hinweis mindestens
+     260 + Abstand 8 + „Abbrechen“ 93 + Abstand 8 + „Zum Chat hinzufügen“ 159 = 528, plus Rand. Darunter ist
+     (560px - 100%) * 999 größer als 100 % und die Basis wird auf 100 % begrenzt, darüber negativ, also 260px. */
   &__hint {
-    flex: 1 1 260px;
+    flex: 1 1 clamp(260px, calc((560px - 100%) * 999), 100%);
     font-size: 11.5px;
     color: var(--color-fg-muted);
   }
