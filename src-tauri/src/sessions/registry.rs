@@ -113,6 +113,7 @@ pub(crate) use session_tools::tool_answer_label;
 mod side;
 mod terminal;
 mod tldr;
+mod warm;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
@@ -399,6 +400,10 @@ struct SessionState {
     /// Seit wann die Session pausiert ist. Anders als `idle_since` löschen weder der Reaper noch ein
     /// Neustart es: Grundlage dafür, welche Nachricht des Masters die Pause überhaupt aufheben darf.
     paused_since: Option<f64>,
+    /// Wann der Verwalter zuletzt versucht hat, den Prompt-Cache dieses Masters mit einem Ping
+    /// warmzuhalten (ADR 082); nur im Speicher. Ein gescheiterter Ping bleibt so bis zum nächsten
+    /// fälligen Zeitpunkt ohne zweiten Versuch.
+    warm_ping_at: Option<f64>,
     /// Eine wiederhergestellte Session lädt ihren Verlauf erst beim ersten Zugriff (`Session::lock_loaded`).
     entries_loaded: bool,
     /// Die Session war beim Beenden aktiv: beim Laden des Verlaufs werden offene Rückfragen und
@@ -2750,6 +2755,8 @@ impl SessionRegistry {
                     registry.reap_idle(&app, idle_ms);
                     // Halt bei knappem Kontingent: wieder anlaufen, Stand aktuell halten.
                     registry.quota_tick(&app);
+                    // Prompt-Cache der ruhenden Master warmhalten (ADR 082).
+                    registry.warm_tick(&app);
                 }
             });
         // Ohne den Reaper laufen ruhende Agenten nur länger — kein Grund, die App zu beenden.
@@ -2941,6 +2948,7 @@ impl SessionState {
             mcp_auth: None,
             idle_since: None,
             paused_since: None,
+            warm_ping_at: None,
             entries_loaded: true,
             needs_settling: false,
             entries: Vec::new(),
@@ -6508,6 +6516,39 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({"kind": "masterCompactTokens", "value": null})
+        );
+    }
+
+    #[test]
+    fn master_warm_hours_defaults_to_8_and_checks_the_range() {
+        use crate::settings::model::SettingsChange;
+        let database =
+            crate::db::Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let hours = |db: &crate::db::Database| settings::load(db).expect("laden").master_warm_hours;
+        assert_eq!(hours(&database), Some(8));
+        for bad in [0, 25] {
+            let refused = settings::update(
+                &database,
+                SettingsChange::MasterWarmHours { value: Some(bad) },
+            );
+            assert!(refused.is_err(), "{bad}");
+        }
+        assert_eq!(hours(&database), Some(8), "eine Ablehnung ändert nichts");
+        for good in [1, 24] {
+            settings::update(
+                &database,
+                SettingsChange::MasterWarmHours { value: Some(good) },
+            )
+            .expect("erlaubt");
+            assert_eq!(hours(&database), Some(good));
+        }
+        settings::update(&database, SettingsChange::MasterWarmHours { value: None }).expect("aus");
+        assert_eq!(hours(&database), None, "leer = Aus bleibt nach dem Laden");
+        let json =
+            serde_json::to_value(SettingsChange::MasterWarmHours { value: None }).expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "masterWarmHours", "value": null})
         );
     }
 

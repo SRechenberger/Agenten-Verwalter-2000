@@ -46,3 +46,7 @@ Die Oberfläche liegt in `src/features/tempo/`, ohne neue Migration und ohne neu
 - **U7 Zeile „Tempo“:** Unter „Kontingent“ mit Symbol, Linie, Summe und „· n“ (`active`), immer zu sehen. Ein Klick öffnet das Fenster „Tempo“ gesamt.
 - **U8 Fenster:** Hauptzahl, gestapelter Verlauf je Minute (Ausgabe, Eingabe neu, Cache geschrieben von unten nach oben, 1 px Abstand, Legende immer da, Tooltip je Minute), „Cache gelesen jetzt“ und bei einer Session die Summen seit dem Start. Gesamt kommen die Reichweite je Fenster (Balken mit gestrichelter Verlängerung bis `percentAtReset`, rot über 100 %) und die teuersten Sessions hinzu; ein Klick öffnet die Session.
 - **U9 Laden:** Nur eine eingehängte Anzeige lädt und abonniert. Ein Ereignis lädt nur die Anzeige der betroffenen Session neu, höchstens einmal je Sekunde; dazu lädt jede sichtbare Anzeige einmal je Minute, weil das 5-Minuten-Mittel auch ohne neue Antwort sinkt und die Linie weiterrückt (`useTempo`).
+
+## Nachtrag: Uhrzeit als Ganzzahl (Taiga 327)
+
+`token_usage.at_ms` wird als ganze Millisekunden geschrieben (`upsert_all` bindet `i64`); ältere Zeilen vom Typ `real` bleiben ohne Migration stehen, und `load_since` und `totals` lesen beide Typen. Ein Ping des Masters ([ADR 082](082-master-warmhalten.md)) zählt wie eine Nebenfrage als Zeile `ping-<uuid>`.
