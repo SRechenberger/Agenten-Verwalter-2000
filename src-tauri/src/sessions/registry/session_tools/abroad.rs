@@ -1,15 +1,21 @@
-//! Master über Vorhaben hinweg (Taiga 141): die Liste der fremden Master, die Kopfzeile der Nachricht
-//! und der Kasten ohne Zurücksetzen der Kette.
-use std::sync::Arc;
+//! Master über Vorhaben hinweg (Taiga 141): die Liste der fremden Master, die Kopfzeile der Nachricht,
+//! die Zielprüfung, der Kasten vor dem Senden und die Freigabe ohne Zurücksetzen der Kette, ohne
+//! `AppHandle`.
+use std::sync::{Arc, mpsc};
 
 use serde_json::Value;
 
-use super::{agent_message, is_abroad};
-use crate::agents::event::{OtherProject, SessionRef, ToolRequest};
+use super::super::{Outbox, SessionState, apply_answer};
+use super::{Release, SendBox, Waiter, agent_message, ask_tool};
+use crate::agents::event::{
+    Effort, Mode, ModelId, OtherProject, QuestionAnswer, SessionRef, ToolRequest,
+};
 use crate::db::Database;
 use crate::db::implementations::{self, ImplementationRow};
 use crate::db::sessions as session_rows;
 use crate::remote::RemoteControl;
+use crate::session_tools::model::SelfRelease;
+use crate::session_tools::reach::{CHAIN_LIMIT, Tool};
 use crate::sessions::model::SessionStatus;
 use crate::sessions::registry::{SessionRegistry, row_of};
 
@@ -226,28 +232,195 @@ fn the_header_names_the_senders_project_across_projects_and_stays_unchanged_with
     assert!(!from_manager.contains("aus Vorhaben"), "{from_manager}");
 }
 
-fn send_request(other_projects: Vec<OtherProject>) -> ToolRequest {
-    ToolRequest::SendMessage {
-        recipients: vec![sender("mb")],
-        message: "Hallo".to_owned(),
-        subject: Some("Plan".to_owned()),
-        other_projects,
-        chain: None,
+/// `world` mit der freien Session `fb` und der Station `sb` (Umsetzung `ib`) in B und der Station `sa`
+/// (Umsetzung `ia`) in A; beide Vorhaben geben Nachrichten und TL;DR selbst frei.
+fn world_with_stations() -> SessionRegistry {
+    let registry = world(SessionStatus::Completed, false, false);
+    registry.add_session_for_test("fb", "b", SessionStatus::Completed);
+    registry.add_station_session_for_test("sb", "b", "ib", SessionStatus::Completed);
+    registry.add_station_session_for_test("sa", "a", "ia", SessionStatus::Completed);
+    for project in ["a", "b"] {
+        registry
+            .lock_projects()
+            .get_mut(project)
+            .expect("Vorhaben")
+            .self_release = SelfRelease {
+            messages: true,
+            tldr: true,
+            ..SelfRelease::OFF
+        };
+    }
+    registry
+}
+
+#[test]
+fn tool_target_lets_a_master_reach_only_the_master_of_another_project() {
+    let registry = world_with_stations();
+    let master = registry.get("ma").expect("Master A");
+    for tool in [Tool::Send, Tool::Tldr] {
+        let Ok((target, _)) = registry.tool_target(&master, "mb", tool, true) else {
+            panic!("{tool:?}: Master A erreicht Master B");
+        };
+        assert_eq!(target.id, "mb");
+        // Eine freie Session, eine Station und der Master einer fertigen Umsetzung in B.
+        for id in ["fb", "sb", "mc"] {
+            let Err(refusal) = registry.tool_target(&master, id, tool, true) else {
+                panic!("{tool:?}: Master A erreicht {id} nicht");
+            };
+            assert!(refusal.contains("anderen Vorhaben"), "{refusal}");
+        }
+        // Eine freie Session und eine Station aus A an den Master von B.
+        for caller in ["fa", "sa"] {
+            let caller = registry.get(caller).expect("Session in A");
+            assert!(
+                registry.tool_target(&caller, "mb", tool, true).is_err(),
+                "{tool:?}: {} erreicht Master B nicht",
+                caller.id
+            );
+        }
+    }
+}
+
+fn send_box_of(registry: &SessionRegistry, caller: &str, ids: &[&str]) -> Result<SendBox, String> {
+    let caller = registry.get(caller).expect("Absender");
+    let ids: Vec<String> = ids.iter().map(|id: &&str| (*id).to_owned()).collect();
+    registry.send_box(&caller, &ids, "Plan", "Hallo")
+}
+
+#[test]
+fn a_message_across_projects_opens_the_box_despite_self_release_and_carries_the_sender_chain() {
+    let registry = world_with_stations();
+    for (chain, carried) in [(2, 3), (CHAIN_LIMIT, CHAIN_LIMIT)] {
+        registry.get("ma").expect("Master A").lock().auto_chain = chain;
+        // Auch mit einem Empfänger aus dem eigenen Vorhaben dabei: Kasten und Zähler gelten für alle.
+        for ids in [&["mb"][..], &["fa", "mb"][..]] {
+            let Ok(send) = send_box_of(&registry, "ma", ids) else {
+                panic!("{ids:?}: Master A schreibt");
+            };
+            assert!(
+                matches!(send.release, Release::Chained(false)),
+                "{ids:?}: Kasten trotz Selbstfreigabe beider Vorhaben"
+            );
+            assert_eq!(
+                send.approved_chain, carried,
+                "{ids:?} chain={chain}: Absender + 1, gedeckelt"
+            );
+            let ToolRequest::SendMessage {
+                chain: hint,
+                other_projects,
+                ..
+            } = &send.request
+            else {
+                panic!("Kasten einer Nachricht");
+            };
+            assert_eq!(
+                *hint,
+                Some(carried),
+                "der Hinweis, und die Freigabe setzt nicht zurück"
+            );
+            assert_eq!(
+                other_projects,
+                &[OtherProject {
+                    session_id: "mb".to_owned(),
+                    project: "Vorhaben B".to_owned(),
+                }]
+            );
+        }
     }
 }
 
 #[test]
-fn only_a_box_with_recipients_from_another_project_keeps_the_chain_on_approval() {
-    let abroad = send_request(vec![OtherProject {
-        session_id: "mb".to_owned(),
-        project: "Vorhaben B".to_owned(),
-    }]);
-    assert!(is_abroad(&abroad));
+fn a_message_within_the_project_keeps_self_release_and_approval_resets_the_chain() {
+    let registry = world_with_stations();
+    registry.get("ma").expect("Master A").lock().auto_chain = 2;
+    let Ok(send) = send_box_of(&registry, "ma", &["fa"]) else {
+        panic!("im eigenen Vorhaben");
+    };
+    assert!(matches!(send.release, Release::Chained(true)));
+    assert_eq!(send.approved_chain, 0);
+    let ToolRequest::SendMessage {
+        chain,
+        other_projects,
+        ..
+    } = &send.request
+    else {
+        panic!("Kasten einer Nachricht");
+    };
+    assert_eq!(*chain, None);
+    assert!(other_projects.is_empty());
+}
+
+#[test]
+fn on_the_send_path_only_a_master_reaches_the_master_of_another_project() {
+    let registry = world_with_stations();
+    for (caller, id) in [
+        ("fa", "mb"),
+        ("sa", "mb"),
+        ("ma", "fb"),
+        ("ma", "sb"),
+        ("ma", "mc"),
+    ] {
+        assert!(
+            send_box_of(&registry, caller, &[id]).is_err(),
+            "{caller} an {id}"
+        );
+    }
     assert!(
-        !is_abroad(&send_request(Vec::new())),
-        "im eigenen Vorhaben setzt die Freigabe zurück"
+        send_box_of(&registry, "ma", &["mb", "fb"]).is_err(),
+        "ein verbotener Empfänger sperrt den ganzen Aufruf"
     );
-    assert!(!is_abroad(&ToolRequest::GetTldr {
-        target: sender("mb")
-    }));
+}
+
+/// Öffnet den Kasten einer Nachricht mit `chain`, wie `send_box` ihn baut, bei einem Absender mit dem
+/// Zähler 4, und beantwortet ihn; liefert den Zähler des Absenders danach.
+fn chain_after(chain: Option<u32>, answer: &QuestionAnswer) -> u32 {
+    let mut state = SessionState::new("S".to_owned(), ModelId::Sonnet, Effort::High, Mode::Auto);
+    state.status = SessionStatus::Running;
+    state.auto_chain = 4;
+    let mut outbox = Outbox::default();
+    let (reply, answers) = mpsc::channel();
+    let request = ToolRequest::SendMessage {
+        recipients: vec![sender("mb")],
+        message: "Hallo".to_owned(),
+        subject: Some("Plan".to_owned()),
+        other_projects: Vec::new(),
+        chain,
+    };
+    ask_tool(
+        &mut state,
+        &mut outbox,
+        "c1",
+        request,
+        Waiter::Answer(reply),
+        false,
+    );
+    let request_id = state.pending[0].0.clone();
+    apply_answer(&mut state, &mut outbox, &request_id, answer, None).expect("Antwort");
+    assert!(answers.try_recv().is_ok(), "die Antwort geht an den Aufruf");
+    state.auto_chain
+}
+
+#[test]
+fn approving_a_box_across_projects_keeps_the_sender_chain_and_within_one_resets_it() {
+    let edit = QuestionAnswer::Edit {
+        message: "Hallo B".to_owned(),
+        model: None,
+        effort: None,
+    };
+    for answer in [QuestionAnswer::Allow, edit] {
+        assert_eq!(
+            chain_after(Some(5), &answer),
+            4,
+            "{answer:?} über Vorhaben hinweg"
+        );
+        assert_eq!(
+            chain_after(None, &answer),
+            0,
+            "{answer:?} im eigenen Vorhaben"
+        );
+    }
+    let deny = QuestionAnswer::Deny {
+        message: "Nein".to_owned(),
+    };
+    assert_eq!(chain_after(None, &deny), 4, "eine Ablehnung zählt nicht");
 }

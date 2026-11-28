@@ -21,6 +21,7 @@ subject: string | null,
  */
 otherProjects: Array<OtherProject>, 
 /**
- * Über Vorhaben hinweg die Kette, die der Empfänger nach der Freigabe hat („Kette k von 6“).
+ * Über Vorhaben hinweg die Kette, die der Empfänger nach der Freigabe hat („Kette k von 6“). Ist
+ * sie gesetzt, setzt die Freigabe den Zähler des Absenders nicht zurück (`reach::combine`).
  */
 chain: number | null, } | { "kind": "getTldr", target: SessionRef, } | { "kind": "openSession", message: string, subject: string | null, model: ModelId, effort: Effort, } | { "kind": "agentType", base: AgentType | null, proposal: AgentTypeInput, } | { "kind": "promptTemplate", base: PromptTemplate | null, proposal: PromptTemplateInput, };

@@ -197,7 +197,8 @@ pub enum ToolRequest {
         /// Empfänger aus einem anderen Vorhaben (Taiga 141); bei einem älteren Eintrag leer.
         #[serde(default)]
         other_projects: Vec<OtherProject>,
-        /// Über Vorhaben hinweg die Kette, die der Empfänger nach der Freigabe hat („Kette k von 6“).
+        /// Über Vorhaben hinweg die Kette, die der Empfänger nach der Freigabe hat („Kette k von 6“). Ist
+        /// sie gesetzt, setzt die Freigabe den Zähler des Absenders nicht zurück (`reach::combine`).
         #[serde(default)]
         chain: Option<u32>,
     },

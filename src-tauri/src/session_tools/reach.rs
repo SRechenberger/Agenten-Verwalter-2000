@@ -1,6 +1,7 @@
 //! Wer wem über Vorhaben hinweg schreiben und lesen darf, und was dabei mit Kasten und Kettenbremse
 //! geschieht (ADR 052, Nachtrag „Master über Vorhaben“, Taiga 141). Reine Entscheidung ohne Registry:
-//! `tool_send_message` und `tool_get_tldr` rufen sie auf, und die Tests gehen jede Kombination durch.
+//! `tool_target` ruft `judge` je Empfänger auf, `send_box` fasst die Urteile mit `combine` zusammen, und
+//! die Tests gehen jede Kombination durch.
 
 /// Kettenbremse: So viele selbst freigegebene Aufrufe in Folge, danach erscheint der Kasten (ADR 052).
 pub const CHAIN_LIMIT: u32 = 6;
@@ -30,16 +31,24 @@ pub struct Parties {
 pub enum Verdict {
     /// Über Vorhaben hinweg spricht nur ein Master mit einem Master (M1).
     Refused,
-    /// Der Kasten öffnet sich. `chain_limited`: allein die Kettenbremse hat ihn erzwungen. `resets`: Die
-    /// Freigabe setzt den Zähler des Absenders auf 0 (nur im eigenen Vorhaben, M3). `carried`: der Zähler,
-    /// den der Empfänger nach der Freigabe bekommt (er nimmt `max(eigener, carried)`).
-    Ask {
-        chain_limited: bool,
-        resets: bool,
-        carried: u32,
-    },
-    /// Ohne Kasten; `carried` wie oben (der Zähler des Absenders nach dem Aufruf).
-    Pass { carried: u32 },
+    /// Der Kasten öffnet sich. `resets`: Die Freigabe setzt den Zähler des Absenders auf 0 (nur im
+    /// eigenen Vorhaben, M3). `carried`: der Zähler, den der Empfänger nach der Freigabe bekommt (er
+    /// nimmt `max(eigener, carried)`).
+    Ask { resets: bool, carried: u32 },
+    /// Ohne Kasten. Im eigenen Vorhaben zählt `gate` die Bremse unter der Sperre der Session neu.
+    Pass,
+}
+
+/// Was der Kern aus den Urteilen aller Empfänger einer Nachricht nimmt (M2, M3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outcome {
+    /// Die Selbstfreigabe, mit der `gate` unter der Sperre der Session die Bremse anwendet
+    /// (`chained_pass`). Über Vorhaben hinweg nie: Der Kasten öffnet sich immer (M2).
+    pub release: bool,
+    /// Über Vorhaben hinweg der Zähler, den jeder Empfänger nach der Freigabe bekommt; die Freigabe setzt
+    /// dann den Zähler des Absenders nicht zurück (M3). `None` im eigenen Vorhaben: Die Freigabe setzt
+    /// ihn zurück, und die Empfänger bekommen 0.
+    pub carried: Option<u32>,
 }
 
 /// Die Bremse im eigenen Vorhaben: `Some(neuer Zähler)`, wenn die Selbstfreigabe an ist und der Zähler
@@ -58,31 +67,43 @@ pub fn judge(tool: Tool, parties: Parties, release: bool, chain: u32) -> Verdict
         }
         return match tool {
             // Liest nur (K3): ohne Kasten, gleich wie die Selbstfreigabe steht.
-            Tool::Tldr => Verdict::Pass { carried: chain },
+            Tool::Tldr => Verdict::Pass,
             // Immer mit Freigabe (M2); die Freigabe setzt den Zähler nicht zurück, der Empfänger bekommt
-            // Absender + 1 (M3), damit die Bremse über beide Vorhaben zählt.
+            // Absender + 1 (M3), damit die Bremse über beide Vorhaben zählt. Gedeckelt wie im eigenen
+            // Vorhaben: Mehr als `CHAIN_LIMIT` erreicht dort kein Zähler.
             Tool::Send => Verdict::Ask {
-                chain_limited: false,
                 resets: false,
-                carried: chain.saturating_add(1),
+                carried: chain.saturating_add(1).min(CHAIN_LIMIT),
             },
         };
     }
     match tool {
-        Tool::Send => match chained_pass(release, chain) {
-            Some(next) => Verdict::Pass { carried: next },
-            None => Verdict::Ask {
-                chain_limited: release,
-                resets: true,
-                carried: 0,
-            },
-        },
-        Tool::Tldr if release => Verdict::Pass { carried: chain },
-        Tool::Tldr => Verdict::Ask {
-            chain_limited: false,
+        Tool::Send if chained_pass(release, chain).is_some() => Verdict::Pass,
+        Tool::Tldr if release => Verdict::Pass,
+        Tool::Send | Tool::Tldr => Verdict::Ask {
             resets: true,
             carried: 0,
         },
+    }
+}
+
+/// Fasst die Urteile aller Empfänger einer Nachricht zusammen. Ist einer aus einem anderen Vorhaben, gilt
+/// für alle der Kasten und dessen Zähler (die strengere Wahl). `release`: die Selbstfreigabe des
+/// Absender-Vorhabens für Nachrichten.
+pub fn combine(verdicts: &[Verdict], release: bool) -> Outcome {
+    let carried: Option<u32> = verdicts
+        .iter()
+        .filter_map(|verdict: &Verdict| match verdict {
+            Verdict::Ask {
+                resets: false,
+                carried,
+            } => Some(*carried),
+            _ => None,
+        })
+        .max();
+    Outcome {
+        release: release && carried.is_none(),
+        carried,
     }
 }
 
@@ -156,7 +177,6 @@ mod tests {
             assert_eq!(
                 judge(Tool::Send, MASTER, release, 2),
                 Verdict::Ask {
-                    chain_limited: false,
                     resets: false,
                     carried: 3
                 },
@@ -166,34 +186,22 @@ mod tests {
     }
 
     #[test]
-    fn across_projects_the_recipient_chain_is_the_sender_chain_plus_one_even_at_the_limit() {
+    fn across_projects_the_recipient_chain_is_the_sender_chain_plus_one_capped_at_the_limit() {
         for (chain, carried) in [
             (0, 1),
             (CHAIN_LIMIT - 1, CHAIN_LIMIT),
-            (CHAIN_LIMIT, CHAIN_LIMIT + 1),
+            (CHAIN_LIMIT, CHAIN_LIMIT),
+            (u32::MAX, CHAIN_LIMIT),
         ] {
-            let Verdict::Ask {
-                carried: got,
-                resets,
-                ..
-            } = judge(Tool::Send, MASTER, true, chain)
-            else {
-                panic!("Kasten erwartet");
-            };
-            assert_eq!(got, carried);
-            assert!(
-                !resets,
-                "die Freigabe setzt den Zähler des Absenders nicht zurück"
+            assert_eq!(
+                judge(Tool::Send, MASTER, true, chain),
+                Verdict::Ask {
+                    resets: false,
+                    carried
+                },
+                "chain={chain}: die Freigabe setzt den Zähler des Absenders nicht zurück"
             );
         }
-        assert_eq!(
-            judge(Tool::Send, MASTER, true, u32::MAX),
-            Verdict::Ask {
-                chain_limited: false,
-                resets: false,
-                carried: u32::MAX
-            }
-        );
     }
 
     #[test]
@@ -201,9 +209,7 @@ mod tests {
         for release in [false, true] {
             assert_eq!(
                 judge(Tool::Tldr, MASTER, release, CHAIN_LIMIT),
-                Verdict::Pass {
-                    carried: CHAIN_LIMIT
-                }
+                Verdict::Pass
             );
         }
     }
@@ -213,31 +219,25 @@ mod tests {
         let parties = at_home(false, false, false);
         assert_eq!(
             judge(Tool::Send, parties, true, 0),
-            Verdict::Pass { carried: 1 },
+            Verdict::Pass,
             "Selbstfreigabe an, unter der Grenze"
         );
         assert_eq!(
             judge(Tool::Send, parties, true, CHAIN_LIMIT - 1),
-            Verdict::Pass {
-                carried: CHAIN_LIMIT
-            }
+            Verdict::Pass
         );
+        let reset = Verdict::Ask {
+            resets: true,
+            carried: 0,
+        };
         assert_eq!(
             judge(Tool::Send, parties, true, CHAIN_LIMIT),
-            Verdict::Ask {
-                chain_limited: true,
-                resets: true,
-                carried: 0
-            },
-            "an der Grenze erzwingt allein die Bremse den Kasten"
+            reset,
+            "an der Grenze erzwingt die Bremse den Kasten"
         );
         assert_eq!(
             judge(Tool::Send, parties, false, 0),
-            Verdict::Ask {
-                chain_limited: false,
-                resets: true,
-                carried: 0
-            },
+            reset,
             "Selbstfreigabe aus: Kasten, die Freigabe setzt zurück"
         );
     }
@@ -250,12 +250,11 @@ mod tests {
                 for recipient in [false, true] {
                     assert_eq!(
                         judge(Tool::Send, at_home(master, station, recipient), true, 1),
-                        Verdict::Pass { carried: 2 }
+                        Verdict::Pass
                     );
                     assert_eq!(
                         judge(Tool::Tldr, at_home(master, station, recipient), false, 1),
                         Verdict::Ask {
-                            chain_limited: false,
                             resets: true,
                             carried: 0
                         }
@@ -270,9 +269,7 @@ mod tests {
         let parties = at_home(false, false, false);
         assert_eq!(
             judge(Tool::Tldr, parties, true, CHAIN_LIMIT),
-            Verdict::Pass {
-                carried: CHAIN_LIMIT
-            },
+            Verdict::Pass,
             "auch an der Grenze: das TL;DR zählt nicht"
         );
     }
@@ -283,5 +280,67 @@ mod tests {
         assert_eq!(chained_pass(true, CHAIN_LIMIT - 1), Some(CHAIN_LIMIT));
         assert_eq!(chained_pass(true, CHAIN_LIMIT), None);
         assert_eq!(chained_pass(false, 0), None);
+    }
+
+    const ABROAD: Verdict = Verdict::Ask {
+        resets: false,
+        carried: 3,
+    };
+    const HOME_BOX: Verdict = Verdict::Ask {
+        resets: true,
+        carried: 0,
+    };
+
+    #[test]
+    fn one_recipient_from_another_project_forces_the_box_and_carries_the_chain_for_all() {
+        for verdicts in [
+            vec![ABROAD],
+            vec![Verdict::Pass, ABROAD],
+            vec![ABROAD, HOME_BOX],
+        ] {
+            for release in [false, true] {
+                assert_eq!(
+                    combine(&verdicts, release),
+                    Outcome {
+                        release: false,
+                        carried: Some(3)
+                    },
+                    "{verdicts:?} release={release}: Kasten trotz Selbstfreigabe, kein Zurücksetzen"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn within_a_project_the_self_release_goes_to_the_gate_and_approval_resets() {
+        for verdicts in [vec![Verdict::Pass], vec![HOME_BOX, HOME_BOX]] {
+            for release in [false, true] {
+                assert_eq!(
+                    combine(&verdicts, release),
+                    Outcome {
+                        release,
+                        carried: None
+                    },
+                    "{verdicts:?} release={release}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_verdicts_of_judge_combine_into_box_and_chain_end_to_end() {
+        // Master mit Selbstfreigabe und Zähler 2 an einen Master eines anderen Vorhabens und an eine
+        // Session des eigenen: Kasten für alle, der Empfänger bekommt 3.
+        let verdicts = [
+            judge(Tool::Send, MASTER, true, 2),
+            judge(Tool::Send, at_home(true, false, false), true, 2),
+        ];
+        assert_eq!(
+            combine(&verdicts, true),
+            Outcome {
+                release: false,
+                carried: Some(3)
+            }
+        );
     }
 }
