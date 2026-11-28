@@ -256,7 +256,7 @@ export function SidebarProject({
               )}
             </span>
             {meta !== null && (
-              <span className={metaClass} title={remote.title}>
+              <span className={metaClass} title={remote.title ?? meta}>
                 {meta}
               </span>
             )}

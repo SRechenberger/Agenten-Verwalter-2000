@@ -9,7 +9,7 @@
     height: 28px;
     padding: 0 var(--space-md);
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-flat);
     background: transparent;
     color: var(--color-fg-muted);
     font: inherit;
