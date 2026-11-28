@@ -1,5 +1,6 @@
 # STATE
 
+**In Arbeit (Version 0.80.0):** Upstream-Übernahmen der Oberfläche (Taiga 304, 305, 306; Lane `upstream-ui`): Pfad mit dem Trenner des Ordners bei „Im Chat besprechen“ an Artefakten (`joinPath`), Tooltip der Session-Anzeige friert beim Daraufzeigen ein, MCP-Knopf in der Eingabeleiste immer sichtbar.
 **Aktiver Plan:** (kein aktiver Plan)
 **Nächster Schritt:** Abnahme des Kandidaten v0.77.0 und Merge des Release-PR. Danach offen sind die Phasen 1 und 2 des Plans `mitgelieferte-befehle`, siehe „Außerdem offen“.
 **Zuletzt abgeschlossen (Version 0.79.0):** Token-Tacho, Kern (ADR 080, Migration 40; Taiga 271, Lane `tacho-kern`): Tokens je Antwort in `token_usage`, `tempo_load` und `tempo://changed`, Prognose je Kontingent-Fenster in `UsageStatus.forecast`; die Oberfläche folgt in `tacho-ui`.

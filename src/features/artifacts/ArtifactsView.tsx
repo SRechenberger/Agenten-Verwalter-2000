@@ -25,6 +25,7 @@ import { openArtifactDefault, resetArtifactState, revealArtifact } from '@/lib/a
 import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import { commandErrorText } from '@/lib/errors';
+import { joinPath } from '@/lib/paths';
 import { usePanelWidth } from '@/lib/usePanelWidth';
 import { CommentBox } from '@/features/review/CommentBox';
 import { selectorTail } from '@/features/review/reviewLabels';
@@ -262,7 +263,7 @@ export function ArtifactsView({
           mentionInChat(
             currentSessionId,
             item.externalPath === undefined
-              ? `Artefakt „${item.title}“ (${list.dir}\\${item.file})`
+              ? `Artefakt „${item.title}“ (${joinPath(list.dir, item.file)})`
               : `Datei „${item.title}“ (${item.externalPath})`,
           );
         }}
