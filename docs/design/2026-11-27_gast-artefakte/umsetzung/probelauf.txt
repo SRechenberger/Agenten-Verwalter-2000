@@ -1,0 +1,53 @@
+Probelauf gast-art-3 (Taiga 330, 331), echte App des Worktrees.
+Host: pnpm tauri dev, Vite 1499 (--strictPort), Xvfb :99, Fernsteuerung 1500. Gast: Debug-Binary, Xvfb :100.
+Je ein Wegwerf-HOME mit frischer DB aus den Migrationen; .claude leer, nicht verlinkt. Agent: Attrappe, kein Modell.
+Gast über eine Einladung gekoppelt, Vorhaben übernommen (access remote, mine true).
+Seed am Host: eingetragen ist <HOME>/eingetragen (notiz.md), nicht <HOME>/ausgetragen (alt.md).
+.artefakte: eigen.md, ordner/ (a.md, b.txt), probe.html; .extern.json mit Schlüssel 1…1 -> eingetragen/notiz.md,
+2…2 -> ausgetragen/alt.md. 3…3 ist unbekannt.
+Adressen relativ zu <origin>/<token>/<session>/, erhoben mit curl --path-as-is an beiden Artefakt-Servern.
+
+== K1 (#330): ?view=1 an Host und Gast
+| Adresse | Host | Gast |
+|---|---|---|
+| `gibtsnicht.md?view=1` | 404 | 404 |
+| `.extern/33333333333333333333333333333333/notiz.md?view=1` | 404 | 404 |
+| `.extern/22222222222222222222222222222222/alt.md?view=1` | 403 | 403 |
+| `eigen.md?view=1` | 200 | 200 |
+| `ordner/?view=1` | 200 | 200 |
+| `.extern/11111111111111111111111111111111/notiz.md?view=1` | 200 | 200 |
+
+Zusatz:
+| Adresse | Host | Gast |
+|---|---|---|
+| `gibtsnicht/?view=1` | 404 | 404 |
+| `ordner?view=1` | 404 | 404 |
+| `.extern/22222222222222222222222222222222/alt.md` | 403 | 403 |
+| `eigen.md` | 200 | 200 |
+| `ordner/?list=1` | 200 | 200 |
+Antworttexte am Gast: 404 "Nicht gefunden", 403 "Nicht erlaubt"; kein Inhalt aus alt.md.
+
+Zusatz, Host beendet (Gast fragt den Host):
+| Adresse (Host beendet) | Gast |
+|---|---|
+| `eigen.md?view=1` | 502 |
+| `ordner/?view=1` | 502 |
+| `gibtsnicht.md?view=1` | 502 |
+
+== K2: Oberfläche des Gastes (Klicks per XTEST in die Liste)
+eigen.md, .extern/…/notiz.md (Gruppe "Extern") und ordner/ (a.md, b.txt) öffnen und zeigen ihren Inhalt,
+hell und dunkel. Bilder probelauf-k2-*.png; Vergleich am Host probelauf-vergleich-host-*.png.
+
+== K3 (#331): .extern.json über file/ (remote_file)
+| Adresse | Host | Gast |
+|---|---|---|
+| `file/<session>/.artefakte/.extern.json` | 404 | 200 |
+| `<session>/.extern.json` | 404 | 404 |
+| `<session>/.extern.json?view=1` | 404 | 404 |
+Gast file/…/.extern.json: 200, Content-Type application/json, CSP "default-src 'none'; sandbox", 2 Einträge.
+Am Host gibt es den Weg file/ nur für Sessions eines Hosts, daher 404.
+
+Eine Seite erreicht den Weg nicht: probe.html im Rahmen (origin null) holt ../file/<session>/.artefakte/.extern.json
+und ./.extern.json -> beide "TypeError: Load failed", an Host und Gast. CSP der Seite am Gast:
+connect-src <origin>/<token>/<session>/ https: (der Weg file/ liegt außerhalb).
+Bilder probelauf-k3-gast-probe-seite-hell.png und -dunkel.png.
