@@ -53,7 +53,8 @@ pub fn is_path(input: &str) -> bool {
 }
 
 /// Ob `target` (kanonisch) die Datei `.extern.json` in `dir` ist. Sie nennt Pfade außerhalb des
-/// Vorhabens; keine Seite und kein Gast bekommt sie.
+/// Vorhabens; keine Seite und kein Gast über `remote_artifact` bekommt sie (über `remote_file` liest
+/// ein Gast sie wie jede Datei des Workspace, ADR 026 X3).
 pub(crate) fn is_store(dir: &Path, target: &Path) -> bool {
     target
         .file_name()

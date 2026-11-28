@@ -1,6 +1,7 @@
 # STATE
 
 **Aktiver Plan:** (kein aktiver Plan)
+**In Arbeit (Version 0.80.0):** Gast-Artefakte (Nachtrag ADR 026, keine Migration; Taiga 330, 331, Lane `gast-artefakte`): Der Betrachter am Gast (`?view=1`) fragt den Host und antwortet mit dessen Status (404, 403, 502); `.extern.json` bleibt über `remote_file` für den Gast lesbar.
 **Nächster Schritt:** Abnahme des Kandidaten v0.77.0 und Merge des Release-PR. Danach offen sind die Phasen 1 und 2 des Plans `mitgelieferte-befehle`, siehe „Außerdem offen“.
 **Zuletzt abgeschlossen (Version 0.79.0):** Token-Tacho, Kern (ADR 080, Migration 40; Taiga 271, Lane `tacho-kern`): Tokens je Antwort in `token_usage`, `tempo_load` und `tempo://changed`, Prognose je Kontingent-Fenster in `UsageStatus.forecast`; die Oberfläche folgt in `tacho-ui`.
 **Zuletzt abgeschlossen (Version 0.79.0):** Token-Tacho, Oberfläche (Nachtrag ADR 080, keine Migration; Taiga 271, Lane `tacho-ui`): Tempo mit 60-Minuten-Linie im Kopf und an den Stationen, Reichweite in %/h hinter „Kontingent“, Zeile „Tempo“ unter „Kontingent“ und eigenes Fenster „Tempo“ (`src/features/tempo/`).

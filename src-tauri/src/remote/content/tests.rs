@@ -156,6 +156,16 @@ fn remote_file_delivers_a_file_by_path_relative_to_the_workspace() {
 }
 
 #[test]
+fn remote_file_delivers_the_extern_store_of_the_artifact_folder_to_a_guest() {
+    // Entscheidung Taiga 331 (ADR 026 X3): Der Gast liest jede Datei des Workspace, auch `.extern.json`.
+    let scratch = Scratch::new();
+    let workspace = scratch.path("ws");
+    scratch.write("ws/.artefakte/.extern.json", b"{}");
+    let found = workspace_file(&workspace, ".artefakte/.extern.json").expect("Datei");
+    assert_eq!(found.bytes().expect("Base64"), b"{}");
+}
+
+#[test]
 fn remote_file_refuses_a_file_outside_the_workspace() {
     let scratch = Scratch::new();
     let workspace = scratch.path("ws");

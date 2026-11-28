@@ -220,13 +220,18 @@ pub(crate) enum Source {
 }
 
 impl Source {
-    /// Der Name des Ordners `relative`; lokal prüft das auch, dass es ihn gibt. Am Host prüft die
-    /// Dateiliste, die der Betrachter danach holt.
+    /// Der Name des Ordners `relative`; das prüft auch, dass es ihn gibt. Der Gast fragt dafür den Host
+    /// nach der Dateiliste und antwortet mit dessen Status (404, 403, 502).
     fn folder_name(&self, relative: &str) -> Result<String, Failure> {
         match self {
             Source::Local(dir) => Ok(name_of(&resolve_folder(dir, relative)?)),
             Source::Extern { .. } => Err(Failure::NotFound),
-            Source::Remote(_) => Ok(last_segment(relative)),
+            Source::Remote(remote) => {
+                // ponytail: Die Liste kommt zweimal über die Verbindung (hier und im Betrachter);
+                // ein Befehl, der nur den Status liefert, spart das.
+                remote.fetch("remote_artifact", &format!("{relative}/"))?;
+                Ok(last_segment(relative))
+            }
         }
     }
 
@@ -246,7 +251,8 @@ impl Source {
         }
     }
 
-    /// Der Name der Datei `relative` für den Betrachter, ohne sie zu lesen.
+    /// Der Name der Datei `relative` für den Betrachter. Der Gast holt die Datei beim Host und
+    /// verwirft den Inhalt: Sie muss dort da sein und gelesen werden dürfen.
     fn file_name(&self, relative: &str) -> Result<String, Failure> {
         match self {
             Source::Local(dir) => Ok(name_of(&resolve(
@@ -256,7 +262,12 @@ impl Source {
             Source::Extern { dir, folders } => {
                 Ok(name_of(&extern_files::resolve(dir, relative, folders)?))
             }
-            Source::Remote(_) => Ok(last_segment(relative)),
+            Source::Remote(remote) => {
+                // ponytail: Eine Datei bis 8 MiB geht zweimal über die Verbindung (hier und im
+                // Betrachter); ein Befehl, der nur den Status liefert, spart das.
+                remote.fetch("remote_artifact", relative)?;
+                Ok(last_segment(relative))
+            }
         }
     }
 
@@ -492,8 +503,8 @@ pub(crate) fn respond(
                 Err(failure) => failure.reply(),
             };
         }
-        // Lokal geht nur der Name des geprüften Ordners in die Seite. Bei einer entfernten Quelle ist
-        // es der letzte Teil des Pfads; `script_string` maskiert ihn, und die Dateiliste prüft der Host.
+        // Nur der Name des geprüften Ordners geht in die Seite. Bei einer entfernten Quelle ist es der
+        // letzte Teil des Pfads (`script_string` maskiert ihn), geprüft durch die Frage an den Host.
         let name = match source.folder_name(folder_relative) {
             Ok(name) => name,
             Err(failure) => return failure.reply(),
@@ -510,8 +521,8 @@ pub(crate) fn respond(
         relative
     };
     let (content_type, body) = if wants_viewer {
-        // Lokal geht nur der Name des geprüften Ziels in die Seite. Bei einer entfernten Quelle ist
-        // es der letzte Teil des Pfads (maskiert); den Inhalt prüft der Host beim Holen.
+        // Nur der Name des geprüften Ziels geht in die Seite. Bei einer entfernten Quelle ist es der
+        // letzte Teil des Pfads (maskiert), geprüft durch die Frage an den Host.
         let file = match source.file_name(&relative) {
             Ok(file) => file,
             Err(failure) => return failure.reply(),
