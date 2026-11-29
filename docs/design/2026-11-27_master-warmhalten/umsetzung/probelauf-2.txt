@@ -1,0 +1,21 @@
+Zweiter Probelauf Master warmhalten, K1 (Taiga 142, ADR 082), So 29. Nov 09:59:11 UTC 2026
+
+Weg: warm-probe --measure mit Standard (65 Minuten), echtes Konto nach W3, Haiku.
+HOME: Wegwerf-Ordner, der nur ~/.claude/.credentials.json verlinkt; CLAUDE*-Variablen entfernt.
+Lauf: 2026-11-29 08:53:31 bis 09:58:47 UTC, Exit 0. Ausgabe: messung-2.txt.
+Ein erster Start (2026-11-28 21:21 UTC) endete in der Wartezeit vor dem Ping, weil die Session endete; ohne Ergebnis, neu gestartet.
+
+TTL gleich nach zug1, aus den Transkripten (usage.cache_creation):
+  mit_ping  zug1: ephemeral_1h_input_tokens=4806 ephemeral_5m_input_tokens=0
+  ohne_ping zug1: ephemeral_1h_input_tokens=4809 ephemeral_5m_input_tokens=0
+  Die Messung ist aussagekräftig (1 h, nicht 5 min).
+
+Zahlen zug2 (gelesen / geschrieben, Anteil gelesen an read + creation):
+  mit_ping  zug2: 30008 / 723  = 97,6 %  (Ping davor: 30008 / 969)
+  ohne_ping zug2: 21972 / 8763 = 71,5 %  (nur der kontoweite Grund-Präfix, Verlauf neu geschrieben)
+
+Erwartet: mit Ping >= 90 % gelesen und wenig geschrieben, ohne Ping neu geschrieben.
+Tatsächlich: mit Ping 97,6 % (ja), ohne Ping 71,5 % (nein). Ping und zug2 lesen denselben Präfix (30008).
+Urteil K1: belegt.
+
+K2 und K3: nicht wiederholt. Der Code dazu (src/features/settings, src-tauri/src/sessions, settings, agents, db, tempo, prompt_cache) ist seit dem ersten Probelauf unverändert; Belege dort (probelauf.txt, Bilder k2-*, k3-*).
