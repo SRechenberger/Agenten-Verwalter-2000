@@ -373,7 +373,7 @@ pub(super) fn decide_under_lock(
 
 impl SessionRegistry {
     /// Die Datenbank ohne Session-Sperre.
-    fn is_master_of_open_implementation(&self, session_id: &str) -> bool {
+    pub(super) fn is_master_of_open_implementation(&self, session_id: &str) -> bool {
         self.database
             .with(|connection| implementation_rows::load_all(connection))
             .is_ok_and(|all: Vec<StoredImplementation>| {

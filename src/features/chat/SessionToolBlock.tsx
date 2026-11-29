@@ -32,6 +32,10 @@ import './SessionToolBlock.css';
 const QUESTION_INDEX = 0;
 const ALLOW_LABEL = 'Erlauben';
 const CHAIN_BRAKE_TEXT = '6 selbst freigegebene Aufrufe in Folge';
+/** Hinweis statt des Schalters, wenn ein Empfänger in einem anderen Vorhaben liegt (Taiga 141). */
+function abroadHint(chain: number | null): string {
+  return `Über Vorhaben hinweg immer mit Freigabe. Kette ${String(chain ?? 1)} von 6.`;
+}
 /** Die Antworttexte des Core (`tool_answer_label`), als Knopf gelesen. */
 const ANSWER_OF_OPTION: Readonly<Record<string, string>> = {
   Erlauben: 'Erlaubt',
@@ -141,6 +145,8 @@ function SessionToolCallBlock({
     input?.setSelectionRange(input.value.length, input.value.length);
   });
 
+  const isAbroad: boolean = request.kind === 'sendMessage' && request.otherProjects.length > 0;
+
   function isSelected(label: string): boolean {
     const answer: string | undefined = ANSWER_OF_OPTION[label];
     return answer !== undefined && entry.answer !== null && entry.answer.startsWith(answer);
@@ -159,7 +165,16 @@ function SessionToolCallBlock({
       });
   }
 
+  /** Name des Vorhabens eines Empfängers aus einem anderen Vorhaben; sonst `null`. */
+  function projectOf(session: SessionRef): string | null {
+    if (request.kind !== 'sendMessage') {
+      return null;
+    }
+    return request.otherProjects.find((other) => other.sessionId === session.id)?.project ?? null;
+  }
+
   function renderSession(session: SessionRef): ReactElement {
+    const project: string | null = projectOf(session);
     return (
       <li key={session.id} className="session-tool__session">
         <SessionLink
@@ -170,6 +185,9 @@ function SessionToolCallBlock({
         >
           <span className="question-block__chip">Session {session.number}</span>
           <span className="session-tool__title session-link__title">{session.title}</span>
+          {project !== null && (
+            <span className="session-tool__project">· Vorhaben „{project}“</span>
+          )}
         </SessionLink>
       </li>
     );
@@ -374,7 +392,12 @@ function SessionToolCallBlock({
       </div>
       <div className="question-block__question">{renderRequest()}</div>
       {edit === null ? renderOptions() : renderEdit(edit)}
-      {!isAnswered && selfRelease !== null && renderSwitch(selfRelease)}
+      {!isAnswered && !isAbroad && selfRelease !== null && renderSwitch(selfRelease)}
+      {!isAnswered && isAbroad && (
+        <p className="session-tool__abroad">
+          {abroadHint(request.kind === 'sendMessage' ? request.chain : null)}
+        </p>
+      )}
       {!isAnswered && entry.chainLimited && (
         <p className="session-tool__brake">{CHAIN_BRAKE_TEXT}</p>
       )}

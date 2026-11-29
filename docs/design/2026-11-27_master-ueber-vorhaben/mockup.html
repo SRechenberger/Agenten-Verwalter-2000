@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master über Vorhaben: Entwurf</title>
+<style>
+  :root {
+    --page-bg: #f4f4f2; --page-fg: #2b2b2b; --page-muted: #6e6e6e; --page-card: #ffffff;
+    --page-border: #e2e2df; --page-accent: #c4572f; --page-rec-bg: #fbeee8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --page-bg: #141414; --page-fg: #d4d4d4; --page-muted: #8f8f8f; --page-card: #1f1f1f;
+      --page-border: #333; --page-accent: #e0825c; --page-rec-bg: #3a2a22;
+    }
+  }
+  :root[data-theme="dark"] {
+    --page-bg: #141414; --page-fg: #d4d4d4; --page-muted: #8f8f8f; --page-card: #1f1f1f;
+    --page-border: #333; --page-accent: #e0825c; --page-rec-bg: #3a2a22;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-fg);
+    font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 4px; padding-top: 16px; border-top: 1px solid var(--page-border); }
+  p { margin: 6px 0; }
+  .lead { color: var(--page-muted); max-width: 820px; }
+  code { font-family: 'Cascadia Code', Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .variant { background: var(--page-card); border: 1px solid var(--page-border); border-radius: 6px;
+    padding: 14px 16px; margin: 14px 0; }
+  .variant--rec { border-color: var(--page-accent); }
+  .variant__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+  .variant__head h3 { font-size: 15px; margin: 0; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 2px; background: var(--page-rec-bg); color: var(--page-accent); font-weight: 600; }
+  .pros { color: var(--page-muted); font-size: 13px; }
+  .pair { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+  .frame { flex: 1 1 340px; min-width: 0; }
+  .caption { font-size: 12px; color: var(--page-muted); margin: 0 0 4px; }
+
+  /* App-Nachbau: Tokens wie in src/styles/theme.css. */
+  .app { --bg-base: #ffffff; --bg-sidebar: #f8f8f8; --bg-popover: #ffffff; --bg-hover: #f0f0f0;
+    --bg-selected: #e4e6f1; --border: #cecece; --border-subtle: #e5e5e5;
+    --fg-primary: #3c3c3c; --fg-secondary: #555555; --fg-muted: #6e6e6e;
+    --accent: #c4572f; --run: #2563eb; --done: #16803c; --warn: #a86a00; --err: #d23b33;
+    font: 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    color: var(--fg-primary); background: var(--bg-base); border: 1px solid var(--border);
+    border-radius: 2px; overflow: hidden; }
+  .app.dark { --bg-base: #1f1f1f; --bg-sidebar: #181818; --bg-popover: #252526; --bg-hover: #2e2e30;
+    --bg-selected: #37373d; --border: #3c3c3c; --border-subtle: #2b2b2b;
+    --fg-primary: #d4d4d4; --fg-secondary: #b0b0b0; --fg-muted: #8f8f8f;
+    --accent: #e0825c; --run: #5b9dff; --done: #4cc38a; --warn: #f2b33d; --err: #f47067; }
+  .muted { color: var(--fg-muted); }
+
+  /* Kopf des Vorhabens */
+  .head { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
+  .head__name { font-weight: 600; font-size: 14px; }
+  .prio { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); font-size: 12px; margin-left: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+  .seg span { padding: 1px 8px; font-size: 12px; color: var(--fg-secondary); }
+  .seg span + span { border-left: 1px solid var(--border); }
+  .seg .on { background: var(--bg-selected); color: var(--fg-primary); font-weight: 600; }
+
+  /* Sidebar */
+  .side { background: var(--bg-sidebar); width: 256px; padding: 6px 0; }
+  .row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; white-space: nowrap; }
+  .row--proj { font-weight: 600; }
+  .row--sess { padding-left: 22px; }
+  .row--stat { padding-left: 34px; color: var(--fg-secondary); font-size: 12px; }
+  .row .name { overflow: hidden; text-overflow: ellipsis; }
+  .mark { font-size: 10px; color: var(--fg-muted); font-weight: 400; }
+  .badge { margin-left: auto; font-size: 11px; color: var(--fg-muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-muted); flex: none; }
+  .dot--run { background: var(--run); }
+
+  /* Warteschlange */
+  .pop { background: var(--bg-popover); width: 100%; max-width: 560px; }
+  .tabs { display: flex; gap: 14px; padding: 8px 12px 0; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+  .tabs span { padding-bottom: 6px; color: var(--fg-secondary); }
+  .tabs .on { color: var(--fg-primary); border-bottom: 2px solid var(--accent); font-weight: 600; }
+  .meter { padding: 8px 12px; font-size: 12px; color: var(--fg-secondary); display: flex; gap: 6px; align-items: center; }
+  .box { width: 10px; height: 10px; border: 1px solid var(--border); display: inline-block; }
+  .box--used { background: var(--run); border-color: var(--run); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th { text-align: left; font-weight: 600; color: var(--fg-muted); padding: 3px 8px; border-bottom: 1px solid var(--border-subtle); }
+  td { padding: 3px 8px; height: 24px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+  .rank { width: 44px; text-align: right; color: var(--fg-secondary); }
+  .grouprow td { color: var(--fg-muted); font-size: 11px; background: var(--bg-hover); height: 20px; }
+  .held td { color: var(--fg-secondary); }
+  .btn { font: inherit; font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid var(--border);
+    border-radius: 2px; background: transparent; color: var(--fg-primary); cursor: default; }
+  .note { padding: 6px 12px 10px; font-size: 11px; color: var(--fg-muted); }
+  .chip { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 2px; }
+
+  /* Kasten (Session-Werkzeug) */
+  .chat { padding: 12px; background: var(--bg-base); }
+  .qb { border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 2px; padding: 10px 12px; max-width: 520px; }
+  .qb__title { font-weight: 600; margin-bottom: 6px; }
+  .qb__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .qb__chip { font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 2px; background: var(--bg-hover); }
+  .qb__chip b { font-weight: 600; }
+  .qb__text { white-space: pre-wrap; background: var(--bg-hover); padding: 6px 8px; font-size: 12px; margin: 6px 0; }
+  .qb__hint { font-size: 11px; color: var(--fg-muted); margin: 6px 0; }
+  .qb__actions { display: flex; gap: 6px; align-items: center; }
+  .qb__actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .switch { margin-left: auto; font-size: 11px; color: var(--fg-secondary); display: inline-flex; gap: 4px; align-items: center; }
+  .switch i { width: 22px; height: 12px; border-radius: 6px; border: 1px solid var(--border); display: inline-block; }
+  .msg { border: 1px dashed var(--border); border-radius: 2px; padding: 8px 10px; max-width: 520px; margin-top: 10px; }
+  .msg__from { font-size: 12px; color: var(--fg-secondary); margin-bottom: 4px; }
+  .mono { font-family: 'Cascadia Code', Consolas, ui-monospace, monospace; font-size: 12px; }
+
+  /* Einstellungen */
+  .set { padding: 12px; }
+  .set__row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+  .set__label { font-weight: 600; font-size: 13px; }
+  .set__info { grid-column: 1 / -1; font-size: 12px; color: var(--fg-muted); max-width: 640px; }
+  .input { width: 90px; border: 1px solid var(--border); border-radius: 2px; padding: 2px 6px; font-size: 12px; background: var(--bg-base); color: var(--fg-primary); }
+
+  /* Eingabeleiste */
+  .composer { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border-subtle); }
+  .composer__field { flex: 1; height: 28px; border: 1px solid var(--border); border-radius: 2px; padding: 4px 8px; color: var(--fg-muted); font-size: 12px; }
+  .mcp { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 2px; color: var(--fg-secondary); }
+  .mcp i { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-muted); display: inline-block; }
+  .mcp--bad i { background: var(--err); }
+  .mcp--bad { color: var(--err); border-color: var(--err); }
+</style>
+</head>
+<body>
+<main>
+<h1>Entwürfe Release 0.80.0</h1>
+<p class="lead">Oberflächenänderungen von Epic #289, je hell und dunkel. Wo es eine Wahl gibt, steht die Empfehlung mit Rahmen. #303, #304 und #305 ändern nichts Sichtbares außer dem Nachweis in der echten App. Nachbau, keine Screenshots: Abstände und Farben folgen den Tokens der App.</p>
+
+<h2>4 · #141 Kasten über Vorhaben hinweg (K2) und erste Zeile (V-K)</h2>
+<p class="lead">Der Kasten erscheint wie heute nur im Chat des Absenders und als Karte im Dashboard. Über Vorhaben hinweg: Chip mit dem Vorhaben des Empfängers, Hinweis statt Schalter „Künftig ohne Nachfrage“ (der würde die Selbstfreigabe des eigenen Vorhabens setzen).</p>
+<div class="variant variant--rec">
+  <div class="variant__head"><h3>Über Vorhaben hinweg</h3><span class="tag">Empfehlung</span></div>
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app chat">
+      <div class="qb">
+        <div class="qb__title">Nachricht an eine Session senden?</div>
+        <div class="qb__chips"><span class="qb__chip">Session 2 „Planung 0.81.0“ · Vorhaben <b>„Release 0.81.0“</b></span></div>
+        <div class="muted" style="font-size:12px">Betreff: Merge-Reihenfolge</div>
+        <div class="qb__text">Ich merge #170 in etwa 20 Minuten. Bitte erst danach rebasen; registry.rs ändern wir beide.</div>
+        <div class="qb__hint">Über Vorhaben hinweg immer mit Freigabe. Kette 2 von 6.</div>
+        <div class="qb__actions"><button class="btn primary">Erlauben</button><button class="btn">Bearbeiten</button><button class="btn">Ablehnen</button></div>
+      </div>
+      <div class="msg">
+        <div class="msg__from">Beim Empfänger, erste Zeile:</div>
+        <div class="mono">[Nachricht von Session 7 „Planung 0.80.0“ aus Vorhaben „Release 0.80.0“, ID 86a7f0b2-…]</div>
+      </div>
+    </div></div>
+  </div>
+</div>
+<div class="variant">
+  <div class="variant__head"><h3>Zum Vergleich: im selben Vorhaben (unverändert)</h3></div>
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app chat">
+      <div class="qb">
+        <div class="qb__title">Nachricht an eine Session senden?</div>
+        <div class="qb__chips"><span class="qb__chip">Session 9 „pause-1 Umsetzung“</span></div>
+        <div class="qb__text">V-P steht im Brief, bitte vor dem Start lesen.</div>
+        <div class="qb__actions"><button class="btn primary">Erlauben</button><button class="btn">Bearbeiten</button><button class="btn">Ablehnen</button><span class="switch"><i></i>Künftig ohne Nachfrage</span></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+</body></html>
