@@ -1,0 +1,8 @@
+wartezeit: 65 Minuten · Modus der Züge: auto (Modus einer neuen Session in der App) · Modus des Pings: dontAsk
+mit_ping zug1: cache_read_input_tokens=21972 cache_creation_input_tokens=8007 input_tokens=2 output_tokens=5
+ohne_ping zug1: cache_read_input_tokens=21972 cache_creation_input_tokens=8009 input_tokens=2 output_tokens=5
+mit_ping ping: cache_read_input_tokens=25871 cache_creation_input_tokens=5050 input_tokens=2 output_tokens=4
+mit_ping zug2: cache_read_input_tokens=25871 cache_creation_input_tokens=4806 input_tokens=2 output_tokens=5
+mit_ping liest den Cache: nein
+ohne_ping zug2: cache_read_input_tokens=21972 cache_creation_input_tokens=8707 input_tokens=2 output_tokens=5
+ohne_ping liest den Cache: nein

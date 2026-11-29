@@ -6,14 +6,16 @@ use std::thread;
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{SessionRegistry, now_ms};
+use super::{Session, SessionRegistry, SessionState, now_ms};
+use crate::agents::claude::local::LocalBackend;
 use crate::agents::claude::locate::{self, find_claude};
 use crate::agents::claude::process::SpawnOptions;
 use crate::agents::claude::side::{SideAnswer, SideRequest, run_side};
+use crate::agents::event::Effort;
 use crate::background::scratchpad;
 use crate::db::token_usage::{self, TokenRow};
 use crate::error::CommandError;
-use crate::mcp_access::{McpAccess, ProcessKind};
+use crate::mcp_access::{McpAccess, ProcessKind, VerwalterMcp};
 use crate::settings::model::OperatingMode;
 use crate::side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage};
 use crate::side::{MAX_QUESTIONS, MAX_RUNNING, TIMEOUT_CLAUDE, TIMEOUT_LOCAL, clip_quote, prompt};
@@ -52,22 +54,7 @@ impl SessionRegistry {
         if !locate::has_transcript(&session.id) {
             return Err(CommandError::Internal(NO_HISTORY.to_owned()));
         }
-        let repositories = session.repositories();
-        // Wie beim Start des Agenten, aber ohne fehlende Worktrees anzulegen: eine Nebenfrage
-        // verändert nichts.
-        let add_dirs: Vec<PathBuf> = repositories
-            .iter()
-            .map(|repository: &SessionRepository| repository.working_dir(&session.workspace))
-            .filter(|dir: &PathBuf| dir.is_dir())
-            .collect();
-        let scratchpad_dir = scratchpad::prepare(&session.workspace, &session.id).ok();
-        let artifacts_dir = crate::artifacts::prepare(&session.workspace).ok();
-        // Dieselbe Werkzeugliste wie der Hauptprozess, sonst verfehlt die Frage dessen Prompt-Cache
-        // (ADR 044). Aufrufen kann sie die Werkzeuge: `dontAsk` lehnt nicht ab, was `--allowedTools`
-        // freigibt. Ihr eigener Schlüssel lässt nur das Lesende durch.
-        let verwalter_mcp = app.try_state::<Arc<McpAccess>>().and_then(|access| {
-            access.config_for(&session.id, ProcessKind::Side, backend.is_none())
-        });
+        let parts = self.side_parts(app, &session, exe, backend.is_none());
         let quote = quote
             .filter(|quote: &&str| !quote.trim().is_empty())
             .map(clip_quote);
@@ -82,13 +69,6 @@ impl SessionRegistry {
             if running >= MAX_RUNNING {
                 return Err(CommandError::Internal(TOO_MANY_RUNNING.to_owned()));
             }
-            // Läuft der Agent, gelten die Werte, mit denen er gestartet wurde: sein Prompt-Cache
-            // gehört zu genau diesen.
-            let (effort, chrome) = if state.process.is_some() {
-                (state.process_effort, state.process_chrome)
-            } else {
-                (state.effort, state.chrome)
-            };
             let timeout = if backend.is_some() {
                 TIMEOUT_LOCAL
             } else {
@@ -110,27 +90,7 @@ impl SessionRegistry {
                 state.side.remove(0);
             }
             SideRequest {
-                options: SpawnOptions {
-                    exe,
-                    leading_args: Vec::new(),
-                    cwd: session.workspace.clone(),
-                    session_id: session.id.clone(),
-                    resume: true,
-                    model: state.model,
-                    codex_model: None,
-                    effort,
-                    mode: state.mode,
-                    add_dirs,
-                    allowed_rules: worktrees::permission_rules(&repositories),
-                    local: backend,
-                    scratchpad: scratchpad_dir,
-                    artifacts: artifacts_dir,
-                    artifact_folders: self.artifact_folders(),
-                    chrome,
-                    codex_exe: None,
-                    verwalter_mcp,
-                    agent_prompt: state.agent_prompt.clone(),
-                },
+                options: parts.into_options(&session, &state, backend),
                 prompt: prompt(question, quote.as_deref()),
                 timeout,
             }
@@ -167,6 +127,95 @@ impl SessionRegistry {
             .side
             .retain(|entry: &SideQuestion| entry.id != id);
         Ok(())
+    }
+}
+
+/// Was eine Nebenfrage und der Ping vor der Session-Sperre sammeln: Ordner, Rechte, Schreibplätze und
+/// der Schlüssel der Werkzeuge. Dieselben Optionen wie der Hauptprozess, sonst verfehlt der Aufruf
+/// dessen Prompt-Cache (ADR 044).
+pub(super) struct SideParts {
+    exe: PathBuf,
+    add_dirs: Vec<PathBuf>,
+    allowed_rules: Vec<String>,
+    scratchpad: Option<PathBuf>,
+    artifacts: Option<PathBuf>,
+    artifact_folders: Vec<String>,
+    verwalter_mcp: Option<VerwalterMcp>,
+}
+
+impl SideParts {
+    /// Unter der Sperre der Session.
+    pub(super) fn into_options(
+        self,
+        session: &Session,
+        state: &SessionState,
+        local: Option<LocalBackend>,
+    ) -> SpawnOptions {
+        let (effort, chrome) = side_effort(state);
+        SpawnOptions {
+            exe: self.exe,
+            leading_args: Vec::new(),
+            cwd: session.workspace.clone(),
+            session_id: session.id.clone(),
+            resume: true,
+            model: state.model,
+            codex_model: None,
+            effort,
+            mode: state.mode,
+            add_dirs: self.add_dirs,
+            allowed_rules: self.allowed_rules,
+            local,
+            scratchpad: self.scratchpad,
+            artifacts: self.artifacts,
+            artifact_folders: self.artifact_folders,
+            chrome,
+            codex_exe: None,
+            verwalter_mcp: self.verwalter_mcp,
+            agent_prompt: state.agent_prompt.clone(),
+        }
+    }
+}
+
+/// Läuft der Agent, gelten die Werte, mit denen er gestartet wurde: sein Prompt-Cache gehört zu genau
+/// diesen.
+pub(super) fn side_effort(state: &SessionState) -> (Effort, bool) {
+    if state.process.is_some() {
+        (state.process_effort, state.process_chrome)
+    } else {
+        (state.effort, state.chrome)
+    }
+}
+
+impl SessionRegistry {
+    /// Wie beim Start des Agenten, aber ohne fehlende Worktrees anzulegen: ein Aufruf auf einem Fork
+    /// verändert nichts. Vor der Session-Sperre.
+    pub(super) fn side_parts(
+        &self,
+        app: &AppHandle,
+        session: &Arc<Session>,
+        exe: PathBuf,
+        claude_account: bool,
+    ) -> SideParts {
+        let repositories = session.repositories();
+        let add_dirs: Vec<PathBuf> = repositories
+            .iter()
+            .map(|repository: &SessionRepository| repository.working_dir(&session.workspace))
+            .filter(|dir: &PathBuf| dir.is_dir())
+            .collect();
+        // Aufrufen kann der Fork die Werkzeuge: `dontAsk` lehnt nicht ab, was `--allowedTools`
+        // freigibt. Ihr eigener Schlüssel lässt nur das Lesende durch.
+        let verwalter_mcp = app
+            .try_state::<Arc<McpAccess>>()
+            .and_then(|access| access.config_for(&session.id, ProcessKind::Side, claude_account));
+        SideParts {
+            exe,
+            add_dirs,
+            allowed_rules: worktrees::permission_rules(&repositories),
+            scratchpad: scratchpad::prepare(&session.workspace, &session.id).ok(),
+            artifacts: crate::artifacts::prepare(&session.workspace).ok(),
+            artifact_folders: self.artifact_folders(),
+            verwalter_mcp,
+        }
     }
 }
 

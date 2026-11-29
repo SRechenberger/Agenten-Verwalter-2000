@@ -360,3 +360,54 @@ fn two_codex_counts_give_two_rows_and_a_repeated_count_none() {
     assert_eq!(samples.len(), 2);
     assert_eq!(samples.iter().map(|sample| sample.input).sum::<u64>(), 1600);
 }
+
+#[test]
+fn a_new_token_row_stores_its_time_as_an_integer() {
+    let database = database();
+    add_session(&database, "s");
+    let kind = database
+        .with(|connection| {
+            token_usage::upsert_all(connection, "s", &[row("m1", NOW + 0.8005, 10, 1)])?;
+            Ok(connection.query_row(
+                "SELECT typeof(at_ms) FROM token_usage WHERE message_id = 'm1'",
+                [],
+                |found| found.get::<_, String>(0),
+            )?)
+        })
+        .expect("typeof");
+    assert_eq!(kind, "integer");
+}
+
+#[test]
+fn an_old_row_with_a_real_time_is_still_read_and_counted() {
+    let database = database();
+    add_session(&database, "s");
+    let samples = database
+        .with(|connection| {
+            connection.execute(
+                "INSERT INTO token_usage \
+                 (session_id, message_id, at_ms, model, input, cache_write, cache_read, output) \
+                 VALUES ('s', 'old', 1795775697630.8005, '', 7, 0, 0, 3)",
+                [],
+            )?;
+            token_usage::load_since(connection, Some("s"), 1_795_775_000_000.0)
+        })
+        .expect("samples");
+    assert_eq!(samples.len(), 1);
+    assert_eq!((samples[0].input, samples[0].output), (7, 3));
+}
+
+#[test]
+fn a_ping_row_counts_for_the_masters_session() {
+    let database = database();
+    add_session(&database, "master");
+    let mut ping = row("ping-1", NOW, 3, 5);
+    ping.cache_read = 9000;
+    let totals = database
+        .with(|connection| {
+            token_usage::upsert_all(connection, "master", &[ping])?;
+            token_usage::totals(connection, "master")
+        })
+        .expect("totals");
+    assert_eq!(totals, [3, 0, 9000, 5]);
+}
