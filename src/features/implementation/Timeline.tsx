@@ -7,6 +7,7 @@ import {
   stepsTitle,
 } from '@/features/implementation/commandStation';
 import { Fragment, useState, type ReactElement } from 'react';
+import { projectRowText } from '@/features/sprints/projectStation';
 import {
   changeFocusId,
   flatStations,
@@ -215,6 +216,13 @@ export function Timeline({
 
   /** „Opus · hoch“ hinter dem Titel, bei „durch dich“ die Marke; dazu die Abweichung von „Automatisch starten“. */
   function renderMeta(station: StationView): ReactElement {
+    if (station.project !== null) {
+      return (
+        <span className="timeline__meta" title={station.project.name}>
+          {projectRowText(station.project)}
+        </span>
+      );
+    }
     if (isCommandStation(station) && station.command !== null) {
       return (
         <span className="timeline__meta timeline__meta--steps" title={stepsTitle(station.command)}>

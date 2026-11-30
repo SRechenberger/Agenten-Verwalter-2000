@@ -284,6 +284,15 @@
     gap: var(--space-sm);
   }
 
+  /* Statt „Fortsetzen“: Die erste Nachricht der Session wartet auf einen Platz der Warteschlange. */
+  &__waits {
+    display: flex;
+    align-items: center;
+    padding: 0 var(--space-lg);
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-sm);
+  }
+
   &__button {
     display: flex;
     align-items: center;

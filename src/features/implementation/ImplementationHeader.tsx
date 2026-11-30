@@ -13,6 +13,7 @@ import { stateLabel } from '@/features/implementation/stationState';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
+import type { Sprint } from '@/lib/bindings/Sprint';
 import type { ActionError } from '@/lib/useActionError';
 import { IMPLEMENTATION_VIEWS, type ImplementationViewKind } from '@/stores/sessions';
 import '@/app/SessionHeader.css';
@@ -20,6 +21,8 @@ import './ImplementationBar.css';
 
 interface ImplementationHeaderProps {
   implementation: ImplementationView;
+  /** Die Umsetzung gehört diesem Sprint (ADR 084): Kopf „Sprint › Name“, ohne Wechsel des Masters. */
+  sprint?: Sprint | undefined;
   projectName: string;
   activeView: ImplementationViewKind;
   /** Ohne Repository gibt es keine Changes und keinen Reiter dafür. */
@@ -47,6 +50,7 @@ interface ImplementationHeaderProps {
  *  Fortschritt. */
 export function ImplementationHeader({
   implementation,
+  sprint,
   projectName,
   activeView,
   hasChanges,
@@ -72,14 +76,25 @@ export function ImplementationHeader({
   return (
     <header className="session-header">
       <div className="session-header__title">
-        <button
-          type="button"
-          className="session-header__project"
-          title="Übersicht des Vorhabens öffnen"
-          onClick={onOpenProject}
-        >
-          {projectName}
-        </button>
+        {sprint === undefined ? (
+          <button
+            type="button"
+            className="session-header__project"
+            title="Übersicht des Vorhabens öffnen"
+            onClick={onOpenProject}
+          >
+            {projectName}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="session-header__project"
+            title="Öffnet die Session des Sprint-Masters"
+            onClick={onOpenProject}
+          >
+            Sprint
+          </button>
+        )}
         <svg
           className="session-header__crumb"
           width="11"
@@ -94,7 +109,9 @@ export function ImplementationHeader({
         >
           <path d="M4.5 2.5 8 6l-3.5 3.5" />
         </svg>
-        <h1 className="session-header__name">{implementationTitle(implementation)}</h1>
+        <h1 className="session-header__name">
+          {sprint === undefined ? implementationTitle(implementation) : sprint.title}
+        </h1>
         <span
           className={`session-header__status session-header__status--${implementationIcon(implementation).tint ?? implementationIcon(implementation).status}`}
         >
@@ -128,13 +145,15 @@ export function ImplementationHeader({
         ))}
       </div>
       <div className="session-header__tools">
-        <MasterPicker
-          implementation={implementation}
-          implementations={implementations}
-          sessions={sessions}
-          isLocked={isLocked}
-          run={run}
-        />
+        {sprint === undefined && (
+          <MasterPicker
+            implementation={implementation}
+            implementations={implementations}
+            sessions={sessions}
+            isLocked={isLocked}
+            run={run}
+          />
+        )}
         {implementation.projectId !== null && (
           <RemoteHostBadge projectId={implementation.projectId} />
         )}

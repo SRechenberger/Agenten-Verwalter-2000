@@ -15,6 +15,7 @@ import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
+import type { Sprint } from '@/lib/bindings/Sprint';
 
 /** Ab so vielen Sessions kürzt die Sidebar ein aufgeklapptes Vorhaben. */
 export const COLLAPSE_FROM = 5;
@@ -23,6 +24,12 @@ export const VISIBLE_COUNT = 3;
 
 export type SidebarRow = (
   | { kind: 'dropNone'; key: string }
+  /** Kopf „Sprints“ über den Sprints (ADR 084, Entwurf 1). */
+  | { kind: 'sprintHead'; key: string; count: number }
+  /** Ein Sprint; darunter sein Master und seine Vorhaben (L-A). */
+  | { kind: 'sprint'; key: string; sprint: Sprint; implementation: ImplementationView | null }
+  /** Kopf „Vorhaben“ unter den Sprints. */
+  | { kind: 'projectsHead'; key: string }
   | {
       kind: 'group';
       key: string;
@@ -93,6 +100,16 @@ export interface SidebarProjectEntry {
   pinnedIds: ReadonlySet<string>;
 }
 
+export interface SidebarSprintEntry {
+  sprint: Sprint;
+  /** Die Umsetzung des Sprints (sein Plan); `null`, solange der Planer keine angelegt hat. */
+  implementation: ImplementationView | null;
+  /** Der Sprint-Master und die übrigen Sessions des Sprints, zuletzt aktive zuerst. */
+  sessions: readonly SessionSummary[];
+  /** Die Vorhaben der Sprint-Stationen (L-A): Sie stehen nur hier, nicht in der allgemeinen Liste. */
+  projects: readonly SidebarProjectEntry[];
+}
+
 export interface SidebarGroupEntry {
   group: ProjectGroup;
   /** Vorhaben der Gruppe in der Reihenfolge, in der sie stehen sollen. */
@@ -107,10 +124,21 @@ export function buildSidebarRows(
   ungrouped: readonly SidebarProjectEntry[],
   groups: readonly SidebarGroupEntry[],
   showDropNone: boolean,
+  sprints: readonly SidebarSprintEntry[] = [],
 ): SidebarRow[] {
   const rows: SidebarRow[] = [];
   if (showDropNone) {
     rows.push({ kind: 'dropNone', key: 'drop-none' });
+  }
+  if (sprints.length > 0) {
+    rows.push({ kind: 'sprintHead', key: 'sprints-head', count: sprints.length });
+    for (const entry of sprints) {
+      pushSprintRows(rows, entry);
+    }
+    // Die Liste darunter heißt „Vorhaben“, damit die Sprints sich von ihr abheben (Entwurf 1).
+    if (ungrouped.length > 0 || groups.length > 0) {
+      rows.push({ kind: 'projectsHead', key: 'projects-head' });
+    }
   }
   for (const entry of ungrouped) {
     pushProjectRows(rows, entry);
@@ -145,6 +173,25 @@ function mostUrgentStatus(projects: readonly SidebarProjectEntry[]): DisplayStat
     }
   }
   return best;
+}
+
+/** Die Zeile des Sprints, darunter sein Master (die Session mit eigener Zeile) und seine Vorhaben. Die Vorhaben
+ *  eines abgeschlossenen oder abgebrochenen Sprints stehen nicht mehr hier (`projectsUnderSprints`). */
+function pushSprintRows(rows: SidebarRow[], entry: SidebarSprintEntry): void {
+  const { sprint, implementation, sessions, projects } = entry;
+  rows.push({ kind: 'sprint', key: `sprint:${sprint.id}`, sprint, implementation });
+  const shown: SessionSummary[] = visibleSessions(sessions);
+  const children: SidebarRow[] = shown.map((session: SessionSummary): SidebarRow => ({
+    kind: 'session',
+    key: `session:${session.id}`,
+    session,
+    isMaster: session.id === sprint.masterSessionId,
+    isLast: false,
+  }));
+  rows.push(...(projects.length === 0 ? markLast(children) : children));
+  for (const project of projects) {
+    pushProjectRows(rows, project);
+  }
 }
 
 function pushProjectRows(rows: SidebarRow[], entry: SidebarProjectEntry): void {

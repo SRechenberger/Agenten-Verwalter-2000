@@ -36,6 +36,9 @@ import { Timeline } from '@/features/implementation/Timeline';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
 import type { ImplementationView as Implementation } from '@/lib/bindings/ImplementationView';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
+import type { Sprint } from '@/lib/bindings/Sprint';
+import { SprintInfo } from '@/features/sprints/SprintInfo';
+import { setSprintPaused } from '@/lib/sprints';
 import {
   applyImplementationChange,
   cancelImplementation,
@@ -58,6 +61,8 @@ import './ImplementationView.css';
 
 interface ImplementationViewProps {
   implementation: Implementation;
+  /** Die Umsetzung ist der Plan dieses Sprints (ADR 084): Kopf mit Ziel und Zeitraum, „▶ Sprint starten“. */
+  sprint?: Sprint | undefined;
   projectName: string;
   activeView: ImplementationViewKind;
   hasChanges: boolean;
@@ -111,6 +116,7 @@ function arrowStep(key: string): number {
 /** Hauptfläche einer Umsetzung (ADR 048): Kopfzeile, darunter Zeitleiste mit Kartei oder die Changes. */
 export function ImplementationView({
   implementation,
+  sprint,
   projectName,
   activeView,
   hasChanges,
@@ -412,6 +418,7 @@ export function ImplementationView({
     <>
       <ImplementationHeader
         implementation={implementation}
+        sprint={sprint}
         projectName={projectName}
         activeView={activeViewShown()}
         hasChanges={hasChanges}
@@ -427,10 +434,21 @@ export function ImplementationView({
         isLocked={isLocked}
         run={run}
       />
-      <MasterWarning implementation={implementation} sessions={sessions} />
+      {sprint !== undefined && <SprintInfo sprint={sprint} implementation={implementation} />}
+      {sprint === undefined && (
+        <MasterWarning implementation={implementation} sessions={sessions} />
+      )}
       <ImplementationBar
         key={implementationId}
         implementation={implementation}
+        sprint={sprint}
+        onSetPaused={(paused: boolean): void => {
+          if (sprint !== undefined) {
+            run(async (): Promise<void> => {
+              await setSprintPaused(sprint.id, paused);
+            }, 'Pausieren fehlgeschlagen');
+          }
+        }}
         onCancel={(): void => {
           run(() => cancelImplementation(implementationId), 'Abbrechen fehlgeschlagen');
         }}

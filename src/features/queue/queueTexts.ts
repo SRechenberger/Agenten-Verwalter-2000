@@ -132,6 +132,12 @@ export function waitingSinceText(sinceMs: number, now: number): string {
   return `vor ${String(Math.floor(minutes / MINUTES_PER_HOUR))} h`;
 }
 
+/** Statt „Fortsetzen“ bei einer pausierten Session, deren erste Nachricht auf einen Platz wartet: Sie startet über
+ *  die Warteschlange, „Fortsetzen“ ginge am Tor vorbei und tut nichts. */
+export const RESUME_WAITS_LABEL = 'wartet auf einen Platz';
+export const RESUME_WAITS_TITLE =
+  'Die Session startet, sobald ein Platz der globalen Grenze frei ist. „Fortsetzen“ ginge am Tor vorbei und tut hier nichts.';
+
 /** Platz der Nachricht, die im Posteingang dieser Session auf einen Platz wartet; `null` ohne. */
 export function messageWaitPosition(
   entries: readonly QueueEntry[],

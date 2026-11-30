@@ -1711,3 +1711,43 @@ fn a_station_error_card_carries_the_reason_of_the_failure() {
     let old: DashboardTask = serde_json::from_value(json).expect("lesbar");
     assert_eq!(old.detail, None);
 }
+
+#[test]
+fn the_sprint_master_card_reaches_the_dashboard_under_the_name_of_the_sprint() {
+    use crate::db::sprints as sprint_rows;
+    use crate::sprints::model::Sprint;
+    let database = Arc::new(memory_database());
+    let registry = SessionRegistry::new(Arc::clone(&database), Arc::new(RemoteControl::default()));
+    let sprint = Sprint {
+        id: "sp".to_owned(),
+        title: "Release 0.81.0".to_owned(),
+        goal: "Ziel".to_owned(),
+        starts_on: None,
+        ends_on: None,
+        parallel_max: None,
+        paused: false,
+        started: false,
+        workspace: String::new(),
+        master_session_id: Some("m".to_owned()),
+        implementation_id: None,
+        created_at: "2026-11-30T00:00:00Z".to_owned(),
+        finished_at: None,
+        cancelled_at: None,
+    };
+    database
+        .with(|connection| sprint_rows::insert(connection, &sprint))
+        .expect("Sprint angelegt");
+    registry.add_sprint_session_for_test("m", "sp", SessionStatus::Completed);
+    registry.set_answer_for_test("m", 200.0, "Auszug");
+    let tasks = build(&registry.dashboard_snapshot().expect("lesbar"), NOW).tasks;
+    let [task] = &tasks[..] else {
+        panic!("Erwartet: die Karte des Sprint-Masters");
+    };
+    assert_eq!(task.kind, DashboardTaskKind::Answer);
+    assert_eq!(
+        task.project_id, "sp",
+        "der Sprint ist das Zuhause der Karte"
+    );
+    assert_eq!(task.project_name, "Release 0.81.0");
+    assert_eq!(task.session_id.as_deref(), Some("m"));
+}

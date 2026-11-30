@@ -21,6 +21,7 @@ import {
   type Order,
 } from '@/features/dashboard/postfach';
 import { RELEASED_CHIP, RELEASED_TITLE } from '@/features/implementation/masterTexts';
+import { useWaitingSessionIds } from '@/stores/agentQueue';
 import type { DashboardTask } from '@/lib/bindings/DashboardTask';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
 
@@ -79,7 +80,9 @@ export function DashboardList(props: DashboardListProps): ReactElement {
     visibleIds.length > 0 && visibleIds.every((id: string) => checked[id] === true);
   const isAllExpanded: boolean =
     visibleIds.length > 0 && visibleIds.every((id: string) => expanded[id] === true);
-  const counts: BulkCounts = bulkCounts(checkedTasks);
+  const waiting: ReadonlySet<string> = useWaitingSessionIds();
+  const isWaiting = (sessionId: string): boolean => waiting.has(sessionId);
+  const counts: BulkCounts = bulkCounts(checkedTasks, isWaiting);
 
   function renderBulk(): ReactElement {
     return (
@@ -179,7 +182,7 @@ export function DashboardList(props: DashboardListProps): ReactElement {
 
   function renderHover(task: DashboardTask): ReactElement | null {
     const buttons: ReactElement[] = [];
-    if (canResume(task)) {
+    if (canResume(task, isWaiting)) {
       buttons.push(
         <button
           key="resume"
@@ -305,7 +308,9 @@ export function DashboardList(props: DashboardListProps): ReactElement {
       (task: DashboardTask) => checked[task.id] === true,
     );
     const dismissable: DashboardTask[] = entry.tasks.filter(canDismiss);
-    const resumable: DashboardTask[] = entry.tasks.filter(canResume);
+    const resumable: DashboardTask[] = entry.tasks.filter((task: DashboardTask) =>
+      canResume(task, isWaiting),
+    );
     return (
       <div
         key={id}

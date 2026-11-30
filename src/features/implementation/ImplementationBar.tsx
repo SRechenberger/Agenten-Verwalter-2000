@@ -40,11 +40,26 @@ import { useProjectAccess } from '@/features/remote/useProjectAccess';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectAccess } from '@/lib/bindings/ProjectAccess';
+import type { Sprint } from '@/lib/bindings/Sprint';
+import { sprintButtons, type SprintButtons } from '@/features/sprints/sprintStatus';
+import {
+  cancelSprintQuestion,
+  CANCEL_SPRINT_TITLE,
+  PAUSE_SPRINT_LABEL,
+  PAUSE_SPRINT_TITLE,
+  RESUME_SPRINT_LABEL,
+  RESUME_SPRINT_TITLE,
+  START_SPRINT_LABEL,
+  START_SPRINT_TITLE,
+} from '@/features/sprints/sprintTexts';
 import { useAgentQueueStore } from '@/stores/agentQueue';
 import './ImplementationBar.css';
 
 interface ImplementationBarProps {
   implementation: ImplementationView;
+  /** Die Umsetzung ist der Plan dieses Sprints (ADR 084): „▶ Sprint starten“, Pausieren, Fortsetzen. */
+  sprint?: Sprint | undefined;
+  onSetPaused?: ((paused: boolean) => void) | undefined;
   /** Der Lagebericht ist geöffnet. */
   isReportShown: boolean;
   /** „Neue Rückfrage“ legt gerade die Session an. */
@@ -74,6 +89,8 @@ type Confirm = 'cancel' | 'delete';
  *  dazu Abbrechen und Löschen mit Rückfrage in der Leiste (ADR 066). */
 export function ImplementationBar({
   implementation,
+  sprint,
+  onSetPaused,
   isReportShown,
   isInquiryBusy,
   isLocked,
@@ -110,6 +127,8 @@ export function ImplementationBar({
       : confirm === 'delete' && canDelete && working === undefined
         ? 'delete'
         : null;
+  const sprintState: SprintButtons | null =
+    sprint === undefined ? null : sprintButtons(sprint, showsStartButton(implementation));
   const share: number =
     implementation.stationsTotal === 0
       ? 0
@@ -119,7 +138,11 @@ export function ImplementationBar({
     return (
       <span className="implementation-bar__confirm" role="group" aria-label="Rückfrage">
         <span>
-          {isCancel ? cancelQuestion(implementation.name) : deleteQuestion(implementation.name)}
+          {isCancel
+            ? sprint === undefined
+              ? cancelQuestion(implementation.name)
+              : cancelSprintQuestion(sprint.title)
+            : deleteQuestion(implementation.name)}
         </span>
         <button
           type="button"
@@ -153,15 +176,29 @@ export function ImplementationBar({
   function renderAutomation(): ReactElement {
     return (
       <>
-        {showsStartButton(implementation) && (
+        {(sprintState === null ? showsStartButton(implementation) : sprintState.start) && (
           <button
             type="button"
             className="implementation-bar__button implementation-bar__button--primary"
             disabled={isLocked}
-            title={START_IMPLEMENTATION_TITLE}
+            title={sprintState === null ? START_IMPLEMENTATION_TITLE : START_SPRINT_TITLE}
             onClick={onStart}
           >
-            {START_IMPLEMENTATION_LABEL}
+            {sprintState === null ? START_IMPLEMENTATION_LABEL : START_SPRINT_LABEL}
+          </button>
+        )}
+        {sprintState !== null && (sprintState.pause || sprintState.resume) && (
+          <button
+            type="button"
+            className="implementation-bar__button"
+            disabled={isLocked}
+            aria-label={sprintState.pause ? PAUSE_SPRINT_LABEL : RESUME_SPRINT_LABEL}
+            title={sprintState.pause ? PAUSE_SPRINT_TITLE : RESUME_SPRINT_TITLE}
+            onClick={(): void => {
+              onSetPaused?.(sprintState.pause);
+            }}
+          >
+            {sprintState.pause ? PAUSE_SPRINT_LABEL : RESUME_SPRINT_LABEL}
           </button>
         )}
         <span className="implementation-bar__switch">
@@ -205,7 +242,7 @@ export function ImplementationBar({
       {isOpen && cancelledAt === null && <SlotsMeter queue={queue} hostName={hostName} />}
       <span className="implementation-bar__spacer" />
       <span className="implementation-bar__actions">
-        {cancelledAt === null && (
+        {cancelledAt === null && sprint === undefined && (
           <>
             <button
               type="button"
@@ -231,17 +268,19 @@ export function ImplementationBar({
             </button>
           </>
         )}
-        <button
-          type="button"
-          className="implementation-bar__button"
-          aria-busy={isInquiryBusy}
-          disabled={isInquiryBusy || isLocked}
-          title={INQUIRY_TITLE}
-          onClick={onNewInquiry}
-        >
-          {isInquiryBusy && <span className="implementation-bar__spinner" aria-hidden="true" />}
-          {INQUIRY_LABEL}
-        </button>
+        {sprint === undefined && (
+          <button
+            type="button"
+            className="implementation-bar__button"
+            aria-busy={isInquiryBusy}
+            disabled={isInquiryBusy || isLocked}
+            title={INQUIRY_TITLE}
+            onClick={onNewInquiry}
+          >
+            {isInquiryBusy && <span className="implementation-bar__spinner" aria-hidden="true" />}
+            {INQUIRY_LABEL}
+          </button>
+        )}
         <button
           type="button"
           className="implementation-bar__button"
@@ -260,7 +299,7 @@ export function ImplementationBar({
             className="implementation-bar__button"
             aria-pressed={shownConfirm === 'cancel'}
             disabled={isLocked}
-            title={CANCEL_TITLE}
+            title={sprint === undefined ? CANCEL_TITLE : CANCEL_SPRINT_TITLE}
             onClick={(): void => {
               setConfirm('cancel');
             }}
