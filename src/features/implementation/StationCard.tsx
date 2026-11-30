@@ -47,7 +47,7 @@ import { RELEASED_MARK, RELEASED_TITLE } from '@/features/implementation/masterT
 import { MarkDoneButton } from '@/features/implementation/MarkDoneButton';
 import { StationProviderMark } from '@/features/implementation/StationProviderMark';
 import { RetryWithClaudeButton } from '@/features/implementation/RetryWithClaudeButton';
-import { canRetryWithClaude } from '@/features/implementation/stationProvider';
+import { canRetryWithClaude, retriesFromEndpoint } from '@/features/implementation/stationProvider';
 import { canMarkDone } from '@/features/implementation/markDone';
 import { StationReportSection } from '@/features/implementation/StationReportSection';
 import { StationFlowSection } from '@/features/implementation/StationFlowSection';
@@ -55,10 +55,12 @@ import { typeNamed, typeOfStation } from '@/features/implementation/stationAgent
 import { type WaitChip, waitChip } from '@/features/implementation/stationLive';
 import { stationTone } from '@/features/implementation/stationState';
 import type { AgentType } from '@/lib/bindings/AgentType';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { ActionError } from '@/lib/useActionError';
 import { useQuotaHeldUntil } from '@/stores/agentQueue';
+import { useSettingsStore } from '@/stores/settings';
 import { TempoStation } from '@/features/tempo/TempoStation';
 import { sessionTitle } from '@/features/tempo/tempoTexts';
 import './StationCard.css';
@@ -138,6 +140,9 @@ export function StationCard({
   const number: string = station.sessionNumber === null ? '' : `#${String(station.sessionNumber)}`;
   const { agentTypes } = useAgentTypes();
   const quotaUntil: string | null = useQuotaHeldUntil(station.id);
+  const defaultEndpoint: EndpointChoice | null = useSettingsStore(
+    (state) => state.settings?.defaultEndpoint ?? null,
+  );
   const chip: WaitChip | null = waitChip(station, quotaUntil);
   const [isTypeDialogOpen, setIsTypeDialogOpen] = useState<boolean>(false);
   const types: readonly AgentType[] = agentTypes ?? [];
@@ -315,7 +320,7 @@ export function StationCard({
           </button>
         )}
         {!isImplementationCancelled &&
-          canRetryWithClaude(station, (session?.endpoint ?? station.agentEndpoint) !== null) && (
+          canRetryWithClaude(station, retriesFromEndpoint(station, session, defaultEndpoint)) && (
             <RetryWithClaudeButton
               implementationId={implementationId}
               stationId={station.id}

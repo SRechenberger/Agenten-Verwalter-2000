@@ -247,7 +247,7 @@ fn switched_values(
 /// Regel) mit demselben Auftrag; die alte Session bleibt. Die erste Nachricht trägt die Übergabe:
 /// Endpunkt, Modell, Nummer und Ausgang der alten Session, ihre Changes (ADR 014), ihr TL;DR und den
 /// Hinweis, sie mit den Session-Werkzeugen nachzulesen. Ein Startfehler hat keine alte Session und
-/// keine Übergabe.
+/// keine Übergabe. Blockiert bis `TLDR_TIMEOUT` (Haiku); der Befehl ruft es mit `spawn_blocking`.
 pub fn retry_with_claude(
     app: &AppHandle,
     implementation_id: &str,
@@ -256,10 +256,23 @@ pub fn retry_with_claude(
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
     let (_, station) = station_in(&view, station_id)?;
-    let handoff = retry_handoff(app, &registry, station)?;
-    if !registry.reset_station_for_retry(station_id)? {
+    let plan = plan_retry(&registry, station)?;
+    let handoff = retry_handoff(app, &registry, station, &plan)?;
+    // Während Haiku lief, kann die alte Session fortgesetzt worden sein: noch einmal prüfen.
+    let view = registry.implementation_view(implementation_id)?;
+    if plan_retry(&registry, station_in(&view, station_id)?.1)? != plan {
         return Err(CommandError::Implementation(
-            "Die Station ist schon gemeldet oder fertig.".to_owned(),
+            "Die Station hat sich während der Übergabe geändert.".to_owned(),
+        ));
+    }
+    // Das Zurücksetzen trägt den geprüften Stand als Bedingung: Ein zweiter Aufruf ändert nichts.
+    let seen_session = match &plan {
+        RetryPlan::StartError => None,
+        RetryPlan::Session { session_id, .. } => Some(session_id.as_str()),
+    };
+    if !registry.reset_station_for_retry(station_id, seen_session)? {
+        return Err(CommandError::Implementation(
+            "Die Station ist gemeldet, fertig oder wird schon wiederholt.".to_owned(),
         ));
     }
     announce(app, &registry.implementation_view(implementation_id)?);
@@ -326,24 +339,25 @@ fn retry_handoff(
     app: &AppHandle,
     registry: &SessionRegistry,
     station: &StationView,
+    plan: &RetryPlan,
 ) -> Result<Vec<String>, CommandError> {
     let RetryPlan::Session {
         session_id,
         choice,
         outcome,
-    } = plan_retry(registry, station)?
+    } = plan
     else {
         return Ok(Vec::new());
     };
     let number = station.session_number.unwrap_or_default();
     let tldr = registry
-        .handoff_tldr(app, &session_id)
+        .handoff_tldr(app, session_id)
         .unwrap_or_else(|reason: String| format!("keine ({reason})"));
     Ok(handoff_lines(
-        &place_of(&registry.endpoint_list()?, &choice),
+        &place_of(&registry.endpoint_list()?, choice),
         number,
         outcome,
-        &changes_summary(registry, &session_id),
+        &changes_summary(registry, session_id),
         &tldr,
     ))
 }

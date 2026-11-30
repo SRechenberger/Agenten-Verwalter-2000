@@ -216,7 +216,12 @@ pub async fn implementation_retry_with_claude(
     id: String,
     station_id: String,
 ) -> Result<(), CommandError> {
-    implementation::provider::retry_with_claude(&app, &id, &station_id)
+    // Das TL;DR über Haiku braucht bis zu anderthalb Minuten — nicht auf dem Thread der übrigen Befehle.
+    tauri::async_runtime::spawn_blocking(move || {
+        implementation::provider::retry_with_claude(&app, &id, &station_id)
+    })
+    .await
+    .map_err(|error| CommandError::Internal(error.to_string()))?
 }
 
 /// „Automatisch starten“, „Bei Fehler“ und „Vorgänger dürfen“ einer Station (ADR 061); nur der Benutzer

@@ -742,7 +742,7 @@ fn repeating_with_claude_ignores_the_endpoint_of_the_station_and_of_its_type_and
     let registry = registry_with_station_session(database_with(&[row]), SessionStatus::Error);
     assert!(
         registry
-            .reset_station_for_retry("a")
+            .reset_station_for_retry("a", Some("session"))
             .expect("zurückgesetzt")
     );
     let after = stored(&registry, "a");
@@ -773,6 +773,43 @@ fn repeating_with_claude_ignores_the_endpoint_of_the_station_and_of_its_type_and
         start::start_endpoint(&types, station),
         Some(choice_of(&endpoint)),
         "ohne die Wiederholung gälte der Endpunkt des Typs weiter"
+    );
+}
+
+#[test]
+fn a_reset_for_a_retry_changes_nothing_when_the_station_is_no_longer_as_the_check_saw_it() {
+    let server = server();
+    let endpoint = endpoint_at(&server);
+    let mut row = station_row("a", 0, "Umsetzung");
+    row.session_id = Some("session".to_owned());
+    row.started_at = Some(1.0);
+    row.endpoint = Some(choice_of(&endpoint));
+    let registry = registry_with_station_session(database_with(&[row]), SessionStatus::Error);
+    let reset = |seen: Option<&str>| registry.reset_station_for_retry("a", seen).expect("lesbar");
+    assert!(!reset(Some("eine andere")), "veraltete Session");
+    assert!(!reset(None), "eine Session ist kein Startfehler");
+    assert_eq!(
+        stored(&registry, "a").session_id.as_deref(),
+        Some("session"),
+        "nichts geändert"
+    );
+    assert!(reset(Some("session")), "der erste Klick");
+    assert!(
+        !reset(Some("session")),
+        "der zweite Klick, während Haiku für den ersten lief"
+    );
+
+    let mut row = station_row("a", 0, "Umsetzung");
+    row.endpoint = Some(choice_of(&endpoint));
+    row.start_error = Some("Endpunkt „GPU“: nicht erreichbar".to_owned());
+    let registry = registry_with_station_session(database_with(&[row]), SessionStatus::Completed);
+    assert!(
+        registry.reset_station_for_retry("a", None).expect("lesbar"),
+        "Startfehler"
+    );
+    assert!(
+        !registry.reset_station_for_retry("a", None).expect("lesbar"),
+        "der Startfehler ist schon zurückgesetzt"
     );
 }
 
@@ -821,7 +858,7 @@ fn a_turn_that_ends_without_a_report_reaches_the_master_for_an_endpoint_station_
 // ── V8: Start ohne Session ────────────────────────────────────────────────────────────────────
 
 #[test]
-fn a_stopped_endpoint_stops_the_start_before_any_session_for_the_manual_and_the_automatic_start() {
+fn check_endpoint_refuses_a_stopped_or_deleted_endpoint_with_its_name_and_creates_no_session() {
     let server = server();
     let endpoint = endpoint_at(&server);
     let registry = two_lanes(&endpoint);

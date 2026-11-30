@@ -88,6 +88,19 @@ export function canRetryWithClaude(station: RetryableStation, onEndpoint: boolea
   return station.state === 'error' || station.state === 'waitsForYou';
 }
 
+/** `onEndpoint` für `canRetryWithClaude`, wie `plan_retry` im Core: mit Session deren Endpunkt, ohne Session
+ *  (Startfehler) das Endpunkt-Modell von Station oder Typ oder der Standard-Endpunkt der Einstellungen. */
+export function retriesFromEndpoint(
+  station: Pick<StationView, 'sessionId' | 'agentEndpoint'>,
+  session: Pick<SessionSummary, 'endpoint'> | null,
+  defaultEndpoint: EndpointChoice | null,
+): boolean {
+  if (station.sessionId === null) {
+    return station.agentEndpoint !== null || defaultEndpoint !== null;
+  }
+  return (session?.endpoint ?? station.agentEndpoint) !== null;
+}
+
 /** „✳ Mit Claude wiederholen“, in der Betriebsart Codex „◎ Mit Codex wiederholen“: Der Knopf nennt, was
  *  startet. Die Wiederholung läuft nach der Betriebsart, nie auf einem Endpunkt (V7a). */
 export function retryButtonText(mode: OperatingMode): string {

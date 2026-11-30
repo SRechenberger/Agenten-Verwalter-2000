@@ -284,10 +284,16 @@ impl SessionRegistry {
         })
     }
 
-    /// „Mit Claude wiederholen“: bindet die Station von ihrer Session los.
-    pub fn reset_station_for_retry(&self, station_id: &str) -> Result<bool, CommandError> {
-        self.database
-            .with(|connection| implementation_rows::reset_station_for_retry(connection, station_id))
+    /// „Mit Claude wiederholen“: bindet die Station von ihrer Session los, wenn sie noch an `seen_session`
+    /// hängt (`None`: ohne Session, mit Startfehler).
+    pub fn reset_station_for_retry(
+        &self,
+        station_id: &str,
+        seen_session: Option<&str>,
+    ) -> Result<bool, CommandError> {
+        self.database.with(|connection| {
+            implementation_rows::reset_station_for_retry(connection, station_id, seen_session)
+        })
     }
 
     /// Das TL;DR einer Session für die Übergabe: das vorhandene, sonst ein frisches (Haiku); ein Satz bei

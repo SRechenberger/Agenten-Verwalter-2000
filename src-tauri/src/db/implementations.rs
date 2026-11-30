@@ -843,17 +843,22 @@ pub fn set_station_provider(
 }
 
 /// „Mit Claude wiederholen“ (V7a): löst die Station von ihrer Session und ihrem Startfehler und nimmt ihr
-/// Endpunkt-Modell; die Session bleibt. `false`: Die Station ist fertig oder gemeldet.
+/// Endpunkt-Modell; die Session bleibt. Nur, wenn die Station noch so steht, wie die Prüfung sie sah:
+/// an der Session `seen_session`, ohne sie (`None`) ohne Session und mit Startfehler. `false`: Die Station
+/// ist fertig, gemeldet oder hat sich seit der Prüfung geändert (etwa schon wiederholt).
 pub fn reset_station_for_retry(
     connection: &Connection,
     station_id: &str,
+    seen_session: Option<&str>,
 ) -> Result<bool, CommandError> {
     let changed = connection.execute(
         "UPDATE implementation_stations \
          SET session_id = NULL, started_at = NULL, start_error = NULL, endpoint_id = NULL, \
              endpoint_model = NULL, edited = 1 \
-         WHERE id = ?1 AND completed_at IS NULL AND report IS NULL",
-        params![station_id],
+         WHERE id = ?1 AND completed_at IS NULL AND report IS NULL \
+             AND (session_id = ?2 \
+                  OR (?2 IS NULL AND session_id IS NULL AND start_error IS NOT NULL))",
+        params![station_id, seen_session],
     )?;
     Ok(changed == 1)
 }

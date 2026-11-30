@@ -6,6 +6,7 @@ import {
   canRetryWithClaude,
   choiceLabel,
   isSwitchable,
+  retriesFromEndpoint,
   retryButtonText,
   stationMarkOf,
   switchPreview,
@@ -104,6 +105,13 @@ const cases: [string, boolean][] = [
   [
     'ohne Startfehler und ohne Session gibt es nichts zu wiederholen',
     !canRetryWithClaude({ ...failed, sessionId: null, state: 'ready' }, true),
+  ],
+  [
+    'Startfehler auf dem Standard-Endpunkt: wiederholbar wie im Core, ohne Standard-Endpunkt nicht',
+    retriesFromEndpoint({ sessionId: null, agentEndpoint: null }, null, {
+      endpointId: 'e1',
+      model: 'qwen',
+    }) && !retriesFromEndpoint({ sessionId: null, agentEndpoint: null }, null, null),
   ],
   [
     'der Knopf nennt, was startet: Claude, in der Betriebsart Codex Codex',

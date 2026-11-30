@@ -4,6 +4,8 @@ import { Dialog } from '@/components/Dialog';
 import {
   SWITCH_BUTTON,
   SWITCH_CANCEL,
+  SWITCH_CANCEL_TITLE,
+  SWITCH_CONFIRM_TITLE,
   SWITCH_HEADING,
   SWITCH_LANE_LABEL,
   SWITCH_NOT_DONE,
@@ -199,12 +201,20 @@ export function SwitchProviderDialog({
             )}
           </div>
           <div className="switch-provider__footer">
-            <button type="button" className="settings-view__button" onClick={close}>
+            <button
+              type="button"
+              className="settings-view__button"
+              title={SWITCH_CANCEL_TITLE}
+              aria-label={SWITCH_CANCEL}
+              onClick={close}
+            >
               {SWITCH_CANCEL}
             </button>
             <button
               type="button"
               className="settings-view__button switch-provider__confirm"
+              title={SWITCH_CONFIRM_TITLE}
+              aria-label={switchConfirmText(preview.switching.length)}
               disabled={isBusy || preview.switching.length === 0}
               onClick={confirm}
             >

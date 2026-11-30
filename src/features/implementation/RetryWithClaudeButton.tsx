@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { RETRY_NOT_DONE } from '@/features/implementation/implementationTexts';
 import { retryButtonText, retryTitle } from '@/features/implementation/stationProvider';
@@ -25,6 +26,8 @@ export function RetryWithClaudeButton({
   operatingMode,
 }: RetryWithClaudeButtonProps): ReactElement {
   const { error, run } = useActionError(stationId);
+  // Die Übergabe wartet bis zu anderthalb Minuten auf Haiku; so lange nimmt der Knopf keinen zweiten Klick.
+  const [isBusy, setIsBusy] = useState<boolean>(false);
   return (
     <>
       <button
@@ -32,9 +35,16 @@ export function RetryWithClaudeButton({
         className={className}
         title={retryTitle(operatingMode)}
         aria-label={retryButtonText(operatingMode)}
-        disabled={isLocked}
+        disabled={isLocked || isBusy}
         onClick={(): void => {
-          run(() => retryWithClaude(implementationId, stationId), RETRY_NOT_DONE);
+          setIsBusy(true);
+          run(
+            () =>
+              retryWithClaude(implementationId, stationId).finally(() => {
+                setIsBusy(false);
+              }),
+            RETRY_NOT_DONE,
+          );
         }}
       >
         {retryButtonText(operatingMode)}

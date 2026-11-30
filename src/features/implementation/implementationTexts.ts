@@ -946,6 +946,9 @@ export const SWITCH_TARGET_PLANNED = 'wie geplant';
 export const SWITCH_TARGET_HINT =
   'Zur Wahl: „wie geplant“, jedes Claude-Modell, jedes Endpunkt-Modell.';
 export const SWITCH_CANCEL = 'Abbrechen';
+export const SWITCH_CANCEL_TITLE = 'Schließt den Dialog, ohne eine Station umzustellen.';
+export const SWITCH_CONFIRM_TITLE =
+  'Stellt die Stationen, die die Vorschau nennt, auf das gewählte Ziel um. Begonnene und gesperrte Stationen bleiben.';
 export const SWITCH_NOT_DONE = 'Die Stationen sind nicht umgestellt.';
 
 /** „2 Stationen werden umgestellt: 4-2, 4-3“ und „bleiben: 4-1, 4-4“. */
