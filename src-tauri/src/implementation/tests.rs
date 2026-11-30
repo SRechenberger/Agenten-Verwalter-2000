@@ -78,6 +78,7 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         output: None,
         step: None,
         message: None,
+        project: None,
     }
 }
 
@@ -682,6 +683,7 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         vars: Default::default(),
         command: None,
         message: None,
+        project: None,
     }
 }
 

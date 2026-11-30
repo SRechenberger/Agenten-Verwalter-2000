@@ -385,6 +385,7 @@ pub fn run() {
             commands::sprints::sprint_create,
             commands::sprints::sprint_update,
             commands::sprints::sprint_delete,
+            commands::sprints::sprint_set_paused,
             commands::environment::environment_status,
             commands::environment::environment_mirror,
             commands::codex::codex_models,

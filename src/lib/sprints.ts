@@ -33,6 +33,13 @@ export async function deleteSprint(id: string): Promise<void> {
   await invoke('sprint_delete', { id });
 }
 
+/** Pausiert den Sprint oder setzt ihn fort: Pausiert startet keine neue Sprint-Station, und seine Vorhaben
+ *  gelten als pausiert; ihre eigene Priorität bleibt. Fortgesetzt startet, was fällig ist.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `implementation`, `database` */
+export function setSprintPaused(id: string, paused: boolean): Promise<Sprint> {
+  return invoke<Sprint>('sprint_set_paused', { id, paused });
+}
+
 /** Meldet nach jeder Änderung die ganze Liste. */
 export function onSprintsChanged(callback: (sprints: Sprint[]) => void): Promise<UnlistenFn> {
   return listen<Sprint[]>(SPRINTS_CHANGED_EVENT, (event: Event<Sprint[]>) => {

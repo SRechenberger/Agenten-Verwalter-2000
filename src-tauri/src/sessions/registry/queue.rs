@@ -18,7 +18,9 @@ use crate::implementation::model::ImplementationView;
 use crate::implementation::slots::{
     self, AgentQueue, Claimed, QueueEntry, QueueKind, Start, Waiter, apply_queue, station_waiters,
 };
-use crate::implementation::{IS_CANCELLED, START_DELAY, announce, command_run, message, start};
+use crate::implementation::{
+    IS_CANCELLED, START_DELAY, announce, command_run, message, project_station, start,
+};
 use crate::projects::model::ProjectPriority;
 use crate::sessions::auto_resume::RESUME_TEXT;
 use crate::settings;
@@ -173,15 +175,18 @@ impl SessionRegistry {
             .iter()
             .any(|(waiter, _): &Claimed| waiter.start != Start::Session);
         self.refresh_quota_if_due(app, false, station_claimed, false, now_ms());
-        // Befehls-Stationen und Stationen „Nachricht“ brauchen keinen Platz (ADR 073): Sie starten gleich,
-        // ohne das Tor.
+        // Befehls-Stationen, Stationen „Nachricht“ und Sprint-Stationen brauchen keinen Platz (ADR 073,
+        // 084): Sie starten gleich, ohne das Tor. Nur scharfe Umsetzungen: Nach einem Neustart der App
+        // startet keine von selbst, bevor ein Ereignis ihrer Umsetzung kommt (Critical Rule 4).
         let armed: HashSet<String> = self.lock_countdowns().armed();
-        for view in self.implementation_views().unwrap_or_default() {
+        let views: Vec<ImplementationView> = self.implementation_views().unwrap_or_default();
+        for view in &views {
             if armed.contains(&view.id) {
-                command_run::start_due(app, &view);
-                message::start_due(app, &view);
+                command_run::start_due(app, view);
+                message::start_due(app, view);
             }
         }
+        project_station::start_due(app, &project_station::due_in_pass(self, &views, &armed));
         for (waiter, token) in &claimed {
             start_waiter(app, waiter, *token);
         }

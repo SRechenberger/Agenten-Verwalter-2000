@@ -14,7 +14,7 @@ use crate::processes::{self, hide_console};
 use crate::session_tools::tools::{
     COMPACT_READY, GET_SESSIONS, GET_TLDR, NOTIFY_USER, READ_MESSAGE, SEND_MESSAGE,
 };
-use crate::{codex, standalone};
+use crate::{codex, standalone, worktrees};
 
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Erlaubt alle Werkzeuge des MCP-Zugangs (`mcp__verwalter__…`).
@@ -432,8 +432,13 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     if !allowed_rules.is_empty() {
         command.arg("--allowedTools").args(&allowed_rules);
     }
+    // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084).
+    let mut disallowed: Vec<String> = worktrees::write_denials(&opts.allowed_rules);
     if session_tools_token.is_some() {
-        command.arg("--disallowedTools").args(BLOCKED_TOOLS);
+        disallowed.extend(BLOCKED_TOOLS.iter().map(|tool: &&str| (*tool).to_owned()));
+    }
+    if !disallowed.is_empty() {
+        command.arg("--disallowedTools").args(&disallowed);
     }
     for dir in &opts.add_dirs {
         command.arg("--add-dir").arg(dir);

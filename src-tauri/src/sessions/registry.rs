@@ -111,6 +111,7 @@ mod restore;
 mod retro;
 mod session_tools;
 mod sprint;
+mod sprint_station;
 // Rein; die Tests der Agententypen prüfen daran, dass `chat_answer` keinen Vorschlag beantwortet.
 #[cfg(test)]
 pub(crate) use session_tools::tool_answer_label;
@@ -124,6 +125,7 @@ pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
 use self::implementation::ReportUpdate;
 pub use self::inbox::INBOX_CHANGED_EVENT;
 pub use self::queue::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
+pub use self::sprint_station::{SprintContext, SprintProject};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -514,6 +516,13 @@ struct SessionState {
     /// Umsetzung, deren Station diese Session ist (ADR 048); beim App-Start aus der Datenbank,
     /// sonst beim Start der Station gesetzt.
     station_of: Option<String>,
+    /// Umsetzung des Sprints, deren Sprint-Station diese Session als Master ihres Kind-Vorhabens meldet
+    /// (ADR 084); keine Station (`station_of` bleibt leer, S6 und D9 greifen nicht). Ihr Zugende weckt den
+    /// Sprint-Master, wenn eine Meldung liegt. Beim App-Start aus der Datenbank.
+    sprint_station_of: Option<String>,
+    /// Ordner, die der Agent nur lesen darf (S2, ADR 084): beim Sprint-Master Workspace und Haupt-Checkouts
+    /// der Vorhaben seines Sprints. Wirksam beim nächsten Start des Agenten.
+    read_only_dirs: Vec<PathBuf>,
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048); gespeichert.
     inquiry_of: Option<String>,
     /// Systemprompt der Station, festgehalten beim Start der Station (ADR 060); gespeichert. Jeder
@@ -828,6 +837,7 @@ impl SessionRegistry {
             }
         }
         write_paused(&database, &interrupted)?;
+        registry.restore_sprint_stations();
         Ok(registry)
     }
 
@@ -3172,6 +3182,8 @@ impl SessionState {
             carries_project_tldr: true,
             side: Vec::new(),
             station_of: None,
+            sprint_station_of: None,
+            read_only_dirs: Vec::new(),
             inquiry_of: None,
             agent_prompt: None,
             last_report: None,
@@ -3545,6 +3557,14 @@ impl SessionState {
 
     /// Belegt einen Platz der globalen Warteschlange (ADR 068, Regel a; `slots::holds_slot`). Eine
     /// pausierte Session nie, auch nicht die einer Station mit scharfem Zeitgeber (Taiga #227).
+    /// Die Umsetzung, an deren Master das Zugende dieser Session geht: die ihrer Station, sonst die der
+    /// Sprint-Station, deren Kind-Vorhaben sie führt (ADR 084).
+    fn reporting_for(&self) -> Option<String> {
+        self.station_of
+            .clone()
+            .or_else(|| self.sprint_station_of.clone())
+    }
+
     pub(crate) fn holds_slot(&self) -> bool {
         slots::holds_slot(
             self.status,
@@ -3733,7 +3753,7 @@ impl SessionState {
                 | SessionStatus::Error
                 | SessionStatus::Cancelled
         ) {
-            outbox.station_idle.clone_from(&self.station_of);
+            outbox.station_idle = self.reporting_for();
         }
         outbox.summary_dirty = true;
         if matches!(
@@ -5046,12 +5066,12 @@ fn update<R>(
         if outbox.station_idle.is_none()
             && crate::implementation::master::turn_just_ended(
                 held_slot,
-                state.station_of.is_some(),
+                state.reporting_for().is_some(),
                 state.status,
                 state.awaits_background() || state.continues_by_itself,
             )
         {
-            outbox.station_idle.clone_from(&state.station_of);
+            outbox.station_idle = state.reporting_for();
         }
         // Auch bei einem Fehler: die Closure kann den Zustand schon verändert haben.
         persist(session, &mut state, &outbox);
@@ -5767,7 +5787,7 @@ fn start_process(
             effort: state.effort,
             mode: state.mode,
             add_dirs,
-            allowed_rules: worktrees::permission_rules(&repositories),
+            allowed_rules: allowed_rules(&repositories, &state.read_only_dirs),
             local: backend.cloned(),
             scratchpad: scratchpad_dir,
             artifacts: artifacts_dir,
@@ -5811,6 +5831,14 @@ fn start_process(
     }
     state.last_total_cost = 0.0;
     Ok(())
+}
+
+/// `--allowedTools` einer Session: die Ticket-Worktrees ihrer Repositories und die Ordner, die sie nur lesen
+/// darf (S2, ADR 084).
+fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
+    let mut rules = worktrees::permission_rules(repositories);
+    rules.extend(worktrees::read_only_rules(read_only_dirs));
+    rules
 }
 
 /// Wie ein Start die Session übernimmt (`start_choice`).

@@ -34,7 +34,8 @@ use crate::sprints::{
 const SPRINT_NEEDS_CLAUDE: &str = "Ein Sprint-Master plant nur in der Betriebsart „Claude“: Nur dort \
      hat die Session die Werkzeuge des Verwalters.";
 
-/// Der Planungsauftrag des Sprint-Masters: Sprint, Ziel und Zeitraum vor dem Auftrag des Benutzers.
+/// Der Planungsauftrag des Sprint-Masters: Sprint, Ziel, Zeitraum und wie sein Plan aussieht vor dem
+/// Auftrag des Benutzers.
 /// Der Chat zeigt ihn so; an den Agenten geht er in `plan_prompt` (ADR 062).
 pub fn sprint_task(sprint: &Sprint, task: &str) -> String {
     let mut lines: Vec<String> = vec![format!("Sprint „{}“", sprint.title)];
@@ -49,8 +50,15 @@ pub fn sprint_task(sprint: &Sprint, task: &str) -> String {
         (None, Some(ends_on)) => lines.push(format!("Zeitraum: bis {ends_on}")),
         (None, None) => {}
     }
+    lines.push(SPRINT_STATIONS_HINT.to_owned());
     format!("{}\n\n{}", lines.join("\n"), task.trim())
 }
+
+/// Wie der Plan eines Sprints aussieht (ADR 084, Abschnitt „Sprint-Stationen“); die Feldnamen nennt die
+/// Beschreibung von `implementation_create`.
+const SPRINT_STATIONS_HINT: &str = "Der Plan des Sprints besteht aus Sprint-Stationen (Art \
+     „Vorhaben“, kind: \"project\"): Jede legt ein Vorhaben an und startet darin einen Master mit ihrem \
+     Auftrag. Bekannte Repositories, Gruppen und Prompt-Vorlagen liest du mit sprint_context.";
 
 impl SessionRegistry {
     /// Alle Sprints, neueste zuerst.
@@ -264,9 +272,14 @@ impl SessionRegistry {
             .ok_or_else(|| CommandError::Implementation(format!("Sprint nicht gefunden: {id}")))
     }
 
-    /// Ob der nächste Zug der Session der Planungszug ihres Sprints ist: Sie ist Master eines Sprints,
-    /// der noch keine Umsetzung hat. Den Rest (`has_agent_history`) prüft der Aufrufer unter der Sperre.
+    /// Ob der nächste Zug der Session ein Planungszug ist: Sie ist Master eines Sprints, der noch keine
+    /// Umsetzung hat, oder Master eines Kind-Vorhabens einer Sprint-Station. Den Rest
+    /// (`has_agent_history`) prüft der Aufrufer unter der Sperre.
     pub(super) fn plans_sprint(&self, session: &Session) -> bool {
+        // Der Master eines Kind-Vorhabens plant mit seinem ersten Zug (ADR 084, Sprint-Stationen).
+        if session.lock().sprint_station_of.is_some() {
+            return true;
+        }
         let Some(sprint_id) = session.sprint_id() else {
             return false;
         };

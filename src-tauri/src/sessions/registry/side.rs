@@ -156,7 +156,12 @@ impl SideParts {
             effort,
             mode: state.mode,
             add_dirs: self.add_dirs,
-            allowed_rules: self.allowed_rules,
+            // Wie beim Hauptprozess (ADR 044): dazu die Ordner, die die Session nur lesen darf (ADR 084).
+            allowed_rules: self
+                .allowed_rules
+                .into_iter()
+                .chain(crate::worktrees::read_only_rules(&state.read_only_dirs))
+                .collect(),
             local,
             scratchpad: self.scratchpad,
             artifacts: self.artifacts,

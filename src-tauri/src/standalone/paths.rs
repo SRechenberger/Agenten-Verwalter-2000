@@ -8,8 +8,12 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use super::home_dir;
 
 const CLAUDE_DIR: &str = ".claude";
-/// Regeln, deren Muster einen Ticket-Worktree freigeben (`worktrees::permission_rules`).
-const PATTERN_RULE_PREFIXES: [&str; 2] = ["Edit(", "Read("];
+/// Regeln, deren Muster einen Ticket-Worktree zum Schreiben freigeben (`worktrees::permission_rules`); die
+/// `Read`-Regel daneben trägt dasselbe Muster.
+const WRITE_RULE_PREFIX: &str = "Edit(";
+/// Eine `Read`-Regel ohne `Edit`-Regel mit demselben Muster gibt einen Ordner nur zum Lesen frei
+/// (`worktrees::read_only_rules`, ADR 084).
+const READ_RULE_PREFIX: &str = "Read(";
 const RULE_SUFFIX: char = ')';
 /// So beginnt ein absoluter Pfad in einer Regel der Claude-Kommandozeile: `//c/Users/…`.
 const RULE_ABSOLUTE_PREFIX: &str = "//";
@@ -46,10 +50,11 @@ impl Roots {
                 .map(|dir: &PathBuf| resolve(cwd, &dir.to_string_lossy())),
         );
         writable.push(resolve(cwd, &scratchpad.to_string_lossy()));
-        let readonly: Vec<PathBuf> = home_dir()
+        let mut readonly: Vec<PathBuf> = home_dir()
             .map(|home: PathBuf| home.join(CLAUDE_DIR))
             .into_iter()
             .collect();
+        readonly.extend(read_only_roots(allowed_rules));
         Roots {
             writable,
             readonly,
@@ -190,12 +195,32 @@ fn ticket_patterns(allowed_rules: &[String]) -> GlobSet {
     })
 }
 
+/// Die Ordner der `Read`-Regeln ohne `Edit`-Regel mit demselben Muster: nur lesbar. Nur Muster der Form
+/// `<Ordner>/**` ohne Platzhalter im Ordner zählen.
+pub fn read_only_roots(allowed_rules: &[String]) -> Vec<PathBuf> {
+    let written: Vec<String> = allowed_rules
+        .iter()
+        .filter_map(|rule: &String| rule_pattern(rule))
+        .collect();
+    allowed_rules
+        .iter()
+        .filter_map(|rule: &String| prefixed_pattern(READ_RULE_PREFIX, rule))
+        .filter(|pattern: &String| !written.contains(pattern))
+        .filter_map(|pattern: String| {
+            let folder = pattern.strip_suffix(WORKTREE_PATTERN_SUFFIX)?;
+            (!folder.contains(GLOB_CHARACTERS)).then(|| resolve(Path::new(""), folder))
+        })
+        .collect()
+}
+
 /// `Edit(//c/Users/x/repo-wt-*/**)` → `C:/Users/x/repo-wt-*/**`; andere Regeln → `None`.
 fn rule_pattern(rule: &str) -> Option<String> {
-    let inner = PATTERN_RULE_PREFIXES
-        .iter()
-        .find_map(|prefix: &&str| rule.strip_prefix(prefix))?
-        .strip_suffix(RULE_SUFFIX)?;
+    prefixed_pattern(WRITE_RULE_PREFIX, rule)
+}
+
+/// Wie `rule_pattern` für Regeln mit `prefix`.
+fn prefixed_pattern(prefix: &str, rule: &str) -> Option<String> {
+    let inner = rule.strip_prefix(prefix)?.strip_suffix(RULE_SUFFIX)?;
     let Some(absolute) = inner.strip_prefix(RULE_ABSOLUTE_PREFIX) else {
         return Some(inner.to_owned());
     };

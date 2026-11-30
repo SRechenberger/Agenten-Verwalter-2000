@@ -8,16 +8,19 @@ use tauri::{AppHandle, Manager};
 
 use super::changes::describe;
 use super::model::{
-    ChangeSummary, ChangeView, ImplementationView, PendingChange, PhaseMark, PhaseView, PlanEdit,
-    StationAddition, StationInput, StationKind, StationPatch, StationState, StationView,
-    check_agent, refuse_taken_aliases, stations_in, validate_in, validate_station,
+    ChangeSummary, ChangeView, ImplementationView, KIND_PROJECT, PendingChange, PhaseMark,
+    PhaseView, PlanEdit, ProjectInput, StationAddition, StationInput, StationKind, StationPatch,
+    StationState, StationView, check_agent, refuse_taken_aliases, stations_in, validate_in,
+    validate_station,
 };
 use super::{
     announce, assigned_text, lane_keys, message, now_ms, number_stations, phase_rows, rename_after,
     replans_after_plan_change, schedule, start, station_row, used_ids,
 };
 use crate::agent_types::model::AgentType;
-use crate::db::implementations::{ChangeRow, CommandRow, MessageRow, PhaseRow, StationRow};
+use crate::db::implementations::{
+    ChangeRow, CommandRow, MessageRow, PhaseRow, ProjectStationRow, StationRow,
+};
 use crate::error::CommandError;
 use crate::sessions::registry::SessionRegistry;
 
@@ -301,6 +304,17 @@ fn patch_row(
                 .as_ref()
                 .and_then(|run: &CommandRow| run.cwd.clone()),
         },
+        // Eine Sprint-Station behält Art und Vorhaben: So gelten ihre Regeln auch für die Änderung (ADR 084).
+        kind: (row.kind == StationKind::Project).then(|| KIND_PROJECT.to_owned()),
+        project: row
+            .project
+            .as_ref()
+            .map(|project: &ProjectStationRow| ProjectInput {
+                name: project.name.clone(),
+                repositories: project.repositories.clone(),
+                group: project.group.clone(),
+                priority: crate::db::enum_to_text(&project.priority).ok(),
+            }),
         ..StationInput::default()
     };
     checked_station(field, &input, types)?;
@@ -361,7 +375,7 @@ pub(super) fn plan_of(
     let rows = registry.station_rows(&view.id)?;
     let types = registry.agent_types()?;
     registry
-        .check_commands(view.home(), &edit.new_stations(), &edit.change)
+        .check_new_stations(view.home(), &edit.new_stations(), &edit.change)
         .map_err(CommandError::Implementation)?;
     let edited = edited_plan_after(&view.id, &view.phases, &rows, &view.changes, edit, &types)
         .map_err(CommandError::Implementation)?;

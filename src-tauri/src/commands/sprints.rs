@@ -1,4 +1,5 @@
-//! Sprints (ADR 084): anlegen samt Sprint-Master, auflisten, ändern, löschen. Alle Klasse `LocalOnly`.
+//! Sprints (ADR 084): anlegen samt Sprint-Master, auflisten, ändern, löschen, pausieren. Alle Klasse
+//! `LocalOnly`.
 use tauri::AppHandle;
 
 use crate::error::CommandError;
@@ -32,6 +33,18 @@ pub async fn sprint_update(
     patch: SprintPatch,
 ) -> Result<Sprint, CommandError> {
     registry.sprint_update(&app, &id, patch)
+}
+
+/// Pausiert den Sprint oder setzt ihn fort (V8): keine neue Sprint-Station, seine Vorhaben gelten als
+/// pausiert; ihre eigene Priorität bleibt.
+#[tauri::command]
+pub async fn sprint_set_paused(
+    app: AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    id: String,
+    paused: bool,
+) -> Result<Sprint, CommandError> {
+    registry.sprint_set_paused(&app, &id, paused)
 }
 
 #[tauri::command]

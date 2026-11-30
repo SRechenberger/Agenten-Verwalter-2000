@@ -8,6 +8,7 @@ use crate::agent_types::name_key;
 use crate::agent_types::validate::MAX_NAME_CHARS as MAX_AGENT_CHARS;
 use crate::agents::event::{Attachment, Effort, ModelId};
 use crate::db::enum_from_text;
+use crate::projects::model::ProjectPriority;
 use crate::sessions::model::SessionSummary;
 
 pub const MAX_NAME_CHARS: usize = 80;
@@ -41,8 +42,8 @@ pub struct InquiryCreated {
     pub attachment: Attachment,
 }
 
-/// Art der Station (ADR 073): ein Agent, der Benutzer („durch dich“), ein Befehl des Verwalters oder eine
-/// Nachricht aus einer Vorlage (Nachtrag Taiga 133).
+/// Art der Station (ADR 073): ein Agent, der Benutzer („durch dich“), ein Befehl des Verwalters, eine
+/// Nachricht aus einer Vorlage (Nachtrag Taiga 133) oder ein Vorhaben (Sprint-Station, ADR 084).
 /// Die Quelle ist `implementation_stations.kind`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +53,9 @@ pub enum StationKind {
     User,
     Command,
     Message,
+    /// Text „Vorhaben“: legt ein Vorhaben an und startet darin seinen Master; nur in der Umsetzung eines
+    /// Sprints.
+    Project,
 }
 
 /// Zustand einer Station, abgeleitet aus ihrer Session; nie gespeichert.
@@ -225,6 +229,50 @@ pub struct StationView {
     // Ab hier Nachtrag Taiga 133, Station „Nachricht“: Empfänger, Vorlage, zugestellter Text. `None` bei
     // einer anderen Art. Ein Fehler steht in `start_error`.
     pub message: Option<MessageView>,
+    // ADR 084, Sprint-Station: das Vorhaben, seine Bindung, sein Fortschritt und der Zustand seines Masters.
+    // `None` bei einer anderen Art.
+    pub project: Option<ProjectStation>,
+}
+
+/// Das Vorhaben einer Sprint-Station (ADR 084). `child_*` sind gesetzt, sobald die Station es angelegt hat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectStation {
+    pub name: String,
+    pub repositories: Vec<String>,
+    pub group: Option<String>,
+    pub priority: ProjectPriority,
+    pub child_project_id: Option<String>,
+    pub child_master_session_id: Option<String>,
+    /// Angenommene von allen Stationen der Umsetzungen des Kind-Vorhabens; `None` ohne Station.
+    pub progress: Option<ProjectProgress>,
+    /// Zustand der Kind-Master-Session (`SessionStatus` als Text); `None` ohne Master.
+    pub master_state: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectProgress {
+    pub done: u32,
+    pub total: u32,
+}
+
+/// Das Vorhaben einer neuen Sprint-Station, wie der Planer es übergibt (`kind: "project"`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInput {
+    #[serde(default)]
+    pub name: String,
+    /// Pfade oder Namen bekannter Repositories (`sprint_context`).
+    #[serde(default)]
+    pub repositories: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub group: Option<String>,
+    /// Als Text, damit ein unbekannter Wert mit seinem Feld gemeldet wird.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "'high' | 'normal' | 'low' | 'paused'")]
+    pub priority: Option<String>,
 }
 
 /// Empfänger, Vorlage und zugestellter Text einer Station „Nachricht“.
@@ -665,6 +713,13 @@ pub struct StationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text: Option<String>,
+    // Ab hier ADR 084, Sprint-Station: `kind: "project"` und das Vorhaben, das sie anlegt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "'project'")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project: Option<ProjectInput>,
 }
 
 /// Die Einstellungen einer Station von der Karte (ADR 060): `implementation_set_station_agent`
@@ -688,6 +743,10 @@ const BY_AGENT: &str = "agent";
 const BY_USER: &str = "you";
 const BY_COMMAND: &str = "command";
 const BY_MESSAGE: &str = "message";
+/// `kind` einer Sprint-Station (ADR 084).
+pub const KIND_PROJECT: &str = "project";
+/// Höchstlänge der Repositories einer Sprint-Station.
+pub const MAX_PROJECT_REPOSITORIES: usize = 20;
 /// Höchstlänge der Vorlage einer Station „Nachricht“, wie der Zusatztext einer Station.
 pub const MAX_MESSAGE_CHARS: usize = MAX_PROMPT_CHARS;
 /// Der Empfänger „Master“ einer Station „Nachricht“.
@@ -729,6 +788,9 @@ impl StationInput {
     }
 
     pub fn kind(&self) -> StationKind {
+        if self.kind.as_deref() == Some(KIND_PROJECT) {
+            return StationKind::Project;
+        }
         match self.by.as_deref() {
             Some(BY_USER) => StationKind::User,
             Some(BY_COMMAND) => StationKind::Command,
@@ -838,6 +900,7 @@ pub fn validate_station(field: &str, station: &StationInput) -> Result<(), Strin
     }
     check_command_fields(field, station)?;
     message::check_fields(field, station)?;
+    check_project_fields(field, station)?;
     if let Some(skill) = &station.skill {
         check_length(
             &format!("{field}.skill"),
@@ -901,6 +964,103 @@ fn check_command_fields(field: &str, station: &StationInput) -> Result<(), Strin
         ));
     };
     command::check_command(field, command, station.cwd.as_deref())
+}
+
+/// Die Felder einer Sprint-Station (ADR 084): `kind` nur „project“, dann `project` Pflicht und `by`, `skill`
+/// sowie die Felder von Befehl und Nachricht verboten; `project` nur bei `kind: "project"`.
+fn check_project_fields(field: &str, station: &StationInput) -> Result<(), String> {
+    if let Some(kind) = &station.kind
+        && kind != KIND_PROJECT
+    {
+        return Err(format!(
+            "{field}.kind: nur „{KIND_PROJECT}“ (Sprint-Station), nicht „{kind}“"
+        ));
+    }
+    if station.kind() != StationKind::Project {
+        if station.project.is_some() {
+            return Err(format!("{field}.project: nur bei kind: \"{KIND_PROJECT}\""));
+        }
+        return Ok(());
+    }
+    for (name, is_set) in [
+        ("by", station.by.is_some()),
+        ("skill", station.skill.is_some()),
+        ("command", station.command.is_some()),
+        ("cwd", station.cwd.is_some()),
+        ("to", station.to.is_some()),
+        ("text", station.text.is_some()),
+    ] {
+        if is_set {
+            return Err(format!(
+                "{field}.{name}: bei einer Sprint-Station (kind: \"{KIND_PROJECT}\") nicht erlaubt"
+            ));
+        }
+    }
+    let Some(project) = &station.project else {
+        return Err(format!(
+            "{field}.project: bei kind: \"{KIND_PROJECT}\" Pflicht (name, repositories, group, priority)"
+        ));
+    };
+    check_length(
+        &format!("{field}.project.name"),
+        project.name.trim(),
+        1,
+        MAX_NAME_CHARS,
+    )?;
+    if project.repositories.len() > MAX_PROJECT_REPOSITORIES {
+        return Err(format!(
+            "{field}.project.repositories: höchstens {MAX_PROJECT_REPOSITORIES}"
+        ));
+    }
+    for (index, repository) in project.repositories.iter().enumerate() {
+        check_length(
+            &format!("{field}.project.repositories[{index}]"),
+            repository.trim(),
+            1,
+            MAX_SOURCE_CHARS,
+        )?;
+    }
+    if let Some(group) = &project.group {
+        check_length(
+            &format!("{field}.project.group"),
+            group.trim(),
+            1,
+            MAX_NAME_CHARS,
+        )?;
+    }
+    if let Some(priority) = &project.priority
+        && enum_from_text::<ProjectPriority>(priority).is_err()
+    {
+        return Err(format!(
+            "{field}.project.priority: unbekannte Priorität „{priority}“ (high, normal, low, paused)"
+        ));
+    }
+    Ok(())
+}
+
+/// Erlaubte Arten nach dem Zuhause der Umsetzung (ADR 084): In der Umsetzung eines Sprints nur
+/// Sprint-Stationen und Stationen „durch dich“, in der eines Vorhabens keine Sprint-Station. `stations`
+/// sind (Feldname, Station); der Satz nennt Feld und Grund.
+pub fn check_kinds_at_home(
+    is_sprint: bool,
+    stations: &[(String, &StationInput)],
+) -> Result<(), String> {
+    for (field, station) in stations {
+        let kind = station.kind();
+        if is_sprint && !matches!(kind, StationKind::Project | StationKind::User) {
+            return Err(format!(
+                "{field}: In der Umsetzung eines Sprints sind nur Sprint-Stationen (kind: \"{KIND_PROJECT}\") \
+                 und Stationen „durch dich“ (by: \"{BY_USER}\") erlaubt."
+            ));
+        }
+        if !is_sprint && kind == StationKind::Project {
+            return Err(format!(
+                "{field}.kind: Eine Sprint-Station (kind: \"{KIND_PROJECT}\") gibt es nur in der \
+                 Umsetzung eines Sprints, nicht in der eines Vorhabens."
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Satz für einen Planer, der noch `max_parallel` übergibt (ADR 068): Statt es still zu übergehen,
