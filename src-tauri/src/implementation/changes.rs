@@ -410,7 +410,6 @@ pub fn decide(app: &AppHandle, implementation_id: &str, accept: bool) -> Result<
                 session_id: Some(pending.session_id.clone()),
                 summary: summary.clone(),
             };
-            let registry = app.state::<SessionRegistry>();
             apply(app, &registry, view, &pending.phases, Some(record))
                 .map(|named: String| Applied { summary, named })
         },

@@ -2049,7 +2049,11 @@ fn write_wake_texts(folder: &Path) -> Result<(), String> {
     for (name, text) in [
         (
             "change-accepted",
-            wake::plan_change_accepted("Master-Session", "neu 5/6, entfallen 7", "C-6, C-7"),
+            wake::plan_change_accepted(
+                "Master-Session",
+                "neu 5/6, entfallen 7",
+                "C-6 · Umsetzung, C-7 · Review",
+            ),
         ),
         (
             "change-discarded",
