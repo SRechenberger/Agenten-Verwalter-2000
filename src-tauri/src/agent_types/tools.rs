@@ -63,7 +63,7 @@ impl ToolSet for AgentTypeTools {
         }
     }
 
-    /// Ein Vorschlag wartet auf den Kasten; den gibt es nur im Claude-Betrieb (D5).
+    /// Ein Vorschlag wartet auf den Kasten; den gibt es bei Claude und auf Endpunkten, nicht in Codex (D5, A10).
     fn requires_claude(&self) -> bool {
         true
     }

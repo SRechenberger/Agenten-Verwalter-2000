@@ -252,6 +252,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         Class::LocalOnly,
         None,
         &[
+            "agent_provider_slots",
             "app_info",
             "account_load",
             "account_login",

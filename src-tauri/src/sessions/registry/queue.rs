@@ -14,16 +14,18 @@ use super::session_tools::{takes_oldest, takes_user_messages};
 use super::{Session, SessionRegistry, now_ms};
 use crate::db::session_inbox;
 use crate::db::sprints as sprint_rows;
+use crate::endpoints::{self, Provider};
 use crate::implementation::model::ImplementationView;
 use crate::implementation::slots::{
-    self, AgentQueue, Claimed, QueueEntry, QueueKind, Start, Waiter, apply_queue, station_waiters,
+    self, AgentQueue, Claimed, ProviderGate, ProviderSlots, ProviderSlotsKind, QueueEntry,
+    QueueKind, Start, Waiter, apply_queue, station_waiters,
 };
 use crate::implementation::{
     IS_CANCELLED, START_DELAY, announce, command_run, message, project_station, start,
 };
 use crate::projects::model::ProjectPriority;
 use crate::sessions::auto_resume::RESUME_TEXT;
-use crate::settings;
+use crate::settings::{self, model::OperatingMode};
 use crate::usage::{self, QUOTA_STALE, QuotaHold, RefreshInput, UsageService};
 
 /// Die Liste der Wartenden oder die Zahl der belegten Plätze hat sich geändert; ohne Nutzlast.
@@ -47,6 +49,108 @@ impl SessionRegistry {
             settings::DEFAULT_SETTINGS.max_agents,
             |loaded: settings::model::Settings| loaded.max_agents,
         )
+    }
+
+    /// Die Grenzen je Anbieter und wer zu welchem gehört (ADR 083): jede Session nach `provider_of`, jede
+    /// wartende Station nach ihrer Session (Neustart) oder nach dem Anbieter einer neuen Session. Nie
+    /// unter einer Sperre aufrufen; die Sessions sperrt es kurz und einzeln.
+    pub(super) fn provider_gate(&self, waiters: &[Waiter]) -> ProviderGate {
+        let loaded = settings::load(&self.database).unwrap_or(settings::DEFAULT_SETTINGS);
+        let mut gate = ProviderGate {
+            scarce: Some(Provider::Claude.key()),
+            ..ProviderGate::default()
+        };
+        let mut limits = vec![
+            (Provider::Claude.key(), loaded.max_agents_claude),
+            (Provider::Codex.key(), loaded.max_agents_codex),
+        ];
+        limits.extend(
+            endpoints::list(&self.database)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|endpoint| (endpoint.id, endpoint.max_agents)),
+        );
+        gate.limits = limits
+            .into_iter()
+            .filter_map(|(provider, limit): (String, Option<u32>)| Some((provider, limit?)))
+            .collect();
+        let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
+        for session in &sessions {
+            let endpoint = session.lock().endpoint.clone();
+            gate.providers.insert(
+                session.id.clone(),
+                Provider::of(loaded.operating_mode, endpoint.as_ref()).key(),
+            );
+        }
+        let new_session =
+            Provider::of(loaded.operating_mode, loaded.default_endpoint.as_ref()).key();
+        for waiter in waiters
+            .iter()
+            .filter(|waiter: &&Waiter| waiter.start != Start::Session)
+        {
+            let own = waiter
+                .entry
+                .session_id
+                .as_ref()
+                .and_then(|session_id: &String| gate.providers.get(session_id))
+                .filter(|_| waiter.start == Start::Restart)
+                .cloned();
+            gate.providers.insert(
+                waiter.key.clone(),
+                own.unwrap_or_else(|| new_session.clone()),
+            );
+        }
+        gate
+    }
+
+    /// Belegung je Anbieter für die Leiste (ADR 083); leer, solange es keinen Endpunkt gibt (A13).
+    pub fn provider_slots(&self) -> Vec<ProviderSlots> {
+        let loaded = settings::load(&self.database).unwrap_or(settings::DEFAULT_SETTINGS);
+        let endpoints = endpoints::list(&self.database).unwrap_or_default();
+        if endpoints.is_empty() {
+            return Vec::new();
+        }
+        let gate = self.provider_gate(&[]);
+        let busy = self.busy_sessions();
+        let used = self.lock_countdowns().used_by_provider(&busy, &gate);
+        let used_of = |key: &str| used.get(key).copied().unwrap_or(0);
+        let mut rows: Vec<ProviderSlots> = Vec::new();
+        for (provider, label, kind, limit, is_mode) in [
+            (
+                Provider::Claude,
+                "Claude",
+                ProviderSlotsKind::Claude,
+                loaded.max_agents_claude,
+                loaded.operating_mode == OperatingMode::Claude,
+            ),
+            (
+                Provider::Codex,
+                "Codex",
+                ProviderSlotsKind::Codex,
+                loaded.max_agents_codex,
+                loaded.operating_mode == OperatingMode::Codex,
+            ),
+        ] {
+            let key = provider.key();
+            // Der Anbieter der anderen Betriebsart erscheint nur, solange bei ihm etwas läuft.
+            if is_mode || used_of(&key) > 0 {
+                rows.push(ProviderSlots {
+                    used: used_of(&key),
+                    id: key,
+                    label: label.to_owned(),
+                    kind,
+                    limit,
+                });
+            }
+        }
+        rows.extend(endpoints.into_iter().map(|endpoint| ProviderSlots {
+            used: used_of(&endpoint.id),
+            id: endpoint.id,
+            label: endpoint.name,
+            kind: ProviderSlotsKind::Endpoint,
+            limit: endpoint.max_agents,
+        }));
+        rows
     }
 
     /// Fälligkeiten (`auto_resume::due_at`) der Rücksetzzeiten aller Sessions, die am Kontingent
@@ -162,9 +266,12 @@ impl SessionRegistry {
             let waiters = slots::without_held_resumes(self.waiters(now), &busy);
             let ends_at = now + START_DELAY.as_secs_f64() * 1000.0;
             let hold = self.quota_hold(app, &self.quota_pause_due_ats(), now);
+            let gate = self.provider_gate(&waiters);
             let mut countdowns = self.lock_countdowns();
             countdowns.set_quota_hold(hold);
-            if let Some(claimed) = countdowns.pass(seen, limit, &busy, waiters, now, ends_at) {
+            if let Some(claimed) =
+                countdowns.pass_with(seen, limit, &gate, &busy, waiters, now, ends_at)
+            {
                 break claimed;
             }
         };
@@ -235,9 +342,10 @@ impl SessionRegistry {
             let seen: u64 = self.lock_countdowns().releases();
             let limit = self.max_agents();
             let busy = self.busy_sessions();
+            let gate = self.provider_gate(&[]);
             if let Some(claimed) = self
                 .lock_countdowns()
-                .claim_session(seen, limit, &busy, session_id)
+                .claim_session_with(seen, limit, &gate, &busy, session_id)
             {
                 return claimed;
             }

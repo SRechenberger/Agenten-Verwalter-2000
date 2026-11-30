@@ -492,6 +492,10 @@ export function SettingsView({
         return <CommandProgramsRow value={current.commandPrograms} save={save} />;
       case 'maxAgents':
         return <MaxAgentsRow value={current.maxAgents} save={save} />;
+      case 'maxAgentsClaude':
+        return <MaxAgentsRow field="maxAgentsClaude" value={current.maxAgentsClaude} save={save} />;
+      case 'maxAgentsCodex':
+        return <MaxAgentsRow field="maxAgentsCodex" value={current.maxAgentsCodex} save={save} />;
       case 'quotaHoldPercent':
         return (
           <MaxAgentsRow field="quotaHoldPercent" value={current.quotaHoldPercent} save={save} />

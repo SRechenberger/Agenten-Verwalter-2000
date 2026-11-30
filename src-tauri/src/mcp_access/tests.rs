@@ -143,3 +143,62 @@ fn forgetting_a_session_removes_both_files_and_every_key() {
     assert!(access.caller_of(&side_key).is_none());
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn listed_names(session_tools: bool) -> Vec<String> {
+    use super::rpc;
+    use super::tools::ToolSet;
+    let caller = Caller {
+        session_id: SESSION.to_owned(),
+        kind: ProcessKind::Main,
+        session_tools,
+    };
+    let sets: Vec<Box<dyn ToolSet>> = vec![
+        Box::new(crate::artifacts::tools::ArtifactTools),
+        Box::new(crate::session_tools::tools::SessionTools),
+        Box::new(crate::agent_types::tools::AgentTypeTools),
+        Box::new(crate::prompt_templates::tools::PromptTemplateTools),
+    ];
+    rpc::list(&caller, &sets)["tools"]
+        .as_array()
+        .expect("tools/list liefert eine Liste")
+        .iter()
+        .filter_map(|tool: &serde_json::Value| tool["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn names_of(set: &dyn super::tools::ToolSet) -> Vec<String> {
+    set.tools()
+        .into_iter()
+        .map(|spec: super::tools::ToolSpec| spec.name.to_owned())
+        .collect()
+}
+
+#[test]
+fn a_session_with_session_tools_sees_the_session_agent_type_and_prompt_template_tools() {
+    // Gilt für Claude und für Endpunkt-Sessions (ADR 083, A10): beide bekommen `session_tools`.
+    let listed = listed_names(true);
+    for name in names_of(&crate::session_tools::tools::SessionTools)
+        .into_iter()
+        .chain(names_of(&crate::agent_types::tools::AgentTypeTools))
+        .chain(names_of(
+            &crate::prompt_templates::tools::PromptTemplateTools,
+        ))
+    {
+        assert!(listed.contains(&name), "{name} fehlt in {listed:?}");
+    }
+}
+
+#[test]
+fn a_codex_session_without_session_tools_sees_none_of_them() {
+    let listed = listed_names(false);
+    for name in names_of(&crate::session_tools::tools::SessionTools)
+        .into_iter()
+        .chain(names_of(&crate::agent_types::tools::AgentTypeTools))
+        .chain(names_of(
+            &crate::prompt_templates::tools::PromptTemplateTools,
+        ))
+    {
+        assert!(!listed.contains(&name), "{name} sichtbar in {listed:?}");
+    }
+    assert!(!listed.is_empty(), "die Werkzeuge der Artefakte bleiben");
+}

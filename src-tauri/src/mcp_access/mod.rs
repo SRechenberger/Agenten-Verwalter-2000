@@ -73,7 +73,7 @@ pub enum ProcessKind {
 pub struct Caller {
     pub session_id: String,
     pub kind: ProcessKind,
-    /// Betriebsart Claude: Die Sätze mit `requires_claude` sind sichtbar.
+    /// Claude oder ein Endpunkt, nicht Codex: Die Sätze mit `requires_claude` sind sichtbar.
     pub session_tools: bool,
 }
 

@@ -6,6 +6,7 @@ import type { ProjectPriority } from '@/lib/bindings/ProjectPriority';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
 import type { WaitsFor } from '@/lib/bindings/WaitsFor';
 import type { QueueEntry } from '@/lib/bindings/QueueEntry';
+import type { ProviderSlots } from '@/lib/bindings/ProviderSlots';
 
 /** Mehr Kästchen zeigt der Füllstand nicht; die Zahl daneben stimmt trotzdem. */
 const MAX_CELLS = 12;
@@ -336,6 +337,30 @@ export const QUEUE_NOTHING_WAITING = 'Nichts wartet.';
 export const SLOTS_TITLE =
   'Agenten, die gerade einen Platz belegen, über alle Vorhaben. Eigene Nachrichten an ruhende Sessions warten, wenn die Grenze erreicht ist; mit ‚Jetzt senden‘ gehen sie trotzdem sofort hinaus. Antworten auf Rückfragen, laufende Sessions und erste Nachrichten starten sofort und zählen mit. Was der Verwalter von selbst startet, wartet. Über der Grenze liegt die Zahl nach einem eigenen Start oder nach dem Senken der Grenze. Ist das Kontingent knapp („Stationen anhalten ab“), startet der Verwalter keine Station von selbst, bis das Fenster zurückgesetzt ist.';
 export const SLOTS_SETTINGS_LINK = 'Grenze in den Einstellungen';
+
+// Belegung je Anbieter (ADR 083): Neben der allgemeinen Grenze hat jeder Anbieter seine eigene.
+
+export const PROVIDER_SLOTS_TITLE =
+  'Belegung je Anbieter, belegt/Grenze. Eine Session wartet, bis die allgemeine Grenze und die ihres Anbieters einen Platz frei haben; eine wartende Session eines vollen Anbieters hält keine eines anderen auf. Die Grenze von Claude und Codex steht in den Einstellungen, die eines Endpunkts am Endpunkt.';
+
+/** „Claude 2/4“, „vLLM 1/1“, „Codex 0/∞“: belegt und Grenze eines Anbieters. */
+export function providerSlotsText(row: ProviderSlots): string {
+  return `${row.label} ${String(row.used)}/${row.limit === null ? '∞' : String(row.limit)}`;
+}
+
+/** Der Anbieter hat keinen Platz mehr frei: Seine Wartenden warten, die anderer Anbieter nicht. */
+export function isProviderFull(row: ProviderSlots): boolean {
+  return row.limit !== null && row.used >= row.limit;
+}
+
+/** Name der Zeile für Hilfsmittel: „Claude 2/4 · vLLM 1/1 (voll)“. */
+export function providerSlotsLabel(rows: readonly ProviderSlots[]): string {
+  return rows
+    .map((row: ProviderSlots) =>
+      isProviderFull(row) ? `${providerSlotsText(row)} (voll)` : providerSlotsText(row),
+    )
+    .join(' · ');
+}
 
 export function isOverLimit(queue: AgentQueue): boolean {
   return queue.limit !== null && queue.used > queue.limit;

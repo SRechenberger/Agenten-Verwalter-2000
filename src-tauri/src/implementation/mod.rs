@@ -121,6 +121,9 @@ pub struct Countdowns {
     waiting_since: HashMap<String, f64>,
     /// Die Warteschlange des letzten Durchgangs.
     queue: slots::AgentQueue,
+    /// Anbieter der beanspruchten Plätze (Station oder Session), gemerkt beim Beanspruchen: Eine Station
+    /// hat vor ihrer Session keine eigene, die das Tor fragen könnte (`slots::ProviderGate`).
+    slot_providers: HashMap<String, String>,
     /// Halt bei knappem Kontingent, gesetzt von `run_pass` vor jedem Durchgang (Taiga-Story 130).
     quota_hold: Option<crate::usage::QuotaHold>,
 }
