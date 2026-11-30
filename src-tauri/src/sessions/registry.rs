@@ -7901,6 +7901,38 @@ mod tests {
     }
 
     #[test]
+    fn a_message_to_an_endpoint_session_goes_by_reference_like_one_to_claude() {
+        let session = recipient("s");
+        let reference = Reference {
+            subject: "Prüfe den Plan",
+            note: None,
+        };
+        let by_endpoint = readable(Some(reference), Provider::Endpoint(an_endpoint_choice()));
+        assert!(by_endpoint.is_some());
+        let text =
+            session_tools::agent_message(&session, &sender(), "Der lange Inhalt", by_endpoint)
+                .expect("zugestellt");
+        assert_eq!(text, THREE_LINES);
+        let read = read(&session, "s", "msg-1").expect("Empfänger liest");
+        assert_eq!(read["text"], "Der lange Inhalt");
+    }
+
+    #[test]
+    fn the_first_message_of_a_station_on_an_endpoint_goes_by_reference_like_on_claude() {
+        let session = recipient("s");
+        let sender = wake::sender();
+        let text = "/role-rust-developer\nStation: Phase 1";
+        let by_endpoint = station_agent_text(
+            &session,
+            text,
+            Some(("Auftrag", &sender)),
+            Provider::Endpoint(an_endpoint_choice()),
+        )
+        .expect("gebaut");
+        assert!(by_endpoint.starts_with("/role-rust-developer\n[Nachricht von Session 0"));
+    }
+
+    #[test]
     fn a_return_with_a_subject_becomes_a_reference_and_without_one_stays_direct() {
         assert_eq!(
             implementation::return_reference(Some("Randfall fehlt")),
