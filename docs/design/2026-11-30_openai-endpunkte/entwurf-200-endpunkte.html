@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endpunkte – Entwurf</title>
+<style>
+:root{color-scheme:dark;--bg:#1f1f1f;--side:#181818;--surf:#252526;--hover:#2e2e30;--sel:#37373d;--bds:#2b2b2b;--bd:#3c3c3c;--fg:#d4d4d4;--fg2:#b0b0b0;--fgm:#8f8f8f;--acc:#e0825c;--onacc:#1d130e;--run:#5b9dff;--wait:#f2b33d;--waitsub:rgba(242,179,61,.14);--err:#f47067;--errsub:rgba(244,112,103,.12);--ok:#4cc38a;--pause:#8f8f8f;--ep:#3fb8af;--epsub:rgba(63,184,175,.13);--cx:#a99cf0;--cxsub:rgba(169,156,240,.13);--clsub:rgba(224,130,92,.13);--scrim:rgba(0,0,0,.55);--shadow:0 10px 30px rgb(0 0 0/.45);--font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code',Consolas,ui-monospace,monospace}
+:root[data-theme=light]{color-scheme:light;--bg:#fff;--side:#f3f3f3;--surf:#f7f7f7;--hover:#ececec;--sel:#e6e8f0;--bds:#ebebeb;--bd:#d4d4d4;--fg:#3c3c3c;--fg2:#5f5f5f;--fgm:#85858a;--acc:#c4572f;--onacc:#fff;--run:#2563eb;--wait:#a86a00;--waitsub:rgba(168,106,0,.12);--err:#d23b33;--errsub:rgba(210,59,51,.09);--ok:#16803c;--pause:#85858a;--ep:#0b7a72;--epsub:rgba(11,122,114,.1);--cx:#5b48c9;--cxsub:rgba(91,72,201,.09);--clsub:rgba(196,87,47,.09);--scrim:rgba(0,0,0,.3);--shadow:0 10px 30px rgb(0 0 0/.14)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--side);color:var(--fg);font:13px/1.45 var(--font)}
+main{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:15px;margin:0 0 4px}h2{font-size:14px;margin:30px 0 4px}h2 small{color:var(--fgm);font-weight:400}
+.lead{color:var(--fg2);margin:0 0 10px}.cap{font-size:12px;color:var(--fgm);margin:6px 0 0}
+button{font:inherit;color:inherit}
+#sim{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 8px;padding:8px 10px;border:1px dashed var(--bd);border-radius:6px;color:var(--fgm);font-size:12px}
+#sim button{border:1px solid var(--bd);background:transparent;border-radius:6px;padding:3px 10px;cursor:pointer}
+#sim button[aria-pressed=true]{background:var(--sel);color:var(--fg)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--fgm);margin:0 0 4px}
+.win{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:12px 14px}
+.dlg{background:var(--surf);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}
+.dh{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--bds);font-weight:600}
+.x{margin-left:auto;color:var(--fgm);font-size:16px;font-weight:400}
+.db{padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.df{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--bds)}
+.btn{border:1px solid var(--bd);border-radius:6px;background:transparent;padding:4px 12px;cursor:default;white-space:nowrap}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc)}.btn.ghost{color:var(--fg2);margin-right:auto}
+.btn.sm{padding:1px 8px;font-size:12px}
+.note{font-size:12px;color:var(--fgm)}
+.f{display:grid;grid-template-columns:170px 1fr;gap:6px 12px;align-items:center}
+.f>label{color:var(--fg2)}
+.in{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:4px 8px;min-height:28px;display:flex;align-items:center;gap:6px}
+.in.mono{font-family:var(--mono);font-size:12px}
+.in .ph{color:var(--fgm)}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:6px;overflow:hidden}
+.seg span{padding:3px 10px;border-right:1px solid var(--bd);color:var(--fg2)}.seg span:last-child{border-right:0}
+.seg span.on{background:var(--sel);color:var(--fg);font-weight:600}
+.sub{font-size:12px;color:var(--fgm);grid-column:2}
+.ok{color:var(--ok)}.err{color:var(--err)}.warn{color:var(--wait)}
+/* Anbieter-Marke */
+.pv{display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:99px;padding:0 8px 0 6px;font-size:12px;line-height:20px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pv i{font-style:normal;font-weight:700}
+.pv b{font-weight:600}
+.pv em{font-style:normal;color:var(--fgm)}
+.pv.cl{background:var(--clsub);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}.pv.cl i{color:var(--acc)}
+.pv.ep{background:var(--epsub);border-color:color-mix(in srgb,var(--ep) 40%,transparent)}.pv.ep i{color:var(--ep)}
+.pv.cx{background:var(--cxsub);border-color:color-mix(in srgb,var(--cx) 40%,transparent)}.pv.cx i{color:var(--cx)}
+.pv.mini{font-size:11px;line-height:17px;padding:0 6px 0 5px}
+.pv.bare{background:none;border:0;padding:0}
+.kind{font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--fgm);border:1px solid var(--bd);border-radius:4px;padding:0 4px;line-height:15px}
+/* Einstellungen */
+.set{display:grid;grid-template-columns:190px 1fr;min-height:420px;padding:0;overflow:hidden}
+.cats{background:var(--side);border-right:1px solid var(--bds);padding:10px 8px}
+.cat{padding:6px 10px;border-radius:6px;color:var(--fg2)}.cat small{display:block;color:var(--fgm);font-size:11px}
+.cat.on{background:var(--sel);color:var(--fg)}
+.rows{padding:6px 16px 14px}
+.sr{display:grid;grid-template-columns:200px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--bds);align-items:start}
+.sr:last-child{border-bottom:0}
+.sr>div:first-child{color:var(--fg)}.sr>div:first-child small{display:block;color:var(--fgm);font-size:11.5px;margin-top:2px}
+.gone{opacity:.45;text-decoration:line-through}
+table.t{border-collapse:collapse;width:100%}
+.t th{font-size:11px;font-weight:600;color:var(--fgm);text-align:left;padding:4px 8px;border-bottom:1px solid var(--bd)}
+.t td{padding:5px 8px;border-bottom:1px solid var(--bds);vertical-align:middle}
+.t tr.off td{color:var(--fgm)}
+.t .num{font-family:var(--mono);font-size:12px}
+.t .numin{display:inline-block;min-width:76px;border:1px solid var(--bd);border-radius:5px;padding:0 6px;background:var(--bg);font-family:var(--mono);font-size:12px}
+.t .numin.need{border-color:var(--wait)}
+.cb{display:inline-block;width:14px;height:14px;border:1px solid var(--bd);border-radius:3px;vertical-align:-2px;text-align:center;line-height:12px;font-size:11px}
+.cb.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.cb.dis{opacity:.4}
+.hint{font-size:11.5px;color:var(--fgm)}
+.hint.w{color:var(--wait)}.hint.e{color:var(--err)}
+.banner{border:1px solid var(--err);background:var(--errsub);border-radius:6px;padding:6px 10px;font-size:12px}
+.banner.w{border-color:var(--wait);background:var(--waitsub)}
+.eprow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--surf)}
+.eprow+.eprow{margin-top:6px}
+.eprow .meta{font-size:12px;color:var(--fgm);grid-column:1}
+.eprow .acts{grid-row:1/3;grid-column:2;display:flex;gap:6px;align-items:center}
+/* Menüs */
+.menu{background:var(--surf);border:1px solid var(--bd);border-radius:8px;box-shadow:var(--shadow);padding:4px;width:300px}
+.mg{font-size:11px;color:var(--fgm);padding:6px 8px 2px;display:flex;gap:6px;align-items:center}
+.mi{display:flex;gap:8px;align-items:center;padding:4px 8px;border-radius:5px}
+.mi.on{background:var(--sel)}
+.mi small{margin-left:auto;color:var(--fgm);font-size:11px}
+.mi.dis{color:var(--fgm)}
+.msep{border-top:1px solid var(--bds);margin:4px 0}
+/* Leiste, Kopf, Eingabe */
+.side{background:var(--side);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.brand{font-weight:600;padding:10px 12px 6px}
+.proj{padding:4px 12px;font-weight:600}
+.sess{display:flex;gap:7px;align-items:center;padding:3px 10px 3px 24px;color:var(--fg2);font-size:12.5px}
+.sess.on{background:var(--sel);color:var(--fg)}
+.sess .pv{margin-left:auto}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--pause);flex:none}.dot.run{background:var(--run)}.dot.wait{background:var(--wait)}.dot.err{background:var(--err)}.dot.ok{background:var(--ok)}
+.foot{border-top:1px solid var(--bds);padding:8px 10px;font-size:12px;color:var(--fg2);display:flex;flex-direction:column;gap:4px}
+.slot{display:flex;align-items:center;gap:6px}
+.bar{flex:1;height:6px;border-radius:3px;background:var(--hover);overflow:hidden}.bar span{display:block;height:100%;background:var(--run)}
+.chat{background:var(--bg);border:1px solid var(--bd);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.hd{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bds)}
+.hd .t{font-weight:600}
+.hd .gauge{margin-left:auto;font-size:12px;color:var(--fgm)}
+.body{padding:10px 12px;display:flex;flex-direction:column;gap:10px;min-height:150px}
+.bubble{background:var(--surf);border:1px solid var(--bds);border-radius:8px;padding:8px 10px}
+.box{border:1px solid var(--acc);border-radius:8px;background:var(--surf);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.box .h{font-weight:600}
+.comp{border-top:1px solid var(--bds);padding:8px 12px}
+.comp .ta{border:1px solid var(--bd);border-radius:8px;padding:8px;color:var(--fgm);min-height:44px}
+.cbar{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px;color:var(--fg2)}
+.cbar .sp{margin-left:auto}
+/* Umsetzung */
+.impl{background:var(--bg);border:1px solid var(--bd);border-radius:10px;overflow:hidden}
+.ih{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--bds)}
+.ih .t{font-weight:600}
+.lane{padding:8px 12px;border-bottom:1px solid var(--bds)}
+.lane:last-child{border-bottom:0}
+.lane h4{margin:0 0 4px;font-size:12px;color:var(--fgm);font-weight:600}
+.st{display:grid;grid-template-columns:12px 150px 1fr auto;gap:8px;align-items:center;padding:3px 6px;border-radius:6px}
+.st.on{background:var(--sel)}
+.st .s{font-size:12px;color:var(--fgm)}
+.card{border:1px solid var(--bd);border-radius:10px;background:var(--surf);overflow:hidden}
+.card .ch{padding:8px 12px;border-bottom:1px solid var(--bds);display:flex;gap:8px;align-items:center}
+.card .sec{padding:8px 12px;border-bottom:1px solid var(--bds)}
+.card .sec:last-child{border-bottom:0}
+.card .sec h5{margin:0 0 6px;font-size:12px}
+.fail{border:1px solid var(--err);background:var(--errsub);border-radius:6px;padding:6px 8px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.dash{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.dcard{border:1px solid var(--bd);border-left:3px solid var(--k);border-radius:8px;background:var(--surf);padding:8px 10px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.dcard .src{color:var(--fgm);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+section.doc{margin-top:28px;color:var(--fg2);max-width:920px}
+section.doc table{border-collapse:collapse;margin-top:6px}
+section.doc td,section.doc th{border:1px solid var(--bds);padding:4px 8px;text-align:left;vertical-align:top}
+section.doc th{background:var(--hover);color:var(--fg)}
+code{font-family:var(--mono);font-size:12px;background:var(--hover);border-radius:4px;padding:0 4px}
+[data-v].hide{display:none}
+@media (max-width:1000px){.row{grid-template-columns:1fr}.set{grid-template-columns:1fr}.cats{display:none}.dash{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Entwurf: OpenAI-kompatible Endpunkte (Taiga #200)</h1>
+<p class="lead">Konfiguration der Endpunkte und an jeder Stelle die <b>Anbieter-Marke</b>: Sie sagt, ob Claude, Codex oder ein Endpunkt spricht, welcher Endpunkt und welches Modell. Nachgebaut im Stil der App, Maße und Texte sind Vorschläge.</p>
+
+<div id="sim">
+  <span>Farbschema</span>
+  <button data-theme-btn="dark" aria-pressed="true">Dunkel</button><button data-theme-btn="light" aria-pressed="false">Hell</button>
+  <span style="margin-left:14px">Abfrage im Dialog</span>
+  <button data-q="ok" aria-pressed="true">vLLM ok</button><button data-q="ollama" aria-pressed="false">Ollama, 4k</button><button data-q="err" aria-pressed="false">Fehler 401</button>
+</div>
+
+<div class="cap">Die Marke: <span class="pv cl"><i>✳</i><b>Claude</b><em>·</em>Opus 5.5</span> <span class="pv ep"><i>⬡</i><b>GPU-Server</b><em>·</em>Qwen3-Coder-30B</span> <span class="pv cx"><i>◎</i><b>Codex</b><em>·</em>gpt-5-codex</span> und klein in Listen: <span class="pv ep mini"><i>⬡</i>Qwen3-Coder-30B</span>. Ein Hover zeigt Art und Adresse (<code>vLLM · http://gpu-server:8000</code>), nie einen Schlüssel.</div>
+
+<!-- 1 Einstellungen -->
+<h2>1 · Einstellungen › Agent <small>Betriebsart nur noch Claude oder Codex; „Lokales Modell“ entfällt, dafür „Endpunkte“</small></h2>
+<div class="win set">
+  <div class="cats">
+    <div class="cat">Allgemein<small>Konto · Darstellung</small></div>
+    <div class="cat on">Agent<small>Betriebsart · Endpunkte · Modelle</small></div>
+    <div class="cat">Skills &amp; Umgebung<small>Skills · Umgebung</small></div>
+    <div class="cat">App<small>Version · Ordner · Rechte</small></div>
+  </div>
+  <div class="rows">
+    <div class="sr"><div>Betriebsart<small>Für Sessions ohne Endpunkt und für TL;DR, Retro, Einordnung und Kontingent</small></div>
+      <div><span class="seg"><span class="on">Claude</span><span>Codex</span></span>
+        <div class="note" style="margin-top:4px"><span class="gone">Claude Code + LM Studio</span> · <span class="gone">Autark</span> – aufgegangen in „Endpunkte“. Dein LM Studio ist jetzt der Endpunkt „LM Studio“.</div></div></div>
+    <div class="sr"><div>Endpunkte<small>OpenAI-kompatible Server; Sessions und Stationen können auf ihren Modellen laufen</small></div>
+      <div>
+        <div class="eprow"><div style="display:flex;gap:8px;align-items:center"><b>GPU-Server</b><span class="kind">vLLM</span><span class="ok" style="font-size:12px">● erreichbar</span></div>
+          <div class="meta"><code>http://gpu-server:8000</code> · Schlüssel <code>VLLM_API_KEY</code> <span class="ok">gesetzt</span> · max. 2 Agenten · 2 Modelle</div>
+          <div class="acts"><span class="btn sm">Bearbeiten</span><span class="btn sm">⋯</span></div></div>
+        <div class="eprow"><div style="display:flex;gap:8px;align-items:center"><b>Ollama lokal</b><span class="kind">Ollama</span><span class="warn" style="font-size:12px">▲ 1 Warnung</span></div>
+          <div class="meta"><code>http://localhost:11434</code> · ohne Schlüssel · max. 1 Agent · 1 Modell</div>
+          <div class="acts"><span class="btn sm">Bearbeiten</span><span class="btn sm">⋯</span></div></div>
+        <div class="eprow"><div style="display:flex;gap:8px;align-items:center"><b>LM Studio</b><span class="kind">LM Studio</span><span class="note">aus der Betriebsart übernommen</span></div>
+          <div class="meta"><code>http://localhost:1234</code> · ohne Schlüssel · unbegrenzt · 1 Modell</div>
+          <div class="acts"><span class="btn sm">Bearbeiten</span><span class="btn sm">⋯</span></div></div>
+        <div style="margin-top:8px"><span class="btn">+ Endpunkt hinzufügen</span></div>
+      </div></div>
+    <div class="sr"><div>Standardmodell<small>Für neue Sessions; ein Endpunkt-Modell macht sie zu Endpunkt-Sessions</small></div>
+      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+        <div class="in" style="width:300px"><span class="pv cl bare"><i>✳</i><b>Claude</b><em>·</em>Opus 5.5</span><span style="margin-left:auto;color:var(--fgm)">▾</span></div>
+        <div class="menu">
+          <div class="mg"><span class="pv cl mini bare"><i>✳</i><b>Claude</b></span></div>
+          <div class="mi">Fable 5.1<small>Planung</small></div>
+          <div class="mi on">Opus 5.5<small>gründlich</small></div>
+          <div class="mi">Sonnet 5.5<small>ausgewogen</small></div>
+          <div class="mi">Haiku 5.5<small>schnell</small></div>
+          <div class="msep"></div>
+          <div class="mg"><span class="pv ep mini bare"><i>⬡</i><b>GPU-Server</b></span><span class="kind">vLLM</span></div>
+          <div class="mi">Qwen3-Coder-30B-A3B-Instruct<small>128k</small></div>
+          <div class="mi">Llama-3.3-70B-Instruct<small>64k</small></div>
+          <div class="mg"><span class="pv ep mini bare"><i>⬡</i><b>Ollama lokal</b></span><span class="kind">Ollama</span></div>
+          <div class="mi">qwen3-coder:30b<small class="warn">▲ 4k</small></div>
+          <div class="mg"><span class="pv ep mini bare"><i>⬡</i><b>LM Studio</b></span><span class="kind">LM Studio</span></div>
+          <div class="mi">google/gemma-4-12b-qat<small>32k</small></div>
+        </div>
+      </div></div>
+    <div class="sr"><div>Gleichzeitige Agenten max.<small>Eine Session startet erst, wenn ihre Zeile und „Alle“ einen Platz frei haben. Leer = unbegrenzt.</small></div>
+      <div class="f" style="grid-template-columns:150px 90px 1fr">
+        <label>Alle</label><div class="in">6</div><span class="note">Arbeitsspeicher: jeder Agent ist ein Prozess auf diesem Rechner</span>
+        <label><span class="pv cl bare"><i>✳</i><b>Claude</b></span></label><div class="in">2</div><span class="note">Kontingent · beim Update der bisherige Wert</span>
+        <label><span class="pv cx bare"><i>◎</i><b>Codex</b></span></label><div class="in"><span class="ph">–</span></div><span class="note">Kontingent</span>
+        <label><span class="pv ep bare"><i>⬡</i><b>Endpunkte</b></span></label><div class="note">je Endpunkt</div><span class="note">Last des Servers · im Dialog des Endpunkts (GPU-Server 2, Ollama lokal 1)</span>
+      </div></div>
+  </div>
+</div>
+
+<!-- 2 Dialog -->
+<h2>2 · Endpunkt bearbeiten <small>Modelle abfragen, auswählen, Kontextfenster und Fähigkeiten prüfen</small></h2>
+<div class="row">
+<div class="dlg">
+  <div class="dh"><span data-v="ok">Endpunkt „GPU-Server“</span><span data-v="ollama">Endpunkt „Ollama lokal“</span><span data-v="err">Endpunkt „GPU-Server“</span><span class="x">×</span></div>
+  <div class="db">
+    <div class="f">
+      <label>Name</label><div class="in"><span data-v="ok err">GPU-Server</span><span data-v="ollama">Ollama lokal</span></div>
+      <label>Art</label><div><span class="seg"><span class="qk-v">vLLM</span><span class="qk-o">Ollama</span><span>LM Studio</span><span>Anderer Server</span></span></div>
+      <div class="sub">Bestimmt, wo der Verwalter Kontextfenster und Fähigkeiten liest.</div>
+      <label>Adresse</label><div class="in mono"><span data-v="ok err">http://gpu-server:8000</span><span data-v="ollama">http://localhost:11434</span></div>
+      <div class="sub">Ohne <code>/v1</code>. Gefragt wird <code>/v1/models</code> und <code>/v1/chat/completions</code>.</div>
+      <label>Schlüssel aus Variable</label><div class="in mono"><span data-v="ok err">VLLM_API_KEY</span><span data-v="ollama" class="ph">leer – ohne Schlüssel</span></div>
+      <div class="sub" data-v="ok"><span class="ok">● gesetzt</span> in der Umgebung des Verwalters. Der Wert wird nie angezeigt oder gespeichert.</div>
+      <div class="sub" data-v="err"><span class="ok">● gesetzt</span>, aber vom Server abgelehnt (siehe unten).</div>
+      <div class="sub" data-v="ollama">Ohne Variable geht die Anfrage ohne Schlüssel hinaus. Ollama braucht lokal keinen.</div>
+      <label>Gleichzeitige Agenten max.</label><div class="in" style="width:90px"><span data-v="ok err">2</span><span data-v="ollama">1</span></div>
+      <div class="sub">Leer = unbegrenzt. Weitere Sessions dieses Endpunkts warten in der Warteschlange.</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center"><span class="btn">⟳ Modelle abfragen</span><span class="note" data-v="ok">vor 2 s · 3 Modelle</span><span class="note" data-v="ollama">vor 2 s · 3 Modelle</span></div>
+    <div class="banner" data-v="err"><b>401 von http://gpu-server:8000/v1/models</b> – Schlüssel abgelehnt. Prüfe <code>VLLM_API_KEY</code> und <code>--api-key</code> des Servers. Eine neu gesetzte Variable gilt erst nach einem Neustart des Verwalters.</div>
+    <table class="t" data-v="ok">
+      <tr><th></th><th>Modell</th><th>Kontext</th><th>Bilder</th><th>Werkzeuge</th><th>Hinweis</th></tr>
+      <tr><td><span class="cb on">✓</span></td><td>Qwen/Qwen3-Coder-30B-A3B-Instruct</td><td><span class="num">131 072</span></td><td>–</td><td><span class="cb on">✓</span></td><td class="hint">aus <code>max_model_len</code></td></tr>
+      <tr><td><span class="cb on">✓</span></td><td>meta-llama/Llama-3.3-70B-Instruct</td><td><span class="num">65 536</span></td><td>–</td><td><span class="cb on">✓</span></td><td class="hint">aus <code>max_model_len</code></td></tr>
+      <tr class="off"><td><span class="cb"></span></td><td>qwen3-coder-lora-ticket</td><td><span class="numin need">eintragen</span></td><td>–</td><td><span class="cb on">✓</span></td><td class="hint w">LoRA: Server nennt kein Kontextfenster</td></tr>
+    </table>
+    <div class="note" data-v="ok">vLLM meldet nicht, ob es Werkzeuge kann. Das hängt am Serverstart (<code>--enable-auto-tool-choice --tool-call-parser …</code>), daher Standard „ja“.</div>
+    <table class="t" data-v="ollama">
+      <tr><th></th><th>Modell</th><th>Kontext</th><th>Bilder</th><th>Werkzeuge</th><th>Hinweis</th></tr>
+      <tr><td><span class="cb on">✓</span></td><td>qwen3-coder:30b</td><td><span class="num warn">4 096</span></td><td>–</td><td><span class="cb on dis">✓</span></td><td class="hint w">▲ Ollama läuft mit 4k (aus <code>/api/ps</code>). Zu klein für den Agenten: <code>OLLAMA_CONTEXT_LENGTH</code> oder <code>num_ctx</code> erhöhen, Modell neu laden.</td></tr>
+      <tr class="off"><td><span class="cb"></span></td><td>llama3.2-vision:11b</td><td><span class="numin need">eintragen</span></td><td><span class="cb on dis">✓</span></td><td><span class="cb dis"></span></td><td class="hint e">kann keine Werkzeuge (<code>capabilities</code>) – nicht wählbar</td></tr>
+      <tr class="off"><td><span class="cb dis"></span></td><td>nomic-embed-text</td><td>–</td><td>–</td><td><span class="cb dis"></span></td><td class="hint e">kein Sprachmodell – nicht wählbar</td></tr>
+    </table>
+    <div class="note" data-v="ollama">Ollama meldet Bilder und Werkzeuge selbst, die Häkchen sind daher gesperrt. Nicht geladene Modelle: Kontext aus <code>num_ctx</code> von <code>/api/show</code>, sonst eintragen.</div>
+  </div>
+  <div class="df"><span class="btn ghost">Löschen</span><span class="btn">Abbrechen</span><span class="btn pri">Speichern</span></div>
+</div>
+<div>
+  <div class="lbl">Neu anlegen · Art gewählt, Adresse vorbelegt</div>
+  <div class="dlg">
+    <div class="dh">Neuer Endpunkt<span class="x">×</span></div>
+    <div class="db"><div class="f">
+      <label>Name</label><div class="in"><span class="ph">z. B. GPU-Server</span></div>
+      <label>Art</label><div><span class="seg"><span>vLLM</span><span class="on">Ollama</span><span>LM Studio</span><span>Anderer Server</span></span></div>
+      <label>Adresse</label><div class="in mono"><span class="ph">http://localhost:11434</span></div>
+      <label>Schlüssel aus Variable</label><div class="in mono"><span class="ph">leer – ohne Schlüssel</span></div>
+      <label>Gleichzeitige Agenten max.</label><div class="in" style="width:90px"><span class="ph">unbegrenzt</span></div>
+    </div>
+    <div class="note">Speichern geht erst mit mindestens einem ausgewählten Modell und dessen Kontextfenster.</div></div>
+    <div class="df"><span class="btn">⟳ Modelle abfragen</span><span class="btn">Abbrechen</span><span class="btn pri" style="opacity:.45">Speichern</span></div>
+  </div>
+  <div class="lbl" style="margin-top:16px">Agententyp bearbeiten · Modell mit Endpunkten</div>
+  <div class="dlg">
+    <div class="dh">Agententyp „kleinkram“<span class="x">×</span></div>
+    <div class="db"><div class="f">
+      <label>Modell</label><div class="in"><span class="pv ep bare"><i>⬡</i><b>GPU-Server</b><em>·</em>Qwen3-Coder-30B-A3B-Instruct</span><span style="margin-left:auto;color:var(--fgm)">▾</span></div>
+      <label>Denkaufwand</label><div><span class="seg" style="opacity:.45"><span>Standard</span><span>low</span><span>medium</span><span>high</span><span>max</span></span></div>
+      <div class="sub">Gilt nur für Claude-Modelle.</div>
+      <label>Stationsnamen</label><div class="in">Doku, Kleinkram</div>
+    </div></div>
+  </div>
+</div>
+</div>
+
+<!-- 3 Sessions -->
+<h2>3 · Wo eine Session zeigt, womit sie spricht <small>Leiste, Kopfzeile, Eingabeleiste, Kasten, Neues Vorhaben</small></h2>
+<div class="row" style="grid-template-columns:290px 1fr">
+  <div class="side">
+    <div class="brand">Agenten Verwalter</div>
+    <div class="proj">Endpunkte (#200)</div>
+    <div class="sess"><span class="dot wait"></span>#1 Architekt<span class="pv cl mini"><i>✳</i>Opus 5.5</span></div>
+    <div class="sess on"><span class="dot run"></span>#4 · 1-1 Umsetzung<span class="pv ep mini"><i>⬡</i>Qwen3-Coder</span></div>
+    <div class="sess"><span class="dot run"></span>#5 · 4-1 Umsetzung<span class="pv ep mini"><i>⬡</i>qwen3-coder:30b</span></div>
+    <div class="sess"><span class="dot ok"></span>#6 · 1-2 Review<span class="pv cl mini"><i>✳</i>Sonnet 5.5</span></div>
+    <div class="proj">Welle 4</div>
+    <div class="sess"><span class="dot"></span>#2 Mockup<span class="pv cl mini"><i>✳</i>Opus 5.5</span></div>
+    <div class="foot">
+      <div class="slot">Alle <div class="bar"><span style="width:50%"></span></div> 3 / 6</div>
+      <div class="slot"><span class="pv cl mini bare"><i>✳</i>Claude</span><div class="bar"><span style="width:50%"></span></div> 1 / 2</div>
+      <div class="slot"><span class="pv ep mini bare"><i>⬡</i>GPU-Server</span><div class="bar"><span style="width:50%"></span></div> 1 / 2</div>
+      <div class="slot"><span class="pv ep mini bare"><i>⬡</i>Ollama lokal</span><div class="bar"><span style="width:100%;background:var(--wait)"></span></div> 1 / 1 · 1 wartet</div>
+      <div class="note">Kontingent: Claude 42 % (5 h)</div>
+    </div>
+  </div>
+  <div class="chat">
+    <div class="hd"><span class="t">#4 · 1-1 Umsetzung</span><span class="pv ep"><i>⬡</i><b>GPU-Server</b><em>·</em>Qwen3-Coder-30B-A3B-Instruct</span><span class="kind">vLLM</span><span class="gauge">Kontext 38k / 128k</span></div>
+    <div class="body">
+      <div class="bubble">Brief gelesen, lege den Worktree an …</div>
+      <div class="box"><div class="h">Neue Session öffnen – erlauben?</div>
+        <div class="note">#4 möchte eine Session für die Review öffnen.</div>
+        <div style="display:flex;gap:8px;align-items:center">Modell <div class="in" style="min-width:240px"><span class="pv cl bare"><i>✳</i><b>Claude</b><em>·</em>Sonnet 5.5</span><span style="margin-left:auto;color:var(--fgm)">▾</span></div> <span class="note">Liste wie „Standardmodell“</span></div>
+        <div style="display:flex;gap:8px"><span class="btn pri">Erlauben</span><span class="btn">Ablehnen</span><span class="btn">Ändern</span></div></div>
+    </div>
+    <div class="comp">
+      <div class="ta">Nachricht an GPU-Server · Qwen3-Coder-30B …</div>
+      <div class="cbar"><span>📎</span><span>Auto ▾</span>
+        <span class="in" style="min-height:24px;padding:0 8px"><span class="pv ep bare"><i>⬡</i><b>GPU-Server</b><em>·</em>Qwen3-Coder-30B</span> ▾</span>
+        <span class="note">Denkaufwand entfällt</span><span class="sp btn sm">Senden</span></div>
+    </div>
+  </div>
+</div>
+<div class="row" style="margin-top:12px">
+  <div>
+    <div class="lbl">Eingabeleiste · Menü einer Endpunkt-Session</div>
+    <div class="menu">
+      <div class="mg"><span class="pv ep mini bare"><i>⬡</i><b>GPU-Server</b></span><span class="kind">vLLM</span></div>
+      <div class="mi on">Qwen3-Coder-30B-A3B-Instruct<small>128k</small></div>
+      <div class="mi">Llama-3.3-70B-Instruct<small>64k</small></div>
+      <div class="msep"></div>
+      <div class="mi dis">Claude oder anderer Endpunkt<small>nur in einer neuen Session</small></div>
+    </div>
+    <div class="cap">Wechsel innerhalb des Endpunkts geht, ein Wechsel des Anbieters nicht (anderes Programm, anderer Verlauf).</div>
+  </div>
+  <div>
+    <div class="lbl">Neues Vorhaben · Modellwahl</div>
+    <div class="dlg"><div class="db"><div class="f">
+      <label>Auftrag</label><div class="in" style="min-height:44px"><span class="ph">Was soll passieren?</span></div>
+      <label>Modell</label><div class="in"><span class="pv ep bare"><i>⬡</i><b>Ollama lokal</b><em>·</em>qwen3-coder:30b</span><span class="warn" style="font-size:12px">▲ 4k</span><span style="margin-left:auto;color:var(--fgm)">▾</span></div>
+      <div class="sub warn">Kontextfenster 4 096 – der Agent braucht mehr. Mehr dazu unter Einstellungen › Endpunkte.</div>
+      <label>Denkaufwand</label><div><span class="seg" style="opacity:.45"><span>low</span><span>medium</span><span class="on">high</span><span>max</span></span></div>
+    </div></div></div>
+  </div>
+</div>
+
+<!-- 4 Umsetzung -->
+<h2>4 · Umsetzung <small>Anbieter je Station, „Anbieter umstellen“, „Mit Claude wiederholen“</small></h2>
+<div class="row">
+  <div class="impl">
+    <div class="ih"><span class="t">OpenAI-Endpunkte</span><span class="note">Master</span><span class="pv cl mini"><i>✳</i>#1 · Opus 5.5</span><span class="btn sm" style="margin-left:auto">⇄ Anbieter umstellen …</span></div>
+    <div class="lane"><h4>1 · Endpunkte</h4>
+      <div class="st"><span class="dot ok"></span>1-1 Umsetzung<span class="s">fertig</span><span class="pv ep mini"><i>⬡</i>GPU-Server · Qwen3-Coder</span></div>
+      <div class="st"><span class="dot run"></span>1-2 Review<span class="s">läuft</span><span class="pv cl mini"><i>✳</i>Opus 5.5</span></div>
+      <div class="st"><span class="dot"></span>1-3 PR<span class="s">wartet</span><span class="pv cl mini"><i>✳</i>Sonnet 5.5</span></div>
+      <div class="st"><span class="dot"></span>1-4 Merge<span class="s">wartet</span><span class="note">Befehl</span></div></div>
+    <div class="lane"><h4>4 · Stationen</h4>
+      <div class="st on"><span class="dot err"></span>4-1 Umsetzung<span class="s">Zugende ohne Meldung</span><span class="pv ep mini"><i>⬡</i>Ollama · qwen3-coder:30b</span></div>
+      <div class="st"><span class="dot"></span>4-2 Review<span class="s">wartet</span><span class="pv cl mini"><i>✳</i>Opus 5.5</span></div>
+      <div class="st"><span class="dot"></span>4-3 Doku<span class="s">wartet · Typ kleinkram</span><span class="pv ep mini"><i>⬡</i>GPU-Server · Qwen3-Coder</span></div></div>
+  </div>
+  <div class="card">
+    <div class="ch"><b>4-1 Umsetzung</b><span class="note">Lane 4 · Stationen</span><span class="pv ep mini" style="margin-left:auto"><i>⬡</i>Ollama lokal · qwen3-coder:30b</span></div>
+    <div class="sec"><div class="fail"><div><b>Zugende ohne Meldung.</b> Die Session #5 auf <b>Ollama lokal · qwen3-coder:30b</b> hat ihren Zug beendet, ohne <code>implementation_complete_station</code> aufzurufen.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn sm pri">✳ Mit Claude wiederholen</span><span class="btn sm">Session #5 öffnen</span><span class="btn sm">Als fertig markieren</span></div>
+      <div class="note">Startet eine neue Claude-Session (Opus 5.5, high) mit demselben Auftrag und einer Übergabe. Der Worktree bleibt, #5 bleibt zum Nachlesen.</div>
+      <details open style="font-size:12px"><summary class="note">Übergabe in der ersten Nachricht</summary>
+        <div class="msg" style="margin-top:4px;background:var(--bg);border:1px solid var(--bds);border-radius:6px;padding:6px 8px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap">&lt;Auftrag der Station 4-1, unverändert&gt;
+---
+Diese Station lief zuerst auf Ollama lokal · qwen3-coder:30b (Session #5)
+und endete ohne Meldung.
+Changes von #5 (vom Verwalter ermittelt): 2 Commits, 5 Dateien, 1 nicht committet
+Kurzfassung von #5: Migration angelegt, endpoint_list begonnen,
+danach an einem Compilerfehler hängen geblieben.
+Prüfe den Stand, bevor du weitermachst; #5 liest du mit verwalter_get_session_tldr nach.</div></details></div></div>
+    <div class="sec"><h5>Agent</h5><div class="f" style="grid-template-columns:110px 1fr">
+      <label>Lief auf</label><div><span class="pv ep"><i>⬡</i><b>Ollama lokal</b><em>·</em>qwen3-coder:30b</span> <span class="note">aus dem Plan</span></div>
+      <label>Typ</label><div class="note">– (nach Stationsname)</div>
+      <label>Skill</label><div class="note">role-rust-developer</div>
+    </div></div>
+    <div class="sec"><h5>Agent · Station 4-3 Doku (wartet, änderbar)</h5><div class="f" style="grid-template-columns:110px 1fr">
+      <label>Läuft auf</label><div class="in"><span class="pv ep bare"><i>⬡</i><b>GPU-Server</b><em>·</em>Qwen3-Coder-30B</span><span class="note">vom Typ</span><span style="margin-left:auto;color:var(--fgm)">▾</span></div>
+      <label>Denkaufwand</label><div class="note">entfällt bei Endpunkt-Modellen</div>
+    </div></div>
+  </div>
+</div>
+<div class="row" style="margin-top:12px">
+  <div class="dlg">
+    <div class="dh">Anbieter umstellen<span class="x">×</span></div>
+    <div class="db"><div class="f">
+      <label>Umfang</label><div><span class="seg"><span>Ganze Umsetzung</span><span class="on">Eine Lane</span></span> <span class="in" style="display:inline-flex;min-height:24px">4 · Stationen ▾</span></div>
+      <label>Ziel</label><div class="in"><span class="pv cl bare"><i>✳</i><b>Claude</b><em>·</em>Sonnet 5.5</span><span style="margin-left:auto;color:var(--fgm)">▾</span></div>
+      <div class="sub">Zur Wahl: „wie geplant“, jedes Claude-Modell, jedes Endpunkt-Modell.</div>
+    </div>
+    <div class="msep"></div>
+    <div style="font-size:12px;display:flex;flex-direction:column;gap:3px">
+      <div><b>2 Stationen</b> werden umgestellt: 4-2 Review, 4-3 Doku</div>
+      <div class="note">bleiben: 4-1 Umsetzung (begonnen), 4-4 Merge (Befehl)</div>
+    </div></div>
+    <div class="df"><span class="btn">Abbrechen</span><span class="btn pri">2 Stationen umstellen</span></div>
+  </div>
+  <div>
+    <div class="lbl">Dashboard · Karten nennen den Anbieter in der Herkunftszeile</div>
+    <div class="dash">
+      <div class="dcard" style="--k:var(--wait)"><b>Station meldet</b><div>1-1 Umsetzung: fertig, Checks grün</div><div class="src">Endpunkte · #4 <span class="pv ep mini"><i>⬡</i>Qwen3-Coder</span></div></div>
+      <div class="dcard" style="--k:var(--err)"><b>Ohne Meldung</b><div>4-1 Umsetzung</div><div class="src">Endpunkte · #5 <span class="pv ep mini"><i>⬡</i>qwen3-coder:30b</span></div></div>
+      <div class="dcard" style="--k:var(--run)"><b>Frage</b><div>Architekt fragt nach A7</div><div class="src">Endpunkte · #1 <span class="pv cl mini"><i>✳</i>Opus 5.5</span></div></div>
+    </div>
+  </div>
+</div>
+
+<section class="doc">
+  <h2>Regeln der Anbieter-Marke</h2>
+  <table>
+    <tr><th>Anbieter</th><th>Zeichen, Farbe</th><th>Text groß · klein</th></tr>
+    <tr><td>Claude</td><td>✳ in der Akzentfarbe</td><td>„Claude · Opus 5.5“ · „Opus 5.5“</td></tr>
+    <tr><td>Endpunkt</td><td>⬡ in Türkis, daneben die Art (vLLM, Ollama, LM Studio, Anderer)</td><td>„GPU-Server · Qwen3-Coder-30B“ · Modell, bei Platzmangel gekürzt</td></tr>
+    <tr><td>Codex</td><td>◎ in Violett</td><td>„Codex · gpt-5-codex“ · Modell</td></tr>
+  </table>
+  <p>Gezeigt in: Leiste (je Session), Kopfzeile des Chats, Eingabeleiste und Platzhalter, Kasten von <code>verwalter_open_session</code>, Neues Vorhaben, Einstellungen (Standardmodell, Agententyp), Zeitleiste und Kartei der Umsetzung (vor dem Start der geplante Wert mit Herkunft, danach der gelaufene), Kopf der Umsetzung (Master), Dashboard-Karten, Warteschlange im Fuß der Leiste (je eine Zeile mit Belegung für alle, Claude, Codex, wenn benutzt, und jeden Endpunkt). Der Hover nennt Art und Adresse. Ein Schlüssel erscheint nirgends, nur der Name seiner Variable und „gesetzt“ oder „nicht gesetzt“.</p>
+  <p>Offen für die Wahl: Zeichen und Farben, ob die Leiste die kleine Marke immer oder nur bei gemischten Anbietern zeigt, Ort von „Anbieter umstellen“.</p>
+</section>
+</main>
+<script>
+const root=document.documentElement;
+function sel(attr,val){document.querySelectorAll('['+attr+']').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute(attr)===val)));}
+document.querySelectorAll('[data-theme-btn]').forEach(b=>b.onclick=()=>{root.dataset.theme=b.dataset.themeBtn;sel('data-theme-btn',b.dataset.themeBtn);});
+function q(v){sel('data-q',v);document.querySelectorAll('[data-v]').forEach(e=>{e.classList.toggle('hide',!e.dataset.v.split(' ').includes(v));});
+  document.querySelector('.qk-v').classList.toggle('on',v!=='ollama');document.querySelector('.qk-o').classList.toggle('on',v==='ollama');}
+document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>q(b.dataset.q));
+try{if(matchMedia('(prefers-color-scheme: light)').matches){root.dataset.theme='light';sel('data-theme-btn','light');}}catch(e){}
+q('ok');
+</script>
+</body>
+</html>
