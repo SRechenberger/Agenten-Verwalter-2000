@@ -29,6 +29,14 @@ jobs:
       - run: pnpm rust:fmt
       - run: pnpm rust:clippy
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - name: Selbsttests der Proben
+        shell: bash
+        run: |
+          for probe in agent-prompt agent-type compact implementation notify plan-guard project-group quota remote reset-text warm; do
+            echo "::group::$probe-probe"
+            cargo run --manifest-path src-tauri/Cargo.toml --example "$probe-probe" -- --selftest || exit 1
+            echo "::endgroup::"
+          done
       - name: Bindings sind aktuell
         shell: bash
         run: |

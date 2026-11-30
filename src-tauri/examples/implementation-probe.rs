@@ -40,6 +40,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -789,10 +790,14 @@ fn phases_of(json: serde_json::Value) -> Result<Vec<PhaseInput>, String> {
     Ok(phases)
 }
 
-/// Legt eine Umsetzung im Vorhaben der Session `probe` an, wie `implementation_create`.
+/// Legt eine Umsetzung im Vorhaben der Session `probe` an, wie `implementation_create`. Jeder Aufruf hat
+/// eine eigene Master-Session: Der Index `implementations_one_unfinished_per_master` (ADR 076) erlaubt je
+/// Master nur eine unfertige Umsetzung.
 fn create_in(database: &Database, phases: &[PhaseInput]) -> Result<String, String> {
+    static NEXT_MASTER: AtomicUsize = AtomicUsize::new(0);
+    let master = format!("probe-{}", NEXT_MASTER.fetch_add(1, Ordering::Relaxed));
     let (implementation, phase_rows, station_rows) =
-        new_rows("probe", "probe", "Probe", "", phases, now_ms(), false)?;
+        new_rows("probe", &master, "Probe", "", phases, now_ms(), false)?;
     database
         .with(|connection| {
             implementations::insert(connection, &implementation, &phase_rows, &station_rows)
