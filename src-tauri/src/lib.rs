@@ -14,6 +14,7 @@ pub mod commands;
 pub mod context;
 pub mod dashboard;
 pub mod db;
+pub mod endpoints;
 pub mod environment;
 pub mod error;
 pub mod file_links;
@@ -361,6 +362,11 @@ pub fn run() {
             commands::agent_types::agent_type_update,
             commands::agent_types::agent_type_delete,
             commands::agent_types::agent_type_proposal_answer,
+            commands::endpoints::endpoint_list,
+            commands::endpoints::endpoint_create,
+            commands::endpoints::endpoint_update,
+            commands::endpoints::endpoint_delete,
+            commands::endpoints::endpoint_query_models,
             commands::prompt_templates::prompt_templates_list,
             commands::prompt_templates::prompt_template_create,
             commands::prompt_templates::prompt_template_update,

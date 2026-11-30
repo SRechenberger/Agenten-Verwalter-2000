@@ -48,6 +48,7 @@ const MIGRATIONS: [&str; 43] = [
     include_str!("migrations/040_token_usage.sql"),
     include_str!("migrations/041_message_stations.sql"),
     include_str!("migrations/042_project_position.sql"),
+    include_str!("migrations/043_endpoints.sql"),
     include_str!("migrations/044_sprints.sql"),
 ];
 

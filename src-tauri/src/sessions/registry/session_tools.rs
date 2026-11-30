@@ -1577,6 +1577,17 @@ fn describe(session: &SessionRef) -> String {
     format!("Session {} „{}“", session.number, session.title)
 }
 
+/// Wie `describe`, bei einem Empfänger in einem anderen Vorhaben mit dessen Namen (Taiga 351).
+fn describe_abroad(session: &SessionRef, other_projects: &[OtherProject]) -> String {
+    other_projects
+        .iter()
+        .find(|other: &&OtherProject| other.session_id == session.id)
+        .map_or_else(
+            || describe(session),
+            |other: &OtherProject| format!("{} · Vorhaben „{}“", describe(session), other.project),
+        )
+}
+
 fn subject_line(subject: Option<&str>) -> String {
     subject.map_or_else(String::new, |subject: &str| {
         format!("Betreff: {subject}\n\n")
@@ -1592,9 +1603,13 @@ fn tool_question(request: &ToolRequest) -> Question {
             recipients,
             message,
             subject,
+            other_projects,
             ..
         } => {
-            let names: Vec<String> = recipients.iter().map(describe).collect();
+            let names: Vec<String> = recipients
+                .iter()
+                .map(|recipient: &SessionRef| describe_abroad(recipient, other_projects))
+                .collect();
             format!(
                 "Claude möchte eine Nachricht an {} senden:\n\n{}{message}",
                 names.join(", "),

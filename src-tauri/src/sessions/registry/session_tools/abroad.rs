@@ -484,3 +484,57 @@ fn the_tldr_across_projects_needs_no_box_and_within_one_follows_self_release() {
         );
     }
 }
+
+fn send_summary(recipients: Vec<SessionRef>, other_projects: Vec<OtherProject>) -> String {
+    super::tool_question(&ToolRequest::SendMessage {
+        recipients,
+        message: "Hallo".to_owned(),
+        subject: Some("Plan".to_owned()),
+        other_projects,
+        chain: None,
+    })
+    .question
+}
+
+#[test]
+fn the_summary_of_a_message_to_another_project_names_that_project() {
+    let text = send_summary(
+        vec![sender("mb")],
+        vec![OtherProject {
+            session_id: "mb".to_owned(),
+            project: "B".to_owned(),
+        }],
+    );
+    assert!(
+        text.starts_with(
+            "Claude möchte eine Nachricht an Session 4 „Architekt“ · Vorhaben „B“ senden:"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_summary_of_a_message_in_the_own_project_has_no_project_addition() {
+    let text = send_summary(vec![sender("fa")], Vec::new());
+    assert!(
+        text.starts_with("Claude möchte eine Nachricht an Session 4 „Architekt“ senden:"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_summary_names_the_project_only_for_the_recipient_in_another_project() {
+    let text = send_summary(
+        vec![sender("fa"), sender("mb")],
+        vec![OtherProject {
+            session_id: "mb".to_owned(),
+            project: "B".to_owned(),
+        }],
+    );
+    assert!(
+        text.starts_with(
+            "Claude möchte eine Nachricht an Session 4 „Architekt“, Session 4 „Architekt“ · Vorhaben „B“ senden:"
+        ),
+        "{text}"
+    );
+}

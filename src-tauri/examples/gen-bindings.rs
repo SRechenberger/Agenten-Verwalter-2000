@@ -35,6 +35,10 @@ use verwalter_lib::{
         DashboardFlow, DashboardFlowState, DashboardSession, DashboardSessionState, DashboardTask,
         DashboardTaskKind, DashboardView,
     },
+    endpoints::model::{
+        Endpoint, EndpointChoice, EndpointInput, EndpointKind, EndpointModel, ModelQuery,
+        QueriedModel,
+    },
     environment::model::{
         BrokenLink, EnvironmentStatus, LinkCheck, MirrorDiff, MirrorKind, MirrorRun, MirrorState,
     },
@@ -295,6 +299,13 @@ fn main() -> Result<(), ts_rs::ExportError> {
     MirrorDiff::export_all(&cfg)?;
     MirrorRun::export_all(&cfg)?;
     EnvironmentStatus::export_all(&cfg)?;
+    Endpoint::export_all(&cfg)?;
+    EndpointChoice::export_all(&cfg)?;
+    EndpointInput::export_all(&cfg)?;
+    EndpointKind::export_all(&cfg)?;
+    EndpointModel::export_all(&cfg)?;
+    ModelQuery::export_all(&cfg)?;
+    QueriedModel::export_all(&cfg)?;
     AgentType::export_all(&cfg)?;
     AgentTypeInput::export_all(&cfg)?;
     AgentTypeField::export_all(&cfg)?;

@@ -13,6 +13,7 @@ pub mod codex;
 pub mod codex_account;
 pub mod context;
 pub mod dashboard;
+pub mod endpoints;
 pub mod environment;
 pub mod file_links;
 pub mod git;

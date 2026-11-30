@@ -164,4 +164,6 @@ Die Grenze des Vorhabens bleibt, mit einer Ausnahme: Master sprechen über Vorha
 6. **M6 Pausiert:** Ist das empfangende Vorhaben pausiert (ADR 068, Taiga 288), wartet die Nachricht im Posteingang; der Absender liest `queued`.
 7. **V-K Kopfzeile:** Im selben Vorhaben bleibt die erste Zeile `[Nachricht von Session <Nummer> „<Titel>“, ID <uuid>]`. Über Vorhaben hinweg lautet sie `[Nachricht von Session <Nummer> „<Titel>“ aus Vorhaben „<Vorhaben>“, ID <uuid>]`. Das Vorhaben liest `agent_message` beim Zustellen aus der Session des Absenders (`db::sessions::project_of`), der Posteingang bekommt keine Spalte. Der Systemprompt nennt beide Formen.
 
+8. **V-A Absender und Karte (Taiga 351):** Die Absenderzeile im Chat des Empfängers (`sessionMessageTexts.ts`) und die Zusammenfassung der Karte „Freigabe Nachricht“ (`tool_question`, aus `otherProjects`) nennen bei einem Absender oder Empfänger in einem anderen Vorhaben dessen Namen: „· Vorhaben „<Name>““. Im selben Vorhaben bleibt der Text, ebenso ohne Eintrag in den Listen.
+
 Entwurf: `docs/design/2026-11-27_master-ueber-vorhaben/`.
