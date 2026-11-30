@@ -180,7 +180,7 @@ pub(super) fn checked_view(
     let view = registry
         .require_implementation_of_session(session_id)
         .map_err(|error: CommandError| error.to_string())?;
-    registry.check_commands(view.home(), &stations_in("phases", inputs), &[])?;
+    registry.check_new_stations(view.home(), &stations_in("phases", inputs), &[])?;
     refuse_taken_kennungen(&view, inputs)?;
     Ok(view)
 }

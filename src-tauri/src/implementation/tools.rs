@@ -14,10 +14,10 @@ use super::master::{self, Decider};
 use super::model::{
     Handoff, ImplementationChangedEvent, ImplementationView, MAX_BRIEF_CHARS,
     MAX_CANCEL_REASON_CHARS, MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS, MAX_NOTE_CHARS,
-    MAX_PLAN_ID_CHARS, MAX_PROMPT_CHARS, MAX_RETURN_CHARS, MAX_RETURNS, MAX_SOURCE_CHARS,
-    MAX_TITLE_CHARS, PhaseInput, PhaseView, PlanEdit, StationAddition, StationPatch, StationView,
-    StoredReport, check_length, refuse_max_parallel, refuse_user_options, station_label,
-    stations_in, validate,
+    MAX_PLAN_ID_CHARS, MAX_PROJECT_REPOSITORIES, MAX_PROMPT_CHARS, MAX_RETURN_CHARS, MAX_RETURNS,
+    MAX_SOURCE_CHARS, MAX_TITLE_CHARS, PhaseInput, PhaseView, PlanEdit, StationAddition,
+    StationPatch, StationView, StoredReport, check_length, refuse_max_parallel,
+    refuse_user_options, station_label, stations_in, validate,
 };
 use super::{
     IMPLEMENTATION_CHANGED_EVENT, REPORTED_ANSWER, accept_station, changes, edit, release_station,
@@ -199,7 +199,9 @@ impl ToolSet for ImplementationTools {
             },
             ToolSpec {
                 name: COMPLETE_STATION,
-                description: "Meldet die Station dieser Session an ihren Master: `result` ist der \
+                description: "Meldet die Station dieser Session an ihren Master (als Master eines \
+                              Vorhabens, das eine Sprint-Station angelegt hat: die Sprint-Station an \
+                              den Sprint-Master): `result` ist der \
                               Betreff in einer Zeile, `note` der Bericht an den Master; `fix_needed` \
                               bei einem Review, das eine Fix-Runde braucht. Die Meldung ist keine \
                               Fertigmeldung: Der Master nimmt sie an oder gibt sie zurück, sobald \
@@ -370,7 +372,7 @@ const CREATE_DESCRIPTION: &str = "Legt nach der Freigabe eines Plans die Umsetzu
      Benutzer app-weit. Nennt keine Station `after`, gilt das alte Schema: Stationen einer Lane nacheinander, \
      aufeinanderfolgende Lanes mit derselben `wave` gleichzeitig, sonst eine nach der anderen. Zyklen, \
      unbekannte Kennungen und Selbstverweise lehnt der Verwalter mit einem Satz ab, der die Stationen \
-     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
+     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Im Plan eines Sprints gibt es nur Sprint-Stationen (`kind: \"project\"` mit `project`; Repositories und Gruppen liest sprint_context) und Stationen `by: \"you\"`; eine Sprint-Station legt ein Vorhaben an und startet darin einen Master, der es plant und an dich meldet. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
 
 /// `is_delta`: die neuen Lanes von `implementation_edit`. Dort gilt nur das Kanten-Schema (ADR 061): Es gibt
 /// keine `wave`, und eine Station ohne `after` startet sofort, auch neben der Station davor.
@@ -394,6 +396,23 @@ fn set_phases_schema() -> Value {
         "Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter. Ausnahme: Nennst du eine Station einer kommenden Lane mit ihrer Kennung (etwa „C-5“ in Lane C), bleibt es diese Station mit dieser Kennung, und Kanten auf sie bleiben gültig. Sonst im Aufruf eindeutig und keiner Kennung im Plan gleich; ohne Angabe gilt im Aufruf <Lane-Schlüssel>-<Nummer>"
     );
     schema
+}
+
+/// Das Vorhaben einer Sprint-Station (ADR 084); eigene Funktion, sonst reicht die Rekursion von `json!`
+/// nicht.
+fn project_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Nur bei kind \"project\" und dort Pflicht: das Vorhaben, das die Sprint-Station anlegt (Werte aus sprint_context)",
+        "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": MAX_NAME_CHARS },
+            "repositories": { "type": "array", "maxItems": MAX_PROJECT_REPOSITORIES, "items": { "type": "string", "minLength": 1 }, "description": "Pfade oder Namen bekannter Repositories" },
+            "group": { "type": "string", "minLength": 1, "description": "Name einer Gruppe von Vorhaben" },
+            "priority": { "type": "string", "enum": ["high", "normal", "low", "paused"], "description": "Priorität des Vorhabens in der Warteschlange; Standard normal" },
+        },
+        "required": ["name", "repositories"],
+        "additionalProperties": false,
+    })
 }
 
 fn phases_schema_with_wave() -> Value {
@@ -428,6 +447,8 @@ fn phases_schema_with_wave() -> Value {
                             "id": { "type": "string", "minLength": 1, "maxLength": MAX_PLAN_ID_CHARS, "description": "Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter. Im Aufruf eindeutig und keiner Kennung im Plan gleich; ohne Angabe gilt im Aufruf <Lane-Schlüssel>-<Nummer>" },
                             "after": { "type": "array", "items": { "type": "string" }, "description": "Kennungen bestehender Stationen oder Aliasse aus diesem Aufruf, auf die diese wartet; leer oder ohne das Feld: Startstation. Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter." },
                             "priority": { "type": "integer", "description": "Vorrang unter bereiten Stationen, höher zuerst; Standard 0" },
+                            "kind": { "type": "string", "enum": ["project"], "description": "Nur in der Umsetzung eines Sprints und dort Pflicht (außer bei by \"you\"): Sprint-Station. Der Verwalter legt das Vorhaben `project` an und startet darin eine Master-Session mit `brief` als Auftrag; `agent`, `model`, `effort` und `prompt` gelten für diese Session. Sie plant das Vorhaben und meldet es mit implementation_complete_station an dich. Ohne `by`" },
+                            "project": project_schema(),
                         },
                         "required": ["stage"],
                         "additionalProperties": false,
@@ -696,10 +717,17 @@ fn complete_station(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolR
         .map(|(name, value): (String, String)| (name, value.trim().to_owned()))
         .collect();
     command::check_vars(&vars)?;
-    let Some((implementation_id, station_id)) = registry
+    // Eine Station meldet über ihre Session, der Master eines Kind-Vorhabens seine Sprint-Station (ADR 084).
+    let found = match registry
         .station_of_session(call.session_id)
         .map_err(|error| error.to_string())?
-    else {
+    {
+        Some(found) => Some(found),
+        None => registry
+            .project_station_of_master(call.session_id)
+            .map_err(|error| error.to_string())?,
+    };
+    let Some((implementation_id, station_id)) = found else {
         return Err(NOT_A_STATION.to_owned());
     };
     let report = StoredReport {

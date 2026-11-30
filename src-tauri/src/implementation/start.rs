@@ -478,6 +478,20 @@ pub fn start_now(
     ) {
         return super::message::start_message(app, implementation_id, station_id, Trigger::User);
     }
+    // Eine Sprint-Station legt ihr Vorhaben ohne Platz am Tor an; ▶ geht über „Parallel max.“ hinaus
+    // (ADR 084).
+    if super::project_station::is_project_station(
+        &app.state::<SessionRegistry>(),
+        implementation_id,
+        station_id,
+    ) {
+        return super::project_station::start_project(
+            app,
+            implementation_id,
+            station_id,
+            Trigger::User,
+        );
+    }
     // Ein wartender Neustart nach „Bei Fehler“ (Taiga 288, „Jetzt einspielen“): dieselbe Session startet
     // neu, ohne Tor.
     let registry = app.state::<SessionRegistry>();
@@ -545,6 +559,11 @@ fn start_claimed(
     if station.kind == StationKind::Message {
         return Err(CommandError::Implementation(
             "Eine Station „Nachricht“ stellt der Verwalter selbst zu.".to_owned(),
+        ));
+    }
+    if station.kind == StationKind::Project {
+        return Err(CommandError::Implementation(
+            "Eine Sprint-Station legt der Verwalter selbst als Vorhaben an.".to_owned(),
         ));
     }
     if !is_allowed(trigger, &view.phases, station_id) {

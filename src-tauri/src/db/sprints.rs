@@ -215,5 +215,49 @@ pub fn delete(connection: &mut Connection, id: &str) -> Result<(), CommandError>
     Ok(())
 }
 
+/// Merkt am Vorhaben den Sprint, dessen Station es angelegt hat (`projects.sprint_id`).
+pub fn set_project_sprint(
+    connection: &Connection,
+    project_id: &str,
+    sprint_id: &str,
+) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE projects SET sprint_id = ?2 WHERE id = ?1",
+        params![project_id, sprint_id],
+    )?;
+    Ok(())
+}
+
+/// Pausiert den Sprint oder setzt ihn fort (`sprint_set_paused`).
+pub fn set_paused(connection: &Connection, id: &str, paused: bool) -> Result<(), CommandError> {
+    let changed = connection.execute(
+        "UPDATE sprints SET paused = ?2 WHERE id = ?1",
+        params![id, paused],
+    )?;
+    if changed == 0 {
+        return Err(CommandError::Implementation(format!(
+            "Sprint nicht gefunden: {id}"
+        )));
+    }
+    Ok(())
+}
+
+/// Markiert den Sprint als gestartet; `true`, wenn er es vorher nicht war.
+pub fn mark_started(connection: &Connection, id: &str) -> Result<bool, CommandError> {
+    Ok(connection.execute(
+        "UPDATE sprints SET started = 1 WHERE id = ?1 AND started = 0",
+        params![id],
+    )? == 1)
+}
+
+/// Merkt den Abbruch des Sprints (Abbrechen seiner Umsetzung, V8).
+pub fn mark_cancelled(connection: &Connection, id: &str, at: &str) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE sprints SET cancelled_at = ?2 WHERE id = ?1 AND cancelled_at IS NULL",
+        params![id, at],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

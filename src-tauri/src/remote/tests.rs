@@ -278,6 +278,7 @@ fn registry_with_two_implementations() -> SessionRegistry {
                         vars: Default::default(),
                         command: None,
                         message: None,
+                        project: None,
                     }],
                 )?;
             }

@@ -14,6 +14,7 @@ use crate::implementation::model::{
     BriefChange, OnError, PhaseMark, PredecessorsMay, StationKind, StationOptions, StationSettings,
 };
 use crate::implementation::schedule;
+use crate::projects::model::ProjectPriority;
 
 #[derive(Debug, Clone)]
 pub struct ImplementationRow {
@@ -111,6 +112,22 @@ pub struct StationRow {
     pub command: Option<CommandRow>,
     /// Empfänger, Vorlage und Ergebnis einer Station „Nachricht“; `None` bei einer anderen Art.
     pub message: Option<MessageRow>,
+    /// Das Vorhaben einer Sprint-Station und ihre Bindung (ADR 084); `None` bei einer anderen Art.
+    pub project: Option<ProjectStationRow>,
+}
+
+/// Was eine Sprint-Station speichert (ADR 084): das Vorhaben, das sie anlegt, und danach die Bindung an
+/// dieses Vorhaben und seinen Master. Die Bindung geht nie über `session_id` (S6, D9).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProjectStationRow {
+    pub name: String,
+    /// Pfade oder Namen bekannter Repositories; in der Datenbank als JSON-Liste.
+    pub repositories: Vec<String>,
+    /// Name einer Gruppe von Vorhaben.
+    pub group: Option<String>,
+    pub priority: ProjectPriority,
+    pub child_project_id: Option<String>,
+    pub child_master_session_id: Option<String>,
 }
 
 /// Was eine Station „Nachricht“ speichert (ADR 073, Nachtrag Taiga 133).
@@ -172,7 +189,9 @@ const STATION_COLUMNS: &str = "s.id, s.phase_id, s.position, s.stage, s.model, s
      s.agent_used, s.effort, s.prompt, s.start_error, s.edited, s.plan_id, s.after_ids, s.priority, \
      s.auto_start, s.on_error, s.predecessors_may, s.brief_changes, s.restarts, s.auto_resume, \
      s.reported_at, s.report, s.returns, s.released_at, s.command, s.cwd, s.vars, s.step, s.output, \
-     s.command_error, s.message_to, s.message_text, s.message_sent, s.message_error";
+     s.command_error, s.message_to, s.message_text, s.message_sent, s.message_error, \
+     s.project_name, s.project_repositories, s.project_group, s.project_priority, \
+     s.child_project_id, s.child_master_session_id";
 
 /// Legt die Umsetzung mit ihren Phasen und Stationen in einem Zug an.
 pub fn insert(
@@ -240,10 +259,12 @@ fn insert_phases(
                  effort, prompt, start_error, edited, plan_id, after_ids, priority, auto_start, \
                  on_error, predecessors_may, brief_changes, restarts, auto_resume, reported_at, \
                  report, returns, released_at, command, cwd, vars, step, output, command_error, \
-                 message_to, message_text, message_sent, message_error) \
+                 message_to, message_text, message_sent, message_error, project_name, \
+                 project_repositories, project_group, project_priority, child_project_id, \
+                 child_master_session_id) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
                  ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, \
-                 ?36, ?37, ?38, ?39, ?40, ?41)",
+                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47)",
             params![
                 station.id,
                 station.phase_id,
@@ -286,6 +307,12 @@ fn insert_phases(
                 station.message.as_ref().map(|message: &MessageRow| message.text.clone()),
                 station.message.as_ref().and_then(|message: &MessageRow| message.sent.clone()),
                 station.message.as_ref().and_then(|message: &MessageRow| message.error.clone()),
+                station.project.as_ref().map(|project: &ProjectStationRow| project.name.clone()),
+                station.project.as_ref().map(|project: &ProjectStationRow| after_json(&project.repositories)).transpose()?,
+                station.project.as_ref().and_then(|project: &ProjectStationRow| project.group.clone()),
+                station.project.as_ref().map(|project: &ProjectStationRow| enum_to_text(&project.priority)).transpose()?,
+                station.project.as_ref().and_then(|project: &ProjectStationRow| project.child_project_id.clone()),
+                station.project.as_ref().and_then(|project: &ProjectStationRow| project.child_master_session_id.clone()),
             ],
         )?;
     }
@@ -527,6 +554,12 @@ struct StoredStation {
     message_text: Option<String>,
     message_sent: Option<String>,
     message_error: Option<String>,
+    project_name: Option<String>,
+    project_repositories: Option<String>,
+    project_group: Option<String>,
+    project_priority: Option<String>,
+    child_project_id: Option<String>,
+    child_master_session_id: Option<String>,
 }
 
 impl StoredStation {
@@ -567,6 +600,7 @@ impl StoredStation {
                 vars: BTreeMap::new(),
                 command: None,
                 message: None,
+                project: None,
             },
             kind: row.get(5)?,
             command: row.get(31)?,
@@ -579,6 +613,12 @@ impl StoredStation {
             message_text: row.get(38)?,
             message_sent: row.get(39)?,
             message_error: row.get(40)?,
+            project_name: row.get(41)?,
+            project_repositories: row.get(42)?,
+            project_group: row.get(43)?,
+            project_priority: row.get(44)?,
+            child_project_id: row.get(45)?,
+            child_master_session_id: row.get(46)?,
             model: row.get(4)?,
             effort: row.get(14)?,
             after: row.get(19)?,
@@ -621,6 +661,26 @@ impl StoredStation {
                 sent: self.message_sent,
                 error: self.message_error,
             }),
+            project: match self.project_name {
+                Some(name) => Some(ProjectStationRow {
+                    name,
+                    repositories: match &self.project_repositories {
+                        Some(json) => serde_json::from_str(json)
+                            .map_err(|error| CommandError::Database(error.to_string()))?,
+                        None => Vec::new(),
+                    },
+                    group: self.project_group,
+                    priority: self
+                        .project_priority
+                        .as_deref()
+                        .map(enum_from_text)
+                        .transpose()?
+                        .unwrap_or_default(),
+                    child_project_id: self.child_project_id,
+                    child_master_session_id: self.child_master_session_id,
+                }),
+                None => None,
+            },
             ..self.row
         })
     }
@@ -1525,4 +1585,139 @@ pub fn station_sessions(connection: &Connection) -> Result<Vec<(String, String)>
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(pairs)
+}
+
+/// Beginnt den Start einer Sprint-Station (ADR 084): setzt `started_at`, nur solange sie weder begonnen
+/// noch an ein Vorhaben gebunden ist und, mit `parallel_max`, weniger gestartete, nicht angenommene
+/// Sprint-Stationen in ihrer Umsetzung sind. Von zwei gleichzeitigen Starts gewinnt genau einer, und die
+/// Grenze hält auch gegen einen zweiten Durchgang. `false`: nichts ist geschrieben.
+pub fn begin_project_run(
+    connection: &Connection,
+    station_id: &str,
+    at: f64,
+    parallel_max: Option<u32>,
+) -> Result<bool, CommandError> {
+    let changed = connection.execute(
+        "UPDATE implementation_stations SET started_at = ?2, start_error = NULL \
+         WHERE id = ?1 AND kind = 'project' AND completed_at IS NULL AND started_at IS NULL \
+           AND child_project_id IS NULL \
+           AND (?3 IS NULL OR ?3 > (SELECT COUNT(*) FROM implementation_stations o \
+               JOIN implementation_phases op ON op.id = o.phase_id \
+               WHERE o.kind = 'project' AND o.started_at IS NOT NULL AND o.completed_at IS NULL \
+                 AND op.implementation_id = (SELECT p.implementation_id FROM implementation_phases p \
+                     JOIN implementation_stations s ON s.phase_id = p.id WHERE s.id = ?1)))",
+        params![station_id, at, parallel_max],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Der Start einer Sprint-Station scheiterte, bevor ein Vorhaben entstand: Sie steht wieder bereit (▶)
+/// und trägt den Grund.
+pub fn fail_project_run(
+    connection: &Connection,
+    station_id: &str,
+    reason: &str,
+) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE implementation_stations SET started_at = NULL, start_error = ?2 \
+         WHERE id = ?1 AND kind = 'project' AND child_project_id IS NULL",
+        params![station_id, reason],
+    )?;
+    Ok(())
+}
+
+/// Bindet die Sprint-Station an das angelegte Vorhaben und seinen Master (ADR 084).
+pub fn bind_project_child(
+    connection: &Connection,
+    station_id: &str,
+    project_id: &str,
+    master_session_id: &str,
+) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE implementation_stations SET child_project_id = ?2, child_master_session_id = ?3 \
+         WHERE id = ?1 AND kind = 'project'",
+        params![station_id, project_id, master_session_id],
+    )?;
+    Ok(())
+}
+
+/// (Umsetzung, Station) der Sprint-Station, deren Kind-Vorhaben die Session als Master führt; die zuletzt
+/// gestartete, wenn es mehrere gäbe.
+pub fn project_station_of_master(
+    connection: &Connection,
+    session_id: &str,
+) -> Result<Option<(String, String)>, CommandError> {
+    Ok(connection
+        .query_row(
+            "SELECT p.implementation_id, s.id FROM implementation_stations s \
+             JOIN implementation_phases p ON p.id = s.phase_id \
+             WHERE s.kind = 'project' AND s.child_master_session_id = ?1 \
+             ORDER BY s.started_at DESC LIMIT 1",
+            params![session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Alle Master von Kind-Vorhaben offener Sprint-Stationen als (Session, Umsetzung des Sprints) — für den
+/// App-Start, wie `station_sessions`.
+pub fn child_master_sessions(
+    connection: &Connection,
+) -> Result<Vec<(String, String)>, CommandError> {
+    let mut statement = connection.prepare(
+        "SELECT s.child_master_session_id, p.implementation_id FROM implementation_stations s \
+         JOIN implementation_phases p ON p.id = s.phase_id \
+         WHERE s.kind = 'project' AND s.child_master_session_id IS NOT NULL \
+           AND s.completed_at IS NULL",
+    )?;
+    let pairs = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(pairs)
+}
+
+/// Übergabe des Masters im Kind-Vorhaben (ADR 084): Ist der bisherige Master der Umsetzung `implementation_id`
+/// an eine Sprint-Station gebunden, folgt die Bindung dem neuen. Vor `set_master` aufrufen. Gibt den
+/// bisherigen Master und die Umsetzung des Sprints zurück, wenn eine Bindung umzog.
+pub fn hand_over_child_master(
+    connection: &Connection,
+    implementation_id: &str,
+    to: &str,
+) -> Result<Option<(String, String)>, CommandError> {
+    let from: Option<String> = connection
+        .query_row(
+            "SELECT master_session_id FROM implementations WHERE id = ?1",
+            params![implementation_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    let Some(from) = from.filter(|from: &String| from != to) else {
+        return Ok(None);
+    };
+    let Some((sprint_implementation, _)) = project_station_of_master(connection, &from)? else {
+        return Ok(None);
+    };
+    connection.execute(
+        "UPDATE implementation_stations SET child_master_session_id = ?2 \
+         WHERE kind = 'project' AND child_master_session_id = ?1",
+        params![from, to],
+    )?;
+    Ok(Some((from, sprint_implementation)))
+}
+
+/// Fortschritt eines Kind-Vorhabens: (angenommene, alle) Stationen aller seiner Umsetzungen; `None` ohne
+/// Station.
+pub fn project_progress(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<Option<(u32, u32)>, CommandError> {
+    let (done, total): (u32, u32) = connection.query_row(
+        "SELECT COUNT(s.completed_at), COUNT(*) FROM implementation_stations s \
+         JOIN implementation_phases p ON p.id = s.phase_id \
+         JOIN implementations i ON i.id = p.implementation_id WHERE i.project_id = ?1",
+        params![project_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((total > 0).then_some((done, total)))
 }

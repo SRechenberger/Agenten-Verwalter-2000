@@ -41,3 +41,7 @@ Hat eine Umsetzung einen offenen Vorschlag (`pendingChange`), trägt ihre Zeile 
 ### Nachtrag 2026-11-22: Einstiegszeilen entfallen (Taiga #41)
 
 Ein Satz oben stimmt nicht mehr: Im Kontext trägt nicht mehr die Einstiegszeile den Übergang zwischen Sessions ([ADR 027](027-session-uebergabe.md), [ADR 040](040-automatisch-weiter.md)). Die Konsequenz „im Terminal arbeiten die Skills weiter mit der Einstiegszeile“ gilt weiter, aber nur ohne Verwalter. [ADR 052](052-session-werkzeuge.md) hat die Zeilen „Weiter: …“ und „Zurück an …“ in allen Betriebsarten gestrichen; solche Zeilen sind normaler Text. Es gilt: Sessions geben einander Arbeit über die Session-Werkzeuge (`verwalter_send_message_to` und die übrigen), nur in der Betriebsart Claude. Stationen einer Umsetzung melden mit `implementation_complete_station` an ihren Master ([ADR 070](070-master-session.md)). Außerhalb von Claude gibt es keine Übergabe durch die App. Eine Einstiegszeile „Neues Vorhaben …“ (Auftrag für ein neues Vorhaben) gibt es weiter, sie ist nicht Teil der Umsetzung (Glossar: Einstiegszeile).
+
+### Nachtrag 2026-11-30: Sprint-Station (Taiga 353)
+
+Eine fünfte Art der Station, die Sprint-Station (`kind: "project"`, Text „Vorhaben“), gibt es nur in der Umsetzung eines Sprints: Sie legt ein Vorhaben an und startet darin dessen Master, der an den Sprint-Master meldet ([ADR 084](084-sprint.md), Abschnitt „Sprint-Stationen“).

@@ -32,9 +32,9 @@ use crate::implementation::command;
 use crate::implementation::edit::EditedPlan;
 use crate::implementation::master::{self, MasterRef};
 use crate::implementation::model::{
-    BriefChange, ImplementationView, InquiryCreated, PendingCancel, PendingChange, PhaseInput,
-    PhaseView, StationInput, StationOptions, StationPatch, StationSettings, StoredReport,
-    check_agents, station_label, stations_in,
+    self as model, BriefChange, ImplementationView, InquiryCreated, PendingCancel, PendingChange,
+    PhaseInput, PhaseView, ProjectProgress, StationInput, StationOptions, StationPatch,
+    StationSettings, StoredReport, check_agents, station_label, stations_in,
 };
 use crate::implementation::report::{self, Extras};
 use crate::implementation::wake::{self, WakeEvent, WakeFacts};
@@ -287,7 +287,7 @@ impl SessionRegistry {
         let session = self.get(session_id)?;
         let home = Home::of(session.project_id(), session.sprint_id());
         let default_auto_resume = settings::load(&self.database)?.default_auto_resume;
-        self.check_commands(home, &stations_in("phases", phases), &[])
+        self.check_new_stations(home, &stations_in("phases", phases), &[])
             .map_err(CommandError::Implementation)?;
         // Nach den Befehlen: ein Plan mit einem Fehler nennt zuerst den Fehler im Plan.
         if session.lock().station_of.is_some() {
@@ -571,6 +571,31 @@ impl SessionRegistry {
         })
     }
 
+    /// Prüft neue und geänderte Stationen gegen ihr Zuhause: die Befehle (`check_commands`), die Arten
+    /// (im Sprint nur Sprint-Stationen und „durch dich“, im Vorhaben keine Sprint-Station) und die
+    /// Repositories und Gruppen jeder Sprint-Station (ADR 084). Der Satz nennt Feld und Grund.
+    pub fn check_new_stations<'a>(
+        &self,
+        home: impl Into<Home<'a>>,
+        stations: &[(String, &StationInput)],
+        patches: &[StationPatch],
+    ) -> Result<(), String> {
+        let home: Home<'a> = home.into();
+        self.check_commands(home, stations, patches)?;
+        model::check_kinds_at_home(matches!(home, Home::Sprint(_)), stations)?;
+        for (field, station) in stations {
+            if let Some(project) = &station.project {
+                self.resolve_sprint_project(
+                    &project.repositories,
+                    project.group.as_deref(),
+                    &format!("{field}.project"),
+                )
+                .map_err(|error: CommandError| error.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Freigabeliste und Bereich von `cwd` für neue und geänderte Befehls-Stationen (ADR 073).
     pub fn check_commands<'a>(
         &self,
@@ -734,7 +759,7 @@ impl SessionRegistry {
         if let Some(refusal) = master::set_master_refusal_at_home(is_same_home, is_station) {
             return Err(CommandError::Implementation(refusal.to_owned()));
         }
-        self.database.with(|connection| {
+        let handed = self.database.with(|connection| {
             // Dieselbe Sperre wie das Setzen, damit der Index nie als Datenbankfehler ankommt (ADR 076, S4).
             if let Some((_, leads)) = implementation_rows::unfinished_led_by(
                 connection,
@@ -743,8 +768,19 @@ impl SessionRegistry {
             )? {
                 return Err(CommandError::Implementation(master::already_led_by(&leads)));
             }
-            implementation_rows::set_master(connection, implementation_id, session_id)
-        })
+            // Führt der bisherige Master ein Kind-Vorhaben eines Sprints, folgt die Bindung (ADR 084).
+            let handed = implementation_rows::hand_over_child_master(
+                connection,
+                implementation_id,
+                session_id,
+            )?;
+            implementation_rows::set_master(connection, implementation_id, session_id)?;
+            Ok(handed)
+        })?;
+        if let Some((from, sprint_implementation)) = handed {
+            self.move_sprint_station_mark(Some(&from), session_id, &sprint_implementation);
+        }
+        Ok(())
     }
 
     /// `true`, wenn der Zug der Session beendet ist (`master::turn_ended`); eine unbekannte Session gilt als
@@ -958,6 +994,18 @@ impl SessionRegistry {
             return Err(CommandError::Implementation(ALREADY_FINISHED.to_owned()));
         }
         self.cancel_countdowns_of(&view);
+        // Abbrechen der Sprint-Umsetzung bricht den Sprint ab (V8): keine neue Sprint-Station, die Vorhaben
+        // laufen weiter.
+        if let Some(sprint_id) = &view.sprint_id {
+            self.database.with(|connection| {
+                crate::db::sprints::mark_cancelled(
+                    connection,
+                    sprint_id,
+                    &crate::sprints::now_text(),
+                )
+            })?;
+            self.emit_sprints_changed(app);
+        }
         let written = self.implementation_view(id)?;
         for session_id in implementation_changes::sessions_to_stop(&written, |station_id: &str| {
             self.is_busy(&written, station_id)
@@ -1543,7 +1591,40 @@ impl SessionRegistry {
                 .map(|member: &Arc<Session>| member.lock().status),
         );
         self.apply_agent_queue(&mut view);
+        self.apply_project_stations(&mut view);
         view
+    }
+
+    /// Fortschritt und Zustand des Masters jeder gestarteten Sprint-Station (ADR 084): angenommene von allen
+    /// Stationen der Umsetzungen des Kind-Vorhabens, Status der Kind-Master-Session.
+    fn apply_project_stations(&self, view: &mut ImplementationView) {
+        for station in view
+            .phases
+            .iter_mut()
+            .flat_map(|phase: &mut PhaseView| phase.stations.iter_mut())
+        {
+            let Some(project) = station.project.as_mut() else {
+                continue;
+            };
+            if let Some(project_id) = &project.child_project_id {
+                project.progress = self
+                    .database
+                    .with(|connection| {
+                        implementation_rows::project_progress(connection, project_id)
+                    })
+                    .ok()
+                    .flatten()
+                    .map(|(done, total): (u32, u32)| ProjectProgress { done, total });
+            }
+            if let Some(master) = project
+                .child_master_session_id
+                .as_deref()
+                .and_then(|id: &str| self.get(id).ok())
+            {
+                let status = master.lock().status;
+                project.master_state = crate::db::enum_to_text(&status).ok();
+            }
+        }
     }
 }
 

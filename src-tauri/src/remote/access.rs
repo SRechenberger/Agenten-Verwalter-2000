@@ -286,6 +286,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "sprint_create",
             "sprint_update",
             "sprint_delete",
+            "sprint_set_paused",
             "archive_search",
             "project_create",
             "project_group_list",

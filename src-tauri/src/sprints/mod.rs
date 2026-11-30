@@ -4,6 +4,7 @@
 //! auskommt: Prüfen der Eingaben, Anlegen des Workspaces, Anwenden einer Änderung. Anlegen und Löschen
 //! samt Master laufen über `SessionRegistry` (`sessions/registry/sprint.rs`).
 pub mod model;
+pub mod tools;
 
 use std::fs;
 use std::path::{Path, PathBuf};
