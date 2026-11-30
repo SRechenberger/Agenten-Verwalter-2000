@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
 import { UserMessage } from '@/features/chat/UserMessage';
 import type { SessionRef } from '@/lib/bindings/SessionRef';
+import { senderLine } from '@/features/chat/sessionMessageTexts';
+import { useProjectAccessStore } from '@/stores/projectAccess';
 import { useSessionsStore } from '@/stores/sessions';
 import './SessionMessage.css';
 
@@ -26,7 +28,15 @@ export function SessionMessage({
   waitMark,
 }: SessionMessageProps): ReactElement {
   const selectSession = useSessionsStore((state) => state.selectSession);
-  const from = `Von Session ${String(sender.number)} „${sender.title}“`;
+  const projectOfSession = useProjectAccessStore((state) => state.projectOfSession);
+  const names = useProjectAccessStore((state) => state.names);
+  const from = senderLine({
+    number: sender.number,
+    title: sender.title,
+    ownProjectId: projectOfSession[sessionId],
+    senderProjectId: projectOfSession[sender.id],
+    names,
+  });
   return (
     <div className="session-message">
       {canJump ? (
