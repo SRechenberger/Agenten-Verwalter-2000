@@ -321,7 +321,7 @@ pub async fn implementation_edit_plan(
     id: String,
     edit: PlanEdit,
 ) -> Result<(), CommandError> {
-    edit::apply(&app, &id, &edit, None)
+    edit::apply(&app, &id, &edit, None).map(|_| ())
 }
 
 /// „Erledigt“ für eine Station des Benutzers.

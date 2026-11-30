@@ -448,12 +448,7 @@ fn selftest(folder: &Path) -> Result<bool, String> {
         "gesperrt waehrend der anmeldung",
         revoked_while_signing_in(&host_a),
     );
-    // Taiga #363: Unter Windows trennt der Host einen stockenden Gast nicht; der Host-Fix ist eine eigene Lane.
-    if cfg!(windows) {
-        println!("SKIP stockender gast (unter Windows trennt der Host nicht, Taiga #363)");
-    } else {
-        all &= report("stockender gast", stalled_guest(folder));
-    }
+    all &= report("stockender gast", stalled_guest(folder));
     all &= dispatched(folder)?;
 
     host_a.server.stop();
