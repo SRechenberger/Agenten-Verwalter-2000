@@ -1,0 +1,177 @@
+Probelauf anbieter-3 (Taiga 200, ADR 083 „Anbieter je Session“), Mo 30. Nov 16:18:39 UTC 2026
+Aufbau: App aus dem Worktree mit pnpm tauri dev, Vite auf Port 1513 mit --strictPort, eigenes Xvfb-Display :213,
+Wegwerf-HOME. Claude-Sessions laufen gegen eine Attrappe der Claude-Kommandozeile (VERWALTER_CLAUDE_PATH, kein Kontingent),
+Endpunkt-Sessions gegen Ersatz-Server als eigene Prozesse (Python http.server, Antworten nach der Server-Dokumentation):
+  vLLM       127.0.0.1:18613  GET /v1/models (max_model_len), POST /v1/chat/completions als Server-Sent Events;
+                              verlangt "Authorization: Bearer <Wert von PROBE_EP_KEY>", sonst 401
+  LM Studio  127.0.0.1:18614  GET /api/v0/models (type, state, loaded_context_length 65536), GET /v1/models,
+                              POST /v1/chat/completions; ohne Schlüssel
+Das Protokoll der Ersatz-Server nennt je Anfrage Methode, Pfad, Authorization (geschwärzt, nur Länge und ob er stimmt),
+Status und bei Chat-Anfragen das Feld "model". PROBE_EP_KEY hat einen Wegwerfwert, nur im Prozess der App gesetzt.
+Klicks und Tasten echt per XTEST auf :213; Texte aus dem DOM über einen Treiber, den Vite einspielt; Endpunkte über den
+Befehl endpoint_create (der Dialog ist im Probelauf endpunkte-3 belegt).
+Läufe: 1 frische Datenbank (45 Migrationen): K1, K2, K4, K5. 2 Datenbank im Stand 0.80.0 (Migrationen 001–042, die in
+Version 0.80.0 und im Worktree gleich sind, user_version 42) mit Betriebsart Autark, dann Neustart mit derselben Datenbank.
+3 dieselbe Ausgangslage mit Betriebsart „Claude Code + LM Studio“. Beide K3-Läufe mit VERWALTER_LMSTUDIO_URL=http://127.0.0.1:18614.
+
+== K1 Ohne Endpunkt wie vorher
+Bilder: k1-start-hell, k1-claude-session-hell, k1-neues-vorhaben-menue-{hell,dunkel}, k1-eingabe-menue-{hell,dunkel},
+k1-einstellungen-agent-{hell,dunkel}.
+DOM: .provider-mark in Neues Vorhaben, Chat, Leiste und Eingabeleiste: 0 Treffer.
+Neues Vorhaben: Knopf "Claude · Sonnet 5.5 Hoch", Menü Fable 5.1, Opus 5.5, Opus Plan, Sonnet 5.5, Haiku 5.5, Denkaufwand,
+Fuß "Gilt für den Start dieser Session. Später im Chat änderbar." — gleiche Liste und Beschriftung wie Version 0.80.0
+(labels.ts, NewSession.tsx: modelText = "Claude · <Modell>"). Eingabeleiste: "Sonnet 5.5 Hoch", Menü wie oben ohne Gruppenkopf.
+Einstellungen › Agent: Betriebsart Claude | Codex, keine Zeile "Standard-Endpunkt", Endpunkte "Noch kein Endpunkt angelegt."
+
+== K2 Endpunkt-Session neben Claude-Session im selben Vorhaben
+Weg: Vorhaben mit Claude-Session #1 (Attrappe), Endpunkt "GPU-Labor" (vLLM, Schlüssel PROBE_EP_KEY, Modelle
+Qwen/Qwen2.5-Coder-32B-Instruct mit Werkzeugen, meta-llama/Llama-3.2-3B-Instruct ohne), Übersicht › "Neue Session",
+im Modellmenü der Eingabeleiste GPU-Labor › Qwen gewählt, Nachricht gesendet; danach Nachricht an #1.
+Bilder: k2-neue-session-menue-dunkel, k2-endpunkt-session-{hell,dunkel}, k2-claude-session-daneben-{hell,dunkel},
+k2-eingabe-menue-endpunkt-{hell,dunkel}.
+Menü vor dem Start: Gruppen "✳ Claude" (fünf Modelle) und "◯ GPU-Labor" (nur Qwen; Llama ohne Werkzeuge fehlt).
+Menü nach dem Start: nur "◯ GPU-Labor" mit Qwen, Fuß "Claude, Codex oder ein anderer Endpunkt nur in einer neuen Session."
+Marken (DOM): Leiste #2 "◯ Qwen/Qwen2.5-Coder-32B-Instruct" (provider-mark--endpoint), #1 "✳ Sonnet 5.5" (provider-mark--claude);
+Kopfzeile und Eingabeleiste "◯ GPU-Labor · Qwen/Qwen2.5-Coder-32B-Instruct"; Platzhalter "Nachricht an GPU-Labor …".
+Eigener Agent (Prozess "verwalter agent … --model Qwen/Qwen2.5-Coder-32B-Instruct"): VERWALTER_AGENT_BASE_URL=http://127.0.0.1:18613,
+VERWALTER_AGENT_CONTEXT_WINDOW=65536, VERWALTER_AGENT_API_KEY gleich dem Wert von PROBE_EP_KEY (Vergleich, Wert nicht gedruckt);
+der Wert steht in keinem der 27 Argumente.
+Attrappe der Claude-Kommandozeile (Auszug, ohne Systemprompt):
+2026-11-30T16:08:29.844Z 1796054909844 pid=1311363 start session=9bf8bc31-8fa6-4735-b265-a8e2e03d0968 art=--session-id
+2026-11-30T16:08:29.850Z 1796054909851 pid=1311363 nachricht fall=normal text="Probe Claude Session: sag kurz hallo"
+2026-11-30T16:11:15.373Z 1796055075373 pid=1311363 nachricht fall=normal text="Probe Claude Session zweite Nachricht"
+2026-11-30T16:14:03.984Z 1796055243984 pid=1311363 SIGTERM
+2026-11-30T16:14:03.984Z 1796055243984 pid=1311363 ende code=143
+Im Protokoll des vLLM-Ersatz-Servers kommt nach der Nachricht an #1 (16:11:10Z) keine Anfrage an.
+
+== K3 Umzug aus 0.80.0
+Bilder: k3-autark-session-{hell,dunkel}, k3-autark-einstellungen-{hell,dunkel}, k3-autark-endpunkte-dunkel,
+k3-claudecodelocal-session-{hell,dunkel}, k3-claudecodelocal-einstellungen-dunkel.
+
+== vor dem Start (k3-standalone): Datenbank im Stand 0.80.0
+PRAGMA user_version: 42
+key|value
+local_model|qwen/qwen3-coder-30b
+operating_mode|standalone
+number|name|status|model
+1|Altbestand Master|new|opus
+2|Altbestand zweite Session|new|opus
+Tabelle endpoints: 0
+
+== nach dem Start (Autark, mit VERWALTER_LMSTUDIO_URL)
+PRAGMA user_version: 45
+key|value
+default_endpoint|{"endpointId":"a1d722bc-8dec-4eca-9cd9-f54526550be9","model":"qwen/qwen3-coder-30b"}
+endpoint_migration|1
+local_model|qwen/qwen3-coder-30b
+operating_mode|claude
+id|name|kind|base_url|key_variable|models
+a1d722bc-8dec-4eca-9cd9-f54526550be9|LM Studio|lmStudio|http://127.0.0.1:18614||[{"id":"qwen/qwen3-coder-30b","contextWindow":65536,"hasVision":false,"hasTools":true}]
+number|name|status|endpoint_id|endpoint_model
+1|Altbestand Master|new|a1d722bc-8dec-4eca-9cd9-f54526550be9|qwen/qwen3-coder-30b
+2|Altbestand zweite Session|new|a1d722bc-8dec-4eca-9cd9-f54526550be9|qwen/qwen3-coder-30b
+
+== vor dem Start (k3-claudecodelocal): Datenbank im Stand 0.80.0
+PRAGMA user_version: 42
+key|value
+local_model|qwen/qwen3-coder-30b
+operating_mode|claudeCodeLocal
+number|name|status|model
+1|Altbestand Master|new|opus
+2|Altbestand zweite Session|new|opus
+Tabelle endpoints: 0
+
+== nach dem Start (Claude Code + LM Studio, mit VERWALTER_LMSTUDIO_URL)
+PRAGMA user_version: 45
+key|value
+default_endpoint|{"endpointId":"f5ee2164-6896-4648-bbe0-38e74a94abc4","model":"qwen/qwen3-coder-30b"}
+endpoint_migration|1
+local_model|qwen/qwen3-coder-30b
+operating_mode|claude
+id|name|kind|base_url|key_variable|models
+f5ee2164-6896-4648-bbe0-38e74a94abc4|LM Studio|lmStudio|http://127.0.0.1:18614||[{"id":"qwen/qwen3-coder-30b","contextWindow":65536,"hasVision":false,"hasTools":true}]
+number|name|status|endpoint_id|endpoint_model
+1|Altbestand Master|new|f5ee2164-6896-4648-bbe0-38e74a94abc4|qwen/qwen3-coder-30b
+2|Altbestand zweite Session|new|f5ee2164-6896-4648-bbe0-38e74a94abc4|qwen/qwen3-coder-30b
+
+Neustart mit derselben Datenbank (Autark, 16:16:14Z): kein neuer Aufruf von /api/v0/models, weiterhin ein Endpunkt
+("LM Studio"), Betriebsart claude, endpoint_migration 1.
+Kein Start der Claude-Kommandozeile in den K3-Läufen (Protokoll der Attrappe: nur die Session aus K2).
+In beiden Läufen antwortet die umgezogene Session #1 über den LM-Studio-Ersatz (Protokoll unten), Marke "◯ LM Studio ·
+qwen/qwen3-coder-30b", Einstellungen: Betriebsart Claude, Standard-Endpunkt "LM Studio/qwen/qwen3-coder-30b",
+Endpunkt "LM Studio" (Art LM Studio, http://127.0.0.1:18614, ohne Schlüssel, 1 Modell).
+
+== K4 Endpunkt nicht erreichbar
+Weg: Endpunkt "Abgeschaltet" (Anderer Server, http://127.0.0.1:18619, Port zu, Modell fern-modell mit Werkzeugen).
+a) Neues Vorhaben mit "Abgeschaltet · fern-modell", Auftrag getippt, "Vorhaben starten" (hell und dunkel).
+   Satz: Session konnte nicht starten: Endpunkt „Abgeschaltet“: http://127.0.0.1:18619/v1/models nicht erreichbar: io: Verbindungsaufbau abgelehnt (os error 111)
+   Vorher und nachher (beide Male): projects 1, sessions 2, Ordner unter workspaces 1. Die Eingaben bleiben stehen.
+b) Bestehende neue Session #3 im Vorhaben, Modell fern-modell, Nachricht gesendet.
+   Satz unter der Eingabe: Aktion fehlgeschlagen: Endpunkt „Abgeschaltet“: http://127.0.0.1:18619/v1/models nicht erreichbar: io: Verbindungsaufbau abgelehnt (os error 111)
+   Session #3 bleibt Status "new", der Text bleibt im Feld, kein Agent gestartet.
+Bilder: k4-nicht-erreichbar-{hell,dunkel}, k4-bestehende-session-dunkel.
+
+== K5 Einstellungen
+Betriebsart: zwei Knöpfe, Claude und Codex (k1-einstellungen-agent-*, k5-einstellungen-agent-dunkel).
+Standard-Endpunkt: Zeile erscheint, sobald ein Endpunkt-Modell mit Werkzeugen da ist; Menü "keiner — Betriebsart",
+Gruppen je Endpunkt, nur Modelle mit Werkzeugen. Gewählt: GPU-Labor/Qwen → settings.default_endpoint
+{"endpointId":"…","model":"Qwen/Qwen2.5-Coder-32B-Instruct"}; "Neues Vorhaben" und "Neue Session" sind danach mit
+"◯ GPU-Labor · Qwen/Qwen2.5-Coder-32B-Instruct" vorbelegt (k5-neues-vorhaben-mit-standard-endpunkt-hell, Session #3 in K4b).
+Bilder: k5-standard-endpunkt-menue-{hell,dunkel}, k5-standard-endpunkt-gewaehlt-hell.
+
+== Datenbank nach Lauf 1
+== Datenbank Lauf 1 (sqlite3 -readonly)
+number|name|status|model|hat_endpunkt|endpoint_model
+1|Probe Claude Session: sag kurz hallo|completed|sonnet|0|
+2|Probe Endpunkt Session: sag kurz hallo|completed|sonnet|1|Qwen/Qwen2.5-Coder-32B-Instruct
+3|Session 3|new|sonnet|1|fern-modell
+name|kind|base_url|key_variable
+GPU-Labor|vllm|http://127.0.0.1:18613|PROBE_EP_KEY
+Abgeschaltet|other|http://127.0.0.1:18619|
+key|value
+default_endpoint|{"endpointId":"77bc84f5-a7ce-4016-b096-09a06ad96407","model":"Qwen/Qwen2.5-Coder-32B-Instruct"}
+endpoint_migration|1
+PRAGMA user_version: 45
+
+== Suche nach dem Schlüsselwert (Bytevergleich, Wert nicht gedruckt), nach Lauf 1
+verwalter.db, verwalter.db-wal, verwalter.db-shm, Protokoll der App, Protokoll der Attrappe, Treiberprotokoll: je 0 Treffer;
+alle Dateien unter dem Wegwerf-HOME (Transkripte, Workspaces, MCP-Konfiguration): 0 Dateien mit dem Wert.
+
+== Protokoll Ersatz-Server vLLM (Zeiten UTC, "---" = Schritt des Probelaufs)
+--- 16:07:13Z Beginn Probelauf
+--- 16:09:47Z K2 Endpunkt GPU-Labor angelegt
+--- 16:10:27Z K2 erste Nachricht an Session 2 (GPU-Labor/Qwen)
+16:10:31Z vllm:18613 GET /v1/models | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: ja> | 200
+16:10:31Z vllm:18613 POST /v1/chat/completions | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: ja> | 200 | model="Qwen/Qwen2.5-Coder-32B-Instruct" stream=True messages=2 tools=12
+--- 16:11:10Z K2 zweite Nachricht an Session 1 (Claude)
+--- 16:14:26Z K3a Start mit Datenbank 0.80.0, Betriebsart Autark, VERWALTER_LMSTUDIO_URL=http://127.0.0.1:18614
+--- 16:14:57Z K3a Nachricht an umgezogene Session 1
+--- 16:16:14Z K3a Neustart mit derselben Datenbank (nur einmal?)
+--- 16:16:45Z K3b Start mit Datenbank 0.80.0, Betriebsart Claude Code + LM Studio, VERWALTER_LMSTUDIO_URL=http://127.0.0.1:18614
+--- 16:17:05Z K3b Nachricht an umgezogene Session 1
+
+== Protokoll Ersatz-Server LM Studio
+--- 16:07:13Z Beginn Probelauf
+--- 16:09:47Z K2 Endpunkt GPU-Labor angelegt
+--- 16:10:27Z K2 erste Nachricht an Session 2 (GPU-Labor/Qwen)
+--- 16:11:10Z K2 zweite Nachricht an Session 1 (Claude)
+--- 16:14:26Z K3a Start mit Datenbank 0.80.0, Betriebsart Autark, VERWALTER_LMSTUDIO_URL=http://127.0.0.1:18614
+16:14:35Z lmstudio:18614 GET /api/v0/models | kein Authorization-Kopf | 200
+--- 16:14:57Z K3a Nachricht an umgezogene Session 1
+16:15:01Z lmstudio:18614 GET /v1/models | kein Authorization-Kopf | 200
+16:15:01Z lmstudio:18614 POST /v1/chat/completions | kein Authorization-Kopf | 200 | model="qwen/qwen3-coder-30b" stream=True messages=2 tools=12
+--- 16:16:14Z K3a Neustart mit derselben Datenbank (nur einmal?)
+--- 16:16:45Z K3b Start mit Datenbank 0.80.0, Betriebsart Claude Code + LM Studio, VERWALTER_LMSTUDIO_URL=http://127.0.0.1:18614
+16:16:53Z lmstudio:18614 GET /api/v0/models | kein Authorization-Kopf | 200
+--- 16:17:05Z K3b Nachricht an umgezogene Session 1
+16:17:09Z lmstudio:18614 GET /v1/models | kein Authorization-Kopf | 200
+16:17:09Z lmstudio:18614 POST /v1/chat/completions | kein Authorization-Kopf | 200 | model="qwen/qwen3-coder-30b" stream=True messages=2 tools=12
+
+== Vergleich mit dem Entwurf (entwurf-200-endpunkte.html, Abschnitte 1 und 3, mit A13/A14)
+Stimmt: Marke nur mit Endpunkt (A13); ✳ Akzent, ◯ Türkis (A14 statt ⬡ im Entwurf); Leiste klein "Zeichen Modell",
+Kopfzeile und Eingabeleiste "Zeichen Name · Modell"; Platzhalter "Nachricht an <Endpunkt> …"; Modellmenü mit Gruppen je
+Anbieter, nach dem Start nur der eigene Endpunkt mit dem Satz zum Anbieterwechsel; Betriebsart nur Claude/Codex.
+Abweichungen (klein, keine Kriterien): 1) Gruppenkopf im Modellmenü nennt nur den Endpunktnamen, der Entwurf daneben die Art
+("GPU-Server vLLM"). 2) Hover der Marke "Endpunkt: GPU-Labor · <Modell>", der Entwurf nennt Art und Adresse. 3) Der Entwurf
+legt Endpunkt-Modelle ins Menü "Standardmodell" mit Marke; umgesetzt als eigene Zeile "Standard-Endpunkt" (Vertrag:
+eigene Einstellung defaultEndpoint), Wert als Klartext "GPU-Labor/Qwen/…" ohne Marke.
