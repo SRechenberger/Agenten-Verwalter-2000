@@ -541,3 +541,46 @@ fn an_unknown_window_falls_back_with_a_warning() {
         FALLBACK_WINDOW
     );
 }
+
+#[test]
+fn deleting_the_default_endpoint_clears_the_default_and_another_one_stays() {
+    use crate::settings::model::SettingsChange;
+    let database = Database::open(Path::new(":memory:")).expect("Datenbank");
+    let create = |name: &str| {
+        super::create(
+            &database,
+            &super::model::EndpointInput {
+                name: name.to_owned(),
+                kind: EndpointKind::Vllm,
+                base_url: "http://gpu:8000".to_owned(),
+                key_variable: None,
+                max_agents: None,
+                models: vec![model(MODEL, true)],
+            },
+        )
+        .expect("angelegt")
+    };
+    let (first, second) = (create("Erster"), create("Zweiter"));
+    let default_of = |endpoint: &Endpoint| EndpointChoice {
+        endpoint_id: endpoint.id.clone(),
+        model: MODEL.to_owned(),
+    };
+    let set_default = |endpoint: &Endpoint| {
+        crate::settings::update(
+            &database,
+            SettingsChange::DefaultEndpoint {
+                value: Some(default_of(endpoint)),
+            },
+        )
+        .expect("Standard gesetzt")
+    };
+    // Ein anderer Endpunkt verschwindet: Der Standard bleibt.
+    set_default(&second);
+    super::delete(&database, &first.id).expect("gelöscht");
+    let loaded = crate::settings::load(&database).expect("Einstellungen");
+    assert_eq!(loaded.default_endpoint, Some(default_of(&second)));
+    // Der Standard verschwindet: Neue Sessions folgen wieder der Betriebsart.
+    super::delete(&database, &second.id).expect("gelöscht");
+    let loaded = crate::settings::load(&database).expect("Einstellungen");
+    assert_eq!(loaded.default_endpoint, None);
+}

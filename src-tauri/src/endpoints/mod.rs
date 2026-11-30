@@ -13,8 +13,9 @@ mod session_tests;
 #[cfg(test)]
 mod tests;
 
-use crate::db::{Database, endpoints as endpoint_rows};
+use crate::db::{Database, endpoints as endpoint_rows, settings as setting_rows};
 use crate::error::CommandError;
+use crate::settings::KEY_DEFAULT_ENDPOINT;
 use crate::settings::model::OperatingMode;
 use model::{Endpoint, EndpointChoice, EndpointInput, EndpointModel};
 
@@ -42,8 +43,22 @@ pub fn update(
     database.with(|connection| endpoint_rows::update(connection, id, input))
 }
 
+/// Löscht den Endpunkt. War er der Standard-Endpunkt, leert dieselbe Transaktion `default_endpoint`:
+/// Neue Sessions laufen dann auf Claude oder Codex nach der Betriebsart; ein anderer Standard bleibt.
 pub fn delete(database: &Database, id: &str) -> Result<(), CommandError> {
-    database.with(|connection| endpoint_rows::delete(connection, id))
+    database.with(|connection| {
+        let transaction = connection.transaction()?;
+        endpoint_rows::delete(&transaction, id)?;
+        let is_default = setting_rows::read_all(&transaction)?
+            .get(KEY_DEFAULT_ENDPOINT)
+            .and_then(|text: &String| serde_json::from_str::<EndpointChoice>(text).ok())
+            .is_some_and(|choice: EndpointChoice| choice.endpoint_id == id);
+        if is_default {
+            setting_rows::write(&transaction, KEY_DEFAULT_ENDPOINT, "")?;
+        }
+        transaction.commit()?;
+        Ok(())
+    })
 }
 
 /// Was der Systemprompt des eigenen Agenten samt Werkzeugen an Kontext belegt, in Tokens (Zeichen / 4,

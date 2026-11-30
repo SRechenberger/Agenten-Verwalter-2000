@@ -121,7 +121,7 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Agent',
     label: 'Standard-Endpunkt',
-    info: 'Ein Endpunkt-Modell hier macht jede neue Session zur Endpunkt-Session: Sie läuft in beiden Betriebsarten auf dem eigenen Agenten des Verwalters mit diesem Modell. „keiner — Betriebsart“ lässt neue Sessions mit Claude oder Codex nach der Betriebsart starten. In „Neues Vorhaben“ und vor dem ersten Start einer Session lässt sich jedes Modell wählen; danach wechselt eine Session nur zwischen Modellen ihres Endpunkts. Angeboten werden nur Modelle, die Werkzeuge aufrufen.',
+    info: 'Ein Endpunkt-Modell hier macht jede neue Session zur Endpunkt-Session: Sie läuft in beiden Betriebsarten auf dem eigenen Agenten des Verwalters mit diesem Modell. „keiner — Betriebsart“ lässt neue Sessions mit Claude oder Codex nach der Betriebsart starten. In „Neues Vorhaben“ und vor dem ersten Start einer Session lässt sich jedes Modell wählen; danach wechselt eine Session nur zwischen Modellen ihres Endpunkts. Angeboten werden nur Modelle, die Werkzeuge aufrufen. Wird der Endpunkt gelöscht, leert der Verwalter diese Einstellung.',
     isShown: hasEndpointModels,
   },
   masterCompactTokens: {

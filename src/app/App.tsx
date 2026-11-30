@@ -70,6 +70,7 @@ import { onArtifactShow } from '@/lib/artifacts';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { ArtifactShowEvent } from '@/lib/bindings/ArtifactShowEvent';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
 import type { ChangesReach } from '@/lib/bindings/ChangesReach';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectCreated } from '@/lib/bindings/ProjectCreated';
@@ -161,11 +162,22 @@ export function App(): ReactElement {
   // Die Endpunkte (ADR 083) liegen für Anbieter-Marke und Modellmenüs im Store; ein Abo für die ganze App.
   const { endpoints } = useEndpoints();
   const setEndpoints = useSettingsStore((state) => state.setEndpoints);
+  const defaultEndpointId: string | null = useSettingsStore(
+    (state) => state.settings?.defaultEndpoint?.endpointId ?? null,
+  );
   useEffect(() => {
-    if (endpoints !== null) {
-      setEndpoints(endpoints);
+    if (endpoints === null) {
+      return;
     }
-  }, [endpoints, setEndpoints]);
+    setEndpoints(endpoints);
+    // Ein gelöschter Standard-Endpunkt ist im Core schon geleert (ADR 083): die Einstellungen ziehen nach.
+    if (
+      defaultEndpointId !== null &&
+      !endpoints.some((endpoint: Endpoint) => endpoint.id === defaultEndpointId)
+    ) {
+      reloadSettings();
+    }
+  }, [endpoints, setEndpoints, defaultEndpointId, reloadSettings]);
   const sidebarWidth = usePanelWidth('sidebar');
   const sidebarCollapsed = usePanelCollapsed('sidebar');
   const toggleSidebar = sidebarCollapsed.toggle;
