@@ -92,3 +92,9 @@
     color: var(--color-fg-muted);
   }
 }
+
+/* Kopf einer Anbieter-Gruppe, wenn Endpunkt-Modelle im Menü stehen (ADR 083). */
+.model-menu__group {
+  display: flex;
+  padding: var(--space-sm) var(--space-lg) 2px;
+}

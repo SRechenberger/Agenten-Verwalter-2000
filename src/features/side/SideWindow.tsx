@@ -7,7 +7,7 @@ import { useNow } from '@/features/background/useNow';
 import { formatThousands } from '@/features/context/formatTokens';
 import { promptCacheState } from '@/features/promptcache/promptCacheState';
 import type { PromptCacheState } from '@/features/promptcache/promptCacheState';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useSessionProvider } from '@/features/remote/useOperatingMode';
 import { useSideQuestions } from '@/features/side/useSideQuestions';
 import type { SideQuestion } from '@/lib/bindings/SideQuestion';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
@@ -269,7 +269,7 @@ interface SideCostPillProps {
 /** Cache-Zustand der Session vor und während der Frage, nach der Antwort dazu der Anteil aus dem Cache. */
 function SideCostPill({ session, question }: SideCostPillProps): ReactElement | null {
   // Einen Prompt-Cache gibt es nur mit der Claude-Kommandozeile und dem Claude-Abo.
-  const hasPromptCache: boolean = useOperatingMode(session.projectId) === 'claude';
+  const hasPromptCache: boolean = useSessionProvider(session) === 'claude';
   const now: number = useNow(hasPromptCache && question === undefined);
   const state: PromptCacheState = promptCacheState(session.promptCache, session.model, now);
   const usage: SideUsage | null = question?.usage ?? null;

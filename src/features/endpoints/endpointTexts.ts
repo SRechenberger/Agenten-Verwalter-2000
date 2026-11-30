@@ -2,7 +2,7 @@ import type { Endpoint } from '@/lib/bindings/Endpoint';
 import type { EndpointKind } from '@/lib/bindings/EndpointKind';
 
 export const LIST_INTRO =
-  'OpenAI-kompatible Server: vLLM, Ollama, LM Studio oder ein anderer. Hier legst du sie an und wählst ihre Modelle; Sessions nutzen sie in einer späteren Version.';
+  'OpenAI-kompatible Server: vLLM, Ollama, LM Studio oder ein anderer. Hier legst du sie an und wählst ihre Modelle; eine Session mit einem Endpunkt-Modell läuft in beiden Betriebsarten auf dem eigenen Agenten des Verwalters.';
 export const LOADING_TEXT = 'Endpunkte werden geladen …';
 export const EMPTY_TEXT = 'Noch kein Endpunkt angelegt.';
 export const CREATE_LABEL = '＋ Endpunkt';

@@ -2,8 +2,14 @@ import type { ReactElement } from 'react';
 import { EffortDots } from '@/components/EffortDots';
 import type { ModelOption } from '@/lib/labels';
 import { Popover } from '@/components/Popover';
+import { ProviderMark } from '@/components/ProviderMark';
 import { SnowflakeIcon } from '@/components/SnowflakeIcon';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
+import type { EndpointModel } from '@/lib/bindings/EndpointModel';
+import type { OperatingMode } from '@/lib/bindings/OperatingMode';
+import { offeredModels } from '@/lib/provider';
 import './ModelMenu.css';
 
 const MODEL_MENU_WIDTH = 340;
@@ -22,6 +28,18 @@ export interface ModelMenuEffort {
   efforts?: readonly Effort[] | undefined;
 }
 
+/** Endpunkt-Modelle unter den Modellen (ADR 083, A1): je Endpunkt eine Gruppe mit seinen angebotenen
+ *  Modellen (A8). Leer, steht das Menü wie ohne Endpunkte da (A13). */
+export interface ModelMenuEndpoints {
+  /** Die Endpunkte, die das Menü anbietet; der Aufrufer filtert (etwa nur der eigene einer Session). */
+  endpoints: readonly Endpoint[];
+  /** Die gewählte Wahl; gesetzt, ist kein Modell aus `options` markiert. */
+  value: EndpointChoice | null;
+  onChange: (choice: EndpointChoice) => void;
+  /** Anbieter der Modelle aus `options`, als Kopf ihrer Gruppe; fehlt er, steht kein Kopf darüber. */
+  mainProvider?: OperatingMode | undefined;
+}
+
 interface ModelMenuProps<Id extends string> {
   options: readonly ModelOption<Id>[];
   value: Id;
@@ -36,6 +54,7 @@ interface ModelMenuProps<Id extends string> {
   warning?: ModelMenuWarning | undefined;
   /** Ein Klick ändert den Denkaufwand und lässt das Menü offen; fehlt das Feld, steht keine Zeile da (Einstellungen). */
   effort?: ModelMenuEffort | undefined;
+  endpoints?: ModelMenuEndpoints | undefined;
   /** Wie bei `Popover`: das Menü hängt am `body`, damit ein scrollender Vorfahre (Dialog) es nicht abschneidet. */
   detached?: boolean;
   /** Klasse für die Hülle des Menüs, etwa um ein losgelöstes Menü über einen Dialog zu heben. */
@@ -53,9 +72,51 @@ export function ModelMenu<Id extends string>({
   emptyText = 'Keine Modelle verfügbar.',
   warning,
   effort,
+  endpoints,
   detached = false,
   className = '',
 }: ModelMenuProps<Id>): ReactElement {
+  // Ohne Endpunkt-Modelle steht das Menü da wie vor den Endpunkten (A13).
+  const groups: ModelMenuEndpoints | null =
+    endpoints !== undefined && endpoints.endpoints.length > 0 ? endpoints : null;
+  const endpointValue: EndpointChoice | null = endpoints?.value ?? null;
+
+  function renderEndpoint(endpoint: Endpoint): ReactElement {
+    return (
+      <div key={endpoint.id} role="group" aria-label={endpoint.name}>
+        <div className="model-menu__group">
+          <ProviderMark provider="endpoint" name={endpoint.name} />
+        </div>
+        {offeredModels(endpoint).map((model: EndpointModel) => {
+          const isChecked: boolean =
+            endpointValue !== null &&
+            endpointValue.endpointId === endpoint.id &&
+            endpointValue.model === model.id;
+          return (
+            <button
+              key={model.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={isChecked}
+              className={`model-menu__item${isChecked ? ' model-menu__item--checked' : ''}`}
+              onClick={(): void => {
+                groups?.onChange({ endpointId: endpoint.id, model: model.id });
+              }}
+            >
+              <span className="model-menu__text">
+                <span className="model-menu__name">{model.id}</span>
+                <span className="model-menu__hint">
+                  Kontext {Math.round(model.contextWindow / 1024)}k
+                </span>
+              </span>
+              {isChecked && <CheckMark />}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <Popover
       label="Modell"
@@ -67,9 +128,19 @@ export function ModelMenu<Id extends string>({
       className={className}
     >
       <div className="model-menu__head">{title}</div>
-      {options.length === 0 && <div className="model-menu__empty">{emptyText}</div>}
+      {options.length === 0 && groups === null && (
+        <div className="model-menu__empty">{emptyText}</div>
+      )}
+      {groups?.mainProvider !== undefined && options.length > 0 && (
+        <div className="model-menu__group">
+          <ProviderMark
+            provider={groups.mainProvider}
+            name={groups.mainProvider === 'codex' ? 'Codex' : 'Claude'}
+          />
+        </div>
+      )}
       {options.map((option: ModelOption<Id>) => {
-        const isChecked: boolean = option.id === value;
+        const isChecked: boolean = endpointValue === null && option.id === value;
         return (
           <button
             key={option.id}
@@ -89,6 +160,7 @@ export function ModelMenu<Id extends string>({
           </button>
         );
       })}
+      {groups?.endpoints.map(renderEndpoint)}
       {warning !== undefined && (
         <div className="model-menu__warning" role="note">
           <span className="model-menu__warning-icon">

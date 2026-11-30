@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::agents::claude::local::{self, LocalBackend, LocalProgram};
+use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::claude::locate::{self, find_claude};
 use crate::agents::claude::process::{ClaudeProcess, ProcessOutput, SpawnOptions, spawn};
 use crate::agents::claude::protocol::{
@@ -58,6 +58,8 @@ use crate::db::{
     session_commits, session_files, session_repositories, session_ticket_worktrees, token_usage,
     tool_details as tool_detail_rows,
 };
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::filesystem::workspace::{home_dir, new_session_workspace, stored_session_workspace};
 use crate::git::model::GitBusySession;
@@ -84,6 +86,7 @@ use crate::sessions::model::{
 };
 use crate::sessions::{MAX_NAME_CHARS, handoff, name_from_task};
 use crate::settings;
+#[cfg(test)]
 use crate::settings::model::OperatingMode;
 use crate::side::model::SideQuestion;
 use crate::skills::{self, model::SkillRef};
@@ -147,8 +150,8 @@ const RESUME_MESSAGE: &str = "Mach weiter.";
 
 const EMPTY_MESSAGE: &str = "Leere Nachricht: Text, Anhang oder Kommentar fehlt.";
 const PLAN_NEEDS_TASK: &str = "„Plane Vorhaben“ braucht einen Auftrag.";
-const PLAN_NEEDS_CLAUDE: &str = "„Plane Vorhaben“ gibt es nur in der Betriebsart „Claude“: Nur dort \
-     hat die Session die Werkzeuge des Verwalters.";
+const PLAN_NEEDS_CLAUDE: &str = "„Plane Vorhaben“ gibt es nicht in einer Codex-Session: Nur Claude- und \
+     Endpunkt-Sessions haben die Werkzeuge des Verwalters.";
 const PLAN_ANSWER_FIRST: &str = "Beantworte zuerst die Rückfrage des Agenten; „Plane Vorhaben“ \
      beginnt einen neuen Zug.";
 const PLAN_NOTICE_GONE: &str = "Dieser Hinweis „Kein Plan im Umsetzungstool“ ist nicht mehr da.";
@@ -373,11 +376,14 @@ struct SessionState {
     process_chrome: bool,
     /// Browser-Zugriff (Claude in Chrome) gewünscht; wirkt ab dem nächsten Start des Agenten.
     chrome: bool,
-    /// Modell-Backend, mit dem der laufende Prozess gestartet wurde; `None` = Claude.
+    /// Endpunkt und Modell der Session (ADR 083); `None` = Claude oder Codex nach der Betriebsart.
+    /// Gespeichert. Zwischen Claude und Endpunkt wechselt eine gestartete Session nicht (V4).
+    endpoint: Option<EndpointChoice>,
+    /// Backend des Endpunkts, mit dem der laufende Prozess gestartet wurde; `None` ohne Endpunkt.
     process_backend: Option<LocalBackend>,
-    /// Betriebsart, in der der laufende Prozess gestartet wurde — Claude und Codex haben beide kein
-    /// lokales Backend, ein Wechsel zwischen ihnen zeigt sich nur hier.
-    process_mode: OperatingMode,
+    /// Anbieter, mit dem der laufende Prozess gestartet wurde — Claude und Codex haben beide kein
+    /// Backend, ein Wechsel zwischen ihnen zeigt sich nur hier.
+    process_provider: Provider,
     /// Anzahl Repositories, mit denen der laufende Prozess gestartet wurde — `--add-dir` gibt es
     /// nur beim Start, ein angehängtes Repository braucht einen neuen Prozess.
     process_repository_count: usize,
@@ -578,8 +584,8 @@ impl NewSession<'_> {
 
 /// Was `start_turn` vor der Session-Sperre braucht (`prepare_turn`).
 struct TurnInput {
-    /// Als Text, weil eine offene Rückfrage sich auch ohne LM Studio beantworten lässt.
-    backend: Result<(OperatingMode, Option<LocalBackend>), String>,
+    /// Als Text, weil eine offene Rückfrage sich auch ohne erreichbaren Endpunkt beantworten lässt.
+    backend: Result<(Provider, Option<LocalBackend>), String>,
     /// Die Nachricht mit dem Stand des Vorhabens.
     carried: Option<String>,
     overlap: Option<SessionOverlap>,
@@ -636,26 +642,39 @@ fn session_entry_subject<'a>(
         .or(chat_subject)
 }
 
-/// Nur die Betriebsart Claude hat `verwalter_read_message`; sonst geht der ganze Text (ADR 072). Die
-/// einzige Stelle, die das für Nachrichten, Rückgaben und erste Nachrichten entscheidet.
-fn readable<T>(by_reference: Option<T>, mode: OperatingMode) -> Option<T> {
-    by_reference.filter(|_| mode == OperatingMode::Claude)
+/// Nur eine Claude-Session hat `verwalter_read_message`; Codex und Endpunkt-Sessions bekommen den ganzen
+/// Text (ADR 072, ADR 083). Die einzige Stelle, die das für Nachrichten, Rückgaben und erste
+/// Nachrichten entscheidet.
+fn readable<T>(by_reference: Option<T>, provider: impl Into<Provider>) -> Option<T> {
+    let provider: Provider = provider.into();
+    by_reference.filter(|_| provider == Provider::Claude)
 }
 
-/// Der Text der ersten Nachricht einer Station an den Agenten: mit Betreff und Betriebsart Claude über
+/// Der Text der ersten Nachricht einer Station an den Agenten: mit Betreff in einer Claude-Session über
 /// eine Referenz, sonst der Text selbst.
 fn station_agent_text<'t>(
     session: &Session,
     text: &'t str,
     station: Option<(&str, &SessionRef)>,
-    mode: OperatingMode,
+    provider: impl Into<Provider>,
 ) -> Result<Cow<'t, str>, CommandError> {
-    Ok(match readable(station, mode) {
+    Ok(match readable(station, provider) {
         Some((subject, sender)) => Cow::Owned(session_tools::station_message(
             session, sender, text, subject,
         )?),
         None => Cow::Borrowed(text),
     })
+}
+
+/// V4: Vor dem ersten Start ist jeder Wechsel erlaubt, danach nur einer zwischen Modellen desselben
+/// Endpunkts.
+fn endpoint_change_allowed(
+    status: SessionStatus,
+    old: Option<&EndpointChoice>,
+    new: Option<&EndpointChoice>,
+) -> bool {
+    status == SessionStatus::New
+        || matches!((old, new), (Some(old), Some(new)) if old.endpoint_id == new.endpoint_id)
 }
 
 /// Wie ein Zug zum Wächter steht (ADR 062).
@@ -822,11 +841,34 @@ impl SessionRegistry {
         Ok(registry)
     }
 
-    /// Fragt in der lokalen Betriebsart LM Studio — nie unter einer Session- oder Vorhaben-Sperre
-    /// aufrufen.
-    fn agent_backend(&self) -> Result<(OperatingMode, Option<LocalBackend>), CommandError> {
-        let settings = settings::load(&self.database)?;
-        Ok((settings.operating_mode, local::resolve(&settings)?))
+    /// Anbieter einer Session (ADR 083, Vertrag V-E): die eine Abfrage im Kern. Claude nur ohne
+    /// Endpunkt und bei Betriebsart Claude. Sperrt die Session kurz; nie unter ihrer Sperre aufrufen.
+    pub fn provider_of(&self, session: &Session) -> Result<Provider, CommandError> {
+        let endpoint = session.lock().endpoint.clone();
+        Ok(Provider::of(
+            settings::load(&self.database)?.operating_mode,
+            endpoint.as_ref(),
+        ))
+    }
+
+    /// Endpunkt und Modell der Session; `None` = Claude oder Codex nach der Betriebsart.
+    pub fn endpoint_of(&self, session_id: &str) -> Result<Option<EndpointChoice>, CommandError> {
+        Ok(self.get(session_id)?.lock().endpoint.clone())
+    }
+
+    /// Anbieter und, für einen Endpunkt, das geprüfte Backend (V8: Endpunkt gelöscht, nicht
+    /// erreichbar, Schlüssel abgelehnt oder Modell nicht mehr im Angebot ist ein Satz). Fragt den
+    /// Server — nie unter einer Session- oder Vorhaben-Sperre aufrufen.
+    fn agent_backend(
+        &self,
+        endpoint: Option<&EndpointChoice>,
+    ) -> Result<(Provider, Option<LocalBackend>), CommandError> {
+        let provider = Provider::of(settings::load(&self.database)?.operating_mode, endpoint);
+        let backend = match &provider {
+            Provider::Endpoint(choice) => Some(local::resolve(&self.database, choice)?),
+            Provider::Claude | Provider::Codex => None,
+        };
+        Ok((provider, backend))
     }
 
     /// Legt ein Vorhaben mit seiner Session `#1` an: Workspace, Basis jedes Repositorys, beide
@@ -834,12 +876,14 @@ impl SessionRegistry {
     /// bleibt weder der Workspace-Ordner noch eine Datenbankzeile zurück. Worktrees und Branches
     /// legt die App nicht an (ADR 010).
     /// `name`: der Name des Vorhabens aus der Namensvorlage (ADR 075, A1); leer oder `None` wie
-    /// bisher der erste Satz des Auftrags. Session 1 heißt immer nach dem ersten Satz.
+    /// bisher der erste Satz des Auftrags. Session 1 heißt immer nach dem ersten Satz. `endpoint`: das
+    /// Endpunkt-Modell der Session (ADR 083); `None` = Claude oder Codex nach der Betriebsart.
     pub fn create_project(
         &self,
         app: &AppHandle,
         request: NewSession<'_>,
         name: Option<&str>,
+        endpoint: Option<EndpointChoice>,
     ) -> Result<ProjectCreated, CommandError> {
         // Vor allem anderen: ein leerer Auftrag und eine unbekannte Gruppe lassen nichts zurück.
         request.refuse_empty_task()?;
@@ -857,13 +901,17 @@ impl SessionRegistry {
             self.database
                 .with(|connection| group_rows::require(connection, group_id))?;
         }
-        // Vor dem Workspace: ein Fehler (LM Studio aus) lässt nichts zurück.
-        let (operating_mode, backend) = self.agent_backend()?;
+        // Vor dem Workspace: ein Fehler (Endpunkt nicht erreichbar, V8) lässt nichts zurück.
+        let (provider, backend) = self.agent_backend(endpoint.as_ref())?;
         let default_self_release = settings::load(&self.database)?.default_self_release;
-        if operating_mode == OperatingMode::Codex {
-            find_codex().ok_or(CommandError::CodexNotFound)?;
-        } else if !is_standalone(backend.as_ref()) {
-            find_claude().ok_or(CommandError::ClaudeNotFound)?;
+        match provider {
+            Provider::Codex => {
+                find_codex().ok_or(CommandError::CodexNotFound)?;
+            }
+            Provider::Claude => {
+                find_claude().ok_or(CommandError::ClaudeNotFound)?;
+            }
+            Provider::Endpoint(_) => {}
         }
         let rows = self
             .database
@@ -895,6 +943,7 @@ impl SessionRegistry {
         let mut state = SessionState::new(name, model, effort, mode);
         state.name_auto = true;
         state.codex_model = codex_model;
+        state.endpoint = endpoint;
         state.ticket_roots = worktrees::ticket_roots(&repositories);
         let mut project = ProjectState::new(project_name, state.created_at);
         project.name_auto = project_name_auto;
@@ -950,14 +999,7 @@ impl SessionRegistry {
             |state: &mut SessionState, outbox: &mut Outbox| {
                 // Ohne diese Zeile bekäme die neue Session nie ihre Datenbankzeile.
                 outbox.summary_dirty = true;
-                start_process(
-                    app,
-                    &session,
-                    state,
-                    outbox,
-                    operating_mode,
-                    backend.as_ref(),
-                )?;
+                start_process(app, &session, state, outbox, &provider, backend.as_ref())?;
                 let line = message_line(task, &task_attachments)?;
                 state.push_user(outbox, task, task_attachments, task_skill, Vec::new(), None);
                 outbox.write(state, line)?;
@@ -1014,11 +1056,14 @@ impl SessionRegistry {
             return Err(home_not_found(home));
         };
         let mode = latest.lock().mode;
-        let (model, codex_model, effort) =
-            new_session_defaults(&settings::load(&self.database)?, None);
+        let settings = settings::load(&self.database)?;
+        let (model, codex_model, effort) = new_session_defaults(&settings, None);
+        // Eine neue Session übernimmt den Standard-Endpunkt (ADR 083, A1).
+        let endpoint = settings.default_endpoint;
         let session = self.insert_new_session(home, |number: u32| {
             let mut state = SessionState::new(format!("Session {number}"), model, effort, mode);
             state.codex_model = codex_model;
+            state.endpoint = endpoint;
             state.status = SessionStatus::New;
             state
         })?;
@@ -1682,7 +1727,9 @@ impl SessionRegistry {
         if task.is_empty() {
             return Err(CommandError::Implementation(PLAN_NEEDS_TASK.to_owned()));
         }
-        if settings::load(&self.database)?.operating_mode != OperatingMode::Claude {
+        // Jede Session mit MCP-Zugang plant: Claude oder Endpunkt, nicht Codex (ADR 083).
+        let session = self.get(session_id)?;
+        if self.provider_of(&session)? == Provider::Codex {
             return Err(CommandError::Implementation(PLAN_NEEDS_CLAUDE.to_owned()));
         }
         self.send_turn(
@@ -1923,8 +1970,9 @@ impl SessionRegistry {
     /// (Vorhaben- und Session-Sperre nie zugleich) das TL;DR des Vorhabens und die Überschneidung, die
     /// Sessions und Datenbank liest.
     fn prepare_turn(&self, session: &Session, text: &str) -> TurnInput {
+        let endpoint = session.lock().endpoint.clone();
         let backend = self
-            .agent_backend()
+            .agent_backend(endpoint.as_ref())
             .map_err(|error: CommandError| error.to_string());
         // Ein Sprint hat kein TL;DR eines Vorhabens.
         let tldr: Option<ProjectTldr> = session.project_id().and_then(|project_id: &str| {
@@ -2205,7 +2253,8 @@ impl SessionRegistry {
 
     pub fn restart(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
-        let (operating_mode, backend) = self.agent_backend()?;
+        let endpoint = session.lock().endpoint.clone();
+        let (provider, backend) = self.agent_backend(endpoint.as_ref())?;
         update(
             app,
             &session,
@@ -2213,14 +2262,7 @@ impl SessionRegistry {
                 if state.status != SessionStatus::Error {
                     return Ok(());
                 }
-                start_process(
-                    app,
-                    &session,
-                    state,
-                    outbox,
-                    operating_mode,
-                    backend.as_ref(),
-                )?;
+                start_process(app, &session, state, outbox, &provider, backend.as_ref())?;
                 state.pause_requested = false;
                 state.set_status(outbox, SessionStatus::Paused);
                 Ok(())
@@ -2244,8 +2286,8 @@ impl SessionRegistry {
                 state.fallback_model = None;
                 outbox.summary_dirty = true;
                 // Das Claude-Modell gilt in „Codex“ erst nach dem Zurückschalten; der Übersetzer
-                // kennt die Kennung nicht.
-                if state.process_mode == OperatingMode::Codex {
+                // kennt die Kennung nicht, der eigene Agent eines Endpunkts ebenso wenig.
+                if state.process_provider != Provider::Claude {
                     return Ok(());
                 }
                 let recache_tokens: Option<u32> = state
@@ -2275,6 +2317,45 @@ impl SessionRegistry {
         )
     }
 
+    /// Endpunkt-Modell einer Session (ADR 083, V4): vor dem ersten Start frei zwischen Claude oder Codex
+    /// und jedem angebotenen Endpunkt-Modell, danach nur zwischen Modellen desselben Endpunkts, weil
+    /// Programm und Verlauf andere sind. Der laufende Agent startet beim nächsten Zug mit dem neuen
+    /// Modell neu (`start_turn`, wie ein neues Repository).
+    pub fn set_endpoint(
+        &self,
+        app: &AppHandle,
+        session_id: &str,
+        endpoint: Option<EndpointChoice>,
+    ) -> Result<(), CommandError> {
+        if let Some(choice) = &endpoint {
+            crate::endpoints::check_choice(&crate::endpoints::list(&self.database)?, choice)?;
+        }
+        let session = self.get(session_id)?;
+        update(
+            app,
+            &session,
+            |state: &mut SessionState, outbox: &mut Outbox| {
+                if state.endpoint == endpoint {
+                    return Ok(());
+                }
+                if !endpoint_change_allowed(
+                    state.status,
+                    state.endpoint.as_ref(),
+                    endpoint.as_ref(),
+                ) {
+                    return Err(CommandError::Endpoint(
+                        "Eine gestartete Session wechselt nicht zwischen Claude, Codex und einem \
+                         Endpunkt, nur zwischen Modellen desselben Endpunkts."
+                            .to_owned(),
+                    ));
+                }
+                state.endpoint = endpoint.clone();
+                outbox.summary_dirty = true;
+                Ok(())
+            },
+        )
+    }
+
     /// `None` wählt das Standardmodell von Codex. Ein laufender Übersetzer bekommt die Wahl für den
     /// nächsten Turn; ein Prozess einer anderen Betriebsart kennt die Kennung nicht.
     pub fn set_codex_model(
@@ -2290,7 +2371,7 @@ impl SessionRegistry {
             |state: &mut SessionState, outbox: &mut Outbox| {
                 state.codex_model = codex_model.clone();
                 outbox.summary_dirty = true;
-                if state.process_mode != OperatingMode::Codex {
+                if state.process_provider != Provider::Codex {
                     return Ok(());
                 }
                 state.send_control(
@@ -2340,7 +2421,7 @@ impl SessionRegistry {
             |state: &mut SessionState, outbox: &mut Outbox| {
                 state.effort = effort;
                 outbox.summary_dirty = true;
-                if state.process_mode != OperatingMode::Codex {
+                if state.process_provider != Provider::Codex {
                     return Ok(());
                 }
                 // Kein Neustart nötig: der Übersetzer hat den neuen Wert.
@@ -3032,8 +3113,9 @@ impl SessionState {
             process_effort: effort,
             process_chrome: false,
             chrome: false,
+            endpoint: None,
             process_backend: None,
-            process_mode: OperatingMode::Claude,
+            process_provider: Provider::Claude,
             process_repository_count: 0,
             has_agent_history: false,
             mode,
@@ -3141,6 +3223,7 @@ impl SessionState {
         state.has_agent_history = row.has_agent_history;
         state.chrome = row.chrome;
         state.codex_model = row.codex_model.clone();
+        state.endpoint = row.endpoint.clone();
         state.process_chrome = row.chrome;
         state.scratchpad_dir = row.scratchpad_dir.clone();
         state.inquiry_of = row.inquiry_of.clone();
@@ -3252,7 +3335,7 @@ impl SessionState {
     /// Der laufende Prozess ist die Claude-Kommandozeile mit dem Claude-Abo. Prompt-Cache, Kosten,
     /// Kontingent live und Modell-Ausweichen gibt es nur hier (ADR 033).
     fn is_claude_process(&self) -> bool {
-        self.process_mode == OperatingMode::Claude && self.process_backend.is_none()
+        self.process_provider == Provider::Claude
     }
 
     /// Hält fest, wann der Cache zuletzt beschrieben oder gelesen wurde. Eine Antwort kommt in
@@ -5138,6 +5221,7 @@ fn row_of(session: &Session, state: &SessionState) -> SessionRow {
         answer_kind: state.answer_kind.clone(),
         answer_line: state.answer_line.clone(),
         card_dismissed_at: state.card_dismissed_at,
+        endpoint: state.endpoint.clone(),
     }
 }
 
@@ -5200,6 +5284,7 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
             state.status
         },
         compact_phase: state.compact_phase,
+        endpoint: state.endpoint.clone(),
         awaiting_subagent,
         model: state.model,
         codex_model: state.codex_model.clone(),
@@ -5232,10 +5317,6 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
     }
 }
 
-fn is_standalone(backend: Option<&LocalBackend>) -> bool {
-    backend.is_some_and(|local: &LocalBackend| local.program == LocalProgram::Standalone)
-}
-
 pub(crate) fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -5255,27 +5336,20 @@ fn start_turn(
     origin: TurnOrigin<'_>,
 ) -> Result<bool, CommandError> {
     // Erst hier, nach dem Zweig für Rückfragen in `send`: eine offene Rückfrage lässt sich auch dann
-    // beantworten, wenn LM Studio gerade aus ist.
-    let (operating_mode, backend) = input.backend.map_err(CommandError::LocalModelUnavailable)?;
+    // beantworten, wenn der Endpunkt gerade nicht erreichbar ist.
+    let (provider, backend) = input.backend.map_err(CommandError::Endpoint)?;
     // Ohne Prozess (wiederhergestellte oder neue Session) startet der Agent hier, mit dem
     // bisherigen Verlauf. Ein angehängtes Repository, ein Wechsel der Betriebsart oder
     // ein umgelegter Browser-Zugriff startet ihn nur neu, wenn er ruht — ein arbeitender
     // Agent wird nie unterbrochen.
     let has_new_repository = session.repositories().len() != state.process_repository_count;
-    let has_new_backend = state.process_backend != backend || state.process_mode != operating_mode;
+    let has_new_backend = state.process_backend != backend || state.process_provider != provider;
     let has_new_chrome = state.chrome != state.process_chrome;
     if state.process.is_none()
         || state.effort != state.process_effort
         || ((has_new_repository || has_new_backend || has_new_chrome) && state.is_resting())
     {
-        start_process(
-            app,
-            session,
-            state,
-            outbox,
-            operating_mode,
-            backend.as_ref(),
-        )?;
+        start_process(app, session, state, outbox, &provider, backend.as_ref())?;
     }
     // Der Chat zeigt die Nachricht so, wie sie an den Agenten geht.
     let sent_text: &str = match &input.carried {
@@ -5317,7 +5391,7 @@ fn start_turn(
             let for_agent: Cow<str> = if planning == PlanTurn::Start {
                 Cow::Owned(plan_prompt(sent_text))
             } else {
-                station_agent_text(session, sent_text, station_subject, operating_mode)?
+                station_agent_text(session, sent_text, station_subject, provider.clone())?
             };
             let agent_text = with_overlap_hint(
                 review::agent_text(&for_agent, &comments, folders),
@@ -5346,8 +5420,8 @@ fn start_turn(
             reference,
             chat_subject,
         } => {
-            // Ohne die Werkzeuge der Betriebsart Claude geht der ganze Text wie bisher.
-            let readable = readable(reference, operating_mode);
+            // Ohne die Werkzeuge einer Claude-Session geht der ganze Text wie bisher.
+            let readable = readable(reference, provider.clone());
             let agent_text = with_overlap_hint(
                 session_tools::agent_message(session, sender, sent_text, readable)?,
                 state,
@@ -5624,10 +5698,10 @@ fn start_process(
     session: &Arc<Session>,
     state: &mut SessionState,
     outbox: &mut Outbox,
-    operating_mode: OperatingMode,
+    provider: &Provider,
     backend: Option<&LocalBackend>,
 ) -> Result<(), CommandError> {
-    let codex_exe: Option<PathBuf> = if operating_mode == OperatingMode::Codex {
+    let codex_exe: Option<PathBuf> = if *provider == Provider::Codex {
         Some(find_codex().ok_or(CommandError::CodexNotFound)?)
     } else {
         None
@@ -5639,7 +5713,7 @@ fn start_process(
             false,
             Some(codex::has_thread(&session.id)),
         )
-    } else if is_standalone(backend) {
+    } else if backend.is_some() {
         let has_transcript = crate::standalone::transcript_path(&session.id)
             .is_some_and(|path: PathBuf| path.exists());
         (
@@ -5661,7 +5735,7 @@ fn start_process(
         state.push_entry(outbox, |seq: u32| ChatEntry::Error {
             seq,
             title: "Verlauf nicht übernommen".to_owned(),
-            text: "Diese Session lief bisher in einer anderen Betriebsart. Der Agent kennt den 
+            text: "Diese Session lief bisher auf einem anderen Anbieter. Der Agent kennt den 
                    bisherigen Verlauf nicht — schreib ihm kurz, worum es geht."
                 .to_owned(),
             at: None,
@@ -5743,7 +5817,7 @@ fn start_process(
         outbox.summary_dirty = true;
     }
     state.process_backend = backend.cloned();
-    state.process_mode = operating_mode;
+    state.process_provider = provider.clone();
     state.process_repository_count = repositories.len();
     state.translator = Translator::default();
     // Die erste Zeile des neuen Prozesses setzt den Anker neu, auch bei gleicher `message.id`.
@@ -6194,7 +6268,96 @@ mod tests {
         assert_eq!(row_of_state(&state).answer_at, state.answer_at);
     }
 
+    // ----- Anbieter je Session (ADR 083) -----
+
+    #[test]
+    fn provider_of_follows_the_session_endpoint_in_both_operating_modes() {
+        use crate::settings::model::SettingsChange;
+        let registry = registry_with_one_slot();
+        registry.add_session_for_test("e", "p", SessionStatus::Completed);
+        registry.get("e").expect("Session").lock().endpoint = Some(an_endpoint_choice());
+        for (mode, plain) in [
+            (OperatingMode::Claude, Provider::Claude),
+            (OperatingMode::Codex, Provider::Codex),
+        ] {
+            settings::update(
+                &registry.database,
+                SettingsChange::OperatingMode { value: mode },
+            )
+            .expect("Betriebsart");
+            let provider = |id: &str| {
+                registry
+                    .provider_of(&registry.get(id).expect("Session"))
+                    .expect("Anbieter")
+            };
+            assert_eq!(provider("m"), plain, "{mode:?}");
+            assert_eq!(
+                provider("e"),
+                Provider::Endpoint(an_endpoint_choice()),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deleted_endpoint_stops_the_start_before_any_process_or_workspace() {
+        let registry = registry_with_one_slot();
+        let refused = registry.agent_backend(Some(&an_endpoint_choice()));
+        assert!(
+            matches!(&refused, Err(CommandError::Endpoint(sentence)) if sentence.contains("gelöscht")),
+            "{refused:?}"
+        );
+        let claude = registry.agent_backend(None).expect("ohne Endpunkt");
+        assert_eq!(claude, (Provider::Claude, None));
+    }
+
+    #[test]
+    fn a_started_session_switches_only_between_models_of_its_endpoint() {
+        let first = an_endpoint_choice();
+        let sibling = EndpointChoice {
+            model: "qwen3-mini".to_owned(),
+            ..an_endpoint_choice()
+        };
+        let other = EndpointChoice {
+            endpoint_id: "e2".to_owned(),
+            ..an_endpoint_choice()
+        };
+        assert!(endpoint_change_allowed(
+            SessionStatus::New,
+            None,
+            Some(&other)
+        ));
+        assert!(endpoint_change_allowed(
+            SessionStatus::New,
+            Some(&first),
+            None
+        ));
+        for status in [SessionStatus::Completed, SessionStatus::Paused] {
+            assert!(endpoint_change_allowed(
+                status,
+                Some(&first),
+                Some(&sibling)
+            ));
+            assert!(!endpoint_change_allowed(status, Some(&first), Some(&other)));
+            assert!(
+                !endpoint_change_allowed(status, None, Some(&first)),
+                "Claude → Endpunkt"
+            );
+            assert!(
+                !endpoint_change_allowed(status, Some(&first), None),
+                "Endpunkt → Claude"
+            );
+        }
+    }
+
     // ----- Compact der ruhenden Master-Session (ADR 070) -----
+
+    fn an_endpoint_choice() -> EndpointChoice {
+        EndpointChoice {
+            endpoint_id: "e1".to_owned(),
+            model: "qwen3".to_owned(),
+        }
+    }
 
     fn compact_facts() -> compact::Facts {
         compact::Facts {
@@ -6206,16 +6369,13 @@ mod tests {
             context_used: 150_001,
             limit: Some(150_000),
             mode: OperatingMode::Claude,
+            endpoint: None,
         }
     }
 
     #[test]
     fn a_resting_master_over_the_limit_is_compacted_once() {
         assert!(compact::wanted(&compact_facts()));
-        assert!(compact::wanted(&compact::Facts {
-            mode: OperatingMode::ClaudeCodeLocal,
-            ..compact_facts()
-        }));
         // Ein Zugende gibt genau einen Anstoß; der Compact-Zug selbst gibt keinen.
         let mut state = state();
         let mut outbox = Outbox::default();
@@ -6318,12 +6478,15 @@ mod tests {
 
     #[test]
     fn no_compact_outside_the_claude_command_line() {
-        for mode in [OperatingMode::Standalone, OperatingMode::Codex] {
-            assert!(!compact::wanted(&compact::Facts {
-                mode,
-                ..compact_facts()
-            }));
-        }
+        assert!(!compact::wanted(&compact::Facts {
+            mode: OperatingMode::Codex,
+            ..compact_facts()
+        }));
+        // Der eigene Agent eines Endpunkts fasst selbst zusammen (ADR 083).
+        assert!(!compact::wanted(&compact::Facts {
+            endpoint: Some(an_endpoint_choice()),
+            ..compact_facts()
+        }));
     }
 
     fn registry_with_one_slot() -> SessionRegistry {
@@ -6355,18 +6518,18 @@ mod tests {
     fn no_compact_work_before_the_cheap_checks_pass() {
         let registry = registry_with_one_slot();
         let prepared = std::cell::Cell::new(0);
-        let admit = |master, limit, mode| {
-            registry.admit_compact("m", master, limit, mode, || {
+        let admit = |master, limit, provider: Provider| {
+            registry.admit_compact("m", master, limit, provider, || {
                 prepared.set(prepared.get() + 1)
             })
         };
-        // Kein Master, Grenze „Aus“, Autark und Codex: `prepare_turn` (LM Studio, Datenbank) läuft nie.
-        assert!(admit(false, Some(1), OperatingMode::Claude).is_none());
-        assert!(admit(true, None, OperatingMode::Claude).is_none());
-        assert!(admit(true, Some(1), OperatingMode::Standalone).is_none());
-        assert!(admit(true, Some(1), OperatingMode::Codex).is_none());
+        // Kein Master, Grenze „Aus“, Endpunkt und Codex: `prepare_turn` (Endpunkt, Datenbank) läuft nie.
+        assert!(admit(false, Some(1), Provider::Claude).is_none());
+        assert!(admit(true, None, Provider::Claude).is_none());
+        assert!(admit(true, Some(1), Provider::Endpoint(an_endpoint_choice())).is_none());
+        assert!(admit(true, Some(1), Provider::Codex).is_none());
         assert_eq!(prepared.get(), 0);
-        assert!(admit(true, Some(1), OperatingMode::ClaudeCodeLocal).is_some());
+        assert!(admit(true, Some(1), Provider::Claude).is_some());
         assert_eq!(prepared.get(), 1);
         registry.release_session_slot("m");
     }
@@ -7611,12 +7774,12 @@ mod tests {
             subject: "Prüfe den Plan",
             note: None,
         };
-        for mode in [
-            OperatingMode::ClaudeCodeLocal,
-            OperatingMode::Standalone,
-            OperatingMode::Codex,
-        ] {
-            assert_eq!(readable(Some(reference), mode), None, "{mode:?}");
+        for provider in [Provider::Codex, Provider::Endpoint(an_endpoint_choice())] {
+            assert_eq!(
+                readable(Some(reference), provider.clone()),
+                None,
+                "{provider:?}"
+            );
         }
         let session = recipient("s");
         let text = session_tools::agent_message(&session, &sender(), "Der lange Inhalt", None)
@@ -7670,14 +7833,11 @@ mod tests {
         let session = recipient("s");
         let sender = wake::sender();
         let text = "/role-rust-developer\nStation: Phase 1";
-        for mode in [
-            OperatingMode::ClaudeCodeLocal,
-            OperatingMode::Standalone,
-            OperatingMode::Codex,
-        ] {
-            let sent = station_agent_text(&session, text, Some(("Auftrag", &sender)), mode)
-                .expect("gebaut");
-            assert_eq!(sent, text, "{mode:?}");
+        for provider in [Provider::Codex, Provider::Endpoint(an_endpoint_choice())] {
+            let sent =
+                station_agent_text(&session, text, Some(("Auftrag", &sender)), provider.clone())
+                    .expect("gebaut");
+            assert_eq!(sent, text, "{provider:?}");
         }
         assert_eq!(
             read(&session, "s", "msg-1"),

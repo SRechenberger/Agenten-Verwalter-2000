@@ -50,7 +50,6 @@ import { useSessionsStore } from '@/stores/sessions';
 import type { RenameKind, RenameTarget } from '@/stores/sessions';
 import { useAgentQueueStore, waitQueuesOf } from '@/stores/agentQueue';
 import { useRemoteStore } from '@/stores/remote';
-import { useSettingsStore } from '@/stores/settings';
 import './Sidebar.css';
 
 const OVERSCAN = 12;
@@ -168,11 +167,6 @@ export function Sidebar({
   );
   const setExpanded = useSessionsStore((state) => state.setExpanded);
   const setShowAllSessions = useSessionsStore((state) => state.setShowAllSessions);
-  // Das Kontingent gehört zum Abo von Claude bzw. Codex; im lokalen Betrieb gibt es nichts anzuzeigen.
-  const hasUsage: boolean = useSettingsStore((state) => {
-    const operatingMode: string = state.settings?.operatingMode ?? 'claude';
-    return operatingMode === 'claude' || operatingMode === 'codex';
-  });
   const hasAppUpdate: boolean = useAppUpdateStore((state) => state.status?.hasUpdate === true);
   const needsEnvironmentAttention: boolean = useEnvironmentStore((state) =>
     needsAttention(state.status),
@@ -1120,7 +1114,7 @@ export function Sidebar({
             )}
           </button>
         </QueueFooter>
-        <UsageSection hasOwn={hasUsage} />
+        <UsageSection />
         <TempoSection sessions={sessions} />
         <button type="button" className="sidebar__archive" onClick={onOpenArchive}>
           <svg

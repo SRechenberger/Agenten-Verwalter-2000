@@ -41,6 +41,7 @@ import { CloseGuard } from '@/features/remote/CloseGuard';
 import { RemoteBanner } from '@/features/remote/RemoteBanner';
 import { RemoteOffer } from '@/features/remote/RemoteOffer';
 import { ShareEnded } from '@/features/remote/ShareEnded';
+import { useEndpoints } from '@/features/endpoints/useEndpoints';
 import { useOperatingMode } from '@/features/remote/useOperatingMode';
 import { useProjectAccessSync } from '@/features/remote/useProjectAccess';
 import {
@@ -69,9 +70,9 @@ import { onArtifactShow } from '@/lib/artifacts';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { ArtifactShowEvent } from '@/lib/bindings/ArtifactShowEvent';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
 import type { ChangesReach } from '@/lib/bindings/ChangesReach';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { ProjectCreated } from '@/lib/bindings/ProjectCreated';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectRestored } from '@/lib/bindings/ProjectRestored';
@@ -80,6 +81,7 @@ import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { TerminalInfo } from '@/lib/bindings/TerminalInfo';
 import type { TerminalPlacement } from '@/lib/bindings/TerminalPlacement';
 import { setProjectGroupCollapsed } from '@/lib/projectGroups';
+import { providerOf, type Provider } from '@/lib/provider';
 import { usePanelCollapsed } from '@/lib/usePanelCollapsed';
 import { usePanelWidth } from '@/lib/usePanelWidth';
 import { useArtifactsStore } from '@/stores/artifacts';
@@ -157,6 +159,25 @@ export function App(): ReactElement {
   const isClaude: boolean = useSettingsStore(
     (state) => (state.settings?.operatingMode ?? 'claude') === 'claude',
   );
+  // Die Endpunkte (ADR 083) liegen für Anbieter-Marke und Modellmenüs im Store; ein Abo für die ganze App.
+  const { endpoints } = useEndpoints();
+  const setEndpoints = useSettingsStore((state) => state.setEndpoints);
+  const defaultEndpointId: string | null = useSettingsStore(
+    (state) => state.settings?.defaultEndpoint?.endpointId ?? null,
+  );
+  useEffect(() => {
+    if (endpoints === null) {
+      return;
+    }
+    setEndpoints(endpoints);
+    // Ein gelöschter Standard-Endpunkt ist im Core schon geleert (ADR 083): die Einstellungen ziehen nach.
+    if (
+      defaultEndpointId !== null &&
+      !endpoints.some((endpoint: Endpoint) => endpoint.id === defaultEndpointId)
+    ) {
+      reloadSettings();
+    }
+  }, [endpoints, setEndpoints, defaultEndpointId, reloadSettings]);
   const sidebarWidth = usePanelWidth('sidebar');
   const sidebarCollapsed = usePanelCollapsed('sidebar');
   const toggleSidebar = sidebarCollapsed.toggle;
@@ -491,8 +512,12 @@ export function App(): ReactElement {
   // Tastatur liegt das Semikolon auf Umschalt+Komma: `shiftKey` darf die Abfrage nicht ausschließen.
   const chatSessionId: string | null =
     visibleSession !== null && !isChangesView && !isArtifactsView ? visibleSession.id : null;
-  // Die Nebenfrage fragt die Betriebsart ab, in der die Session läuft: bei einem Host die seine.
-  const chatOperatingMode: OperatingMode = useOperatingMode(visibleSession?.projectId ?? null);
+  // Die Nebenfrage fragt den Anbieter der Session ab: mit Endpunkt der Endpunkt, sonst die Betriebsart, in
+  // der sie läuft (bei einem Host die seine).
+  const chatProvider: Provider = providerOf(
+    useOperatingMode(visibleSession?.projectId ?? null),
+    visibleSession?.endpoint ?? null,
+  );
   useEffect(() => {
     if (chatSessionId === null) {
       return undefined;
@@ -500,14 +525,14 @@ export function App(): ReactElement {
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.ctrlKey && !event.altKey && event.key === ';' && chatSessionId !== null) {
         event.preventDefault();
-        openSide(chatSessionId, chatOperatingMode);
+        openSide(chatSessionId, chatProvider);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return (): void => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [chatSessionId, chatOperatingMode]);
+  }, [chatSessionId, chatProvider]);
 
   // Der Core sendet für den Anfangsstatus keine Änderung — die Rückgabe von `createProject` muss selbst in die Liste.
   function handleCreated(created: ProjectCreated): void {

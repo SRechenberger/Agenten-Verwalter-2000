@@ -56,7 +56,7 @@ interface SessionToolBlockProps {
   sessionNumber: number;
   /** `null` bei einer Session eines Sprints (ADR 084): Sie hat keine Selbstfreigabe eines Vorhabens. */
   projectId: string | null;
-  /** Name des Agenten nach der Betriebsart des Vorhabens („Claude“, „Autark“, …). */
+  /** Name des Agenten der Session: „Claude“, „Codex“ oder der Name ihres Endpunkts. */
   agentName: string;
   /** Liste der Sessions: Nur wer noch darin steht, ist ein Sprungziel. */
   sessions: readonly SessionSummary[];

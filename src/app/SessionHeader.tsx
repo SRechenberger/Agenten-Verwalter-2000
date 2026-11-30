@@ -9,6 +9,7 @@ import { GitBranchPill } from '@/features/git/GitBranchPill';
 import { useNow } from '@/features/background/useNow';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
+import { SessionProviderMark } from '@/features/sessions/SessionProviderMark';
 import { headerStatus, headerStatusLabel } from '@/features/sessions/sessionStatus';
 import type { GitSessionStatus } from '@/lib/bindings/GitSessionStatus';
 import type { SessionChanges } from '@/lib/bindings/SessionChanges';
@@ -274,6 +275,7 @@ export function SessionHeader({
           <StatusIcon status={headerStatus(session)} size={10} />
           <span className="session-header__status-label">{statusLabel}</span>
         </span>
+        <SessionProviderMark session={session} />
         {compactPhase !== null && (
           <span
             className="session-header__compact"

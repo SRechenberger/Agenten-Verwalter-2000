@@ -16,12 +16,12 @@ use crate::agent_types::model::{AgentType, AgentValueSource};
 use crate::agent_types::prompt::{Folders, PromptError};
 use crate::agent_types::{self, StationValues, UnknownAgent};
 use crate::agents::event::{Effort, ModelId};
+use crate::endpoints::Provider;
 use crate::error::CommandError;
 use crate::filesystem::workspace::home_dir;
 use crate::session_tools::tools::MAX_SUBJECT_CHARS;
 use crate::sessions::model::SessionSummary;
 use crate::sessions::registry::SessionRegistry;
-use crate::settings::model::OperatingMode;
 
 const HELD_BY_CANCEL: &str =
     "Eine Anfrage zum Abbrechen liegt vor; erst bestätigen oder verwerfen.";
@@ -179,12 +179,14 @@ pub struct StartPlan {
 }
 
 /// Entscheidet den Start einer schon geprüften Station ohne Seiteneffekte: welcher Typ, welches
-/// Modell, welcher Denkaufwand in dieser Betriebsart. Der Fehler ist der Text für `start_error`.
+/// Modell, welcher Denkaufwand für den Anbieter ihrer Session (ADR 083). Der Fehler ist der Text für
+/// `start_error`.
 pub fn start_plan(
     types: &[AgentType],
     station: &StationView,
-    mode: OperatingMode,
+    provider: impl Into<Provider>,
 ) -> Result<StartPlan, String> {
+    let provider: Provider = provider.into();
     let values = StationValues {
         stage: &station.stage,
         agent: station.agent.as_deref(),
@@ -194,9 +196,10 @@ pub fn start_plan(
     let resolved = agent_types::resolve(types, &values).map_err(|unknown: UnknownAgent| {
         format!("Den Typ „{}“ gibt es nicht mehr.", unknown.name)
     })?;
-    // Werte der Station gelten in jeder Betriebsart, die des Typs nur in Claude (V12).
+    // Werte der Station gelten für jeden Anbieter, die des Typs nur auf Claude (V12): nicht in Codex
+    // und nicht auf einem Endpunkt.
     let applies = |from: Option<AgentValueSource>| {
-        from == Some(AgentValueSource::Station) || mode == OperatingMode::Claude
+        from == Some(AgentValueSource::Station) || provider == Provider::Claude
     };
     Ok(StartPlan {
         agent_type: resolved
@@ -578,8 +581,8 @@ fn start_claimed(
         home: &home,
         repositories: &repositories,
     };
-    let prepared =
-        start_plan(&types, station, registry.operating_mode()?).and_then(|plan: StartPlan| {
+    let prepared = start_plan(&types, station, registry.new_session_provider()?).and_then(
+        |plan: StartPlan| {
             let agent_type: Option<&AgentType> =
                 plan.agent_type.as_deref().and_then(|name: &str| {
                     types
@@ -594,7 +597,8 @@ fn start_claimed(
             )
             .map_err(|error: PromptError| error.to_string())?;
             Ok((plan, agent_type, agent_prompt))
-        });
+        },
+    );
     let (plan, agent_type, agent_prompt) = match prepared {
         Ok(prepared) => prepared,
         Err(reason) => {

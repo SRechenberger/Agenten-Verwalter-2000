@@ -1,8 +1,8 @@
 // Beschriftungen des Master-Compacts mit Vorbereitung (ADR 070, Nachtrag „Compact mit Vorbereitung“,
 // Taiga-Story 215). Importiert nur Typen: `pnpm selftest` fährt `compactTexts.selftest.ts` direkt mit Node.
 import type { CompactPhase } from '@/lib/bindings/CompactPhase';
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
+import type { Provider } from '@/lib/provider';
 
 /** Die Phase einer Zusammenfassung; ein älterer Host schickt das Feld nicht. */
 export function compactPhaseOf(session: Pick<SessionSummary, 'compactPhase'>): CompactPhase | null {
@@ -58,13 +58,13 @@ export function canCompactAbort(phase: CompactPhase, isPaused: boolean): boolean
 }
 
 /** Die Grenze „Master zusammenfassen ab“, die Kontext-Panel und Kopf zeigen (Taiga 252): nur beim Master einer
- *  unfertigen Umsetzung, in der Betriebsart Claude, mit gesetzter Grenze; sonst `null`. */
+ *  unfertigen Umsetzung, die als Claude-Session ohne Endpunkt läuft, mit gesetzter Grenze; sonst `null`. */
 export function masterCompactLimit(
   isMaster: boolean,
-  operatingMode: OperatingMode,
+  provider: Provider,
   tokens: number | null,
 ): number | null {
-  return isMaster && operatingMode === 'claude' ? tokens : null;
+  return isMaster && provider === 'claude' ? tokens : null;
 }
 
 /** Zeile unter dem Balken des Kontext-Panels; `formatted` ist die Grenze, schon formatiert. */

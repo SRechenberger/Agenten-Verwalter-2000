@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::agents::claude::local::{self, LocalBackend, LocalProgram};
+use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::implementation::tools::AGENT_TYPES;
 use crate::mcp_access::{AGENT_TOOL_PREFIX, TOKEN_VARIABLE, VerwalterMcp};
@@ -373,11 +373,9 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
         .env("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1");
     if let Some(backend) = &opts.local {
         local::apply(command, backend);
-        // Der autarke Agent braucht den Ordner für die Ausgaben seiner Hintergrundprozesse, und den
+        // Der eigene Agent braucht den Ordner für die Ausgaben seiner Hintergrundprozesse, und den
         // Pfad aus dem Prompt-Text zu fischen wäre brüchig.
-        if backend.program == LocalProgram::Standalone
-            && let Some(dir) = &opts.scratchpad
-        {
+        if let Some(dir) = &opts.scratchpad {
             command.env(standalone::SCRATCHPAD_VARIABLE, dir);
         }
     }

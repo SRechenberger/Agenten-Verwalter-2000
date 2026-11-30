@@ -151,7 +151,7 @@ export function loadGitLog(sessionId: string, key: string): Promise<GitLog> {
 
 /** Lässt Haiku zum Diff der Pfade `paths` eine Commit-Nachricht schreiben (nach `docs/conventions/commits.md`, falls
  *  es sie im Ordner gibt).
- *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `claudeNotFound`, `internal` (auch Zeitlimit, Betriebsart „Autark“), `io`, `git` */
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `claudeNotFound`, `internal` (auch Zeitlimit), `io`, `git` */
 export function suggestGitMessage(
   sessionId: string,
   key: string,

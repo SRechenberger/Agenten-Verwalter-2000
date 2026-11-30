@@ -30,6 +30,7 @@ use crate::dashboard::{
     model::{FlowFacts, ProjectFacts, SessionFacts, Snapshot},
 };
 use crate::db::{Database, remote as remote_rows};
+use crate::endpoints::{self, model::Endpoint};
 use crate::error::CommandError;
 use crate::implementation::slots::{AgentQueue, QueueEntry};
 use crate::sessions::model::WaitingMessage;
@@ -292,9 +293,14 @@ fn host_profile(host: &dyn Host, device: &DeviceRef) -> Result<Value, CommandErr
                 "Die Einstellungen des Hosts nennen keine Betriebsart.".to_owned(),
             )
         })?;
+    // Nur die Namen der angebotenen Modelle gehen hinaus, keine Adressen und keine Schlüsselnamen.
+    let endpoints: Vec<Endpoint> =
+        serde_json::from_value::<Option<Vec<Endpoint>>>(host.invoke("endpoint_list", Value::Null)?)
+            .map_err(|error| CommandError::Internal(error.to_string()))?
+            .unwrap_or_default();
     Ok(json!({
         "operatingMode": operating_mode,
-        "localModels": host.invoke("settings_local_models", Value::Null)?,
+        "endpointModels": endpoints::offered_labels(&endpoints),
         "codexModels": host.invoke("codex_models", Value::Null)?,
         "skillUses": host.invoke("skill_uses", Value::Null)?,
         "canCreate": host.create_right(&device.id)?.allowed,

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { Markdown } from '@/components/Markdown';
 import { FileLinkSessionContext } from '@/components/FileLinkSessionContext';
-import { agentName } from '@/features/chat/agentName';
 import { QuestionBlock } from '@/features/chat/QuestionBlock';
 import { SessionToolBlock } from '@/features/chat/SessionToolBlock';
 import {
@@ -51,7 +50,7 @@ import { PlanChangeCard } from '@/features/implementation/PlanChangeCard';
 import { asksBeforeDone } from '@/features/implementation/stationControls';
 import { StationReportSection } from '@/features/implementation/StationReportSection';
 import { lockNote } from '@/features/remote/projectAccess';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useEndpointList, useOperatingMode } from '@/features/remote/useOperatingMode';
 import type { DashboardTask } from '@/lib/bindings/DashboardTask';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
@@ -66,6 +65,7 @@ import {
   completeStationByUser,
   startStation,
 } from '@/lib/implementation';
+import { agentNameOf } from '@/lib/provider';
 import { restartSession, resumeSession } from '@/lib/sessions';
 import type { ActionError } from '@/lib/useActionError';
 import './PopupBodies.css';
@@ -170,10 +170,15 @@ function OpenRequestBody({
   const answering: QuestionAnswering = useQuestionAnswering(sessionId, task.projectId);
   useQuestionKeys(keys ? entry : null, answering);
   const request = entry.toolRequest;
-  const agent: string = agentName(useOperatingMode(task.projectId));
-  const sessionNumber: number | null =
-    sessions.find((session: SessionSummary) => session.id === sessionId)?.number ??
-    task.sessionNumber;
+  const asking: SessionSummary | undefined = sessions.find(
+    (session: SessionSummary) => session.id === sessionId,
+  );
+  const agent: string = agentNameOf(
+    useOperatingMode(task.projectId),
+    asking?.endpoint ?? null,
+    useEndpointList(),
+  );
+  const sessionNumber: number | null = asking?.number ?? task.sessionNumber;
   if (request !== null && request.kind === 'agentType') {
     return (
       <Layout open={open}>

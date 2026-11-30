@@ -245,7 +245,6 @@ fn ask_haiku_for_all(
             system_prompt: TOOLS_SYSTEM_PROMPT,
             json_schema: TOOLS_SCHEMA,
             input: &input,
-            local: None,
             leading_args: &[],
             codex: None,
         };

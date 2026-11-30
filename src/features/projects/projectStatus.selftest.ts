@@ -35,6 +35,7 @@ function session(fields: Partial<SessionSummary>): SessionSummary {
     pauseReason: null,
     stationOf: null,
     inquiryOf: null,
+    endpoint: null,
     ...fields,
   };
 }

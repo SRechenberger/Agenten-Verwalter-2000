@@ -26,7 +26,7 @@ pub struct CodexModel {
     pub is_default: bool,
 }
 
-/// Was die Menüs zeigen. Ein Fehler steht in `error`, kein Command-Fehler (wie bei `LocalModels`).
+/// Was die Menüs zeigen. Ein Fehler steht in `error`, kein Command-Fehler (wie bei `ModelQuery` der Endpunkte).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexModels {

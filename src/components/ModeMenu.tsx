@@ -17,7 +17,7 @@ interface ModeMenuProps {
   onClose: () => void;
   placement: 'above' | 'below';
   align?: 'start' | 'end';
-  /** `false` in der Betriebsart Claude Code + LM Studio: dort gibt es keinen Denkaufwand. */
+  /** `false` in einer Session mit Endpunkt (ADR 083): dort gibt es keinen Denkaufwand. */
   showEffort?: boolean;
   /** Die Stufen, die das Modell kennt; fehlt die Angabe, gelten alle. */
   efforts?: readonly Effort[] | undefined;

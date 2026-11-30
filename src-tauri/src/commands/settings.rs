@@ -2,11 +2,10 @@ use std::sync::Arc;
 
 use crate::db::Database;
 use crate::error::CommandError;
-use crate::lmstudio::{self, model::LocalModels};
 use crate::sessions::registry::schedule_pass;
 use crate::settings::{
     self,
-    model::{OperatingMode, Settings, SettingsChange, SettingsOverview},
+    model::{Settings, SettingsChange, SettingsOverview},
 };
 use crate::usage::UsageService;
 
@@ -42,19 +41,8 @@ pub async fn settings_update(
         schedule_pass(&app);
     }
     // Das Kontingent gehört zum Abo der Betriebsart; der Stand der alten gilt nicht weiter.
-    if changes_operating_mode
-        && matches!(
-            updated.operating_mode,
-            OperatingMode::Claude | OperatingMode::Codex
-        )
-    {
+    if changes_operating_mode {
         usage.restart(&app);
     }
     Ok(updated)
-}
-
-/// Die Modelle aus LM Studio; ein nicht erreichbarer Server steht in `error`, kein Fehler.
-#[tauri::command]
-pub async fn settings_local_models() -> Result<LocalModels, CommandError> {
-    Ok(lmstudio::list())
 }

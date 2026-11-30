@@ -62,6 +62,21 @@ pub fn query_with(kind: EndpointKind, base_url: &str, bearer: Option<&str>) -> M
     }
 }
 
+/// Die Kennungen aus `/v1/models` (vor jedem Start einer Endpunkt-Session, V8); ein Fehler ist ein Satz
+/// mit Adresse und Statuscode wie bei „Modelle abfragen“.
+pub fn offered_models(base_url: &str, bearer: Option<&str>) -> Result<Vec<String>, String> {
+    let client = Client {
+        base_url,
+        bearer,
+        started: Instant::now(),
+    };
+    let body = client.call("/v1/models", None)?;
+    Ok(entries(&client, "/v1/models", &body)?
+        .iter()
+        .filter_map(id_of)
+        .collect())
+}
+
 fn failed(sentence: String) -> ModelQuery {
     ModelQuery {
         models: Vec::new(),
