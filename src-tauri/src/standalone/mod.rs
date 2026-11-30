@@ -1,6 +1,6 @@
-//! Der eigene Agent der Betriebsart Autark (ADR 017): spricht den Ausschnitt des Zeilenprotokolls
-//! der Claude-Kommandozeile, den der Verwalter liest, und fragt ein OpenAI-kompatibles Modell
-//! (LM Studio).
+//! Der eigene Agent (ADR 017) der Sessions auf einem Endpunkt (ADR 083): spricht den Ausschnitt des
+//! Zeilenprotokolls der Claude-Kommandozeile, den der Verwalter liest, und fragt ein OpenAI-kompatibles
+//! Modell.
 pub mod agents;
 pub mod args;
 pub mod compact;
@@ -37,6 +37,9 @@ pub const BASE_URL_VARIABLE: &str = "VERWALTER_AGENT_BASE_URL";
 pub const CONTEXT_WINDOW_VARIABLE: &str = "VERWALTER_AGENT_CONTEXT_WINDOW";
 /// `1`, wenn das geladene Modell Bilder versteht, sonst `0`.
 pub const VISION_VARIABLE: &str = "VERWALTER_AGENT_VISION";
+/// Schlüssel des Endpunkts (ADR 083, V9); nur gesetzt, wenn die Variable des Endpunkts nicht leer ist.
+/// `llm` sendet ihn als `Authorization: Bearer …`, sonst keinen Kopf.
+pub const API_KEY_VARIABLE: &str = "VERWALTER_AGENT_API_KEY";
 /// Scratchpad-Ordner der Session (ADR 022), gesetzt von `agents::claude::process`.
 pub const SCRATCHPAD_VARIABLE: &str = "VERWALTER_AGENT_SCRATCHPAD";
 

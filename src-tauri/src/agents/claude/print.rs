@@ -11,12 +11,10 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use crate::agents::claude::local::{self, LocalBackend, LocalProgram};
 use crate::agents::claude::locate::find_claude;
 use crate::agents::claude::process::ChildGroup;
 use crate::agents::codex::{self, find_codex};
 use crate::agents::event::ModelId;
-use crate::agents::standalone;
 use crate::db::Database;
 use crate::error::CommandError;
 use crate::filesystem::workspace::data_dir;
@@ -29,8 +27,6 @@ pub struct PrintRequest<'a> {
     pub system_prompt: &'a str,
     pub json_schema: &'a str,
     pub input: &'a str,
-    /// `Some` in den Betriebsarten mit LM Studio.
-    pub local: Option<&'a LocalBackend>,
     /// Argumente vor allen anderen — beim eigenen Agenten der Unterbefehl `agent`, in „Codex“ `codex`.
     pub leading_args: &'a [String],
     /// `Some` in der Betriebsart Codex.
@@ -45,18 +41,15 @@ pub struct CodexTarget {
     pub model: Option<String>,
 }
 
-/// Das Programm, das einen Einmal-Aufruf beantwortet, samt der Betriebsart aus den Einstellungen:
-/// die Claude-Kommandozeile, in „Autark“ der eigene Agent (ADR 017), in „Codex“ der Übersetzer
-/// (ADR 031).
+/// Das Programm, das einen Einmal-Aufruf beantwortet, nach der Betriebsart aus den Einstellungen: die
+/// Claude-Kommandozeile, in „Codex“ der Übersetzer (ADR 031). Hilfsaufrufe folgen der Betriebsart, nie
+/// einem Endpunkt (ADR 083, A3).
 pub struct PrintProgram {
     pub exe: PathBuf,
     pub leading_args: Vec<String>,
-    pub backend: Option<LocalBackend>,
     pub codex: Option<CodexTarget>,
 }
 
-/// Fragt LM Studio (höchstens 3 s), wenn die Betriebsart ein lokales Modell nutzt — nie unter einer
-/// Session-Sperre aufrufen.
 pub fn print_program(app: &AppHandle) -> Result<PrintProgram, CommandError> {
     let database = app.state::<Arc<Database>>();
     let settings = settings::load(&database)?;
@@ -64,7 +57,6 @@ pub fn print_program(app: &AppHandle) -> Result<PrintProgram, CommandError> {
         return Ok(PrintProgram {
             exe: codex::program()?,
             leading_args: codex::leading_args(),
-            backend: None,
             codex: Some(CodexTarget {
                 exe: find_codex().ok_or(CommandError::CodexNotFound)?,
                 model: settings
@@ -73,27 +65,14 @@ pub fn print_program(app: &AppHandle) -> Result<PrintProgram, CommandError> {
             }),
         });
     }
-    let backend = local::resolve(&settings)?;
-    let is_standalone = backend
-        .as_ref()
-        .is_some_and(|local: &LocalBackend| local.program == LocalProgram::Standalone);
-    let (exe, leading_args) = if is_standalone {
-        (standalone::program()?, standalone::leading_args())
-    } else {
-        (
-            find_claude().ok_or(CommandError::ClaudeNotFound)?,
-            Vec::new(),
-        )
-    };
     Ok(PrintProgram {
-        exe,
-        leading_args,
-        backend,
+        exe: find_claude().ok_or(CommandError::ClaudeNotFound)?,
+        leading_args: Vec::new(),
         codex: None,
     })
 }
 
-/// Ein Einmal-Aufruf von Haiku bzw. des lokalen Modells.
+/// Ein Einmal-Aufruf von Haiku.
 pub fn ask_haiku<T: DeserializeOwned>(
     app: &AppHandle,
     program: &PrintProgram,
@@ -102,8 +81,7 @@ pub fn ask_haiku<T: DeserializeOwned>(
     ask_model(app, program, ModelId::Haiku, request)
 }
 
-/// Ein Einmal-Aufruf des gewählten Modells; in den Betriebsarten mit LM Studio antwortet das
-/// lokale Modell, gleich welches `model` hier steht.
+/// Ein Einmal-Aufruf des gewählten Modells.
 pub fn ask_model<T: DeserializeOwned>(
     app: &AppHandle,
     program: &PrintProgram,
@@ -116,7 +94,6 @@ pub fn ask_model<T: DeserializeOwned>(
         system_prompt: request.system_prompt,
         json_schema: request.json_schema,
         input: request.input,
-        local: program.backend.as_ref(),
         leading_args: &program.leading_args,
         codex: program.codex.as_ref(),
     };
@@ -170,10 +147,7 @@ fn print_command(exe: &Path, cwd: &Path, request: &PrintRequest<'_>) -> Command 
                 .arg(target.model.as_deref().unwrap_or_default());
         }
         None => {
-            command.arg("--model").arg(match request.local {
-                Some(backend) => backend.model.as_str(),
-                None => request.model.cli_id(),
-            });
+            command.arg("--model").arg(request.model.cli_id());
         }
     }
     command
@@ -189,9 +163,6 @@ fn print_command(exe: &Path, cwd: &Path, request: &PrintRequest<'_>) -> Command 
         .arg(request.json_schema)
         .arg("--output-format")
         .arg("json");
-    if let Some(backend) = request.local {
-        local::apply(&mut command, backend);
-    }
     hide_console(&mut command);
     command
 }

@@ -3,6 +3,8 @@ import type { ChangeEvent, KeyboardEvent, ReactElement, SubmitEvent } from 'reac
 import { Dialog } from '@/components/Dialog';
 import { ModeMenu } from '@/components/ModeMenu';
 import { ModelMenu } from '@/components/ModelMenu';
+import type { ModelMenuEndpoints } from '@/components/ModelMenu';
+import { ProviderMark } from '@/components/ProviderMark';
 import { AttachMenu } from '@/features/attachments/AttachMenu';
 import { AttachmentRow } from '@/features/attachments/AttachmentRow';
 import { useAttachmentInput } from '@/features/attachments/useAttachmentInput';
@@ -43,7 +45,7 @@ import { TemplateForm } from '@/features/prompttemplates/TemplateForm';
 import type { TemplateValues } from '@/features/prompttemplates/TemplateFields';
 import { TemplateMenu } from '@/features/prompttemplates/TemplateMenu';
 import { usePromptTemplates } from '@/features/prompttemplates/usePromptTemplates';
-import { useHostProfileOf } from '@/features/remote/useOperatingMode';
+import { useHostProfileOf, useShowsProviderMark } from '@/features/remote/useOperatingMode';
 import { deriveCreateTarget } from '@/features/remote/createTarget';
 import { useCreateTargets } from '@/features/remote/useCreateTargets';
 import { useRemoteStore } from '@/stores/remote';
@@ -53,6 +55,8 @@ import type { Attachment } from '@/lib/bindings/Attachment';
 import type { CommandError } from '@/lib/bindings/CommandError';
 import type { CodexModel } from '@/lib/bindings/CodexModel';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { Mode } from '@/lib/bindings/Mode';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ModelId } from '@/lib/bindings/ModelId';
@@ -62,14 +66,13 @@ import { discardAttachment } from '@/lib/attachments';
 import {
   CODEX_NOT_FOUND_MESSAGE,
   effortLabel,
-  isLocalOperatingMode,
-  localModelLabel,
   MODEL_OPTIONS,
   modeOption,
   modelName,
   repositoryCountLabel,
 } from '@/lib/labels';
 import { createProject } from '@/lib/projects';
+import { endpointOf, offeredEndpoints, offeredModels, providerOf } from '@/lib/provider';
 import { createRemoteProject } from '@/lib/remote';
 import type { RemoteHostStatus } from '@/lib/bindings/RemoteHostStatus';
 import { NEW_SESSION_KEY, useAttachmentsStore } from '@/stores/attachments';
@@ -89,6 +92,10 @@ const NO_ATTACHMENTS: Attachment[] = [];
 const NO_CODEX_MODELS: readonly CodexModel[] = [];
 
 const THIS_COMPUTER = 'Dieser Rechner';
+
+const MODEL_NOTE = 'Gilt für den Start dieser Session. Später im Chat änderbar.';
+const MODEL_NOTE_ENDPOINTS =
+  'Gilt für den Start dieser Session. Später im Chat änderbar, mit Endpunkt nur zwischen den Modellen dieses Endpunkts.';
 
 type OpenMenu = 'model' | 'mode' | 'group' | 'plus' | 'command' | 'template' | null;
 
@@ -122,6 +129,13 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
   const [model, setModel] = useState<ModelId>(
     () => prefill?.model ?? useSettingsStore.getState().settings?.defaultModel ?? 'sonnet',
   );
+  // Ein Endpunkt-Modell aus der Zeile, sonst ohne Claude-Modell aus der Zeile der Standard-Endpunkt (A1).
+  const [endpoint, setEndpoint] = useState<EndpointChoice | null>(() => {
+    if (prefill !== null && (prefill.endpoint !== null || prefill.model !== null)) {
+      return prefill.endpoint;
+    }
+    return useSettingsStore.getState().settings?.defaultEndpoint ?? null;
+  });
   const [codexModel, setCodexModel] = useState<string | null>(
     () => useSettingsStore.getState().settings?.defaultCodexModel ?? null,
   );
@@ -170,10 +184,19 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
   const ownOperatingMode = useSettingsStore((state) => state.settings?.operatingMode ?? 'claude');
   // Am Host gelten Betriebsart und Modelle seines Profils.
   const operatingMode = isRemote ? (hostProfile?.operatingMode ?? 'claude') : ownOperatingMode;
-  const localModel: string | null = useSettingsStore((state) => state.settings?.localModel ?? null);
-  const isLocal: boolean = isLocalOperatingMode(operatingMode);
-  // Das gewählte Modell des Hosts trägt sein Profil nicht: Am Gast steht kein fremdes lokales Modell.
-  const localLabel: string = isRemote ? 'Modell des Hosts' : localModelLabel(localModel);
+  // Endpunkt-Modelle gibt es nur auf diesem Rechner: Ein Gast kennt die Kennungen der Endpunkte des Hosts nicht.
+  const ownEndpoints: Endpoint[] = useSettingsStore((state) => state.endpoints);
+  const menuEndpoints: Endpoint[] = isRemote ? [] : offeredEndpoints(ownEndpoints);
+  const showsMark: boolean = useShowsProviderMark();
+  // Eine Wahl, die es (etwa nach dem Löschen eines Endpunkts) nicht mehr gibt, fällt auf die Betriebsart zurück.
+  const chosenEndpointOf: Endpoint | null = endpointOf(menuEndpoints, endpoint);
+  const chosenEndpoint: EndpointChoice | null =
+    chosenEndpointOf !== null &&
+    endpoint !== null &&
+    offeredModels(chosenEndpointOf).some((offered) => offered.id === endpoint.model)
+      ? endpoint
+      : null;
+  const isEndpoint: boolean = chosenEndpoint !== null;
   const isCodex: boolean = operatingMode === 'codex';
   const ownCodexModels = useCodexModels(isCodex && !isRemote);
   const codexModels = {
@@ -185,9 +208,23 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
     codexModels.models === null
       ? 'Modelle werden geladen …'
       : (codexModels.models.error ?? 'Keine Modelle verfügbar.');
-  const modelText: string = isCodex
-    ? `Codex · ${codexModelLabel(codexList, codexModel)}`
-    : `Claude · ${modelName(model)}`;
+  const agentText: string = isCodex ? 'Codex' : 'Claude';
+  let modelOnly: string = isCodex ? codexModelLabel(codexList, codexModel) : modelName(model);
+  if (chosenEndpointOf !== null && chosenEndpoint !== null) {
+    modelOnly = chosenEndpoint.model;
+  }
+  const agentName: string =
+    chosenEndpointOf !== null && isEndpoint ? chosenEndpointOf.name : agentText;
+  const modelText = `${agentName} · ${modelOnly}`;
+  const endpointMenu: ModelMenuEndpoints | undefined =
+    menuEndpoints.length === 0
+      ? undefined
+      : {
+          endpoints: menuEndpoints,
+          value: chosenEndpoint,
+          onChange: setEndpoint,
+          mainProvider: operatingMode,
+        };
   const shownEffort: Effort = isCodex ? codexEffort(chosenCodexModel, effort) : effort;
 
   // Während des Diktats wächst der Text an der Stelle des Cursors: Tippen und Starten würden sie verschieben.
@@ -342,6 +379,7 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
             repositoryIds,
             model,
             codexModel,
+            chosenEndpoint,
             effort,
             mode,
             group?.id ?? null,
@@ -679,54 +717,74 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
             {hasGroups ? 'Agent und Gruppe' : 'Agent'}
           </div>
           <div className="new-session__pickers">
-            {isLocal ? (
-              <span className="new-session__model new-session__model--static">
-                LM Studio · {localLabel}
-              </span>
-            ) : (
-              <div className="new-session__anchor">
-                <button
-                  type="button"
-                  className="new-session__model"
-                  aria-haspopup="dialog"
-                  aria-expanded={openMenu === 'model'}
-                  aria-label={`Modell: ${modelText}, Denkaufwand ${effortLabel(shownEffort)}`}
-                  onClick={(): void => {
-                    toggleMenu('model');
-                  }}
-                >
-                  {modelText}{' '}
+            <div className="new-session__anchor">
+              <button
+                type="button"
+                className="new-session__model"
+                aria-haspopup="dialog"
+                aria-expanded={openMenu === 'model'}
+                aria-label={
+                  isEndpoint
+                    ? `Modell: ${modelText}`
+                    : `Modell: ${modelText}, Denkaufwand ${effortLabel(shownEffort)}`
+                }
+                onClick={(): void => {
+                  toggleMenu('model');
+                }}
+              >
+                {showsMark ? (
+                  <ProviderMark
+                    provider={providerOf(operatingMode, chosenEndpoint)}
+                    name={agentName}
+                    model={modelOnly}
+                  />
+                ) : (
+                  modelText
+                )}{' '}
+                {!isEndpoint && (
                   <span className="new-session__effort">{effortLabel(shownEffort)}</span>
-                </button>
-                {openMenu === 'model' && isCodex && (
-                  <ModelMenu
-                    options={codexModelOptions(codexList)}
-                    value={chosenCodexModel?.id ?? ''}
-                    onChange={setCodexModel}
-                    onClose={closeMenu}
-                    placement="below"
-                    note="Gilt für den Start dieser Session. Später im Chat änderbar."
-                    emptyText={codexEmptyText}
-                    effort={{
-                      value: shownEffort,
-                      onChange: setEffort,
-                      efforts: codexEfforts(chosenCodexModel),
-                    }}
-                  />
                 )}
-                {openMenu === 'model' && !isCodex && (
-                  <ModelMenu
-                    options={MODEL_OPTIONS}
-                    value={model}
-                    onChange={setModel}
-                    onClose={closeMenu}
-                    placement="below"
-                    note="Gilt für den Start dieser Session. Später im Chat änderbar."
-                    effort={{ value: shownEffort, onChange: setEffort }}
-                  />
-                )}
-              </div>
-            )}
+              </button>
+              {openMenu === 'model' && isCodex && (
+                <ModelMenu
+                  options={codexModelOptions(codexList)}
+                  value={chosenCodexModel?.id ?? ''}
+                  onChange={(id: string): void => {
+                    setCodexModel(id);
+                    setEndpoint(null);
+                  }}
+                  onClose={closeMenu}
+                  placement="below"
+                  note={endpointMenu === undefined ? MODEL_NOTE : MODEL_NOTE_ENDPOINTS}
+                  emptyText={codexEmptyText}
+                  endpoints={endpointMenu}
+                  effort={
+                    isEndpoint
+                      ? undefined
+                      : {
+                          value: shownEffort,
+                          onChange: setEffort,
+                          efforts: codexEfforts(chosenCodexModel),
+                        }
+                  }
+                />
+              )}
+              {openMenu === 'model' && !isCodex && (
+                <ModelMenu
+                  options={MODEL_OPTIONS}
+                  value={model}
+                  onChange={(id: ModelId): void => {
+                    setModel(id);
+                    setEndpoint(null);
+                  }}
+                  onClose={closeMenu}
+                  placement="below"
+                  note={endpointMenu === undefined ? MODEL_NOTE : MODEL_NOTE_ENDPOINTS}
+                  endpoints={endpointMenu}
+                  effort={isEndpoint ? undefined : { value: shownEffort, onChange: setEffort }}
+                />
+              )}
+            </div>
             <div className="new-session__anchor">
               <button
                 type="button"
@@ -749,7 +807,7 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
                   onEffortChange={setEffort}
                   onClose={closeMenu}
                   placement="below"
-                  showEffort={!isLocal}
+                  showEffort={!isEndpoint}
                   efforts={isCodex ? codexEfforts(chosenCodexModel) : undefined}
                 />
               )}
@@ -804,7 +862,7 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
           <span className="new-session__summary">
             {isStarting && repositoryIds.length > 0
               ? 'Session wird angelegt …'
-              : `${repositoryCountLabel(isTargetLost ? 0 : repositoryIds.length)} · ${isLocal ? localLabel : modelText} · ${currentMode.label}${group === null ? '' : ` · ${group.name}`}`}
+              : `${repositoryCountLabel(isTargetLost ? 0 : repositoryIds.length)} · ${modelText} · ${currentMode.label}${group === null ? '' : ` · ${group.name}`}`}
           </span>
         </div>
         {isFormOpen && (

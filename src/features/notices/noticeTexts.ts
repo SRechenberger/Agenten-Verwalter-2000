@@ -60,7 +60,7 @@ export function compactTriggerText(trigger: string | null): string | null {
   return null;
 }
 
-/** „vorher 64k Token, jetzt 4k“; ohne die Angaben (Agent „Autark“) `null`. */
+/** „vorher 64k Token, jetzt 4k“; ohne die Angaben (eigener Agent eines Endpunkts) `null`. */
 export function compactTokensText(
   preTokens: number | null,
   postTokens: number | null,

@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, ReactElement } from 'react';
 import { ModeMenu } from '@/components/ModeMenu';
 import { ModelMenu } from '@/components/ModelMenu';
+import type { ModelMenuEndpoints } from '@/components/ModelMenu';
+import { ProviderMark } from '@/components/ProviderMark';
 import { AttachMenu } from '@/features/attachments/AttachMenu';
 import { AttachmentRow } from '@/features/attachments/AttachmentRow';
 import { useAttachmentInput } from '@/features/attachments/useAttachmentInput';
@@ -29,7 +31,12 @@ import {
   DICTATION_HINT,
 } from '@/features/prompttemplates/promptTemplateTexts';
 import { LockedComposer } from '@/features/remote/LockedComposer';
-import { useHostProfile, useOperatingMode } from '@/features/remote/useOperatingMode';
+import {
+  useEndpointList,
+  useHostProfile,
+  useOperatingMode,
+  useShowsProviderMark,
+} from '@/features/remote/useOperatingMode';
 import { useProjectIsRemote, useProjectLock } from '@/features/remote/useProjectAccess';
 import { ReviewCommentList } from '@/features/review/ReviewCommentList';
 import { isQuotaPause } from '@/features/sessions/sessionStatus';
@@ -40,6 +47,8 @@ import type { Attachment } from '@/lib/bindings/Attachment';
 import type { CommandError } from '@/lib/bindings/CommandError';
 import type { CodexModel } from '@/lib/bindings/CodexModel';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { Mode } from '@/lib/bindings/Mode';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { SessionStatus } from '@/lib/bindings/SessionStatus';
@@ -49,8 +58,6 @@ import {
   CODEX_NOT_FOUND_MESSAGE,
   MODE_OPTIONS,
   effortLabel,
-  isLocalOperatingMode,
-  localModelLabel,
   modeOption,
   modelName,
   operatingModeLabel,
@@ -62,6 +69,7 @@ import {
   setSessionChrome,
   setSessionCodexModel,
   setSessionEffort,
+  setSessionEndpoint,
   setSessionMode,
   setSessionModel,
   startPlanning,
@@ -70,20 +78,21 @@ import { useAttachmentsStore } from '@/stores/attachments';
 import { useChatStore } from '@/stores/chat';
 import { NO_COMMENTS, useReviewStore } from '@/stores/review';
 import type { CollectedComment } from '@/stores/review';
+import { agentNameOf, providerOf, switchableEndpoints } from '@/lib/provider';
+import type { Provider } from '@/lib/provider';
 import { useSessionsStore } from '@/stores/sessions';
-import { useSettingsStore } from '@/stores/settings';
 import { useSideStore } from '@/stores/side';
 import { useVoiceStore } from '@/stores/voice';
 import './Composer.css';
 
 const NO_CODEX_MODELS: readonly CodexModel[] = [];
 
-const LOCAL_MODEL_TITLE =
-  'Modell der Betriebsart „Claude Code + LM Studio“ — ändern in den Einstellungen';
+const ENDPOINT_MODEL_TITLE =
+  'Modell des Endpunkts — hier gibt es kein anderes Modell dieses Endpunkts zur Wahl. Claude, Codex oder ein anderer Endpunkt nur in einer neuen Session.';
 const FALLBACK_MODEL_TITLE =
   'Claude ist nach einer Markierung durch den Sicherheitsfilter auf dieses Modell ausgewichen. Wähle ein Modell, um zurückzuwechseln.';
-const LOCAL_MODEL_PICK_HINT =
-  'Das Modell wählst du in der Betriebsart „Claude Code + LM Studio“ in den Einstellungen.';
+const NOTE_ENDPOINT_SWITCH =
+  'Gilt ab der nächsten Nachricht. Claude, Codex oder ein anderer Endpunkt nur in einer neuen Session.';
 const NOTE_WHILE_ACTIVE =
   'Gilt ab der nächsten Nachricht an den Agenten. Der bisherige Verlauf bleibt erhalten.';
 const NOTE_WHILE_IDLE = 'Gilt ab der nächsten Nachricht in dieser Session.';
@@ -97,7 +106,7 @@ const PLAN_TITLE =
 const PLAN_TITLE_EMPTY = 'Schreib zuerst den Auftrag ins Feld.';
 const PLAN_TITLE_WAITING = 'Beantworte zuerst die Rückfrage des Agenten.';
 const PLAN_TITLE_NO_TOOLS =
-  'Plane Vorhaben gibt es nur in der Betriebsart „Claude“: Nur dort hat die Session die Werkzeuge des Verwalters.';
+  'Plane Vorhaben gibt es nur in Claude-Sessions ohne Endpunkt (Betriebsart „Claude“): Nur dort hat die Session die Werkzeuge des Verwalters.';
 const ATTACH_TITLE = 'Bilder und Dateien hinzufügen';
 const ATTACH_TITLE_WHILE_WAITING = 'Anhänge gehen erst, wenn die Rückfrage beantwortet ist';
 
@@ -163,18 +172,39 @@ function ComposerForm({
   const showView = useSessionsStore((state) => state.showView);
   const startRename = useSessionsStore((state) => state.startRename);
   const operatingMode = useOperatingMode(session.projectId);
-  const localModel: string | null = useSettingsStore((state) => state.settings?.localModel ?? null);
-  const isLocal: boolean = isLocalOperatingMode(operatingMode);
+  // Mit Endpunkt läuft die Session in jeder Betriebsart auf dem eigenen Agenten (ADR 083).
+  const provider: Provider = providerOf(operatingMode, session.endpoint);
+  const isEndpoint: boolean = provider === 'endpoint';
+  const endpointList: Endpoint[] = useEndpointList();
+  const showsMark: boolean = useShowsProviderMark();
   // Claude in Chrome gibt es nur mit der Claude-Kommandozeile und dem Claude-Abo, und nicht an einem
   // entfernten Vorhaben: Dort ginge der Browser am Bildschirm des Hosts auf.
   const isRemote: boolean = useProjectIsRemote(session.projectId);
-  const hasBrowser: boolean = operatingMode === 'claude' && !isRemote;
+  const hasBrowser: boolean = provider === 'claude' && !isRemote;
   // Codex nutzt seine eigenen MCP-Server aus `~/.codex/config.toml`; die Hinweise gelten nur für die der Claude-Kommandozeile.
-  const hasMcp: boolean = operatingMode !== 'codex';
-  const isCodex: boolean = operatingMode === 'codex';
+  const hasMcp: boolean = provider !== 'codex';
+  const isCodex: boolean = provider === 'codex';
+  // Das Menü einer neuen Endpunkt-Session bietet auch die Modelle der Betriebsart an (V4).
+  const isCodexMenu: boolean = operatingMode === 'codex';
+  // Ein Gast kennt die Kennungen der Endpunkte seines Hosts nicht: Dort bleibt es bei den Modellen des Hosts.
+  const menuEndpoints: Endpoint[] = isRemote
+    ? []
+    : switchableEndpoints(endpointList, session.endpoint, session.status === 'new');
+  const endpointMenu: ModelMenuEndpoints | undefined =
+    menuEndpoints.length === 0
+      ? undefined
+      : {
+          endpoints: menuEndpoints,
+          value: session.endpoint,
+          onChange: changeEndpoint,
+          mainProvider: operatingMode,
+        };
+  // Eine gestartete Endpunkt-Session wechselt nur innerhalb ihres Endpunkts; ohne Auswahl ist das Modell fest.
+  const isModelStatic: boolean = isEndpoint && endpointMenu === undefined;
+  const isEndpointOnlyMenu: boolean = isEndpoint && session.status !== 'new';
   // Die Modelle von Codex stehen auf dem Host: Bei seinem Vorhaben gilt sein Profil, nicht die Kommandozeile hier.
   const hostProfile = useHostProfile(session.projectId);
-  const ownCodexModels = useCodexModels(isCodex && !isRemote);
+  const ownCodexModels = useCodexModels(isCodexMenu && !isEndpointOnlyMenu && !isRemote);
   const codexModels = {
     models: isRemote ? (hostProfile?.codexModels ?? null) : ownCodexModels.models,
   };
@@ -197,9 +227,9 @@ function ComposerForm({
     !isLocked &&
     !isWaiting &&
     !isDictating &&
-    operatingMode === 'claude';
+    provider === 'claude';
   let planTitle: string = PLAN_TITLE;
-  if (operatingMode !== 'claude') {
+  if (provider !== 'claude') {
     planTitle = PLAN_TITLE_NO_TOOLS;
   } else if (isWaiting) {
     planTitle = PLAN_TITLE_WAITING;
@@ -208,9 +238,11 @@ function ComposerForm({
   }
   const currentMode = modeOption(session.mode);
   // Nach einer Markierung durch den Sicherheitsfilter antwortet nur die Claude-Kommandozeile mit einem Ersatzmodell.
-  const fallbackModel: string | null = isCodex || isLocal ? null : session.fallbackModel;
+  const fallbackModel: string | null = provider === 'claude' ? session.fallbackModel : null;
   let modelLabel: string = modelName(session.model);
-  if (isCodex) {
+  if (session.endpoint !== null) {
+    modelLabel = session.endpoint.model;
+  } else if (isCodex) {
     modelLabel = codexModelLabel(codexList, session.codexModel);
   } else if (fallbackModel !== null) {
     modelLabel = `${reportedModelName(session.fallbackModelId, fallbackModel)} · Ersatz`;
@@ -314,16 +346,33 @@ function ComposerForm({
       });
   }
 
+  // Ein Modell der Betriebsart hebt vorher den Endpunkt auf; das geht nur vor dem ersten Start (V4).
+  async function leaveEndpoint(): Promise<void> {
+    if (session.endpoint !== null) {
+      await setSessionEndpoint(session.id, null);
+    }
+  }
+
   function changeModel(model: ModelId): void {
     closeMenu();
     setErrorMessage(null);
-    setSessionModel(session.id, model).catch(report);
+    leaveEndpoint()
+      .then(() => setSessionModel(session.id, model))
+      .catch(report);
   }
 
   function changeCodexModel(model: string): void {
     closeMenu();
     setErrorMessage(null);
-    setSessionCodexModel(session.id, model).catch(report);
+    leaveEndpoint()
+      .then(() => setSessionCodexModel(session.id, model))
+      .catch(report);
+  }
+
+  function changeEndpoint(choice: EndpointChoice): void {
+    closeMenu();
+    setErrorMessage(null);
+    setSessionEndpoint(session.id, choice).catch(report);
   }
 
   function changeMode(mode: Mode): void {
@@ -359,7 +408,7 @@ function ComposerForm({
       setSessionChrome(session.id, !session.chrome).catch(report);
     } else if (command === 'btw') {
       setErrorMessage(null);
-      openSide(session.id, operatingMode);
+      openSide(session.id, provider);
     } else {
       setErrorMessage(null);
       pauseSession(session.id).catch(report);
@@ -372,8 +421,8 @@ function ComposerForm({
     if (row.kind === 'attach') {
       openPicker();
     } else if (row.kind === 'model') {
-      if (isLocal) {
-        setErrorMessage(LOCAL_MODEL_PICK_HINT);
+      if (isModelStatic) {
+        setErrorMessage(ENDPOINT_MODEL_TITLE);
       } else {
         setOpenMenu('model');
       }
@@ -419,6 +468,68 @@ function ComposerForm({
     }
   }
 
+  function renderModelName(): ReactElement {
+    if (!showsMark) {
+      return <span>{modelLabel}</span>;
+    }
+    return (
+      <ProviderMark
+        provider={provider}
+        name={agentNameOf(operatingMode, session.endpoint, endpointList)}
+        model={modelLabel}
+      />
+    );
+  }
+
+  function renderModelMenu(): ReactElement {
+    if (isEndpointOnlyMenu) {
+      return (
+        <ModelMenu
+          options={[]}
+          value=""
+          onChange={(): void => undefined}
+          onClose={closeMenu}
+          placement="above"
+          note={NOTE_ENDPOINT_SWITCH}
+          endpoints={endpointMenu}
+        />
+      );
+    }
+    if (isCodexMenu) {
+      return (
+        <ModelMenu
+          options={codexModelOptions(codexList)}
+          value={session.endpoint === null ? (sessionCodexModel?.id ?? '') : ''}
+          onChange={changeCodexModel}
+          onClose={closeMenu}
+          placement="above"
+          note={modelNote}
+          emptyText={codexEmptyText}
+          endpoints={endpointMenu}
+          effort={
+            isEndpoint
+              ? undefined
+              : {
+                  value: codexEffort(sessionCodexModel, session.effort),
+                  onChange: changeEffort,
+                  efforts: codexEfforts(sessionCodexModel),
+                }
+          }
+        />
+      );
+    }
+    return (
+      <CacheAwareModelMenu
+        session={session}
+        onChange={changeModel}
+        onClose={closeMenu}
+        note={modelNote}
+        endpoints={endpointMenu}
+        effort={isEndpoint ? undefined : { value: session.effort, onChange: changeEffort }}
+      />
+    );
+  }
+
   const shownError: string | null = errorMessage ?? sideNotice;
   const boxClass = `composer__box${isDragging ? ' composer__box--dragging' : ''}`;
 
@@ -457,7 +568,11 @@ function ComposerForm({
             rows={2}
             disabled={isLocked}
             readOnly={isDictating}
-            placeholder={placeholderFor(session, collected.length > 0)}
+            placeholder={placeholderFor(
+              session,
+              collected.length > 0,
+              isEndpoint ? agentNameOf(operatingMode, session.endpoint, endpointList) : 'Claude',
+            )}
             value={draft}
             onChange={(event: ChangeEvent<HTMLTextAreaElement>): void => {
               setDraft(session.id, event.target.value);
@@ -518,9 +633,9 @@ function ComposerForm({
             <SlashIcon />
           </button>
           {isDictating && <span className="composer__hint">{DICTATION_HINT}</span>}
-          {isLocal ? (
-            <span className="composer__model composer__model--static" title={LOCAL_MODEL_TITLE}>
-              {localModelLabel(localModel)}
+          {isModelStatic ? (
+            <span className="composer__model composer__model--static" title={ENDPOINT_MODEL_TITLE}>
+              {renderModelName()}
             </span>
           ) : (
             <div className="composer__anchor">
@@ -534,39 +649,19 @@ function ComposerForm({
                 title={fallbackModel === null ? undefined : FALLBACK_MODEL_TITLE}
                 aria-haspopup="dialog"
                 aria-expanded={openMenu === 'model'}
-                aria-label={`Modell: ${modelLabel}, Denkaufwand ${effortText}`}
+                aria-label={
+                  isEndpoint
+                    ? `Modell: ${modelLabel}`
+                    : `Modell: ${modelLabel}, Denkaufwand ${effortText}`
+                }
                 onClick={(): void => {
                   toggleMenu('model');
                 }}
               >
-                <span>{modelLabel}</span>
-                <span className="composer__effort">{effortText}</span>
+                {renderModelName()}
+                {!isEndpoint && <span className="composer__effort">{effortText}</span>}
               </button>
-              {openMenu === 'model' && !isCodex && (
-                <CacheAwareModelMenu
-                  session={session}
-                  onChange={changeModel}
-                  onClose={closeMenu}
-                  note={modelNote}
-                  effort={{ value: session.effort, onChange: changeEffort }}
-                />
-              )}
-              {openMenu === 'model' && isCodex && (
-                <ModelMenu
-                  options={codexModelOptions(codexList)}
-                  value={sessionCodexModel?.id ?? ''}
-                  onChange={changeCodexModel}
-                  onClose={closeMenu}
-                  placement="above"
-                  note={modelNote}
-                  emptyText={codexEmptyText}
-                  effort={{
-                    value: codexEffort(sessionCodexModel, session.effort),
-                    onChange: changeEffort,
-                    efforts: codexEfforts(sessionCodexModel),
-                  }}
-                />
-              )}
+              {openMenu === 'model' && renderModelMenu()}
             </div>
           )}
           <button
@@ -621,7 +716,7 @@ function ComposerForm({
                 onEffortChange={changeEffort}
                 onClose={closeMenu}
                 placement="above"
-                showEffort={!isLocal}
+                showEffort={!isEndpoint}
                 efforts={isCodex ? codexEfforts(sessionCodexModel) : undefined}
               />
             )}
@@ -676,7 +771,7 @@ function ComposerForm({
   );
 }
 
-function placeholderFor(session: SessionSummary, hasComments: boolean): string {
+function placeholderFor(session: SessionSummary, hasComments: boolean, agent: string): string {
   const { status } = session;
   if (status === 'cancelled') {
     return 'Session abgebrochen – leg eine neue Session an.';
@@ -691,12 +786,12 @@ function placeholderFor(session: SessionSummary, hasComments: boolean): string {
     return 'Pausiert – Kontingent aufgebraucht. Eine Nachricht setzt fort.';
   }
   if (status === 'waiting') {
-    return 'Antwort an Claude …';
+    return `Antwort an ${agent} …`;
   }
   if (status === 'new') {
-    return 'Erste Nachricht an Claude … (/ für Skills)';
+    return `Erste Nachricht an ${agent} … (/ für Skills)`;
   }
-  return 'Nachricht an Claude … (/ für Skills)';
+  return `Nachricht an ${agent} … (/ für Skills)`;
 }
 
 function isCommandError(reason: unknown): reason is CommandError {

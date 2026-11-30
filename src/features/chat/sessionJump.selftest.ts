@@ -1,10 +1,20 @@
 // Selbsttest von Sprungzielen und Agentenname im Chat: `node src/features/chat/sessionJump.selftest.ts`
 // (`pnpm selftest`). Je Fall `PASS`/`FAIL`, Fehlschlag wirft. Node streicht die Typen; die
 // geprüften Dateien importieren nur Typen.
-import { agentName } from './agentName.ts';
+import { agentNameOf } from '../../lib/provider.ts';
 import { parseSessionLinks, readsSessionLinks } from './sessionLinks.ts';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
 
 const SEND = 'mcp__verwalter__verwalter_send_message_to';
+const ENDPOINT: Endpoint = {
+  id: 'e1',
+  name: 'LM Studio',
+  kind: 'lmStudio',
+  baseUrl: 'http://localhost:1234',
+  keyVariable: null,
+  maxAgents: null,
+  models: [{ id: 'qwen3', contextWindow: 32768, hasVision: false, hasTools: true }],
+};
 const OPEN = 'mcp__verwalter__verwalter_open_session';
 
 const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
@@ -66,14 +76,13 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     expected: [false, true, true, []],
   },
   {
-    name: 'agent_name_follows_the_operating_mode',
+    name: 'agent_name_follows_the_session',
     actual: () => [
-      agentName('claude'),
-      agentName('claudeCodeLocal'),
-      agentName('standalone'),
-      agentName('codex'),
+      agentNameOf('claude', null, [ENDPOINT]),
+      agentNameOf('codex', null, [ENDPOINT]),
+      agentNameOf('codex', { endpointId: 'e1', model: 'qwen3' }, [ENDPOINT]),
     ],
-    expected: ['Claude', 'Claude (LM Studio)', 'Autark', 'Codex'],
+    expected: ['Claude', 'Codex', 'LM Studio'],
   },
 ];
 

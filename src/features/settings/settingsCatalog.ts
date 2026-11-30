@@ -1,5 +1,4 @@
 import type { Settings } from '@/lib/bindings/Settings';
-import { isLocalOperatingMode } from '@/lib/labels';
 
 // Alle Zeilen der Einstellungsseite: Name, ⓘ-Text, Kategorie, Abschnitt (ADR 057).
 // Neue Zeile = Eintrag hier + Zweig in `renderRow`.
@@ -36,6 +35,8 @@ export interface ShownFacts {
   remoteListening: boolean;
   /** Dieser Gast ist mit mindestens einem Host gekoppelt. */
   hasRemoteHosts: boolean;
+  /** Es gibt mindestens einen Endpunkt mit einem Modell, das Werkzeuge aufruft. */
+  hasEndpointModels: boolean;
 }
 
 interface EntryData {
@@ -48,12 +49,9 @@ interface EntryData {
   isShown?: (settings: Settings, facts: ShownFacts) => boolean;
 }
 
-function isNotStandalone(settings: Settings): boolean {
-  return settings.operatingMode !== 'standalone';
-}
-
-function isLocalMode(settings: Settings): boolean {
-  return isLocalOperatingMode(settings.operatingMode);
+function hasEndpointModels(settings: Settings, facts: ShownFacts): boolean {
+  // Eine gespeicherte Wahl bleibt sichtbar, damit sie sich auch ohne angebotene Modelle zurücksetzen lässt.
+  return facts.hasEndpointModels || settings.defaultEndpoint !== null;
 }
 
 function hasMasterDir(settings: Settings): boolean {
@@ -82,7 +80,6 @@ const ENTRY_DATA = {
     section: 'Konto',
     label: 'Claude-Konto',
     info: 'Das Konto, mit dem die Claude-Kommandozeile angemeldet ist. „Konto wechseln“ startet deren Anmeldung (claude auth login) in einem eigenen Fenster und im Browser; Schließen des Fensters bricht ab. Gilt für jeden Agenten, der danach startet.',
-    isShown: isNotStandalone,
   },
   codexAccount: {
     category: 'general',
@@ -112,14 +109,7 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Agent',
     label: 'Betriebsart',
-    info: 'Claude: Modellanfragen gehen an dein Claude-Abo. Claude Code + LM Studio: dieselbe Claude-Kommandozeile mit Werkzeugen, Skills und Anweisungen, aber das Modell läuft lokal in LM Studio — für die Zeit, in der das Kontingent aufgebraucht ist. Autark: ohne Claude-Kommandozeile und ohne Anthropic — ein eigener, kleinerer Agent des Verwalters mit dem lokalen Modell. Codex: Sessions arbeiten mit OpenAI Codex und deinem ChatGPT-Konto. Gilt ab der nächsten Nachricht jeder Session.',
-  },
-  localModel: {
-    category: 'agent',
-    section: 'Agent',
-    label: 'Lokales Modell',
-    info: 'Ein in LM Studio geladenes Modell. Die Kontextlänge, mit der es dort geladen ist, gilt als Kontextfenster der Sessions. Adresse des Servers: Umgebungsvariable VERWALTER_LMSTUDIO_URL, sonst http://localhost:1234.',
-    isShown: isLocalMode,
+    info: 'Gilt für Sessions ohne Endpunkt und für TL;DR, Retro, Einordnung und Kontingent. Claude: Modellanfragen gehen an dein Claude-Abo. Codex: Sessions arbeiten mit OpenAI Codex und deinem ChatGPT-Konto. Eine Session mit einem Endpunkt-Modell läuft in beiden Betriebsarten auf dem eigenen Agenten des Verwalters. Die früheren Betriebsarten Autark und „Claude Code + LM Studio“ sind in den Endpunkt „LM Studio“ umgezogen. Gilt ab der nächsten Nachricht jeder Session ohne Endpunkt.',
   },
   defaultModel: {
     category: 'agent',
@@ -127,17 +117,24 @@ const ENTRY_DATA = {
     label: 'Standardmodell',
     info: 'Mit diesem Modell startet jede neue Session, auch in einem bestehenden Vorhaben; nennt eine Session oder ihre Station ausdrücklich ein Modell, gilt dieses. In der Session jederzeit über die Eingabeleiste änderbar.',
   },
+  defaultEndpoint: {
+    category: 'agent',
+    section: 'Agent',
+    label: 'Standard-Endpunkt',
+    info: 'Ein Endpunkt-Modell hier macht jede neue Session zur Endpunkt-Session: Sie läuft in beiden Betriebsarten auf dem eigenen Agenten des Verwalters mit diesem Modell. „keiner — Betriebsart“ lässt neue Sessions mit Claude oder Codex nach der Betriebsart starten. In „Neues Vorhaben“ und vor dem ersten Start einer Session lässt sich jedes Modell wählen; danach wechselt eine Session nur zwischen Modellen ihres Endpunkts. Angeboten werden nur Modelle, die Werkzeuge aufrufen.',
+    isShown: hasEndpointModels,
+  },
   masterCompactTokens: {
     category: 'agent',
     section: 'Agent',
     label: 'Master zusammenfassen ab … Tokens',
-    info: 'Eine ruhende Master-Session einer unfertigen Umsetzung, deren Kontext über dieser Grenze liegt, wird vom Verwalter zuerst gebeten, sich vorzubereiten: Sie sichert ihren Stand und meldet sich mit verwalter_compact_ready zurück. Bis der Compact fertig ist, warten alle Nachrichten an sie (deine, die anderer Sessions, die des Verwalters) und gehen danach in ihrer Reihenfolge hinaus; „Jetzt zusammenfassen“ und „Compact abbrechen“ stehen über dem Eingabefeld. Meldet sie sich nicht, folgt eine Erinnerung, danach fasst der Verwalter trotzdem zusammen. Der Compact-Zug ist keine Eingabe: Dashboard und Ungelesen bleiben, im Chat steht nur „Verlauf zusammengefasst“. Erlaubt 50 000 bis 2 000 000, leer = Aus, Standard 150 000. Die Vorbereitung gibt es nur in der Betriebsart Claude; Claude Code + LM Studio bekommt wie bisher gleich /compact, Autark fasst selbst zusammen. Gilt für die ganze App.',
+    info: 'Eine ruhende Master-Session einer unfertigen Umsetzung, deren Kontext über dieser Grenze liegt, wird vom Verwalter zuerst gebeten, sich vorzubereiten: Sie sichert ihren Stand und meldet sich mit verwalter_compact_ready zurück. Bis der Compact fertig ist, warten alle Nachrichten an sie (deine, die anderer Sessions, die des Verwalters) und gehen danach in ihrer Reihenfolge hinaus; „Jetzt zusammenfassen“ und „Compact abbrechen“ stehen über dem Eingabefeld. Meldet sie sich nicht, folgt eine Erinnerung, danach fasst der Verwalter trotzdem zusammen. Der Compact-Zug ist keine Eingabe: Dashboard und Ungelesen bleiben, im Chat steht nur „Verlauf zusammengefasst“. Erlaubt 50 000 bis 2 000 000, leer = Aus, Standard 150 000. Die Vorbereitung gibt es nur für einen Master, der als Claude-Session ohne Endpunkt läuft; ein Master auf einem Endpunkt fasst selbst zusammen. Gilt für die ganze App.',
   },
   masterWarmHours: {
     category: 'agent',
     section: 'Agent',
     label: 'Master warmhalten bis … Stunden Ruhe',
-    info: 'Ruht der Master einer unfertigen Umsetzung, schickt der Verwalter 55 Minuten nach seiner letzten Anfrage einen Ping über einen Fork, damit der Prompt-Cache nicht kalt wird. Der Ping erscheint nicht im Chat und zählt im Tacho bei der Session. Nach so vielen Stunden ohne eigenen Zug kommen keine Pings mehr. Kein Ping bei 5-Minuten-Cache (Overage), in einem pausierten Vorhaben und nach einem Compact bis zum nächsten Zug. Nur in der Betriebsart Claude. Erlaubt 1 bis 24, leer = Aus, Standard 8.',
+    info: 'Ruht der Master einer unfertigen Umsetzung, schickt der Verwalter 55 Minuten nach seiner letzten Anfrage einen Ping über einen Fork, damit der Prompt-Cache nicht kalt wird. Der Ping erscheint nicht im Chat und zählt im Tacho bei der Session. Nach so vielen Stunden ohne eigenen Zug kommen keine Pings mehr. Kein Ping bei 5-Minuten-Cache (Overage), in einem pausierten Vorhaben und nach einem Compact bis zum nächsten Zug. Nur für einen Master, der als Claude-Session ohne Endpunkt läuft. Erlaubt 1 bis 24, leer = Aus, Standard 8.',
   },
   commandPrograms: {
     category: 'agent',
@@ -179,7 +176,7 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Endpunkte',
     label: 'Endpunkte',
-    info: 'Ein Endpunkt ist ein OpenAI-kompatibler Server (vLLM, Ollama, LM Studio oder ein anderer) mit Adresse, Art und den Modellen, die du auswählst. „Modelle abfragen“ liest vom Server Kontextfenster und, wo er sie meldet, Bilder und Werkzeuge; unter 32 768 Tokens Kontext warnt die Liste, und ein Modell ohne Werkzeuge bekommt einen Hinweis. Der Schlüssel steht nur als Name einer Umgebungsvariable im Endpunkt, nie als Wert; eine neu gesetzte Variable gilt erst nach einem Neustart der App. „Gleichzeitige Agenten max.“ wirkt ab der Grenze je Anbieter. Sessions nutzen Endpunkte in einer späteren Version; gelöscht wird ohne Prüfung auf Verwender.',
+    info: 'Ein Endpunkt ist ein OpenAI-kompatibler Server (vLLM, Ollama, LM Studio oder ein anderer) mit Adresse, Art und den Modellen, die du auswählst. „Modelle abfragen“ liest vom Server Kontextfenster und, wo er sie meldet, Bilder und Werkzeuge; unter 32 768 Tokens Kontext warnt die Liste, und ein Modell ohne Werkzeuge bekommt einen Hinweis. Der Schlüssel steht nur als Name einer Umgebungsvariable im Endpunkt, nie als Wert; eine neu gesetzte Variable gilt erst nach einem Neustart der App. „Gleichzeitige Agenten max.“ wirkt ab der Grenze je Anbieter. Eine Session mit einem Endpunkt-Modell läuft in beiden Betriebsarten auf dem eigenen Agenten des Verwalters; nur Modelle, die Werkzeuge aufrufen, stehen in den Modellmenüs. Die früheren Betriebsarten Autark und „Claude Code + LM Studio“ sind in den Endpunkt „LM Studio“ umgezogen. Gelöscht wird ohne Prüfung auf Verwender.',
   },
   agentTypes: {
     category: 'agent',
@@ -198,7 +195,6 @@ const ENTRY_DATA = {
     section: 'Claude Code',
     label: 'Claude-Version',
     info: 'Die Version der Claude-Kommandozeile, die der Verwalter für seine Agenten startet. „Aktualisieren“ führt claude update aus. Laufende Agenten behalten ihre alte Version bis zu ihrem nächsten Start; ist die Datei dabei gesperrt, schlägt die Aktualisierung fehl — dann die Sessions pausieren und es erneut versuchen.',
-    isShown: isNotStandalone,
   },
   selfReleaseMessages: {
     category: 'agent',

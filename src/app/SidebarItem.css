@@ -201,3 +201,9 @@
     color: var(--color-fg-muted);
   }
 }
+
+/* Die Anbieter-Marke (ADR 083) gibt dem Namen den Vorrang. */
+.sidebar-item__button .provider-mark {
+  flex-shrink: 1;
+  max-width: 40%;
+}

@@ -13,4 +13,8 @@ text: string,
 /**
  * `Modell <name>` aus der Zeile; `None` ohne Angabe.
  */
-model: ModelId | null, };
+model: ModelId | null, 
+/**
+ * `Modell <Endpunktname>/<Modell>` aus der Zeile, wie geschrieben (ADR 083, A6); `None` ohne.
+ */
+endpointModel: string | null, };

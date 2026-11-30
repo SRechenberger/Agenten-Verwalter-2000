@@ -65,7 +65,7 @@ interface CategoryRow {
 export function ContextPanel({ session, isMaster, onClose }: ContextPanelProps): ReactElement {
   const context: SessionContext | null = useSessionContext(session.id, true);
   const isLocked: boolean = useSessionLocked(session.id);
-  const compactLimit: number | null = useMasterCompactLimit(session.projectId, isMaster);
+  const compactLimit: number | null = useMasterCompactLimit(session, isMaster);
 
   function refresh(): void {
     // Die Antwort kommt als `context://changed`; hier gibt es nichts abzuwarten.

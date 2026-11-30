@@ -3,6 +3,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::{enum_from_text, enum_to_text};
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::prompt_cache::model::PromptCache;
 use crate::sessions::model::SessionStatus;
@@ -65,6 +66,8 @@ pub struct SessionRow {
     pub answer_line: Option<String>,
     /// Zeitpunkt von „Gelesen“.
     pub card_dismissed_at: Option<f64>,
+    /// Endpunkt und Modell der Session (ADR 083); `None` = Claude oder Codex nach der Betriebsart.
+    pub endpoint: Option<EndpointChoice>,
 }
 
 /// Die Zeile, wie sie in der Datenbank steht; die Enum-Texte werden erst danach umgewandelt,
@@ -103,6 +106,8 @@ struct StoredRow {
     answer_line: Option<String>,
     card_dismissed_at: Option<f64>,
     sprint_id: Option<String>,
+    endpoint_id: Option<String>,
+    endpoint_model: Option<String>,
 }
 
 impl StoredRow {
@@ -141,6 +146,8 @@ impl StoredRow {
             answer_line: row.get(30)?,
             card_dismissed_at: row.get(31)?,
             sprint_id: row.get(32)?,
+            endpoint_id: row.get(33)?,
+            endpoint_model: row.get(34)?,
         })
     }
 
@@ -178,6 +185,9 @@ impl StoredRow {
             answer_kind: self.answer_kind,
             answer_line: self.answer_line,
             card_dismissed_at: self.card_dismissed_at,
+            endpoint: self.endpoint_id.zip(self.endpoint_model).map(
+                |(endpoint_id, model): (String, String)| EndpointChoice { endpoint_id, model },
+            ),
             prompt_cache: self
                 .prompt_cache
                 .as_deref()
@@ -200,9 +210,9 @@ pub fn upsert(connection: &Connection, row: &SessionRow) -> Result<(), CommandEr
              context_used, context_window, has_agent_history, workspace_dir, scratchpad_dir, \
              project_id, number, last_activity_at, seen_at, handoff_line, chrome, codex_model, \
              prompt_cache, name_auto, inquiry_of, agent_prompt, answer_at, answer_excerpt, \
-             answer_kind, answer_line, card_dismissed_at, sprint_id) \
+             answer_kind, answer_line, card_dismissed_at, sprint_id, endpoint_id, endpoint_model) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
-             ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30) \
+             ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) \
          ON CONFLICT(id) DO UPDATE SET \
              name = excluded.name, \
              status = excluded.status, \
@@ -227,7 +237,9 @@ pub fn upsert(connection: &Connection, row: &SessionRow) -> Result<(), CommandEr
              answer_excerpt = excluded.answer_excerpt, \
              answer_kind = excluded.answer_kind, \
              answer_line = excluded.answer_line, \
-             card_dismissed_at = excluded.card_dismissed_at",
+             card_dismissed_at = excluded.card_dismissed_at, \
+             endpoint_id = excluded.endpoint_id, \
+             endpoint_model = excluded.endpoint_model",
         params![
             row.id,
             row.name,
@@ -261,6 +273,12 @@ pub fn upsert(connection: &Connection, row: &SessionRow) -> Result<(), CommandEr
             row.answer_line,
             row.card_dismissed_at,
             row.sprint_id,
+            row.endpoint
+                .as_ref()
+                .map(|choice: &EndpointChoice| choice.endpoint_id.as_str()),
+            row.endpoint
+                .as_ref()
+                .map(|choice: &EndpointChoice| choice.model.as_str()),
         ],
     )?;
     Ok(())
@@ -288,7 +306,8 @@ pub fn load_active(connection: &Connection) -> Result<Vec<SessionRow>, CommandEr
              context_used, context_window, has_agent_history, workspace_dir, scratchpad_dir, \
              project_id, number, tldr, tldr_at, tldr_seq, last_activity_at, seen_at, \
              handoff_line, chrome, codex_model, prompt_cache, name_auto, inquiry_of, agent_prompt, \
-             answer_at, answer_excerpt, answer_kind, answer_line, card_dismissed_at, sprint_id \
+             answer_at, answer_excerpt, answer_kind, answer_line, card_dismissed_at, sprint_id, \
+             endpoint_id, endpoint_model \
          FROM sessions WHERE archived_at IS NULL \
              AND (project_id IS NULL) <> (sprint_id IS NULL) ORDER BY created_at DESC",
     )?;
@@ -308,7 +327,8 @@ pub fn load_for_project(
              context_used, context_window, has_agent_history, workspace_dir, scratchpad_dir, \
              project_id, number, tldr, tldr_at, tldr_seq, last_activity_at, seen_at, handoff_line, \
              chrome, codex_model, prompt_cache, name_auto, inquiry_of, agent_prompt, answer_at, \
-             answer_excerpt, answer_kind, answer_line, card_dismissed_at, sprint_id \
+             answer_excerpt, answer_kind, answer_line, card_dismissed_at, sprint_id, endpoint_id, \
+             endpoint_model \
          FROM sessions WHERE project_id = ?1 ORDER BY number",
     )?;
     let stored: Vec<StoredRow> = statement

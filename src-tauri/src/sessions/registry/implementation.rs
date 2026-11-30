@@ -25,6 +25,7 @@ use crate::db::implementations::{
     self as implementation_rows, ChangeRow, PhaseRow, StationRow, StoredImplementation,
 };
 use crate::db::session_inbox::Reference;
+use crate::endpoints::Provider;
 use crate::error::CommandError;
 use crate::file_links;
 use crate::implementation::changes as implementation_changes;
@@ -43,7 +44,7 @@ use crate::implementation::{
     station_in,
 };
 use crate::sessions::model::{PauseReason, SessionStatus};
-use crate::settings::{self, model::OperatingMode};
+use crate::settings;
 use crate::worktrees::SessionRepository;
 
 const NO_IMPLEMENTATION: &str = "Du führst keine Umsetzung. Leg eine mit implementation_create an.";
@@ -234,9 +235,14 @@ impl SessionRegistry {
         ))
     }
 
-    /// Die Betriebsart, in der der nächste Agent startet.
-    pub fn operating_mode(&self) -> Result<OperatingMode, CommandError> {
-        Ok(settings::load(&self.database)?.operating_mode)
+    /// Der Anbieter, auf dem eine neue Session startet: der Standard-Endpunkt, sonst die Betriebsart
+    /// (ADR 083, A1; `create_fresh_in`).
+    pub fn new_session_provider(&self) -> Result<Provider, CommandError> {
+        let loaded = settings::load(&self.database)?;
+        Ok(Provider::of(
+            loaded.operating_mode,
+            loaded.default_endpoint.as_ref(),
+        ))
     }
 
     /// Die Umsetzung der Session (ADR 076, S7), der Reihe nach: die unfertige, die sie als Master führt;

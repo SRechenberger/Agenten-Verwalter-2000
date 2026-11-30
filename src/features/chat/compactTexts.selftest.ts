@@ -80,7 +80,7 @@ const cases: Case[] = [
     actual: () => [
       masterCompactLimit(true, 'claude', 50000),
       masterCompactLimit(false, 'claude', 50000),
-      masterCompactLimit(true, 'standalone', 50000),
+      masterCompactLimit(true, 'codex', 50000),
       masterCompactLimit(true, 'claude', null),
     ],
     expected: [50000, null, null, null],

@@ -78,7 +78,7 @@ fn main() -> ExitCode {
 fn settings_overview() -> Value {
     serde_json::to_value(SettingsOverview {
         settings: Settings {
-            operating_mode: OperatingMode::ClaudeCodeLocal,
+            operating_mode: OperatingMode::Codex,
             ..DEFAULT_SETTINGS
         },
         user_skills_dir: "skills".to_owned(),
@@ -895,9 +895,11 @@ impl dispatch::Host for StubHost {
             "repository_list" => json!([{ "id": "r1" }]),
             "project_create" => json!({ "project": { "id": CREATED_PROJECT }, "args": args }),
             "settings_load" => settings_overview(),
-            "settings_local_models" => {
-                json!({ "baseUrl": "http://localhost:1234", "models": [], "error": null })
-            }
+            "endpoint_list" => json!([{
+                "id": "e1", "name": "LM Studio", "kind": "lmStudio",
+                "baseUrl": "http://localhost:1234", "keyVariable": null, "maxAgents": null,
+                "models": [{ "id": "qwen3", "contextWindow": 32768, "hasVision": false, "hasTools": true }]
+            }]),
             "codex_models" => json!({ "models": [], "error": null }),
             "skill_uses" => json!([{ "key": "projekt/lernen", "count": 3 }]),
             _ => json!({ "ran": command, "args": args }),
@@ -1345,9 +1347,9 @@ fn dispatched(folder: &Path) -> Result<bool, String> {
             .map_err(text)
             .and_then(|profile: Value| {
                 ensure(
-                    profile["operatingMode"] == "claudeCodeLocal"
+                    profile["operatingMode"] == "codex"
                         && profile["skillUses"][0]["count"] == 3
-                        && profile["localModels"]["baseUrl"] == "http://localhost:1234",
+                        && profile["endpointModels"] == json!(["LM Studio/qwen3"]),
                     || format!("Profil {profile}"),
                 )
             })

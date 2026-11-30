@@ -24,8 +24,11 @@ const KEY_COLOR_SCHEME: &str = "color_scheme";
 const KEY_DEFAULT_MODEL: &str = "default_model";
 const KEY_DEFAULT_EFFORT: &str = "default_effort";
 const KEY_DEFAULT_MODE: &str = "default_mode";
-const KEY_OPERATING_MODE: &str = "operating_mode";
-const KEY_LOCAL_MODEL: &str = "local_model";
+pub(crate) const KEY_OPERATING_MODE: &str = "operating_mode";
+/// Nur noch für den Umzug der alten Betriebsarten gelesen (ADR 083, A2).
+pub(crate) const KEY_LOCAL_MODEL: &str = "local_model";
+/// JSON eines `EndpointChoice`; leer oder fehlend = kein Standard-Endpunkt.
+pub(crate) const KEY_DEFAULT_ENDPOINT: &str = "default_endpoint";
 const KEY_DEFAULT_CODEX_MODEL: &str = "default_codex_model";
 const KEY_MASTER_DIR: &str = "master_dir";
 const KEY_MARK_UNSOURCED: &str = "mark_unsourced";
@@ -122,7 +125,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     default_effort: Effort::High,
     default_mode: Mode::Auto,
     operating_mode: OperatingMode::Claude,
-    local_model: None,
+    default_endpoint: None,
     default_codex_model: None,
     master_dir: None,
     mark_unsourced: true,
@@ -162,11 +165,9 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
         default_effort: stored_or(&stored, KEY_DEFAULT_EFFORT, DEFAULT_SETTINGS.default_effort),
         default_mode: stored_or(&stored, KEY_DEFAULT_MODE, DEFAULT_SETTINGS.default_mode),
         operating_mode: stored_or(&stored, KEY_OPERATING_MODE, DEFAULT_SETTINGS.operating_mode),
-        local_model: stored
-            .get(KEY_LOCAL_MODEL)
-            .map(|text: &String| text.trim())
-            .filter(|text: &&str| !text.is_empty())
-            .map(str::to_owned),
+        default_endpoint: stored
+            .get(KEY_DEFAULT_ENDPOINT)
+            .and_then(|text: &String| serde_json::from_str(text).ok()),
         default_codex_model: stored
             .get(KEY_DEFAULT_CODEX_MODEL)
             .map(|text: &String| text.trim())
@@ -259,10 +260,11 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
 
 /// Speichert genau die geänderten Schlüssel und gibt den ganzen neuen Stand zurück.
 pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, CommandError> {
-    if let SettingsChange::LocalModel { value } = &change
-        && value.trim().is_empty()
+    if let SettingsChange::DefaultEndpoint {
+        value: Some(choice),
+    } = &change
     {
-        return Err(CommandError::Internal("Modellname leer".to_owned()));
+        crate::endpoints::check_choice(&crate::endpoints::list(database)?, choice)?;
     }
     if let SettingsChange::TerminalHeight { value } | SettingsChange::TerminalWidth { value } =
         &change
@@ -327,8 +329,13 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             SettingsChange::OperatingMode { value } => {
                 setting_rows::write(&transaction, KEY_OPERATING_MODE, &enum_to_text(&value)?)?;
             }
-            SettingsChange::LocalModel { value } => {
-                setting_rows::write(&transaction, KEY_LOCAL_MODEL, value.trim())?;
+            SettingsChange::DefaultEndpoint { value } => {
+                let text = match value {
+                    Some(choice) => serde_json::to_string(&choice)
+                        .map_err(|error| CommandError::Internal(error.to_string()))?,
+                    None => String::new(),
+                };
+                setting_rows::write(&transaction, KEY_DEFAULT_ENDPOINT, &text)?;
             }
             SettingsChange::DefaultCodexModel { value } => {
                 // Leer = Standardmodell; `load` liest leere Texte als „nicht gesetzt“.
