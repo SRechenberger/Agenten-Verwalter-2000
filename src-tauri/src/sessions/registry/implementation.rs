@@ -1416,22 +1416,7 @@ impl SessionRegistry {
         event: &WakeEvent,
         facts: &WakeFacts,
     ) {
-        let master: Option<Arc<Session>> = self
-            .database
-            .with(|connection| implementation_rows::load(connection, implementation_id))
-            .ok()
-            .flatten()
-            // Eine abgebrochene Umsetzung weckt niemanden mehr (ADR 066).
-            .filter(|stored: &StoredImplementation| stored.row.cancelled_at.is_none())
-            .and_then(|stored: StoredImplementation| stored.row.master_session_id)
-            .and_then(|id: String| self.get(&id).ok());
-        let text = wake::decide(
-            event,
-            facts,
-            master.is_some(),
-            &mut self.lock_countdowns().woken,
-        );
-        let (Some(master), Some(text)) = (master, text) else {
+        let Some((master, text)) = self.wake_text(implementation_id, event, facts) else {
             return;
         };
         // „Gemeldet“: nur die Notiz geht über eine Referenz, ihr Betreff ist das Ergebnis (ADR 072).
@@ -1448,6 +1433,32 @@ impl SessionRegistry {
                 "Meldung des Verwalters nicht zugestellt ({status}): {reason}"
             ));
         }
+    }
+
+    /// Der Teil von `wake_master` ohne `AppHandle`: der Master und der Text der Nachricht, oder nichts.
+    /// Beansprucht das Ereignis (`wake::decide`).
+    pub fn wake_text(
+        &self,
+        implementation_id: &str,
+        event: &WakeEvent,
+        facts: &WakeFacts,
+    ) -> Option<(Arc<Session>, String)> {
+        let master: Option<Arc<Session>> = self
+            .database
+            .with(|connection| implementation_rows::load(connection, implementation_id))
+            .ok()
+            .flatten()
+            // Eine abgebrochene Umsetzung weckt niemanden mehr (ADR 066).
+            .filter(|stored: &StoredImplementation| stored.row.cancelled_at.is_none())
+            .and_then(|stored: StoredImplementation| stored.row.master_session_id)
+            .and_then(|id: String| self.get(&id).ok());
+        let text = wake::decide(
+            event,
+            facts,
+            master.is_some(),
+            &mut self.lock_countdowns().woken,
+        );
+        master.zip(text)
     }
 
     pub(super) fn lock_countdowns(&self) -> MutexGuard<'_, Countdowns> {

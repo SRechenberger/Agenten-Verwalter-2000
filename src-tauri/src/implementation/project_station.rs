@@ -6,6 +6,7 @@
 //! `child_master_session_id`, nie über `session_id`: Der Kind-Master ist keine Station, S6 und D9 greifen an
 //! ihm nicht. Er meldet mit `implementation_complete_station`, der Sprint-Master nimmt an oder gibt zurück.
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use tauri::{AppHandle, Manager};
@@ -69,6 +70,15 @@ pub fn row_of(station: &StationInput) -> Option<ProjectStationRow> {
 /// Master seiner eigenen Umsetzung ständig Züge, ein Zug ohne Meldung geht den Sprint-Master nichts an.
 pub fn wakes_after_turn(kind: StationKind, outcome: wake::Outcome) -> bool {
     kind != StationKind::Project || matches!(outcome, wake::Outcome::Reported { .. })
+}
+
+/// Die Marke für „genau einmal“ beim Wecken: bei einer gemeldeten Sprint-Station die Zeit ihrer Meldung, sonst
+/// der Zug (`turn`). So weckt eine Meldung des Kind-Masters einmal, nicht bei jedem weiteren seiner Züge.
+pub fn wake_marker(station: &StationView, turn: u64) -> u64 {
+    match (station.kind, &station.report) {
+        (StationKind::Project, Some(report)) => report.reported_at.to_bits(),
+        _ => turn,
+    }
 }
 
 /// Gestartete, nicht angenommene Sprint-Stationen (sie zählen gegen „Parallel max.“).
@@ -170,21 +180,41 @@ pub fn starts_stations(view: &ImplementationView, sprint: &Sprint) -> bool {
         && !sprint.paused
 }
 
-/// Startet die Sprint-Stationen, die der Umsetzung eines Sprints nach ihrem Stand zustehen
-/// (`starts_stations`, `due_projects`).
-pub fn start_due(app: &AppHandle, view: &ImplementationView) {
-    let Some(sprint_id) = &view.sprint_id else {
-        return;
-    };
-    let registry = app.state::<SessionRegistry>();
-    let Ok(Some(sprint)) = registry.sprint(sprint_id) else {
-        return;
-    };
-    if !starts_stations(view, &sprint) {
-        return;
+/// Die Sprint-Stationen, die ein Durchgang (`run_pass`) startet, als (Umsetzung, Station): nur in scharfen
+/// Umsetzungen, damit nach einem Neustart der App keine von selbst startet (Critical Rule 4), dort, was den
+/// Umsetzungen eines Sprints nach ihrem Stand zusteht (`starts_stations`, `due_projects`).
+pub fn due_in_pass(
+    registry: &SessionRegistry,
+    views: &[ImplementationView],
+    armed: &HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut due: Vec<(String, String)> = Vec::new();
+    for view in views {
+        let Some(sprint_id) = view.sprint_id.as_deref() else {
+            continue;
+        };
+        if !armed.contains(&view.id) {
+            continue;
+        }
+        let Ok(Some(sprint)) = registry.sprint(sprint_id) else {
+            continue;
+        };
+        if !starts_stations(view, &sprint) {
+            continue;
+        }
+        due.extend(
+            due_projects(&view.phases, sprint.parallel_max)
+                .into_iter()
+                .map(|station: &StationView| (view.id.clone(), station.id.clone())),
+        );
     }
-    for station in due_projects(&view.phases, sprint.parallel_max) {
-        if let Err(error) = start_project(app, &view.id, &station.id, Trigger::Countdown) {
+    due
+}
+
+/// Startet die Sprint-Stationen aus `due_in_pass`.
+pub fn start_due(app: &AppHandle, due: &[(String, String)]) {
+    for (implementation_id, station_id) in due {
+        if let Err(error) = start_project(app, implementation_id, station_id, Trigger::Countdown) {
             eprintln!("Sprint-Station nicht gestartet: {error}");
         }
     }

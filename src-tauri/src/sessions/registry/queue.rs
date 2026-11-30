@@ -179,13 +179,14 @@ impl SessionRegistry {
         // 084): Sie starten gleich, ohne das Tor. Nur scharfe Umsetzungen: Nach einem Neustart der App
         // startet keine von selbst, bevor ein Ereignis ihrer Umsetzung kommt (Critical Rule 4).
         let armed: HashSet<String> = self.lock_countdowns().armed();
-        for view in self.implementation_views().unwrap_or_default() {
+        let views: Vec<ImplementationView> = self.implementation_views().unwrap_or_default();
+        for view in &views {
             if armed.contains(&view.id) {
-                command_run::start_due(app, &view);
-                message::start_due(app, &view);
-                project_station::start_due(app, &view);
+                command_run::start_due(app, view);
+                message::start_due(app, view);
             }
         }
+        project_station::start_due(app, &project_station::due_in_pass(self, &views, &armed));
         for (waiter, token) in &claimed {
             start_waiter(app, waiter, *token);
         }

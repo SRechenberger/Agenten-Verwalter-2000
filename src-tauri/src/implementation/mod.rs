@@ -641,6 +641,41 @@ pub fn return_station(
     decider: Decider,
 ) -> Result<u32, CommandError> {
     let registry = app.state::<SessionRegistry>();
+    let returned = store_return_of(&registry, implementation_id, station_id, message, decider)?;
+    let sent = registry.send_to_station(
+        app,
+        &returned.session_id,
+        returned.master_session_id.as_deref(),
+        subject,
+        &returned.text,
+    );
+    announce(app, &registry.implementation_view(implementation_id)?);
+    sent.map_err(|error: CommandError| {
+        CommandError::Implementation(format!(
+            "Die Rückgabe zählt, aber die Nachricht kam nicht an: {error}"
+        ))
+    })?;
+    Ok(returned.returns)
+}
+
+/// Eine gezählte Rückgabe: an wen sie geht (bei einer Sprint-Station der Kind-Master), von welchem Master,
+/// mit welchem Text, die wievielte.
+#[derive(Debug)]
+pub struct Returned {
+    pub session_id: String,
+    pub master_session_id: Option<String>,
+    pub text: String,
+    pub returns: u32,
+}
+
+/// Der Teil von `return_station` ohne `AppHandle`: prüft, löscht die Meldung und zählt die Rückgabe.
+pub fn store_return_of(
+    registry: &SessionRegistry,
+    implementation_id: &str,
+    station_id: &str,
+    message: &str,
+    decider: Decider,
+) -> Result<Returned, CommandError> {
     let view = registry.implementation_view(implementation_id)?;
     if view.cancelled_at.is_some() {
         return Err(CommandError::Implementation(format!(
@@ -670,21 +705,12 @@ pub fn return_station(
     if !registry.store_return(station_id, row.returns)? {
         return Err(CommandError::Implementation(ALREADY_DECIDED.to_owned()));
     }
-    let text = return_text(decider, message);
-    let sent = registry.send_to_station(
-        app,
-        &session_id,
-        view.master_session_id.as_deref(),
-        subject,
-        &text,
-    );
-    announce(app, &registry.implementation_view(implementation_id)?);
-    sent.map_err(|error: CommandError| {
-        CommandError::Implementation(format!(
-            "Die Rückgabe zählt, aber die Nachricht kam nicht an: {error}"
-        ))
-    })?;
-    Ok(row.returns + 1)
+    Ok(Returned {
+        session_id,
+        master_session_id: view.master_session_id.clone(),
+        text: return_text(decider, message),
+        returns: row.returns + 1,
+    })
 }
 
 /// Der Text, den die Station zur Rückgabe liest.
@@ -1044,6 +1070,21 @@ fn wake_master_after_turn(
     at_start: bool,
 ) -> Result<(), CommandError> {
     let registry = app.state::<SessionRegistry>();
+    if let Some((event, facts)) = turn_end_wake(&registry, implementation_id, session_id, at_start)?
+    {
+        registry.wake_master(app, implementation_id, &event, &facts);
+    }
+    Ok(())
+}
+
+/// Der Teil von `wake_master_after_turn` ohne `AppHandle`: das Ereignis dieses Zugendes samt Fakten, oder
+/// keines.
+pub fn turn_end_wake(
+    registry: &SessionRegistry,
+    implementation_id: &str,
+    session_id: &str,
+    at_start: bool,
+) -> Result<Option<(wake::WakeEvent, wake::WakeFacts)>, CommandError> {
     let view = registry.implementation_view(implementation_id)?;
     let found = view
         .phases
@@ -1053,7 +1094,7 @@ fn wake_master_after_turn(
             reporting_session(station) == Some(session_id)
         });
     let (Some((_, station)), Some(turn)) = (found, registry.station_turn(session_id)) else {
-        return Ok(());
+        return Ok(None);
     };
     let outcome = match (&station.report, turn.status) {
         (Some(report), _) => wake::Outcome::Reported {
@@ -1064,7 +1105,7 @@ fn wake_master_after_turn(
         (None, _) => wake::Outcome::Silent,
     };
     if !project_station::wakes_after_turn(station.kind, outcome) {
-        return Ok(());
+        return Ok(None);
     }
     let session = format!(
         "Session #{}, ID {session_id}",
@@ -1078,7 +1119,7 @@ fn wake_master_after_turn(
         is_accepted: station.completed_at.is_some(),
         outcome,
         returns: station.returns,
-        turn: turn.marker,
+        turn: project_station::wake_marker(station, turn.marker),
     };
     let event = if at_start {
         wake::event_on_start(
@@ -1090,7 +1131,7 @@ fn wake_master_after_turn(
         wake::event_after_turn(&facts)
     };
     let Some(event) = event else {
-        return Ok(());
+        return Ok(None);
     };
     let text = match (&station.report, outcome) {
         (Some(report), _) => report.result.clone(),
@@ -1108,8 +1149,7 @@ fn wake_master_after_turn(
             .map(|report: &StationReport| report.note.clone())
             .unwrap_or_default(),
     };
-    registry.wake_master(app, implementation_id, &event, &facts);
-    Ok(())
+    Ok(Some((event, facts)))
 }
 
 /// Sessions der gemeldeten, noch nicht angenommenen Stationen laufender Umsetzungen (ADR 070).

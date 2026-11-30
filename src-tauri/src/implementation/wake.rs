@@ -33,6 +33,7 @@ pub fn sender() -> SessionRef {
 /// Was geschehen ist, mit der Station und den Zählern als Schlüssel für „genau einmal“: `returns` zählt
 /// die Rückgaben der Station, `turn` ihren Zug (die Zeit der letzten Aktivität der Session), damit eine
 /// Wiederholung nach einer Rückgabe und ein neuer Zug wieder wecken, ein zweiter Haken desselben Zugendes nicht.
+/// Bei einer gemeldeten Sprint-Station ist `turn` die Zeit der Meldung (`project_station::wake_marker`, ADR 084).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WakeEvent {
     /// Der Benutzer hat die letzte Station angenommen: Die Umsetzung ist abgeschlossen.

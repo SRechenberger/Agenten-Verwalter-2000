@@ -8,9 +8,13 @@ use super::super::{Home, Outbox, Session, allowed_rules};
 use super::*;
 use crate::agents::event::{ChatEntry, Effort, ModelId};
 use crate::db::Database;
+use crate::implementation::master::Decider;
 use crate::implementation::model::{
-    ImplementationView, PhaseInput, ProjectInput, StationInput, StationView,
+    ImplementationView, PhaseInput, ProjectInput, StationInput, StationView, StoredReport,
 };
+use crate::implementation::project_station;
+use crate::implementation::start::switch_on_for_start;
+use crate::implementation::{store_return_of, turn_end_wake};
 use crate::prompt_templates::model::PromptTemplateInput;
 use crate::remote::RemoteControl;
 use crate::settings::model::SettingsChange;
@@ -689,5 +693,151 @@ fn cancelling_the_sprint_plan_stops_no_child_master_so_running_projects_go_on() 
     assert!(
         !stopped.contains(&child_master.id),
         "der Kind-Master läuft weiter: {stopped:?}"
+    );
+}
+
+/// Der Kind-Master meldet die erste Station, wie `implementation_complete_station`.
+fn report_first(registry: &SessionRegistry, view: &ImplementationView, result: &str) {
+    let report = StoredReport {
+        result: result.to_owned(),
+        note: "Notiz".to_owned(),
+        fix_needed: false,
+        handoff_note: None,
+        handoff_replace: Vec::new(),
+    };
+    assert!(
+        registry
+            .store_report(&first_station(view).id, &report)
+            .expect("gemeldet")
+    );
+}
+
+/// Ein Zug des Kind-Masters endet (die Zeit seiner letzten Aktivität ist die Zugmarke), und der Haken
+/// am Zugende weckt vielleicht den Sprint-Master: wie `wake_master_after_turn`, ohne die Zustellung.
+fn turn_ends(
+    registry: &SessionRegistry,
+    view: &ImplementationView,
+    child_master: &Session,
+    at: f64,
+) -> Option<(Arc<Session>, String)> {
+    {
+        let mut state = child_master.lock();
+        state.status = SessionStatus::Completed;
+        state.last_activity_at = at;
+    }
+    let (event, facts) =
+        turn_end_wake(registry, &view.id, &child_master.id, false).expect("lesbar")?;
+    registry.wake_text(&view.id, &event, &facts)
+}
+
+#[test]
+fn a_report_of_the_child_master_wakes_the_sprint_master_once_per_report_not_per_turn() {
+    let scratch = Scratch::new("wecken");
+    let registry = registry_with(None);
+    let (sprint, sprint_master, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    assert!(
+        turn_ends(&registry, &view, &child_master, 1.0).is_none(),
+        "ein Zug ohne Meldung weckt niemanden"
+    );
+
+    report_first(&registry, &view, "Vorhaben a fertig");
+    let (woken, text) = turn_ends(&registry, &view, &child_master, 2.0).expect("die Meldung weckt");
+    assert_eq!(woken.id, sprint_master.id, "geweckt wird der Sprint-Master");
+    assert!(text.contains("Vorhaben a fertig"), "{text}");
+    assert!(
+        turn_ends(&registry, &view, &child_master, 3.0).is_none(),
+        "ein weiterer Zug ohne neue Meldung weckt nicht"
+    );
+    assert!(turn_ends(&registry, &view, &child_master, 4.0).is_none());
+
+    store_return_of(
+        &registry,
+        &view.id,
+        &first_station(&view).id,
+        "Bitte nachbessern.",
+        Decider::Master,
+    )
+    .expect("zurückgegeben");
+    report_first(&registry, &view, "Vorhaben a nachgebessert");
+    let (woken, text) = turn_ends(&registry, &view, &child_master, 5.0)
+        .expect("die neue Meldung weckt ein zweites Mal");
+    assert_eq!(woken.id, sprint_master.id);
+    assert!(text.contains("Vorhaben a nachgebessert"), "{text}");
+}
+
+#[test]
+fn a_return_of_a_sprint_station_goes_to_the_child_master_as_a_message_of_the_sprint_master() {
+    let scratch = Scratch::new("rueckgabe");
+    let registry = registry_with(None);
+    let (sprint, sprint_master, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    report_first(&registry, &view, "Vorhaben a fertig");
+
+    let returned = store_return_of(
+        &registry,
+        &view.id,
+        &first_station(&view).id,
+        "Bitte nachbessern.",
+        Decider::Master,
+    )
+    .expect("zurückgegeben");
+    assert_eq!(
+        returned.session_id, child_master.id,
+        "die Rückgabe geht an den Kind-Master"
+    );
+    assert_eq!(
+        returned.master_session_id.as_deref(),
+        Some(sprint_master.id.as_str()),
+        "Absender ist der Sprint-Master"
+    );
+    assert!(
+        returned.text.contains("Bitte nachbessern."),
+        "{}",
+        returned.text
+    );
+    assert_eq!(returned.returns, 1);
+    let shown = registry.implementation_view(&view.id).expect("Ansicht");
+    assert_eq!(
+        first_station(&shown).report,
+        None,
+        "die Meldung ist gelöscht"
+    );
+}
+
+#[test]
+fn after_a_restart_run_pass_starts_no_due_sprint_station_of_an_implementation_that_is_not_armed() {
+    let scratch = Scratch::new("durchgang");
+    let registry = registry_with(None);
+    let (_, _, view) = sprint_with_plan(&registry, &scratch);
+    switch_on_for_start(&registry, &view.id).expect("Automatisch starten");
+    let pass = |registry: &SessionRegistry| {
+        let views = registry.implementation_views().expect("Umsetzungen");
+        let armed = registry.lock_countdowns().armed();
+        project_station::due_in_pass(registry, &views, &armed)
+    };
+
+    registry.restore_sprint_stations();
+    assert_eq!(
+        pass(&registry),
+        Vec::new(),
+        "nach dem Neustart ist nichts scharf: Der Durchgang startet keine Sprint-Station"
+    );
+
+    registry.arm_implementation(&view.id);
+    let ids: Vec<String> = pass(&registry)
+        .into_iter()
+        .map(|(implementation_id, station_id)| {
+            assert_eq!(implementation_id, view.id);
+            station_id
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            view.phases[0].stations[0].id.clone(),
+            view.phases[0].stations[1].id.clone()
+        ],
+        "erst ein Ereignis schaltet scharf; dann startet der Durchgang die fälligen bis „Parallel max.“"
     );
 }
