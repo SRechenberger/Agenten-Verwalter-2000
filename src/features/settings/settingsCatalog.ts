@@ -22,7 +22,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
     id: 'agent',
     label: 'Agent',
     summary:
-      'Betriebsart · Modelle · Modus · Agententypen · Prompt-Vorlagen · Claude Code · Selbstfreigabe',
+      'Betriebsart · Modelle · Endpunkte · Modus · Agententypen · Prompt-Vorlagen · Claude Code · Selbstfreigabe',
   },
   { id: 'skills', label: 'Skills & Umgebung', summary: 'Skills · Umgebung' },
   { id: 'app', label: 'App', summary: 'Version · Ordner · Rechte · Fernsteuerung' },
@@ -174,6 +174,12 @@ const ENTRY_DATA = {
     section: 'Agent',
     label: 'Stationen anhalten ab … % Kontingent',
     info: 'Erreicht das 5-Stunden- oder das Wochenfenster des Kontingents diesen Anteil, startet der Verwalter keine Station von selbst, weder nach dem Countdown noch neu nach einem Fehler. Sie wartet bis zum Zurücksetzen des Fensters, bei der Woche also bis zu deren Reset, und rückt danach von selbst nach. „Jetzt starten“ startet trotzdem; Nachrichten zwischen Sessions, das Wecken des Masters, „Automatisch fortsetzen“ und eigene Nachrichten laufen weiter. Eine laufende Session hält er nicht an. Gilt nur in der Betriebsart Claude. Leer = aus, Standard 90.',
+  },
+  endpoints: {
+    category: 'agent',
+    section: 'Endpunkte',
+    label: 'Endpunkte',
+    info: 'Ein Endpunkt ist ein OpenAI-kompatibler Server (vLLM, Ollama, LM Studio oder ein anderer) mit Adresse, Art und den Modellen, die du auswählst. „Modelle abfragen“ liest vom Server Kontextfenster und, wo er sie meldet, Bilder und Werkzeuge; unter 32 768 Tokens Kontext warnt die Liste, und ein Modell ohne Werkzeuge bekommt einen Hinweis. Der Schlüssel steht nur als Name einer Umgebungsvariable im Endpunkt, nie als Wert; eine neu gesetzte Variable gilt erst nach einem Neustart der App. „Gleichzeitige Agenten max.“ wirkt ab der Grenze je Anbieter. Sessions nutzen Endpunkte in einer späteren Version; gelöscht wird ohne Prüfung auf Verwender.',
   },
   agentTypes: {
     category: 'agent',
