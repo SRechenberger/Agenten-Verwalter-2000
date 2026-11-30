@@ -7,6 +7,7 @@ import { ResizeHandle } from '@/components/ResizeHandle';
 import { Switch } from '@/components/Switch';
 import { AccountRow } from '@/features/account/AccountRow';
 import { AgentTypesRow } from '@/features/agenttypes/AgentTypesRow';
+import { EndpointsRow } from '@/features/endpoints/EndpointsRow';
 import { PromptTemplatesRow } from '@/features/prompttemplates/PromptTemplatesRow';
 import { runningSessionCount } from '@/features/appupdate/appUpdateTexts';
 import { AppVersionRow } from '@/features/appupdate/AppVersionRow';
@@ -475,6 +476,8 @@ export function SettingsView({
         return (
           <MaxAgentsRow field="quotaHoldPercent" value={current.quotaHoldPercent} save={save} />
         );
+      case 'endpoints':
+        return <EndpointsRow />;
       case 'agentTypes':
         return <AgentTypesRow operatingMode={current.operatingMode} />;
       case 'promptTemplates':

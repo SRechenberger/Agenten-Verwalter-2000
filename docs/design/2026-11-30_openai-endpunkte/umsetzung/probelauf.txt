@@ -1,0 +1,100 @@
+Probelauf endpunkte-3 (Taiga 200, ADR 083), Mo 30. Nov 11:27:32 UTC 2026
+Aufbau: App aus dem Worktree mit pnpm tauri dev, Vite auf Port 1512 mit --strictPort, eigenes Xvfb-Display :212,
+Wegwerf-HOME mit frisch migrierter Datenbank (43 Migrationen), kein Agent (VERWALTER_CLAUDE_PATH zeigt auf eine
+Attrappe, die nie gerufen wurde). Klicks und Tasten echt per XTEST auf :212; Texte aus dem DOM über einen Treiber, den
+Vite einspielt.
+Ersatz-Server: kleines Python-Skript (http.server), eigene Prozesse:
+  vLLM   127.0.0.1:18512  GET /v1/models mit max_model_len (65536 und 16384); verlangt "Authorization: Bearer <Wert>", sonst 401
+  Ollama 127.0.0.1:18513  GET /v1/models (4 Modelle), GET /api/ps (qwen2.5-coder:7b geladen, context_length 32768),
+                          POST /api/show mit capabilities und parameters (num_ctx 4096 / 8192 / fehlt; nomic-embed-text nur "embedding")
+Schlüsselvariablen nur im Prozess der App gesetzt, mit Wegwerfwerten: PROBE_VLLM_KEY (richtig), PROBE_FALSCH_KEY (falsch),
+PROBE_LEER_KEY (leer); PROBE_UNGESETZT_KEY nicht gesetzt. Die Werte sind in keinem Beleg; das Protokoll des Ersatz-Servers
+schwärzt sie und nennt nur Länge und ob der Wert stimmt.
+Lauf 1 hell (anlegen, abfragen, ändern, löschen), dann Neustart der App mit derselben Datenbank in dunkel (Lauf 2).
+
+== Protokoll Ersatz-Server vLLM (Zeiten UTC, "---" = Schritt des Probelaufs)
+--- 11:21:17Z K4a vLLM ohne Variable
+11:21:18Z vllm:18512 GET /v1/models | kein Authorization-Kopf | 401
+--- 11:21:27Z vLLM Variable PROBE_FALSCH_KEY
+11:21:27Z vllm:18512 GET /v1/models | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: nein> | 401
+--- 11:21:32Z vLLM Variable PROBE_LEER_KEY
+11:21:33Z vllm:18512 GET /v1/models | kein Authorization-Kopf | 401
+--- 11:21:38Z vLLM Variable PROBE_UNGESETZT_KEY
+11:21:38Z vllm:18512 GET /v1/models | kein Authorization-Kopf | 401
+--- 11:21:51Z K3 falsche Adresse Port 18519
+--- 11:21:57Z K3 falscher Pfad
+11:21:57Z vllm:18512 GET /falsch/v1/models | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: ja> | 404
+--- 11:22:03Z K2/K4 vLLM mit PROBE_VLLM_KEY
+11:22:03Z vllm:18512 GET /v1/models | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: ja> | 200
+--- 11:22:49Z K2/K4 Ollama ohne Variable
+--- 11:25:25Z Lauf 2 (dunkel, nach Neustart): vLLM mit PROBE_VLLM_KEY
+11:25:25Z vllm:18512 GET /v1/models | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: ja> | 200
+--- 11:25:30Z Lauf 2: vLLM PROBE_FALSCH_KEY
+11:25:31Z vllm:18512 GET /v1/models | Authorization: Bearer <geschwärzt, 32 Zeichen, stimmt: nein> | 401
+--- 11:25:48Z Lauf 2: Ollama ohne Variable
+
+== Protokoll Ersatz-Server Ollama
+--- 11:21:17Z K4a vLLM ohne Variable
+--- 11:21:27Z vLLM Variable PROBE_FALSCH_KEY
+--- 11:21:32Z vLLM Variable PROBE_LEER_KEY
+--- 11:21:38Z vLLM Variable PROBE_UNGESETZT_KEY
+--- 11:21:51Z K3 falsche Adresse Port 18519
+--- 11:21:57Z K3 falscher Pfad
+--- 11:22:03Z K2/K4 vLLM mit PROBE_VLLM_KEY
+--- 11:22:49Z K2/K4 Ollama ohne Variable
+11:22:50Z ollama:18513 GET /v1/models | kein Authorization-Kopf | 200
+11:22:50Z ollama:18513 GET /api/ps | kein Authorization-Kopf | 200
+11:22:50Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:22:50Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:22:50Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:22:50Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+--- 11:25:25Z Lauf 2 (dunkel, nach Neustart): vLLM mit PROBE_VLLM_KEY
+--- 11:25:30Z Lauf 2: vLLM PROBE_FALSCH_KEY
+--- 11:25:48Z Lauf 2: Ollama ohne Variable
+11:25:48Z ollama:18513 GET /v1/models | kein Authorization-Kopf | 200
+11:25:48Z ollama:18513 GET /api/ps | kein Authorization-Kopf | 200
+11:25:48Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:25:48Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:25:49Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:25:49Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:26:21Z ollama:18513 GET /v1/models | kein Authorization-Kopf | 200
+11:26:21Z ollama:18513 GET /api/ps | kein Authorization-Kopf | 200
+11:26:21Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:26:21Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:26:21Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+11:26:21Z ollama:18513 POST /api/show | kein Authorization-Kopf | 200
+
+== Sätze im Dialog (Text aus dem DOM)
+ohne Variable:              http://127.0.0.1:18512/v1/models verlangt einen Schlüssel (401); trage die Variable ein, die ihn enthält
+PROBE_FALSCH_KEY:           http://127.0.0.1:18512/v1/models lehnt den Schlüssel ab (401)
+PROBE_LEER_KEY (leer):      http://127.0.0.1:18512/v1/models verlangt einen Schlüssel (401); trage die Variable ein, die ihn enthält
+PROBE_UNGESETZT_KEY:        http://127.0.0.1:18512/v1/models verlangt einen Schlüssel (401); trage die Variable ein, die ihn enthält
+Adresse Port 18519 (zu):    http://127.0.0.1:18519/v1/models nicht erreichbar: io: Verbindungsaufbau abgelehnt (os error 111)
+Adresse .../falsch:         http://127.0.0.1:18512/falsch/v1/models antwortet mit Status 404
+vLLM mit PROBE_VLLM_KEY:    2 Modelle; meta-llama/Llama-3.2-3B-Instruct: "Kontextfenster 16384 unter 32768: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund 2500 Tokens."
+                            nach Abwählen von "Werkzeuge" dazu: "Ohne Werkzeuge: wird für Sessions nicht angeboten."
+Ollama ohne Variable:       3 Modelle (nomic-embed-text fällt weg); qwen2.5-coder:7b 32768 (aus /api/ps, nicht num_ctx 4096);
+                            llama3.2:3b 8192 mit Warnung "Kontextfenster 8192 unter 32768: …";
+                            gemma3:4b leer mit "Kontextfenster unbekannt, Ollama nutzt dann seinen Standard (4k unter 24 GiB). Meldet keine Werkzeuge: wird für Sessions nicht angeboten."
+Speichern mit gemma3:4b gewählt, ohne Fenster: "Ein gewähltes Modell braucht ein Kontextfenster über 0 (ganze Zahl)."
+Feld 4096 bei gemma3:4b: Rahmen in Warnfarbe, title "Unter 32 768 Tokens: zu klein für den Agenten samt Werkzeugen."
+
+== Liste in den Einstellungen
+nach Anlegen, Ändern (Name GPU-Labor -> GPU-Labor neu, max. 2 -> 3) und Löschen von "Wegwerf" (Anderer Server):
+  GPU-Labor neu · vLLM · http://127.0.0.1:18512 · Schlüssel PROBE_VLLM_KEY · max. 3 Agenten · 2 Modelle
+  Ollama lokal · Ollama · http://127.0.0.1:18513 · ohne Schlüssel · unbegrenzt · 3 Modelle
+nach Neustart der App (Lauf 2, dunkel): dieselben zwei Zeilen; Dialoge zeigen dieselbe Auswahl (Llama-3.2 ohne Werkzeuge, gemma3:4b gewählt mit 4096).
+
+== Datenbank nach Lauf 2 (sqlite3 -readonly, Tabelle endpoints)
+name|kind|base_url|key_variable|max_agents|position|models
+GPU-Labor neu|vllm|http://127.0.0.1:18512|PROBE_VLLM_KEY|3|1|[{"id":"Qwen/Qwen2.5-Coder-32B-Instruct","contextWindow":65536,"hasVision":false,"hasTools":true},{"id":"meta-llama/Llama-3.2-3B-Instruct","contextWindow":16384,"hasVision":false,"hasTools":false}]
+Ollama lokal|ollama|http://127.0.0.1:18513|||2|[{"id":"qwen2.5-coder:7b","contextWindow":32768,"hasVision":false,"hasTools":true},{"id":"llama3.2:3b","contextWindow":8192,"hasVision":false,"hasTools":true},{"id":"gemma3:4b","contextWindow":4096,"hasVision":true,"hasTools":false}]
+Zeilen mit einem Wegwerfwert in models oder key_variable: 0
+
+== Suche nach den Werten in Datei, WAL und SHM (Bytevergleich, Wert nicht gedruckt)
+verwalter.db (212992 Bytes): Wert von PROBE_VLLM_KEY nicht enthalten; Wert von PROBE_FALSCH_KEY nicht enthalten; Name PROBE_VLLM_KEY enthalten
+verwalter.db-shm (32768 Bytes): Wert von PROBE_VLLM_KEY nicht enthalten; Wert von PROBE_FALSCH_KEY nicht enthalten; Name PROBE_VLLM_KEY nicht enthalten
+verwalter.db-wal (0 Bytes): Wert von PROBE_VLLM_KEY nicht enthalten; Wert von PROBE_FALSCH_KEY nicht enthalten; Name PROBE_VLLM_KEY nicht enthalten
+In Lauf 1 enthielt die WAL (45352 Bytes) den Namen PROBE_VLLM_KEY, aber keinen der Werte.
+Auch das Protokoll der App (tauri dev) und des Treibers enthalten keinen Wert (grep -c auf das Wertpräfix: 0).
+Nachtrag: Die Befunde 1 bis 4 dieses Probelaufs sind nach den Bildern in Fix-Runde 2 behoben; die Bilder zeigen den Stand davor.

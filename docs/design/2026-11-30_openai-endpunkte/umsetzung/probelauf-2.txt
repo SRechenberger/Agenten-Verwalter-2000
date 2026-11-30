@@ -1,0 +1,50 @@
+Probelauf 2 (nach Fix-Runde 2), 2026-11-30, nur die vier Punkte der Runde
+=========================================================================
+
+Aufbau: App aus dem Worktree (pnpm tauri dev), Vite 1512 mit --strictPort, Xvfb :212 (fest im Skript),
+Wegwerf-HOME mit frisch migrierter DB, kein Agent (die Attrappe für claude endet mit 1). Klicks und Tasten echt
+per XTEST, Texte und Stile aus dem DOM (getComputedStyle). Ersatz-Server wie im ersten Probelauf: Ollama auf
+18513 (/v1/models, /api/ps mit qwen2.5-coder:7b geladen, /api/show; gemma3:4b meldet keine Werkzeuge und kein
+num_ctx), vLLM auf 18512. Erst hell, dann dunkel per Klick in Einstellungen > Allgemein (html.dark).
+Bilder: fr2-*.png in diesem Ordner.
+
+Punkt 1: flacher Stil (Bilder fr2-p1-*)
+---------------------------------------
+Liste der Endpunkte (ul.agent-types__list.endpoints__list):    border-radius 0, Haarlinie oben und unten, keine Seiten
+"+ Endpunkt", "Bearbeiten", "Löschen" (je Zeile):                 2px (--radius-flat)
+Marken der Art (endpoints__kind):                               2px
+Dialog, Felder (Name, Adresse, Variable, Grenze, 3 Fenster):     0px
+Dialog, Rückfrage (agent-type-dialog__confirm, per Escape):      0px
+Dialog, Knöpfe Modelle abfragen/Weiter bearbeiten/Verwerfen/
+Abbrechen/Speichern:                                            2px
+Dunkel gemessen: dieselben Werte.
+
+Punkt 2: Wahl bleibt bei neuer Abfrage (Bilder fr2-p2-*)
+--------------------------------------------------------
+"Ollama lokal" mit qwen2.5-coder:7b und gemma3:4b (Fenster 4096 eingetragen) gespeichert.
+DB (Tabelle endpoints, Spalte models):
+  Ollama lokal|ollama|[{"id":"qwen2.5-coder:7b","contextWindow":32768,"hasVision":false,"hasTools":true},
+                       {"id":"gemma3:4b","contextWindow":4096,"hasVision":true,"hasTools":false}]
+Bearbeiten, "Modelle abfragen" (Ersatz-Server meldet für gemma3:4b keine Werkzeuge):
+  gewählt: Modell qwen2.5-coder:7b, Modell gemma3:4b   (llama3.2:3b neu, nicht vorgewählt)
+  gemma3:4b Hinweis: "... Ohne Werkzeuge: wird für Sessions nicht angeboten."
+Erneut gespeichert und wieder geöffnet: beide Modelle gewählt, gemma3:4b mit 4096. Dunkel wiederholt: gleich.
+
+Punkt 3: Spalte "Hinweis" folgt dem Fenster (Bilder fr2-p3-*)
+-------------------------------------------------------------
+Neuer Ollama-Endpunkt, Abfrage, gemma3:4b gewählt, Feld leer:
+  "Kontextfenster unbekannt, Ollama nutzt dann seinen Standard (4k unter 24 GiB). Ohne Werkzeuge: wird für Sessions nicht angeboten."
+4096 eingetippt:
+  "Kontextfenster 4 096 unter 32 768: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund 2 500 Tokens. Ohne Werkzeuge: wird für Sessions nicht angeboten."
+  Feld mit Warnrahmen, Tooltip "Unter 32 768 Tokens: zu klein für den Agenten samt Werkzeugen."
+Gespeichert, wieder geöffnet (ohne Abfrage): derselbe Satz mit "4 096 unter 32 768". Dunkel wiederholt: gleich.
+Weitere Sätze mit Trenner: "Kontextfenster 8 192 unter 32 768 ..." (Ollama), "Kontextfenster 16 384 unter 32 768 ..." (vLLM).
+
+Punkt 4: Häkchen im Akzent (Bilder fr2-p4-*, Ausschnitte 3fach)
+---------------------------------------------------------------
+Gewählte Häkchen und die gewählte Art (Radio) im Akzent, hell und dunkel.
+Dunkel, nicht gewählt: Modell-Häkchen und Radioknöpfe der Art sind reinweiß gefüllt (Pixel 255,255,255) mit
+dunklem Rand; gut erkennbar, aber grell. Gesperrte, nicht gewählte Häkchen (Bilder/Werkzeuge bei Ollama) sind grau
+(146,146,147). accent-color färbt in WebKitGTK nur die gewählten.
+
+Kein Authorization-Kopf an Ollama (Protokoll des Ersatz-Servers), kein Aufruf eines echten Agenten.
