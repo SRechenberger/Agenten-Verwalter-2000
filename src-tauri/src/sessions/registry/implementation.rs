@@ -854,6 +854,11 @@ impl SessionRegistry {
         }
     }
 
+    /// Die Session, die einen Plan-Vorschlag machte, solange es sie gibt (gelöscht oder archiviert: `None`).
+    pub fn session_of_proposal(&self, session_id: &str) -> Option<Arc<Session>> {
+        self.get(session_id).ok()
+    }
+
     /// Eine Nachricht des Verwalters an den neuen Master (ADR 070, D11); scheitert die Zustellung, steht
     /// der Grund in seinem Protokoll.
     pub fn tell_master(&self, app: &AppHandle, session_id: &str, text: &str) {
