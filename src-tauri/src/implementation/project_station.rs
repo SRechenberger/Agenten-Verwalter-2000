@@ -38,9 +38,16 @@ const PARALLEL_REACHED: &str =
     "„Parallel max.“ des Sprints ist erreicht; die Station startet nach einer Annahme.";
 
 /// Wie der Kind-Master meldet; die Lane `sprint-frei` misst die Wortlaute der ersten Nachricht an Haiku.
-const FIRST_MESSAGE_FOOTER: &str = "Du bist Master dieses Vorhabens: Plane es und leg die Umsetzung \
+/// Gemessen an Haiku mit `sprint-probe` (ADR 084, Freiheiten im Sprint); eine Änderung braucht eine neue
+/// Messung.
+pub const FIRST_MESSAGE_FOOTER: &str = "Du bist Master dieses Vorhabens: Plane es und leg die Umsetzung \
      an. Ist es fertig, melde es mit dem Werkzeug implementation_complete_station an den Sprint-Master, \
-     mit einem Betreff in einer Zeile und einer Notiz als Bericht; er nimmt an oder gibt zurück.";
+     mit einem Betreff in einer Zeile und einer Notiz als Bericht; er nimmt an oder gibt zurück.\n\
+     Solange der Sprint läuft, startet deine Umsetzung ohne den Nutzer, und deine Änderungen an ihrem \
+     Plan (implementation_edit) gelten sofort. Dem Sprint-Master und den Mastern der anderen Vorhaben \
+     dieses Sprints schreibst du ohne Freigabe. Rückfragen deiner Stationen bringt dir der Verwalter: \
+     Beantworte sie oder reiche weiter, was du nicht entscheiden kannst. git push und gh pr merge rufst \
+     du nicht selbst auf; plane sie als Befehls-Station, die der Nutzer startet.";
 
 /// Die Zeile einer neuen Sprint-Station (für `station_row`); `None` bei einer anderen Art.
 pub fn row_of(station: &StationInput) -> Option<ProjectStationRow> {

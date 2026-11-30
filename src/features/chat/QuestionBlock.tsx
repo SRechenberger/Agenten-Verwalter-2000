@@ -18,9 +18,11 @@ import {
   type QuestionDraft,
   type QuestionEntry,
 } from '@/features/chat/questionDraft';
+import { relayChain, relayHead, relayHeldHint, relayNotes } from '@/features/chat/questionRelay';
 import type { Question } from '@/lib/bindings/Question';
 import type { QuestionAnswer } from '@/lib/bindings/QuestionAnswer';
 import type { QuestionOption } from '@/lib/bindings/QuestionOption';
+import type { QuestionRelay } from '@/lib/bindings/QuestionRelay';
 import './QuestionBlock.css';
 
 interface QuestionBlockProps {
@@ -35,6 +37,8 @@ interface QuestionBlockProps {
   onSubmit: (answer: QuestionAnswer) => void;
   /** Alles außer Wahl und Senden: aufgeklappte Frage, Notizen, eigene Antworten. */
   onDraft: (next: QuestionDraft) => void;
+  /** Die Frage reicht im laufenden Sprint hoch (ADR 084, F4); `null` sonst. */
+  relay?: QuestionRelay | null;
 }
 
 export function QuestionBlock({
@@ -46,6 +50,7 @@ export function QuestionBlock({
   onPick,
   onSubmit,
   onDraft,
+  relay = null,
 }: QuestionBlockProps): ReactElement {
   const isAnsweredEntry: boolean = entry.answer !== null;
   const questionCount: number = entry.questions.length;
@@ -99,6 +104,23 @@ export function QuestionBlock({
             : 'Oder schreib unten eine eigene Antwort.'}
         </div>
         {renderLockNote()}
+      </div>
+    );
+  }
+
+  /** „Frage aus Sprint …“ mit Kette und Notizen; solange ein Master sie hält, bei wem sie liegt. */
+  function renderRelay(): ReactElement | null {
+    if (relay === null || relay.questionId !== entry.requestId) {
+      return null;
+    }
+    const notes: string | null = relayNotes(relay);
+    const hint: string | null = relayHeldHint(relay);
+    return (
+      <div className="question-block__relay" role="note" aria-label="Rückfrage aus dem Sprint">
+        <span className="question-block__relay-head">{relayHead(relay)}</span>
+        <span className="question-block__relay-chain">{relayChain(relay)}</span>
+        {notes !== null && <span className="question-block__relay-notes">{notes}</span>}
+        {hint !== null && <small className="question-block__relay-hint">{hint}</small>}
       </div>
     );
   }
@@ -255,6 +277,7 @@ export function QuestionBlock({
       aria-label="Rückfrage des Agenten"
     >
       {renderHead(questionCount > 1)}
+      {renderRelay()}
       <div className="question-block__body">{entry.questions.map(renderQuestion)}</div>
       {renderFooter()}
       {renderLockNote()}

@@ -4,7 +4,7 @@ use ts_rs::TS;
 
 use crate::endpoints::model::EndpointChoice;
 
-use crate::agents::event::{ChatEntry, Effort, Mode, ModelId};
+use crate::agents::event::{ChatEntry, Effort, Mode, ModelId, SessionRef};
 use crate::prompt_cache::model::PromptCache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -79,6 +79,36 @@ pub struct SessionSummary {
     /// Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
     /// Betriebsart.
     pub endpoint: Option<EndpointChoice>,
+    /// Die offene Rückfrage dieser Session reicht im Sprint hoch (ADR 084, F4); nur im Speicher, `None`
+    /// ohne eine solche.
+    #[serde(default)]
+    #[ts(optional)]
+    pub question_relay: Option<QuestionRelay>,
+}
+
+// Eine Rückfrage, die im laufenden Sprint hochreicht (ADR 084, F4): wer fragt, über welche Master sie ging
+// und bei wem sie liegt. `holder` `null`: Sie liegt beim Nutzer, die Karte heißt „Frage aus Sprint …“.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionRelay {
+    // Die Kennung der Rückfrage (`requestId` der Frage im Chat), zugleich die Frage-ID der Werkzeuge.
+    pub question_id: String,
+    // Titel des Sprints.
+    pub sprint: String,
+    // Wer fragt, etwa „Station 2 · Review“ oder „Master „Vorhaben a““.
+    pub asker: String,
+    // Die Master, die sie weitergereicht haben, der Reihe nach, mit ihrer Notiz.
+    pub hops: Vec<RelayHop>,
+    pub holder: Option<SessionRef>,
+}
+
+// Ein Master der Kette: wer, in welcher Rolle („Master „Vorhaben a““, „Sprint-Master“) und seine Notiz.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayHop {
+    pub master: SessionRef,
+    pub label: String,
+    pub note: Option<String>,
 }
 
 /// Begründung des Status `Paused` (ADR 051). Gelöscht bei jeder neuen Nachricht, jedem Status außer

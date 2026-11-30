@@ -955,6 +955,8 @@ fn after_completion(
         outcome.is_finished = true;
         // Steht der Master im Compact, braucht er ihn nicht mehr (ADR 070, Nachtrag).
         registry.end_compact_of_implementation(app, implementation_id);
+        // Der Plan eines Sprints ist fertig: „Sprint fertig“ an seinen Master (ADR 084, F6).
+        registry.finish_sprint_of(app, &registry.implementation_view(implementation_id)?);
     } else if view.stop_after_current {
         consume_halt(registry, &view, None)?;
         outcome.waits_for_user = true;
@@ -983,7 +985,11 @@ fn wake_master_after_acceptance(
     finish: &Finish,
     outcome: &CompleteOutcome,
 ) {
-    let events = finish.wake_events(station_id, outcome.is_finished);
+    let mut events = finish.wake_events(station_id, outcome.is_finished);
+    // Am Ende des Plans eines Sprints weckt allein „Sprint fertig“ (ADR 084, F6), nicht noch „Umsetzung fertig“.
+    if view.sprint_id.is_some() {
+        events.retain(|event: &wake::WakeEvent| !matches!(event, wake::WakeEvent::Finished { .. }));
+    }
     let Some((_, station)) = find_station(view, station_id) else {
         return;
     };

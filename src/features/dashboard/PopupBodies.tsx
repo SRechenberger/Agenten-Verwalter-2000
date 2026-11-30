@@ -230,6 +230,7 @@ function OpenRequestBody({
       <QuestionBlock
         entry={entry}
         agentName={agent}
+        relay={asking?.questionRelay ?? null}
         draft={answering.draftFor(entry)}
         lockNote={answering.lock === null ? null : lockNote(answering.lock)}
         isSending={answering.isSending(entry.requestId)}

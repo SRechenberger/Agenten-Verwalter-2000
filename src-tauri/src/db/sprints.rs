@@ -259,5 +259,42 @@ pub fn mark_cancelled(connection: &Connection, id: &str, at: &str) -> Result<(),
     Ok(())
 }
 
+/// Merkt das Ende des Sprints (die letzte Sprint-Station ist angenommen); `true` nur beim ersten Mal, so
+/// weckt „Sprint fertig“ genau einmal (ADR 084, F6).
+pub fn mark_finished(connection: &Connection, id: &str, at: &str) -> Result<bool, CommandError> {
+    Ok(connection.execute(
+        "UPDATE sprints SET finished_at = ?2 WHERE id = ?1 AND finished_at IS NULL",
+        params![id, at],
+    )? == 1)
+}
+
+/// Ob das Vorhaben von einem Sprint stammt, der läuft (gestartet, nicht fertig, nicht abgebrochen).
+pub fn project_in_running_sprint(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<bool, CommandError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM projects p JOIN sprints s ON s.id = p.sprint_id \
+             WHERE p.id = ?1 AND s.started = 1 AND s.finished_at IS NULL AND s.cancelled_at IS NULL)",
+        params![project_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Die Master der Kind-Vorhaben aller gestarteten Sprint-Stationen des Sprints (`child_master_session_id`).
+pub fn child_masters(connection: &Connection, id: &str) -> Result<Vec<String>, CommandError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT s.child_master_session_id FROM implementation_stations s \
+         JOIN implementation_phases p ON p.id = s.phase_id \
+         JOIN implementations i ON i.id = p.implementation_id \
+         WHERE i.sprint_id = ?1 AND s.kind = 'project' AND s.started_at IS NOT NULL \
+           AND s.child_master_session_id IS NOT NULL",
+    )?;
+    let ids = statement
+        .query_map(params![id], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(ids)
+}
+
 #[cfg(test)]
 mod tests;

@@ -430,6 +430,27 @@ pub fn propose(app: &AppHandle, session_id: &str, edit: &PlanEdit) -> Result<Str
     ))
 }
 
+/// `implementation_edit` eines Kind-Masters an seiner Umsetzung im laufenden Sprint (ADR 084, F2): wirkt
+/// sofort wie ein übernommener Vorschlag, ohne „Übernehmen“ des Benutzers.
+pub fn apply_at_once(
+    app: &AppHandle,
+    implementation_id: &str,
+    session_id: &str,
+    edit: &PlanEdit,
+) -> Result<String, String> {
+    let (summary, named) = apply(app, implementation_id, edit, Some(session_id))
+        .map_err(|error: CommandError| error.to_string())?;
+    let named = if named.is_empty() {
+        String::new()
+    } else {
+        format!(" Neue Stationen: {named}.")
+    };
+    Ok(format!(
+        "Übernommen: {}; im laufenden Sprint wirkt deine Änderung sofort.{named}",
+        describe(&summary)
+    ))
+}
+
 /// Wendet das Delta an, gegen den Stand von jetzt: direkt für den Benutzer (`proposed_by` = `None`)
 /// oder als übernommener Vorschlag der Session `proposed_by` (dann vermerkt als Plan-Änderung). Plant
 /// danach neu, sobald die Umsetzung begonnen hat und die Automatik an ist.

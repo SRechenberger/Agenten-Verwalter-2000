@@ -8,6 +8,7 @@ import type { Mode } from "./Mode";
 import type { ModelId } from "./ModelId";
 import type { PauseReason } from "./PauseReason";
 import type { PromptCache } from "./PromptCache";
+import type { QuestionRelay } from "./QuestionRelay";
 import type { SessionStatus } from "./SessionStatus";
 
 export type SessionSummary = { id: string, name: string, 
@@ -92,4 +93,9 @@ compactPhase?: CompactPhase,
  * Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
  * Betriebsart.
  */
-endpoint: EndpointChoice | null, };
+endpoint: EndpointChoice | null, 
+/**
+ * Die offene Rückfrage dieser Session reicht im Sprint hoch (ADR 084, F4); nur im Speicher, `None`
+ * ohne eine solche.
+ */
+questionRelay?: QuestionRelay, };

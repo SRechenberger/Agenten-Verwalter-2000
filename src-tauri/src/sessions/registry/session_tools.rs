@@ -136,6 +136,9 @@ struct SendBox {
     release: Release,
     /// Der Zähler, den die Empfänger nach einer Freigabe im Kasten bekommen (M3).
     approved_chain: u32,
+    /// Alle Empfänger sind Master desselben laufenden Sprints (S3, ADR 084): kein Kasten, keine Bremse,
+    /// und die Empfänger bekommen keinen Zähler mit.
+    free: bool,
 }
 
 /// Welche Selbstfreigabe einen Aufruf ohne Kasten durchlässt.
@@ -295,7 +298,7 @@ impl SessionRegistry {
         let send = self.send_box(&caller, session_ids, subject, message)?;
         let gate = self.gate(app, &caller, call, send.request, send.release)?;
         let (decision, sent_text, chain): (&str, Option<String>, u32) = match gate {
-            Gate::Auto(chain) => ("auto", None, chain),
+            Gate::Auto(chain) => ("auto", None, if send.free { 0 } else { chain }),
             Gate::Allowed => ("allowed", None, send.approved_chain),
             Gate::Edited { message, .. } => ("edited", Some(message), send.approved_chain),
             Gate::Denied(reason) => {
@@ -367,6 +370,7 @@ impl SessionRegistry {
             }
         }
         let outcome = reach::combine(&verdicts, release.messages);
+        let free = reach::all_free(&verdicts);
         let recipients: Vec<SessionRef> =
             targets.iter().map(|target| session_ref(target)).collect();
         let other_projects: Vec<OtherProject> = targets
@@ -387,8 +391,13 @@ impl SessionRegistry {
                 // „Kette k von 6“; `apply_tool_answer` setzt dann nicht zurück.
                 chain: outcome.carried,
             },
-            release: Release::Chained(outcome.release),
+            release: if free {
+                Release::Free(true)
+            } else {
+                Release::Chained(outcome.release)
+            },
             approved_chain: outcome.carried.unwrap_or(0),
+            free,
             targets,
             recipients,
         })
@@ -444,8 +453,8 @@ impl SessionRegistry {
     ) -> Result<(Arc<Session>, Release, ModelId), String> {
         let release = self.self_release(caller)?;
         let (target, verdict) = self.tool_target(caller, session_id, Tool::Tldr, release.tldr)?;
-        // Über Vorhaben hinweg liest der Master ohne Kasten (K3).
-        let free = Release::Free(verdict == Verdict::Pass);
+        // Über Vorhaben hinweg liest der Master ohne Kasten (K3), im laufenden Sprint jeder Master (S3).
+        let free = Release::Free(matches!(verdict, Verdict::Pass | Verdict::Free));
         Ok((target, free, release.tldr_model))
     }
 
@@ -633,8 +642,11 @@ impl SessionRegistry {
             recipient_is_master: !same_project && self.is_master_of_open_implementation(&target.id),
             same_project,
         };
+        // Master desselben laufenden Sprints: ohne Kasten und Bremse (S3, ADR 084); die Datenbank ohne
+        // Session-Sperre.
+        let same_sprint = !same_project && self.in_same_running_sprint(&caller.id, &target.id);
         let chain = caller.lock().auto_chain;
-        match reach::judge(tool, parties, release, chain) {
+        match reach::judge_in_sprint(tool, parties, same_sprint, release, chain) {
             Verdict::Refused => Err(format!(
                 "Die Session {id} gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen \
                  nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung."
@@ -1565,7 +1577,7 @@ fn wakes_paused(status: SessionStatus, timer_armed: bool, master_involved: bool)
     master_involved && status == SessionStatus::Paused && !timer_armed
 }
 
-fn session_ref(session: &Session) -> SessionRef {
+pub(super) fn session_ref(session: &Session) -> SessionRef {
     SessionRef {
         id: session.id.clone(),
         number: session.number,
@@ -1813,5 +1825,7 @@ mod notify_user;
 mod paused;
 #[cfg(test)]
 mod prompt_templates;
+#[cfg(test)]
+mod sprint_freedoms;
 #[cfg(test)]
 mod sprint_station;
