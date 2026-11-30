@@ -15,6 +15,11 @@ export const DIALOG_CREATE_TITLE = 'Neuer Endpunkt';
 export const KEEP_EDITING_LABEL = 'Weiter bearbeiten';
 export const DISCARD_LABEL = 'Verwerfen';
 export const DISCARD_TEXT = 'Ungespeicherte Änderungen verwerfen?';
+export const CANCEL_TITLE = 'Dialog schließen, ohne zu speichern';
+export const SAVE_TITLE = 'Endpunkt mit den gewählten Modellen speichern';
+export const KEEP_EDITING_TITLE = 'Zurück in den Dialog, die Änderungen bleiben';
+export const DISCARD_TITLE = 'Änderungen verwerfen und den Dialog schließen';
+export const DELETE_CANCEL_TITLE = 'Schließen, ohne zu löschen';
 
 export const NAME_LABEL = 'Name';
 export const NAME_PLACEHOLDER = 'z. B. GPU-Server';
@@ -43,6 +48,8 @@ export const MODELS_EMPTY = 'Keine Modelle abgefragt. „Modelle abfragen“ lis
 export const OLLAMA_NOTE =
   'Ollama meldet Bilder und Werkzeuge selbst, die Häkchen sind daher gesperrt. Nicht geladene Modelle: Kontext aus num_ctx von /api/show, sonst trägst du ihn ein.';
 export const STALE_HINT = 'Der Server nennt dieses Modell nicht mehr.';
+/** A8: Ein Modell ohne Werkzeuge bleibt in der Liste, wird für Sessions aber nicht angeboten. */
+export const NO_TOOLS_HINT = 'Ohne Werkzeuge: wird für Sessions nicht angeboten.';
 export const WINDOW_PLACEHOLDER = 'eintragen';
 export const SMALL_WINDOW_HINT = 'Unter 32 768 Tokens: zu klein für den Agenten samt Werkzeugen.';
 export const MISSING_WINDOW =

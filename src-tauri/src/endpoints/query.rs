@@ -74,14 +74,22 @@ struct Client<'a> {
     started: Instant,
 }
 
+fn timed_out(url: &str) -> String {
+    format!("{url} nicht erreichbar: Zeitlimit von 5 s überschritten")
+}
+
 impl Client<'_> {
+    fn is_expired(&self) -> bool {
+        self.started.elapsed() >= TIMEOUT
+    }
+
     /// Ein Satz mit der Adresse (und dem Statuscode) bei jedem Fehler.
     fn call(&self, path: &str, body: Option<Value>) -> Result<Value, String> {
         let url = format!("{}{path}", self.base_url);
         let remaining = TIMEOUT
             .checked_sub(self.started.elapsed())
             .filter(|left| !left.is_zero())
-            .ok_or_else(|| format!("{url} nicht erreichbar: Zeitlimit von 5 s überschritten"))?;
+            .ok_or_else(|| timed_out(&url))?;
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(remaining))
             // Sonst wäre ein Status ab 400 ein Fehler ohne Statuscode.
@@ -236,7 +244,8 @@ fn lm_studio(client: &Client<'_>) -> Result<Vec<QueriedModel>, String> {
 }
 
 /// Ollama: Kennungen aus `/v1/models`, geladenes Fenster aus `/api/ps`, sonst `num_ctx` und die
-/// Fähigkeiten aus `/api/show`. Scheitert nur eine Auskunft über ein Modell, bleibt es ohne Angabe.
+/// Fähigkeiten aus `/api/show`. Scheitert nur eine Auskunft über ein Modell, bleibt es ohne Angabe; ist
+/// dabei die Frist um, endet die Abfrage mit dem Satz zum Zeitlimit.
 fn ollama(client: &Client<'_>) -> Result<Vec<QueriedModel>, String> {
     let body = client.call("/v1/models", None)?;
     let ids: Vec<String> = entries(client, "/v1/models", &body)?
@@ -264,7 +273,15 @@ fn ollama(client: &Client<'_>) -> Result<Vec<QueriedModel>, String> {
         .unwrap_or_default();
     let mut models = Vec::new();
     for id in ids {
-        let shown = client.call("/api/show", Some(json!({ "model": id }))).ok();
+        let shown = match client.call("/api/show", Some(json!({ "model": id }))) {
+            Ok(shown) => Some(shown),
+            // Die Frist der ganzen Abfrage ist um: ein Fehler wie jede Zeitüberschreitung, keine
+            // fehlende Auskunft über ein Modell.
+            Err(_) if client.is_expired() => {
+                return Err(timed_out(&format!("{}/api/show", client.base_url)));
+            }
+            Err(_) => None,
+        };
         let capabilities: Option<Vec<&str>> = shown
             .as_ref()
             .and_then(|shown| shown.get("capabilities"))

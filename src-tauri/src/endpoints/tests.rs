@@ -1,10 +1,11 @@
 //! Endpunkte (ADR 083): Abfrage gegen den Ersatz-Server, Schlüssel, Namensregeln und Speicher.
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::fake_server::{self, FakeServer};
 use super::model::{Endpoint, EndpointInput, EndpointKind, EndpointModel, QueriedModel};
 use super::query::{bearer_from, query_with};
-use super::{create, delete, list, update, validate};
+use super::{create, delete, list, query_models, update, validate};
 use crate::db::Database;
 use crate::error::CommandError;
 
@@ -55,9 +56,26 @@ fn found<'a>(models: &'a [QueriedModel], id: &str) -> &'a QueriedModel {
         .unwrap_or_else(|| panic!("Modell {id} fehlt in {models:?}"))
 }
 
-fn scratch_database_path() -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("verwalter-endpoints-{}", uuid::Uuid::new_v4()));
-    folder.join("verwalter.db")
+/// Ein eigener Ordner unter dem temporären Ordner, der am Ende verschwindet.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Scratch {
+        let dir =
+            std::env::temp_dir().join(format!("verwalter-endpoints-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("Ordner anlegen");
+        Scratch(dir)
+    }
+
+    fn database(&self) -> PathBuf {
+        self.0.join("verwalter.db")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 // --- Abfrage ---
@@ -216,6 +234,24 @@ fn an_unreachable_address_gives_a_sentence_with_the_address() {
 }
 
 #[test]
+fn a_timeout_in_api_show_ends_the_query_with_the_time_limit_sentence() {
+    let server = FakeServer::start(|request| {
+        if request.path == "/api/show" {
+            std::thread::sleep(Duration::from_secs(6));
+        }
+        fake_server::ollama(request)
+    });
+    let query = query_with(EndpointKind::Ollama, &server.url, None);
+    let sentence = query.error.unwrap_or_default();
+    assert!(
+        sentence.contains(&format!("{}/api/show", server.url))
+            && sentence.contains("Zeitlimit von 5 s überschritten"),
+        "{sentence}"
+    );
+    assert!(query.models.is_empty());
+}
+
+#[test]
 fn a_refused_key_gives_a_sentence_with_the_address_and_401_but_not_the_key() {
     let server = FakeServer::start_with_key("richtig-123", fake_server::vllm);
     let sentence = query_with(EndpointKind::Vllm, &server.url, Some("falsch-456"))
@@ -288,16 +324,57 @@ fn the_request_carries_authorization_bearer_only_with_a_key() {
     );
 }
 
+// Kein Test ruft `set_var` (Edition 2024: `unsafe`, andere Tests lesen parallel die Umgebung). Die
+// Variable mit dem Schlüssel setzt deshalb der Test in einem Kindprozess, der nur ihn selbst ausführt.
+const KEY_VARIABLE: &str = "VERWALTER_TEST_ENDPOINT_KEY";
+const CHILD_URL: &str = "VERWALTER_TEST_ENDPOINT_URL";
+const CHILD_DATABASE: &str = "VERWALTER_TEST_ENDPOINT_DATABASE";
+
 #[test]
 fn the_key_value_is_not_in_the_database() {
-    let path = scratch_database_path();
+    if let (Ok(url), Ok(database)) = (std::env::var(CHILD_URL), std::env::var(CHILD_DATABASE)) {
+        // Im Kindprozess: abfragen und speichern über dieselben Funktionen wie die Befehle.
+        let query = query_models(EndpointKind::Vllm, &url, Some(KEY_VARIABLE));
+        assert_eq!(query.error, None, "der Server verlangt den Schlüssel");
+        let mut with_key = input("Zuhause");
+        with_key.key_variable = Some(KEY_VARIABLE.to_owned());
+        with_key.models = query
+            .models
+            .iter()
+            .map(|queried| model(&queried.id, queried.context_window.unwrap_or(8_192)))
+            .collect();
+        let database = Database::open(Path::new(&database)).expect("Datenbank");
+        create(&database, &with_key).expect("angelegt");
+        return;
+    }
+    let value = format!("geheim-{}", uuid::Uuid::new_v4().simple());
+    let server = FakeServer::start_with_key(&value, fake_server::vllm);
+    let scratch = Scratch::new();
+    let path = scratch.database();
+    let child = crate::processes::command(std::env::current_exe().expect("Testprogramm"))
+        .args([
+            "--exact",
+            "endpoints::tests::the_key_value_is_not_in_the_database",
+            "--test-threads=1",
+        ])
+        .env(KEY_VARIABLE, &value)
+        .env(CHILD_URL, &server.url)
+        .env(CHILD_DATABASE, &path)
+        .output()
+        .expect("Kindprozess");
+    assert!(
+        child.status.success(),
+        "{}",
+        String::from_utf8_lossy(&child.stdout)
+    );
+    assert_eq!(
+        server.requests()[0].header("authorization"),
+        Some(format!("Bearer {value}").as_str())
+    );
     let database = Database::open(&path).expect("Datenbank");
-    let server = FakeServer::start_with_key("geheim-789", fake_server::vllm);
-    let query = query_with(EndpointKind::Vllm, &server.url, Some("geheim-789"));
-    assert_eq!(query.error, None);
-    let mut with_key = input("Zuhause");
-    with_key.key_variable = Some("MEIN_SCHLUESSEL".to_owned());
-    create(&database, &with_key).expect("angelegt");
+    let saved = list(&database).expect("Liste");
+    assert_eq!(saved.len(), 1, "der Kindprozess hat gespeichert");
+    assert_eq!(saved[0].models.len(), 2, "mit den abgefragten Modellen");
     drop(database);
     // Alle Zeilen als Text, auch der freie Teil der Datei (WAL).
     let mut bytes = std::fs::read(&path).expect("Datei");
@@ -306,10 +383,10 @@ fn the_key_value_is_not_in_the_database() {
     }
     let text = String::from_utf8_lossy(&bytes);
     assert!(
-        text.contains("MEIN_SCHLUESSEL"),
+        text.contains(KEY_VARIABLE),
         "der Name der Variable steht drin"
     );
-    assert!(!text.contains("geheim-789"), "der Wert steht nicht drin");
+    assert!(!text.contains(&value), "der Wert steht nicht drin");
 }
 
 // --- Regeln ---
@@ -393,7 +470,8 @@ fn an_endpoint_holds_up_to_50_models_without_duplicates() {
 
 #[test]
 fn create_update_and_delete_survive_reopening_the_database() {
-    let path = scratch_database_path();
+    let scratch = Scratch::new();
+    let path = scratch.database();
     let database = Database::open(&path).expect("Datenbank");
     let first = create(&database, &input("Eins")).expect("angelegt");
     let second = create(&database, &input("Zwei")).expect("angelegt");

@@ -6,7 +6,7 @@ pub mod query;
 pub mod validate;
 
 #[cfg(test)]
-mod fake_server;
+pub(crate) mod fake_server;
 #[cfg(test)]
 mod tests;
 

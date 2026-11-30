@@ -1,6 +1,14 @@
 // Selbsttest der Modellzeilen im Dialog eines Endpunkts: `node src/features/endpoints/modelRows.selftest.ts`
 // (`pnpm selftest`). Je Fall `PASS`/`FAIL`, Exit 1 bei einem Fehlschlag.
-import { isSmallWindow, mergeQuery, parseWindow, selectedModels } from './modelRows.ts';
+import { NO_TOOLS_HINT } from './endpointTexts.ts';
+import {
+  hintOf,
+  isSmallWindow,
+  mergeQuery,
+  parseWindow,
+  rowsOfEndpoint,
+  selectedModels,
+} from './modelRows.ts';
 import type { ModelRow } from './modelRows.ts';
 
 function row(id: string, patch: Partial<ModelRow> = {}): ModelRow {
@@ -67,6 +75,34 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
         error: null,
       }).map((entry: ModelRow) => [entry.id, entry.isSelected, entry.hasTools, entry.isReported]),
     expected: [['v', false, false, true]],
+  },
+  {
+    name: 'a_saved_model_without_tools_shows_the_hint_when_the_dialog_reopens',
+    actual: () =>
+      rowsOfEndpoint({
+        id: '1',
+        name: 'GPU',
+        kind: 'vllm',
+        baseUrl: 'http://gpu:8000',
+        keyVariable: null,
+        maxAgents: null,
+        models: [
+          { id: 'ohne', contextWindow: 40960, hasVision: false, hasTools: false },
+          { id: 'mit', contextWindow: 40960, hasVision: false, hasTools: true },
+        ],
+      }).map((entry: ModelRow) => hintOf(entry, 'weg')),
+    expected: [NO_TOOLS_HINT, null],
+  },
+  {
+    name: 'a_model_unticked_by_hand_shows_the_hint_after_the_query_sentence',
+    actual: () => hintOf(row('m', { hasTools: false, warning: 'klein.' }), 'weg'),
+    expected: `klein. ${NO_TOOLS_HINT}`,
+  },
+  {
+    name: 'a_reported_model_without_tools_keeps_only_the_sentence_of_the_query',
+    actual: () =>
+      hintOf(row('m', { hasTools: false, isReported: true, warning: 'meldet keine' }), 'weg'),
+    expected: 'meldet keine',
   },
 ];
 

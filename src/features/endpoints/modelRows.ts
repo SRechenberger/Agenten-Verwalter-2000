@@ -3,6 +3,7 @@ import type { EndpointKind } from '@/lib/bindings/EndpointKind';
 import type { EndpointModel } from '@/lib/bindings/EndpointModel';
 import type { ModelQuery } from '@/lib/bindings/ModelQuery';
 import type { QueriedModel } from '@/lib/bindings/QueriedModel';
+import { NO_TOOLS_HINT } from './endpointTexts.ts';
 
 /** Darunter warnt die Liste der Modelle (A9; im Core `endpoints::query::WARN_BELOW_TOKENS`). */
 const WARN_BELOW_TOKENS = 32_768;
@@ -52,6 +53,17 @@ export function rowsOfEndpoint(endpoint: Endpoint | null): ModelRow[] {
 /** Ein Modell, das der Server meldet, steht ohne Werkzeuge und ohne Häkchen da. */
 export function isNoTools(model: QueriedModel): boolean {
   return model.hasTools === false;
+}
+
+/** Die Spalte „Hinweis“: der Satz der Abfrage (oder `staleHint` für ein verschwundenes Modell), dazu A8 an
+ *  jeder Zeile ohne Werkzeuge, auch gespeichert oder von Hand abgewählt. */
+export function hintOf(row: ModelRow, staleHint: string): string | null {
+  const base: string | null = row.isStale ? staleHint : row.warning;
+  // Meldet der Server die Werkzeuge selbst (Ollama), nennt sein Satz A8 schon.
+  if (row.hasTools || row.isReported) {
+    return base;
+  }
+  return base === null ? NO_TOOLS_HINT : `${base} ${NO_TOOLS_HINT}`;
 }
 
 /** Fragt der Nutzer ab, ersetzt die Antwort die Zeilen: Was schon gewählt war, bleibt mit seinen Werten

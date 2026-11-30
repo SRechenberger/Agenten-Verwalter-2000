@@ -3,10 +3,13 @@ import type { ReactElement, ReactNode } from 'react';
 import { Dialog } from '@/components/Dialog';
 import {
   CANCEL_LABEL,
+  CANCEL_TITLE,
   DIALOG_CREATE_TITLE,
   DISCARD_LABEL,
   DISCARD_TEXT,
+  DISCARD_TITLE,
   KEEP_EDITING_LABEL,
+  KEEP_EDITING_TITLE,
   KEY_HINT,
   KEY_LABEL,
   KEY_PLACEHOLDER,
@@ -27,6 +30,7 @@ import {
   QUERY_TITLE,
   QUERYING_LABEL,
   SAVE_LABEL,
+  SAVE_TITLE,
   SAVING_LABEL,
   SMALL_WINDOW_HINT,
   STALE_HINT,
@@ -41,6 +45,7 @@ import {
   saveFailedText,
 } from '@/features/endpoints/endpointTexts';
 import {
+  hintOf,
   isSmallWindow,
   mergeQuery,
   reportsCapabilities,
@@ -241,7 +246,7 @@ export function EndpointDialog({ endpoint, onClose }: EndpointDialogProps): Reac
   }
 
   function renderRow(row: ModelRow): ReactElement {
-    const hint: string | null = row.isStale ? STALE_HINT : row.warning;
+    const hint: string | null = hintOf(row, STALE_HINT);
     const isSmall: boolean = row.isSelected && isSmallWindow(row.contextWindow);
     return (
       <tr key={row.id} className={row.isSelected ? undefined : 'endpoint-dialog__row--off'}>
@@ -432,6 +437,8 @@ export function EndpointDialog({ endpoint, onClose }: EndpointDialogProps): Reac
             ref={keepEditingRef}
             type="button"
             className="settings-view__button"
+            title={KEEP_EDITING_TITLE}
+            aria-label={KEEP_EDITING_LABEL}
             onClick={(): void => {
               setIsConfirming(false);
             }}
@@ -441,6 +448,8 @@ export function EndpointDialog({ endpoint, onClose }: EndpointDialogProps): Reac
           <button
             type="button"
             className="settings-view__button agent-type-dialog__danger"
+            title={DISCARD_TITLE}
+            aria-label={DISCARD_LABEL}
             onClick={onClose}
           >
             {DISCARD_LABEL}
@@ -454,6 +463,8 @@ export function EndpointDialog({ endpoint, onClose }: EndpointDialogProps): Reac
         <button
           type="button"
           className="settings-view__button"
+          title={CANCEL_TITLE}
+          aria-label={CANCEL_LABEL}
           onClick={onClose}
           disabled={isSaving}
         >
@@ -462,6 +473,8 @@ export function EndpointDialog({ endpoint, onClose }: EndpointDialogProps): Reac
         <button
           type="button"
           className="settings-view__button agent-type-dialog__primary"
+          title={SAVE_TITLE}
+          aria-label={SAVE_LABEL}
           onClick={save}
           disabled={isSaving}
         >

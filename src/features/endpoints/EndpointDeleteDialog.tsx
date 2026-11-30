@@ -3,8 +3,10 @@ import type { ReactElement } from 'react';
 import { Dialog } from '@/components/Dialog';
 import {
   CANCEL_LABEL,
+  DELETE_CANCEL_TITLE,
   DELETE_LABEL,
   DELETE_TEXT,
+  deleteAriaLabel,
   deleteFailedText,
   deleteTitle,
 } from '@/features/endpoints/endpointTexts';
@@ -57,12 +59,20 @@ export function EndpointDeleteDialog({
         )}
       </div>
       <div className="agent-type-delete__footer">
-        <button type="button" className="settings-view__button" onClick={onClose}>
+        <button
+          type="button"
+          className="settings-view__button"
+          title={DELETE_CANCEL_TITLE}
+          aria-label={CANCEL_LABEL}
+          onClick={onClose}
+        >
           {CANCEL_LABEL}
         </button>
         <button
           type="button"
           className="settings-view__button agent-type-delete__danger"
+          title={deleteAriaLabel(endpoint)}
+          aria-label={deleteAriaLabel(endpoint)}
           disabled={isDeleting}
           onClick={remove}
         >
