@@ -53,14 +53,23 @@ impl SessionRegistry {
                     .and_then(|group_id: &String| groups.get(group_id).cloned()),
             })
             .collect();
+        // Sessions und Umsetzungen eines Sprints stehen in keinem Vorhaben und so nicht im Dashboard
+        // (ADR 084); seine Oberfläche bringt `sprint-ui`.
         let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
         Ok(Snapshot {
             projects,
             sessions: sessions
                 .iter()
-                .map(|session: &Arc<Session>| facts_of(session, &session.lock()))
+                .filter_map(|session: &Arc<Session>| {
+                    let project_id = session.project_id()?;
+                    Some(facts_of(session, project_id, &session.lock()))
+                })
                 .collect(),
-            flows: views.iter().map(flow_facts).collect::<Vec<FlowFacts>>(),
+            flows: views
+                .iter()
+                .filter(|view: &&ImplementationView| view.project_id.is_some())
+                .map(flow_facts)
+                .collect::<Vec<FlowFacts>>(),
             seen,
         })
     }
@@ -108,7 +117,7 @@ impl SessionState {
 }
 
 /// Liest unter der Sperre dieser einen Session, ohne den Verlauf zu laden.
-fn facts_of(session: &Session, state: &SessionState) -> SessionFacts {
+fn facts_of(session: &Session, project_id: &str, state: &SessionState) -> SessionFacts {
     let resets_text: Option<String> = match &state.pause_reason {
         Some(PauseReason::Quota {
             resets_at: Some(at),
@@ -120,7 +129,7 @@ fn facts_of(session: &Session, state: &SessionState) -> SessionFacts {
         id: session.id.clone(),
         number: session.number,
         title: state.name.clone(),
-        project_id: session.project_id.clone(),
+        project_id: project_id.to_owned(),
         station_of: state.station_of.clone(),
         status: state.status,
         awaits_script: state.awaited_script().is_some(),

@@ -6,6 +6,7 @@ import { useProjectName } from '@/features/remote/useProjectAccess';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { useChatStore } from '@/stores/chat';
 import './RemoteProject.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 const DRAFT_PREVIEW_LENGTH = 80;
 
@@ -18,7 +19,7 @@ interface LockedComposerProps {
  *  Gast wartet die Eingabe auf den Host und der getippte Entwurf bleibt erhalten. */
 export function LockedComposer({ session, lock }: LockedComposerProps): ReactElement {
   const draft: string = useChatStore((state) => state.drafts[session.id] ?? '').trim();
-  const projectName: string = useProjectName(session.projectId);
+  const projectName: string = useProjectName(homeIdOf(session));
 
   function renderText(): ReactElement {
     switch (lock.kind) {
@@ -53,7 +54,7 @@ export function LockedComposer({ session, lock }: LockedComposerProps): ReactEle
         {renderText()}
         {lock.kind === 'guest' && (
           <EndShareButton
-            projectId={session.projectId}
+            projectId={homeIdOf(session)}
             projectName={projectName}
             holder={lock.device}
             className="remote-lock__button"

@@ -86,7 +86,8 @@ pub struct HandoffBrief {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TldrChangedEvent {
-    pub project_id: String,
+    /// `None` bei einer Session eines Sprints (ADR 084).
+    pub project_id: Option<String>,
     /// `None`: das TL;DR des Vorhabens selbst.
     pub session_id: Option<String>,
 }

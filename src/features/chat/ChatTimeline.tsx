@@ -61,6 +61,7 @@ import { useSessionsStore } from '@/stores/sessions';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
 import { ForeignWaiting } from '@/features/chat/ForeignWaiting';
 import './ChatTimeline.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 const ESTIMATED_BLOCK_HEIGHT = 40;
 const OVERSCAN = 8;
@@ -159,11 +160,11 @@ export function ChatTimeline({
   const sessionRefs: SessionRefs = useMemo(
     () => ({
       sessions,
-      projectId: session.projectId,
+      projectId: homeIdOf(session),
       projectName: (projectId: string): string | null =>
         projects.find((project) => project.id === projectId)?.name ?? null,
     }),
-    [sessions, session.projectId, projects],
+    [sessions, session, projects],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef<boolean>(true);
@@ -459,7 +460,7 @@ export function ChatTimeline({
               if (item === undefined) {
                 return;
               }
-              useArtifactsStore.getState().select(session.projectId, item.file);
+              useArtifactsStore.getState().select(homeIdOf(session), item.file);
               useSessionsStore.getState().showView('artifacts');
             }}
           />

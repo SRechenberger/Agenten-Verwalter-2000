@@ -11,7 +11,7 @@ use std::thread;
 use tauri::AppHandle;
 
 use super::{
-    Outbox, PendingRequest, ProjectState, Session, SessionRegistry, SessionState, now_ms,
+    Home, Outbox, PendingRequest, ProjectState, Session, SessionRegistry, SessionState, now_ms,
     summarize, update,
 };
 use crate::agent_types::length::{self, Waiting};
@@ -98,7 +98,7 @@ fn is_waiting_agent(row: &StationRow) -> bool {
 }
 
 impl SessionRegistry {
-    /// Alle Umsetzungen nicht archivierter Vorhaben, neueste zuerst.
+    /// Alle Umsetzungen nicht archivierter Vorhaben und aller Sprints, neueste zuerst.
     pub fn implementation_views(&self) -> Result<Vec<ImplementationView>, CommandError> {
         let stored = self
             .database
@@ -106,9 +106,13 @@ impl SessionRegistry {
         let types = self.agent_types()?;
         let active: Vec<StoredImplementation> = {
             let projects = self.lock_projects();
+            // Eine Umsetzung ohne Vorhaben ist der Plan eines Sprints; `sprint_delete` löscht sie mit.
             stored
                 .into_iter()
-                .filter(|item: &StoredImplementation| projects.contains_key(&item.row.project_id))
+                .filter(|item: &StoredImplementation| match &item.row.project_id {
+                    Some(project_id) => projects.contains_key(project_id),
+                    None => item.row.sprint_id.is_some(),
+                })
                 .collect()
         };
         Ok(active
@@ -140,16 +144,16 @@ impl SessionRegistry {
     /// Zeile in `stored` steht (eine Planänderung vergibt die Kennungen neu), ist nicht neu zu prüfen:
     /// Wuchs ihre Datei seither, meldet das der Start (S4), und Auftrag, Kanten oder Modell bleiben
     /// änderbar. Gestartete und fertige Zeilen zählen dafür nicht.
-    pub fn check_row_lengths(
+    pub fn check_row_lengths<'a>(
         &self,
-        project_id: &str,
+        home: impl Into<Home<'a>>,
         stored: &[StationRow],
         rows: &[StationRow],
     ) -> Result<(), String> {
         let types = self
             .agent_types()
             .map_err(|error: CommandError| error.to_string())?;
-        let repositories = self.repository_dirs_of_project(project_id);
+        let repositories = self.repository_dirs_of_project(home);
         let home = crate::standalone::home_dir().unwrap_or_default();
         let folders = Folders {
             home: &home,
@@ -186,7 +190,7 @@ impl SessionRegistry {
             .iter()
             .filter(|view: &&ImplementationView| view.finished_at.is_none())
         {
-            let repositories = self.repository_dirs_of_project(&view.project_id);
+            let repositories = self.repository_dirs_of_project(view);
             for station in view
                 .phases
                 .iter()
@@ -281,9 +285,9 @@ impl SessionRegistry {
         phases: &[PhaseInput],
     ) -> Result<ImplementationView, CommandError> {
         let session = self.get(session_id)?;
-        let project_id = session.project_id.clone();
+        let home = Home::of(session.project_id(), session.sprint_id());
         let default_auto_resume = settings::load(&self.database)?.default_auto_resume;
-        self.check_commands(&project_id, &stations_in("phases", phases), &[])
+        self.check_commands(home, &stations_in("phases", phases), &[])
             .map_err(CommandError::Implementation)?;
         // Nach den Befehlen: ein Plan mit einem Fehler nennt zuerst den Fehler im Plan.
         if session.lock().station_of.is_some() {
@@ -291,8 +295,8 @@ impl SessionRegistry {
                 master::STATION_CREATES_NONE.to_owned(),
             ));
         }
-        let (row, phase_rows, station_rows) = new_rows(
-            &project_id,
+        let (mut row, phase_rows, station_rows) = new_rows(
+            session.project_id().unwrap_or_default(),
             session_id,
             name,
             source,
@@ -301,7 +305,11 @@ impl SessionRegistry {
             default_auto_resume,
         )
         .map_err(CommandError::Implementation)?;
-        self.check_row_lengths(&project_id, &[], &station_rows)
+        // Die Umsetzung gehört, wem ihr Master gehört: einem Vorhaben oder einem Sprint (ADR 084). Die
+        // Umsetzung eines Sprint-Masters ist der Plan des Sprints.
+        row.project_id = session.project_id.clone();
+        row.sprint_id = session.sprint_id.clone();
+        self.check_row_lengths(home, &[], &station_rows)
             .map_err(CommandError::Implementation)?;
         self.database.with(|connection| {
             check_agents(phases, &agent_type_rows::list(connection)?)
@@ -313,7 +321,11 @@ impl SessionRegistry {
                     &running,
                 )));
             }
-            implementation_rows::insert(connection, &row, &phase_rows, &station_rows)
+            implementation_rows::insert(connection, &row, &phase_rows, &station_rows)?;
+            if let Some(sprint_id) = &row.sprint_id {
+                crate::db::sprints::set_implementation(connection, sprint_id, &row.id)?;
+            }
+            Ok(())
         })?;
         self.implementation_view(&row.id)
     }
@@ -430,8 +442,8 @@ impl SessionRegistry {
     /// Die Arbeitsordner der Repositories, die eine neue Session des Vorhabens bekommt (die der Session
     /// mit der höchsten Nummer), in ihrer Reihenfolge; gegen sie gilt ein relativer Pfad eines
     /// Agententyps.
-    pub fn repository_dirs_of_project(&self, project_id: &str) -> Vec<PathBuf> {
-        self.project_members(project_id)
+    pub fn repository_dirs_of_project<'a>(&self, home: impl Into<Home<'a>>) -> Vec<PathBuf> {
+        self.members_of(home.into())
             .last()
             .map(|latest: &Arc<Session>| {
                 latest
@@ -560,13 +572,13 @@ impl SessionRegistry {
     }
 
     /// Freigabeliste und Bereich von `cwd` für neue und geänderte Befehls-Stationen (ADR 073).
-    pub fn check_commands(
+    pub fn check_commands<'a>(
         &self,
-        project_id: &str,
+        home: impl Into<Home<'a>>,
         stations: &[(String, &StationInput)],
         patches: &[StationPatch],
     ) -> Result<(), String> {
-        let (folder, repositories) = self.command_roots(project_id);
+        let (folder, repositories) = self.command_roots(home);
         command::check_inputs(
             stations,
             patches,
@@ -584,13 +596,15 @@ impl SessionRegistry {
         )
     }
 
-    /// Ordner des Vorhabens und seine Repositories, soweit der Verwalter sie kennt (ADR 073, `cwd`).
-    pub fn command_roots(&self, project_id: &str) -> (Option<PathBuf>, Vec<PathBuf>) {
+    /// Ordner des Vorhabens (oder Sprints) und seine Repositories, soweit der Verwalter sie kennt (ADR 073,
+    /// `cwd`).
+    pub fn command_roots<'a>(&self, home: impl Into<Home<'a>>) -> (Option<PathBuf>, Vec<PathBuf>) {
+        let home = home.into();
         let folder = self
-            .project_members(project_id)
+            .members_of(home)
             .first()
             .map(|session: &Arc<Session>| session.workspace.clone());
-        (folder, self.repository_dirs_of_project(project_id))
+        (folder, self.repository_dirs_of_project(home))
     }
 
     /// Beginnt den Lauf einer Befehls-Station; `false`: Sie läuft schon oder ist fertig.
@@ -706,17 +720,18 @@ impl SessionRegistry {
 
     /// Setzt den Master der Umsetzung (ADR 070, D11): die Session gehört zum selben Vorhaben und ist keine
     /// Station. Die Session-Sperre kurz, die Datenbank danach ohne sie.
-    pub fn store_master(
+    pub fn store_master<'a>(
         &self,
         implementation_id: &str,
-        implementation_project_id: &str,
+        implementation_home: impl Into<Home<'a>>,
         session_id: &str,
     ) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
         let is_station = session.lock().station_of.is_some();
-        if let Some(refusal) =
-            master::set_master_refusal(&session.project_id, implementation_project_id, is_station)
-        {
+        // Ein Master gehört zum selben Vorhaben oder zum selben Sprint wie die Umsetzung (ADR 084).
+        let is_same_home =
+            Home::of(session.project_id(), session.sprint_id()) == implementation_home.into();
+        if let Some(refusal) = master::set_master_refusal_at_home(is_same_home, is_station) {
             return Err(CommandError::Implementation(refusal.to_owned()));
         }
         self.database.with(|connection| {
@@ -980,7 +995,7 @@ impl SessionRegistry {
         self.cancel_countdowns_of(&view);
         self.database
             .with(|connection| implementation_rows::delete(connection, id))?;
-        for member in self.project_members(&view.project_id) {
+        for member in self.members_of(view.home()) {
             let is_linked: bool = {
                 let state = member.lock();
                 state.station_of.as_deref() == Some(id) || state.inquiry_of.as_deref() == Some(id)
@@ -1108,7 +1123,8 @@ impl SessionRegistry {
         state.station_of = Some(implementation_id.to_owned());
         let session = Arc::new(Session {
             id: session_id.to_owned(),
-            project_id: project_id.to_owned(),
+            project_id: Some(project_id.to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: std::sync::RwLock::new(Vec::new()),
@@ -1400,7 +1416,7 @@ impl SessionRegistry {
     }
 
     fn report_extras(&self, view: &ImplementationView) -> Extras {
-        let Some(anchor) = self.project_members(&view.project_id).pop() else {
+        let Some(anchor) = self.members_of(view.home()).pop() else {
             return Extras::default();
         };
         let Ok(input) = self.changes_input(&anchor.id, ChangesReach::Project) else {
@@ -1434,7 +1450,7 @@ impl SessionRegistry {
         implementation_id: &str,
     ) -> Result<InquiryCreated, CommandError> {
         let view = self.implementation_view(implementation_id)?;
-        let created = self.create_fresh_in_project(&view.project_id)?;
+        let created = self.create_fresh_in(view.home())?;
         let now = now_ms();
         let text = self.report_text(&view, true, now);
         let attachment = attachments::add_text(app, &report::file_name(now), &text)?;
@@ -1494,7 +1510,10 @@ impl SessionRegistry {
     }
 
     fn view_of(&self, stored: &StoredImplementation, types: &[AgentType]) -> ImplementationView {
-        let members = self.project_members(&stored.row.project_id);
+        let members = self.members_of(Home::of(
+            stored.row.project_id.as_deref(),
+            stored.row.sprint_id.as_deref(),
+        ));
         let numbers: HashMap<String, u32> = members
             .iter()
             .map(|member: &Arc<Session>| (member.id.clone(), member.number))

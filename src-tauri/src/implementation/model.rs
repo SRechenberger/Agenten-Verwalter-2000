@@ -509,7 +509,10 @@ pub struct Handoff {
 #[serde(rename_all = "camelCase")]
 pub struct ImplementationView {
     pub id: String,
-    pub project_id: String,
+    /// Genau eines von `project_id` und `sprint_id` ist gesetzt; die Umsetzung eines Sprints ist sein
+    /// Plan (ADR 084).
+    pub project_id: Option<String>,
+    pub sprint_id: Option<String>,
     pub name: String,
     pub source: String,
     #[ts(type = "number")]
@@ -565,7 +568,8 @@ pub struct PendingCancel {
 pub struct ImplementationRemovedEvent {
     pub id: String,
     /// Das Vorhaben der gelöschten Umsetzung: Daran findet die Fernsteuerung den Gast, der es hält.
-    pub project_id: String,
+    /// `None` bei der Umsetzung eines Sprints, die kein Gast sieht (ADR 084).
+    pub project_id: Option<String>,
 }
 
 /// Gesendet als `implementation://changed`.

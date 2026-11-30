@@ -27,7 +27,10 @@ export function useProjectAccessSync(
   useEffect(() => {
     const projectOfSession: Record<string, string> = {};
     for (const session of sessions) {
-      projectOfSession[session.id] = session.projectId;
+      // Eine Session eines Sprints hat kein Vorhaben und ist nie freigegeben (ADR 084).
+      if (session.projectId !== null) {
+        projectOfSession[session.id] = session.projectId;
+      }
     }
     const names: Record<string, string> = {};
     for (const project of projects) {

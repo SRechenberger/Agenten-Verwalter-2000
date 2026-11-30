@@ -18,7 +18,10 @@ use crate::implementation::schedule;
 #[derive(Debug, Clone)]
 pub struct ImplementationRow {
     pub id: String,
-    pub project_id: String,
+    /// Genau eines von `project_id` und `sprint_id` ist gesetzt (ADR 084): Die Umsetzung eines Sprints ist
+    /// sein Plan und gehört zu keinem Vorhaben.
+    pub project_id: Option<String>,
+    pub sprint_id: Option<String>,
     pub name: String,
     pub source: String,
     pub created_by_session_id: Option<String>,
@@ -161,7 +164,7 @@ pub struct StoredImplementation {
 
 const IMPLEMENTATION_COLUMNS: &str = "id, project_id, name, source, created_by_session_id, \
      created_at, finished_at, auto_start, stop_after_current, pending_change, auto_resume, \
-     cancelled_at, pending_cancel, master_session_id";
+     cancelled_at, pending_cancel, master_session_id, sprint_id";
 const PHASE_COLUMNS: &str = "id, implementation_id, position, key, title, description, wave, mark";
 /// Die Reihenfolge muss mit `StoredStation::read` übereinstimmen.
 const STATION_COLUMNS: &str = "s.id, s.phase_id, s.position, s.stage, s.model, s.kind, \
@@ -182,7 +185,7 @@ pub fn insert(
     transaction.execute(
         &format!(
             "INSERT INTO implementations ({IMPLEMENTATION_COLUMNS}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
         ),
         params![
             row.id,
@@ -199,6 +202,7 @@ pub fn insert(
             row.cancelled_at,
             row.pending_cancel,
             row.master_session_id,
+            row.sprint_id,
         ],
     )?;
     insert_phases(&transaction, phases, stations)?;
@@ -334,16 +338,16 @@ pub fn load(
         .transpose()
 }
 
-/// Das Vorhaben einer Umsetzung; `None`, wenn es sie nicht gibt.
+/// Das Vorhaben einer Umsetzung; `None`, wenn es sie nicht gibt oder sie zu einem Sprint gehört.
 pub fn project_of(connection: &Connection, id: &str) -> Result<Option<String>, CommandError> {
-    let project_id = connection
+    let project_id: Option<Option<String>> = connection
         .query_row(
             "SELECT project_id FROM implementations WHERE id = ?1",
             params![id],
             |row| row.get(0),
         )
         .optional()?;
-    Ok(project_id)
+    Ok(project_id.flatten())
 }
 
 /// Die unfertige Umsetzung, die die Session als Master führt (ADR 076); es gibt höchstens eine (Index
@@ -467,6 +471,7 @@ fn read_implementation(row: &Row<'_>) -> rusqlite::Result<ImplementationRow> {
         cancelled_at: row.get(11)?,
         pending_cancel: row.get(12)?,
         master_session_id: row.get(13)?,
+        sprint_id: row.get(14)?,
     })
 }
 

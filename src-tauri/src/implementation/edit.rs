@@ -361,7 +361,7 @@ pub(super) fn plan_of(
     let rows = registry.station_rows(&view.id)?;
     let types = registry.agent_types()?;
     registry
-        .check_commands(&view.project_id, &edit.new_stations(), &edit.change)
+        .check_commands(view.home(), &edit.new_stations(), &edit.change)
         .map_err(CommandError::Implementation)?;
     let edited = edited_plan_after(&view.id, &view.phases, &rows, &view.changes, edit, &types)
         .map_err(CommandError::Implementation)?;
@@ -372,7 +372,7 @@ pub(super) fn plan_of(
         .cloned()
         .collect();
     registry
-        .check_row_lengths(&view.project_id, &rows, &changed)
+        .check_row_lengths(view.home(), &rows, &changed)
         .map_err(CommandError::Implementation)?;
     Ok(edited)
 }

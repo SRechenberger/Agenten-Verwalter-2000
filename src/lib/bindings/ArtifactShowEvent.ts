@@ -4,7 +4,11 @@
  * Ereignis `artifacts://show`: der Agent der Session hat per MCP-Zugang ein Artefakt ausgewählt
  * (ADR 046).
  */
-export type ArtifactShowEvent = { sessionId: string, projectId: string, 
+export type ArtifactShowEvent = { sessionId: string, 
+/**
+ * `None` bei einer Session eines Sprints (ADR 084).
+ */
+projectId: string | null, 
 /**
  * Dateiname im Ordner, wie ihn die Liste führt.
  */

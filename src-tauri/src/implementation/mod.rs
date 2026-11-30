@@ -287,12 +287,12 @@ pub fn announce(app: &AppHandle, view: &ImplementationView) {
 }
 
 /// Meldet der Oberfläche, dass die Umsetzung gelöscht ist.
-pub fn announce_removed(app: &AppHandle, id: &str, project_id: &str) {
+pub fn announce_removed(app: &AppHandle, id: &str, project_id: Option<&str>) {
     let _ = app.emit(
         IMPLEMENTATION_REMOVED_EVENT,
         ImplementationRemovedEvent {
             id: id.to_owned(),
-            project_id: project_id.to_owned(),
+            project_id: project_id.map(str::to_owned),
         },
     );
 }
@@ -719,7 +719,7 @@ pub fn set_master(
 ) -> Result<ImplementationView, CommandError> {
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
-    registry.store_master(implementation_id, &view.project_id, session_id)?;
+    registry.store_master(implementation_id, view.home(), session_id)?;
     let view = registry.implementation_view(implementation_id)?;
     announce(app, &view);
     let text = wake::new_master_message(&view.name, &open_reports(&view));
@@ -1539,7 +1539,7 @@ pub fn check_settings_length(
         row.prompt.clone_from(&checked.prompt);
     }
     registry
-        .check_row_lengths(&view.project_id, &stored, &rows)
+        .check_row_lengths(view.home(), &stored, &rows)
         .map_err(CommandError::Implementation)
 }
 
@@ -2036,6 +2036,7 @@ pub fn build_view(
     ImplementationView {
         id: row.id.clone(),
         project_id: row.project_id.clone(),
+        sprint_id: row.sprint_id.clone(),
         name: row.name.clone(),
         source: row.source.clone(),
         created_at: row.created_at,
@@ -2429,7 +2430,8 @@ pub fn new_rows(
     let id = uuid::Uuid::new_v4().to_string();
     let row = ImplementationRow {
         id: id.clone(),
-        project_id: project_id.to_owned(),
+        project_id: Some(project_id.to_owned()),
+        sprint_id: None,
         name: name.trim().to_owned(),
         source: source.trim().to_owned(),
         created_by_session_id: Some(created_by_session_id.to_owned()),

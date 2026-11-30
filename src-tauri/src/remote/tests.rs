@@ -218,7 +218,8 @@ fn registry_with_two_implementations() -> SessionRegistry {
                     connection,
                     &ImplementationRow {
                         id: format!("impl-{key}"),
-                        project_id,
+                        project_id: Some(project_id),
+                        sprint_id: None,
                         name: "Umsetzung".to_owned(),
                         source: String::new(),
                         created_by_session_id: None,

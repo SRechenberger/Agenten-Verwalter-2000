@@ -88,3 +88,4 @@ Gemessen am 2026-11-13 mit `src-tauri/examples/plan-guard-probe.rs` gegen die ec
 - Phase 2: Der Wächter liest seinen Merker am Ende des Zugs und die Werkzeugaufrufe im Strom; seine Erinnerungen gehen über `start_turn` mit `PlanTurn::Reminder`, das den Merker erhält (siehe Nachtrag).
 - Wer das Schema von `implementation_create` ändert, ändert nur dessen Beschreibung; der Prompt verweist darauf.
 - Die Werkzeuge des Verwalters hat nur die Betriebsart Claude (`session_tools` in `start_process`); „Plane Vorhaben“ gibt es deshalb nur dort.
+- „Plane Sprint“ ist das Geschwister ([ADR 084](084-sprint.md)): `sprint_create` startet den Sprint-Master mit demselben `plan_prompt` und demselben Wächter, aber durch das Tor der globalen Warteschlange (der Auftrag wartet als eigene Nachricht auf einen Platz) und mit Sprint, Ziel und Zeitraum vor dem Auftrag.

@@ -17,7 +17,7 @@ export function runningImplementationsText(count: number): string | null {
 export function countRunningImplementations(
   projectId: string,
   implementations: readonly {
-    projectId: string;
+    projectId: string | null;
     finishedAt: number | null;
     cancelledAt: number | null;
   }[],

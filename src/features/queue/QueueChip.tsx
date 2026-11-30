@@ -38,6 +38,9 @@ import { useInboxStore } from '@/stores/inbox';
 import { useRemoteStore } from '@/stores/remote';
 import './QueueChip.css';
 
+/** Ein Wartender eines Sprints (ADR 084) hat kein Vorhaben; die Spalte nennt dann den Sprint. */
+const SPRINT_LABEL = 'Sprint';
+
 interface QueueChipProps {
   count: number;
   isOpen: boolean;
@@ -312,7 +315,9 @@ function SlotsTab({ sections, projects, onClose }: QueueListProps): ReactElement
                     <tr>
                       <td className="queue-chip__rank">{entryRank(entry)}</td>
                       <td>{entryWhat(entry)}</td>
-                      <td>{projectName(entry.projectId)}</td>
+                      <td>
+                        {entry.projectId === null ? SPRINT_LABEL : projectName(entry.projectId)}
+                      </td>
                       <td>{entryStage(entry)}</td>
                       <td className="queue-chip__since">{entrySinceText(entry, now)}</td>
                       <td>

@@ -69,6 +69,7 @@ import {
 import { restartSession, resumeSession } from '@/lib/sessions';
 import type { ActionError } from '@/lib/useActionError';
 import './PopupBodies.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 /** Was jeder Inhalt eines Popups braucht; `open` ist der Knopf „Session öffnen“ bzw. „Umsetzung öffnen“. */
 export interface PopupProps {
@@ -261,7 +262,7 @@ export function PlanChangeBody(props: PopupProps): ReactElement {
         stationsAfter={stationsAfterProposal(implementation, pending)}
         edit={pending.edit ?? null}
         stations={refs}
-        projectId={implementation.projectId}
+        projectId={homeIdOf(implementation)}
         sessions={sessions}
         onApply={(accept: boolean): void => {
           run(() => applyImplementationChange(implementation.id, accept), APPLY_FAILED);

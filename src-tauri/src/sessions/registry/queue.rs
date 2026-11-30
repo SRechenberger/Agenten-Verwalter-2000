@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::session_tools::{takes_oldest, takes_user_messages};
 use super::{Session, SessionRegistry, now_ms};
 use crate::db::session_inbox;
+use crate::db::sprints as sprint_rows;
 use crate::implementation::model::ImplementationView;
 use crate::implementation::slots::{
     self, AgentQueue, Claimed, QueueEntry, QueueKind, Start, Waiter, apply_queue, station_waiters,
@@ -238,12 +239,19 @@ impl SessionRegistry {
         }
     }
 
-    /// Steht das Vorhaben auf „pausiert“ (Taiga 288)? Die einzige Abfrage dafür im Kern; ein unbekanntes
-    /// Vorhaben gilt als nicht pausiert.
+    /// Steht das Vorhaben auf „pausiert“ (Taiga 288), oder ist der Sprint pausiert, der es angelegt hat
+    /// (ADR 084)? Die einzige Abfrage dafür im Kern; ein unbekanntes Vorhaben gilt als nicht pausiert.
+    /// Die eigene Stufe des Vorhabens bleibt dabei, wie sie ist. Nie unter einer Sperre aufrufen.
     pub fn project_is_paused(&self, project_id: &str) -> bool {
-        self.lock_projects()
+        let is_paused_itself = self
+            .lock_projects()
             .get(project_id)
-            .is_some_and(|project| project.priority == ProjectPriority::Paused)
+            .is_some_and(|project| project.priority == ProjectPriority::Paused);
+        is_paused_itself
+            || self
+                .database
+                .with(|connection| sprint_rows::project_sprint_paused(connection, project_id))
+                .unwrap_or(false)
     }
 
     pub(crate) fn release_session_slot(&self, session_id: &str) {
@@ -297,26 +305,41 @@ impl SessionRegistry {
     /// und fällige Fortsetzungen; dazu die pausierte Station ohne scharfen Zeitgeber, in deren Posteingang
     /// eine Nachricht ihres Masters seit Beginn der Pause liegt (`takes_oldest`). In der Reihenfolge des Sammelns; ordnen tut das Tor.
     pub(super) fn waiters(&self, now: f64) -> Vec<Waiter> {
-        let priorities: HashMap<String, ProjectPriority> = self
+        let mut priorities: HashMap<String, ProjectPriority> = self
             .lock_projects()
             .iter()
             .map(|(id, project)| (id.clone(), project.priority))
             .collect();
-        let priority_of =
-            |project_id: &str| priorities.get(project_id).copied().unwrap_or_default();
+        // Ein Vorhaben eines pausierten Sprints wartet wie ein pausiertes (ADR 084); seine Stufe bleibt.
+        for (project_id, priority) in &mut priorities {
+            if *priority != ProjectPriority::Paused && self.project_is_paused(project_id) {
+                *priority = ProjectPriority::Paused;
+            }
+        }
+        // Ohne Vorhaben (Sprint, ADR 084) gilt die Stufe „normal“.
+        let priority_of = |project_id: Option<&String>| {
+            project_id
+                .and_then(|project_id: &String| priorities.get(project_id))
+                .copied()
+                .unwrap_or_default()
+        };
         let armed: HashSet<String> = self.lock_countdowns().armed();
         let mut waiters: Vec<Waiter> = Vec::new();
         // Master laufender Umsetzungen (nicht fertig; ein Abbruch setzt `finished_at` mit) mit dem Vorhaben der
         // Umsetzung (V189).
-        let mut masters: HashSet<(String, String)> = HashSet::new();
+        let mut masters: HashSet<(String, Option<String>, Option<String>)> = HashSet::new();
         for view in self.implementation_views().unwrap_or_default() {
             if let (Some(master_id), None) = (&view.master_session_id, view.finished_at) {
-                masters.insert((master_id.clone(), view.project_id.clone()));
+                masters.insert((
+                    master_id.clone(),
+                    view.project_id.clone(),
+                    view.sprint_id.clone(),
+                ));
             }
             waiters.extend(station_waiters(
                 &view,
                 armed.contains(&view.id),
-                priority_of(&view.project_id),
+                priority_of(view.project_id.as_ref()),
             ));
         }
         let with_messages: HashSet<String> = self
@@ -358,11 +381,12 @@ impl SessionRegistry {
                 position: 0,
                 kind,
                 project_id: session.project_id.clone(),
+                sprint_id: session.sprint_id.clone(),
                 session_id: Some(session.id.clone()),
                 implementation_id: None,
                 station_id: None,
                 title: title.clone(),
-                priority: priority_of(&session.project_id),
+                priority: priority_of(session.project_id.as_ref()),
                 station_priority: 0,
                 since_ms,
                 from_user: false,
@@ -397,8 +421,11 @@ impl SessionRegistry {
                         entry: entry(QueueKind::Message, row.created_at),
                         key: session.id.clone(),
                         start: Start::Session,
-                        master_message: masters
-                            .contains(&(session.id.clone(), session.project_id.clone())),
+                        master_message: masters.contains(&(
+                            session.id.clone(),
+                            session.project_id.clone(),
+                            session.sprint_id.clone(),
+                        )),
                     });
                 }
             } else if let Some(due_at) = resume_due_at {

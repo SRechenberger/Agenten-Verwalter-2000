@@ -19,13 +19,18 @@ export function SessionRefLink({ target, children }: SessionRefLinkProps): React
   if (refs === null || session === null) {
     return <>{children}</>;
   }
-  const foreign: boolean = session.projectId !== refs.projectId;
+  // Eine Session eines Sprints (ADR 084) hat kein Vorhaben, dessen Namen der Tooltip nennen könnte.
+  const foreignProject: string | null =
+    session.projectId !== null && session.projectId !== refs.projectId ? session.projectId : null;
   return (
     <SessionLink
       id={session.id}
       number={session.number}
       title={session.name}
-      tooltip={sessionRefTitle(session, foreign ? refs.projectName(session.projectId) : null)}
+      tooltip={sessionRefTitle(
+        session,
+        foreignProject === null ? null : refs.projectName(foreignProject),
+      )}
       canJump
       inline
     >

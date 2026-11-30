@@ -5,6 +5,7 @@ import {
   scriptLabel,
   type DisplayStatus,
 } from '../sessions/sessionStatus.ts';
+import { homeIdOf } from '../../lib/sessionHome.ts';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 
 /** Vom Dringendsten zum Unwichtigsten — die dringendste Session bestimmt das Symbol des Vorhabens. */
@@ -34,13 +35,11 @@ const SHORT_STATUS: Record<DisplayStatus, string> = {
   cancelled: 'abgebrochen',
 };
 
-/** Sessions eines Vorhabens, aufsteigend nach Nummer. */
-export function sessionsOf(
-  projectId: string,
-  sessions: readonly SessionSummary[],
-): SessionSummary[] {
+/** Sessions eines Vorhabens, aufsteigend nach Nummer; mit der ID eines Sprints die des Sprints (ADR 084,
+ *  `homeIdOf`). */
+export function sessionsOf(homeId: string, sessions: readonly SessionSummary[]): SessionSummary[] {
   return sessions
-    .filter((session: SessionSummary) => session.projectId === projectId)
+    .filter((session: SessionSummary) => homeIdOf(session) === homeId)
     .sort((first: SessionSummary, second: SessionSummary) => first.number - second.number);
 }
 

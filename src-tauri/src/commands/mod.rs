@@ -28,6 +28,7 @@ pub mod sessions;
 pub mod settings;
 pub mod side;
 pub mod skills;
+pub mod sprints;
 pub mod tempo;
 pub mod terminal;
 pub mod tldr;

@@ -155,8 +155,11 @@ fn write_tool_files(
     let project_name = database
         .with(|connection| projects::load_active(connection))?
         .into_iter()
-        .find(|project| project.id == selected.project_id)
-        .map_or_else(|| selected.project_id.clone(), |project| project.name);
+        .find(|project| selected.project_id.as_deref() == Some(project.id.as_str()))
+        .map_or_else(
+            || selected.project_id.clone().unwrap_or_default(),
+            |project| project.name,
+        );
     let mut members: Vec<&SessionRow> = rows
         .iter()
         .filter(|row: &&SessionRow| {

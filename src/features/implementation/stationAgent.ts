@@ -1,4 +1,5 @@
 import type { AgentType } from '@/lib/bindings/AgentType';
+import { homeIdOf } from '@/lib/sessionHome';
 import type { AgentValueSource } from '@/lib/bindings/AgentValueSource';
 import type { Effort } from '@/lib/bindings/Effort';
 import type { ModelId } from '@/lib/bindings/ModelId';
@@ -45,11 +46,11 @@ export function typeForStage(types: readonly AgentType[], stage: string): AgentT
  *  die Einstellungen, dann ändert sich nur diese Funktion). */
 export function latestSessionOf(
   sessions: readonly SessionSummary[],
-  projectId: string,
+  homeId: string,
 ): SessionSummary | null {
   let latest: SessionSummary | null = null;
   for (const session of sessions) {
-    if (session.projectId === projectId && (latest === null || session.number > latest.number)) {
+    if (homeIdOf(session) === homeId && (latest === null || session.number > latest.number)) {
       latest = session;
     }
   }

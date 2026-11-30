@@ -101,7 +101,8 @@ fn phase_with(mut stations: Vec<StationView>, reporting: usize) -> PhaseView {
 fn view_of(phase: PhaseView) -> ImplementationView {
     ImplementationView {
         id: "implementation".to_owned(),
-        project_id: "project".to_owned(),
+        project_id: Some("project".to_owned()),
+        sprint_id: None,
         name: "Umsetzung".to_owned(),
         source: "Test".to_owned(),
         created_at: 0.0,
@@ -605,7 +606,8 @@ fn fix_round_without_types_is_unchanged() {
 fn implementation_row() -> ImplementationRow {
     ImplementationRow {
         id: "implementation".to_owned(),
-        project_id: "project".to_owned(),
+        project_id: Some("project".to_owned()),
+        sprint_id: None,
         name: "Umsetzung".to_owned(),
         source: String::new(),
         created_by_session_id: None,
@@ -4979,7 +4981,8 @@ fn session_waiter(
         entry: slots::QueueEntry {
             position: 0,
             kind,
-            project_id: format!("project-{key}"),
+            project_id: Some(format!("project-{key}")),
+            sprint_id: None,
             session_id: Some(key.to_owned()),
             implementation_id: None,
             station_id: None,
@@ -5106,14 +5109,14 @@ fn waiter_in(
     master_message: bool,
 ) -> slots::Waiter {
     let mut waiter = session_waiter(key, kind, priority, since_ms);
-    waiter.entry.project_id = project.to_owned();
+    waiter.entry.project_id = Some(project.to_owned());
     waiter.master_message = master_message;
     waiter
 }
 
 fn station_in(project: &str, key: &str, priority: ProjectPriority, since_ms: f64) -> slots::Waiter {
     let mut waiter = station_waiter(key, priority, 0);
-    waiter.entry.project_id = project.to_owned();
+    waiter.entry.project_id = Some(project.to_owned());
     waiter.entry.since_ms = since_ms;
     waiter
 }
@@ -5257,7 +5260,7 @@ fn with_three_projects_the_projects_keep_their_order_by_their_best_waiter() {
     );
     let projects: Vec<&str> = waiters
         .iter()
-        .map(|waiter: &slots::Waiter| waiter.entry.project_id.as_str())
+        .map(|waiter: &slots::Waiter| waiter.entry.project_id.as_deref().unwrap_or_default())
         .collect();
     assert_eq!(
         projects,
@@ -5321,7 +5324,7 @@ fn a_due_resume_without_other_waiters_starts_in_the_next_pass() {
 #[test]
 fn waiting_sources_are_merged_into_one_order() {
     let mut view = limited_view(vec![node("a", &[]), node("b", &[])], true, &[]);
-    view.project_id = "project-stations".to_owned();
+    view.project_id = Some("project-stations".to_owned());
     let mut waiters = slots::station_waiters(&view, true, ProjectPriority::Low);
     waiters.push(session_waiter(
         "message",

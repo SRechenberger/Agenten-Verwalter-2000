@@ -52,7 +52,10 @@ export interface QuestionAnswering {
 /** Entwürfe und Senden der Antworten auf Rückfragen, Rechte-Abfragen und Kästen einer Session. Der Chat und das
  *  Popup des Dashboards nutzen es gemeinsam; die halben Eingaben leben hier, nicht im Block, weil ein Block beim
  *  Scrollen das DOM verlässt. */
-export function useQuestionAnswering(sessionId: string, projectId: string): QuestionAnswering {
+export function useQuestionAnswering(
+  sessionId: string,
+  projectId: string | null,
+): QuestionAnswering {
   const [drafts, setDrafts] = useState<ReadonlyMap<string, QuestionDraft>>(
     () => new Map<string, QuestionDraft>(),
   );

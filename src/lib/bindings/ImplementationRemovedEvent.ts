@@ -3,5 +3,6 @@
 export type ImplementationRemovedEvent = { id: string, 
 /**
  * Das Vorhaben der gelöschten Umsetzung: Daran findet die Fernsteuerung den Gast, der es hält.
+ * `None` bei der Umsetzung eines Sprints, die kein Gast sieht (ADR 084).
  */
-projectId: string, };
+projectId: string | null, };

@@ -78,10 +78,13 @@ impl SessionRegistry {
             let Some((name, ticket_folders)) = copied else {
                 continue;
             };
-            let project_name: String = self
-                .lock_projects()
-                .get(&session.project_id)
-                .map(|project: &ProjectState| project.name.clone())
+            let project_name: String = session
+                .project_id()
+                .and_then(|project_id: &str| {
+                    self.lock_projects()
+                        .get(project_id)
+                        .map(|project: &ProjectState| project.name.clone())
+                })
                 .unwrap_or_default();
             snapshots.push(WriterSnapshot {
                 id: session.id.clone(),

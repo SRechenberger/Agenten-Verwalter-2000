@@ -26,8 +26,8 @@ impl SessionRegistry {
         Ok(self.get(session_id)?.workspace.clone())
     }
 
-    /// Das Vorhaben, zu dem die Session gehört.
-    pub fn project_of(&self, session_id: &str) -> Result<String, CommandError> {
+    /// Das Vorhaben, zu dem die Session gehört; `None` bei einer Session eines Sprints (ADR 084).
+    pub fn project_of(&self, session_id: &str) -> Result<Option<String>, CommandError> {
         Ok(self.get(session_id)?.project_id.clone())
     }
 
@@ -37,7 +37,7 @@ impl SessionRegistry {
         session_id: &str,
     ) -> Result<(PathBuf, Vec<ArtifactOwner>), CommandError> {
         let session = self.get(session_id)?;
-        let members = self.project_members(&session.project_id);
+        let members = self.home_members(&session);
         // Eine Session nach der anderen sperren — nie zwei zugleich und nie unter der Map-Sperre.
         let names: Vec<String> = members
             .iter()

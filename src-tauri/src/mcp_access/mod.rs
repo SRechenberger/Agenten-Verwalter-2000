@@ -1,7 +1,7 @@
 //! MCP-Zugang des Verwalters (ADR 046): ein MCP-Server auf `127.0.0.1` mit Zufalls-Port, über den
 //! der Agent einer Session Werkzeuge des Verwalters aufruft. Jede Session bekommt je App-Start und
 //! Prozessart einen eigenen Schlüssel; er bindet jeden Aufruf an diese Session und damit an ihr
-//! Vorhaben. Kein Argument benennt die aufrufende Session.
+//! Vorhaben oder ihren Sprint (ADR 084). Kein Argument benennt die aufrufende Session.
 //!
 //! Getrennt vom Artefakt-Server: dessen Antworten tragen `Access-Control-Allow-Origin: *`, und
 //! die CSP der Artefakt-Seiten erreicht einen anderen Port nicht.

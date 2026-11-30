@@ -32,6 +32,8 @@ import './SessionToolBlock.css';
 const QUESTION_INDEX = 0;
 const ALLOW_LABEL = 'Erlauben';
 const CHAIN_BRAKE_TEXT = '6 selbst freigegebene Aufrufe in Folge';
+const SPRINT_SELF_RELEASE =
+  'Eine Session eines Sprints gehört zu keinem Vorhaben und hat keine eigene Selbstfreigabe.';
 /** Hinweis statt des Schalters, wenn ein Empfänger in einem anderen Vorhaben liegt (Taiga 141). */
 function abroadHint(chain: number | null): string {
   return `Über Vorhaben hinweg immer mit Freigabe. Kette ${String(chain ?? 1)} von 6.`;
@@ -52,7 +54,8 @@ interface SessionToolBlockProps {
   sessionId: string;
   /** Nummer der Session; der Dialog „Vorschlag bearbeiten“ nennt sie. */
   sessionNumber: number;
-  projectId: string;
+  /** `null` bei einer Session eines Sprints (ADR 084): Sie hat keine Selbstfreigabe eines Vorhabens. */
+  projectId: string | null;
   /** Name des Agenten nach der Betriebsart des Vorhabens („Claude“, „Autark“, …). */
   agentName: string;
   /** Liste der Sessions: Nur wer noch darin steht, ist ein Sprungziel. */
@@ -153,6 +156,10 @@ function SessionToolCallBlock({
   }
 
   function saveSwitch(current: SelfRelease, next: boolean): void {
+    if (projectId === null) {
+      setSwitchError(SPRINT_SELF_RELEASE);
+      return;
+    }
     setIsSaving(true);
     setSwitchError(null);
     setProjectSelfRelease(projectId, { ...current, [releaseKey(request)]: next })
