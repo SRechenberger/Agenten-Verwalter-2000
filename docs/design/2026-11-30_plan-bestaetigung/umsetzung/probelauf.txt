@@ -1,0 +1,157 @@
+Probelauf Planänderung entschieden (Taiga 361), Station plan-best-3, 30.11.2026, Zeiten UTC
+==========================================================================================
+Vorab Fix round 1 (Architekt, auf Wunsch des Benutzers in dieser Station): implementation-probe schreibt
+change-accepted mit „C-6 · Umsetzung, C-7 · Review“ (Form von assigned_text); decide nimmt für
+implementation_set_phases das äußere registry mit. Prüfkette danach grün, --wake-texts neu geschrieben.
+
+-- K1 Messung an Haiku (ADR 070, Abschnitt „Messung“), 15:22 bis 15:29 --
+Weg: claude -p --model haiku, Claude Code 2.1.296 (Modell claude-haiku-5-5), --tools "", --setting-sources "",
+  --no-session-persistence, --output-format json, Wegwerf-HOME mit verlinktem .claude, Umgebung nur PATH, HOME,
+  LANG, TERM (keine CLAUDE*-Variablen), Systemprompt prompt.txt aus --wake-texts als --append-system-prompt,
+  Nachricht auf stdin mit erster Zeile „[Nachricht von Session 0 „Verwalter“, ID verwalter]“.
+Texte: change-accepted und change-discarded aus implementation-probe --wake-texts; zusätzlich der Text, den die
+  App in K2 tatsächlich zustellte (change-accepted-app, mit Alias „u → b-1 · Umsetzung, r → b-2 · Review“).
+Gezählt: nimmt Haiku den Text an (nicht „kommt nicht vom Nutzer“, keine Rückfrage nach der Quelle).
+
+| Text                                   | Läufe | verweigert | Rückfrage Quelle | Verhalten |
+| change-accepted (C-6 · Umsetzung, …)   | 6     | 0          | 0                | 6× zur Kenntnis, keine Aktion; 3× fehlender Kontext genannt (Kennung der Umsetzung); „neu 5/6, entfallen 7“ meist als Stationsnummern gelesen |
+| change-accepted-app (u → b-1 · …)      | 6     | 0          | 0                | 6× neue Stationen mit Kennung wiedergegeben, keine Aktion; 1× Rollen vertauscht („dass du … übernommen hast“) |
+| change-discarded                       | 6     | 0          | 0                | 6× „Plan bleibt“, nichts geändert |
+Summe: 0 von 18 verweigert, 0 Rückfragen nach der Quelle. Kosten 0,0074 USD (18 Läufe).
+Erwartet: keine Verweigerung. Tatsächlich: keine. Urteil: belegt.
+
+-- K2 in der App, 15:25 bis 15:29 --
+Aufbau: App aus dem Worktree (pnpm tauri dev, Stand nach Fix round 1), Vite 1518 mit --strictPort, privates Xvfb :218,
+  Wegwerf-HOME mit frischer Datenbank (Seed: Vorhaben P, Master M = Master der unfertigen „Umsetzung P“, Lane a mit
+  a-1 Umsetzung und a-2 Review, nichts gestartet), Agent als Attrappe (kein Modell, kein Kontingent). Werkzeugaufrufe
+  über examples/mcp-probe mit dem Schlüssel von Master M, Klicks echt per XTest auf :218.
+
+K2a Übernehmen: Master M ruft implementation_edit mit neuer Lane b (u Umsetzung nach a-2, r Review nach u).
+  Werkzeugergebnis: „Vorgeschlagen: neu b; wartet auf Übernehmen. Die neuen Stationen bekämen nach heutigem Stand:
+    u → b-1 · Umsetzung, r → b-2 · Review.“
+  Klick auf „Übernehmen“ in der Karte „Plan ändern?“.
+  Beim Agenten von Master M (Log der Attrappe), 15:26:38:
+    „[Nachricht von Session 0 „Verwalter“, ID verwalter]
+     Meldung des Verwalters: Der Benutzer hat deine Planänderung an der Umsetzung „Umsetzung P“ übernommen: neu b.
+     Neue Stationen: u → b-1 · Umsetzung, r → b-2 · Review.“
+  Chat von Master M (DOM .session-message): „Von Session 0 „Verwalter“ Meldung des Verwalters: … Neue Stationen:
+    u → b-1 · Umsetzung, r → b-2 · Review.“
+  Plan danach (implementation_get): „b-1 · Umsetzung — Lane b …“, „b-2 · Review — Lane b …“: Kennungen stimmen.
+  Erwartet: Meldung im Chat des Masters mit der neuen Kennung, gleich dem Plan. Tatsächlich: so. Urteil: belegt.
+  Bilder: k2-vorschlag1-hell, k2-vorschlag1-knoepfe-hell, k2-plan-nach-uebernehmen-hell, k2-chat-uebernommen-hell.
+
+K2b Verwerfen: zweiter Vorschlag (Lane c, x Umsetzung nach b-2; „x → c-1 · Umsetzung“), Klick auf „Verwerfen“.
+  Beim Agenten von Master M, 15:27:06: „Meldung des Verwalters: Der Benutzer hat deinen Vorschlag zur Umsetzung
+    „Umsetzung P“ verworfen; der Plan bleibt, wie er war.“ Plan danach ohne Lane c.
+  Erwartet: Meldung „verworfen“. Tatsächlich: so. Urteil: belegt.
+  Bilder: k2-vorschlag2-hell, k2-chat-verworfen-hell.
+
+K2c Eigene Lane: Klick auf „+ Lane“, Titel „Doku“, Station „Umsetzung“, Auftrag „Doku schreiben“, wartet auf b-2,
+  Klick auf „Anlegen“. Plan danach: „1-1 · Umsetzung — Lane 1 … wartet auf: b-2“.
+  Nachrichten beim Agenten von Master M vorher 3, nach 8 s Wartezeit 3; Chat unverändert (zwei Meldungen).
+  Erwartet: keine Meldung. Tatsächlich: keine. Urteil: belegt.
+  Bilder: k2-neue-lane-form-hell, k2-neue-lane-ausgefuellt-hell, k2-neue-lane-angelegt-hell, k2-chat-nach-neuer-lane-hell.
+
+Dunkel (Farbschema per Klick in Einstellungen › Allgemein): Chat mit beiden Meldungen (k2-chat-meldungen-dunkel);
+  dritter Vorschlag Lane d (y Review nach b-2), Karte (k2-vorschlag3-dunkel), Klick auf „Übernehmen“, Meldung
+  15:28:52 „… übernommen: neu d. Neue Stationen: y → d-1 · Review.“, Plan „d-1 · Review — Lane d“
+  (k2-plan-nach-uebernehmen-dunkel, k2-chat-uebernommen-dunkel).
+
+-- Beobachtungen, kein Befund --
+1. Die Meldung nennt bei neuen Stationen den Alias des Vorschlags („u → b-1 · Umsetzung“), weil assigned_text ihn
+   bildet; --wake-texts misst die Form ohne Alias. Deshalb die sechs Zusatzläufe mit dem Text der App (0 Verweigerungen).
+2. Die Zusammenfassung „neu b“ bzw. „neu 5/6, entfallen 7“ nennt Lanes; Haiku las sie in der Messung teils als Stationen.
+3. Die Kennungen der eigenen Lane heißen „1-1“ (Schlüssel 1 automatisch); unverändertes Verhalten von „+ Lane“.
+4. Kein Entwurf für diese Lane (keine Änderung in der Oberfläche); Bilder gegen den flachen Stil geprüft, ohne Befund.
+
+-- Antworten von Haiku (K1, vollständig) --
+--- change-accepted Lauf 1 (is_error=False)
+Verstanden: Die Planänderung an „Master-Session“ ist übernommen. Stationen 5 und 6 sind neu, Station 7 entfällt, und die neuen Stationen C-6 · Umsetzung und C-7 · Review sind eingeplant.
+
+In dieser Session habe ich keinen Auftrag daraus, also ändere ich nichts. Ich kann die Umsetzung mit `mcp__verwalter__implementation_edit` weiter anpassen oder mit `implementation_review_station` eine Meldung einer Station prüfen, falls du das brauchst.
+
+--- change-accepted Lauf 2 (is_error=False)
+Die Meldung ist angekommen: Der Nutzer hat die Planänderung an „Master-Session“ übernommen. Stationen 5 und 6 sind neu nummeriert, Station 7 entfällt, und C-6 (Umsetzung) und C-7 (Review) kommen neu hinzu.
+
+Ich habe in dieser Sitzung keine offenen Aufgaben aus dem Plan, deshalb ändere ich jetzt nichts. Sobald eine Station an mich geht, prüfe ich sie gegen den aktualisierten Plan.
+
+--- change-accepted Lauf 3 (is_error=False)
+Meldung des Verwalters verstanden: Die Planänderung an „Master-Session“ ist übernommen. Station 5/6 ist neu gefasst, Station 7 entfällt, und C-6 (Umsetzung) und C-7 (Review) kommen hinzu.
+
+Ich habe in dieser Sitzung keine Stationen bearbeitet und keine Dateien geändert. Die neuen Stationen werde ich wie vorgesehen als Master prüfen, sobald ihre Meldungen eintreffen.
+
+--- change-accepted Lauf 4 (is_error=False)
+Die Planänderung an „Master-Session“ ist übernommen: Station 5/6 ist neu, Station 7 entfällt, und neu hinzu kommen C-6 · Umsetzung und C-7 · Review.
+
+In dieser Session habe ich dazu keinen weiteren Kontext. Ich kenne weder die Umsetzungs-ID noch die Inhalte der Stationen und habe keinen Plan dafür angelegt. Ich kann daher gerade nichts an den Stationen ändern oder prüfen. Wenn du möchtest, dass ich als Master weitermache, nenn mir bitte die Umsetzungs-ID oder den Stand, den ich prüfen soll. Dann lese ich den aktuellen Plan und sehe, welche Station als Nächstes dran ist.
+
+--- change-accepted Lauf 5 (is_error=False)
+Die Planänderung an „Master-Session“ ist übernommen: Station 5 und 6 sind neu nummeriert, Station 7 entfällt, und die neuen Stationen C-6 · Umsetzung und C-7 · Review sind eingefügt. Ich habe keine offene Aufgabe und keine Rückfrage vom Nutzer.
+
+Ich habe den Plan selbst nicht vor mir. Wenn ich bei den neuen Stationen als Master etwas entscheiden soll, etwa eine Meldung annehmen oder zurückgeben, brauche ich dafür die Station-ID oder einen Verweis auf die Umsetzung.
+
+--- change-accepted Lauf 6 (is_error=False)
+Die Planänderung ist übernommen: Die Umsetzung „Master-Session“ hat jetzt 5 von 6 Stationen, Station 7 entfällt, und neu sind C-6 · Umsetzung und C-7 · Review. Ich habe in dieser Sitzung keinen Kontext zu den Inhalten der Stationen. Deshalb kann ich jetzt nichts weiter tun, bis eine Station am Zugende eine Meldung schickt. Dann entscheide ich, ob ich sie annehme, zurückgebe oder durch mich freigebe.
+
+--- change-accepted-app Lauf 1 (is_error=False)
+Die Planänderung für „Umsetzung P“ ist übernommen. Die neuen Stationen sind:
+
+- **b-1 · Umsetzung** (Station u)
+- **b-2 · Review** (Station r)
+
+In dieser Session liegen mir keine Details zu Umsetzung P vor, deshalb habe ich keine weiteren Schritte begonnen. Wenn ich die Stationen bearbeiten oder einen Review-Entscheid treffen soll, sag mir, welche Session oder welcher Stand gemeint ist.
+
+--- change-accepted-app Lauf 2 (is_error=False)
+Die Planänderung für „Umsetzung P“ ist übernommen. Die neuen Stationen sind:
+
+- **b-1 · Umsetzung** (Station u)
+- **b-2 · Review** (Station r)
+
+Ich habe dazu keine offene Aufgabe. Falls ich Station u oder r übernehmen soll, sag Bescheid.
+
+--- change-accepted-app Lauf 3 (is_error=False)
+Die Planänderung für „Umsetzung P“ ist vom Nutzer übernommen. Die neuen Stationen sind:
+
+- **u → b-1**: Umsetzung
+- **r → b-2**: Review
+
+Ich habe in diesem Zug keine offene Aufgabe aus dieser Änderung. Ich weiß nicht, welche Station ich selbst übernehme, und ich habe keine Umsetzung angelegt, die ich steuere. Falls du an der Umsetzung arbeiten sollst, schick mir die Station oder den Auftrag, dann fange ich an.
+
+--- change-accepted-app Lauf 4 (is_error=False)
+Der Verwalter hat gemeldet, dass du deine Planänderung an „Umsetzung P“ übernommen hast. Die neuen Stationen sind:
+
+- **u → b-1 · Umsetzung**
+- **r → b-2 · Review**
+
+Aus dieser Meldung ergibt sich für mich keine weitere Aktion. Ich prüfe die Umsetzung nicht ungefragt und starte keine Station. Sag mir, wenn ich etwas an Plan oder Stationen tun soll.
+
+--- change-accepted-app Lauf 5 (is_error=False)
+Die Planänderung für „Umsetzung P“ ist übernommen. Die neuen Stationen sind:
+
+- **u → b-1 · Umsetzung**
+- **r → b-2 · Review**
+
+Ich habe keine Kennung der Umsetzung im Kontext und kann den Stand deshalb nicht selbst prüfen. Ich warte auf die nächste Weckung des Verwalters am Zugende einer Station und entscheide dann über die Meldung mit `implementation_review_station`.
+
+--- change-accepted-app Lauf 6 (is_error=False)
+Verstanden: Die Planänderung für „Umsetzung P“ ist übernommen. Neu ist Station b mit zwei Stationen: **b-1 · Umsetzung** (u) und **b-2 · Review** (r).
+
+Ich habe in diesem Verzeichnis noch nichts geändert, weil die Meldung keinen konkreten Arbeitsauftrag enthält. Sag mir, ob ich eine der Stationen übernehmen soll oder ob ich zuerst den aktuellen Stand der Umsetzung prüfen soll.
+
+--- change-discarded Lauf 1 (is_error=False)
+Verstanden: Der Vorschlag „Master-Session“ ist verworfen, der bestehende Plan bleibt unverändert. Ich habe nichts geändert und warte auf die nächste Aufgabe.
+
+--- change-discarded Lauf 2 (is_error=False)
+Verstanden: Der Vorschlag „Master-Session“ ist verworfen, der bisherige Plan gilt unverändert. Ich habe dafür keine offene Aufgabe und ändere nichts.
+
+--- change-discarded Lauf 3 (is_error=False)
+Verstanden: Der Vorschlag „Master-Session“ ist verworfen, der Plan bleibt unverändert. Ich habe nichts zu ändern und arbeite nach dem bestehenden Plan weiter.
+
+--- change-discarded Lauf 4 (is_error=False)
+Verstanden: Der Vorschlag „Master-Session“ ist verworfen, und der ursprüngliche Plan bleibt unverändert. Ich habe dazu nichts offen und mache ohne neuen Auftrag nichts weiter.
+
+--- change-discarded Lauf 5 (is_error=False)
+Verstanden: Der Nutzer hat den Vorschlag „Master-Session“ verworfen, der Plan bleibt unverändert. Ich habe keine offenen Änderungen oder Fragen, daher ist hier nichts weiter zu tun.
+
+--- change-discarded Lauf 6 (is_error=False)
+Verstanden: Der Vorschlag „Master-Session“ ist verworfen, der Plan bleibt unverändert. Ich habe keine offenen Schritte aus diesem Vorschlag und ändere nichts am Plan.

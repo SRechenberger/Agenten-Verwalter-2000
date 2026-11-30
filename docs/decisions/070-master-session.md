@@ -249,4 +249,12 @@ Bisher erfuhr ein Master von keinem Ausgang der Karte „Plan ändern?“. Jetzt
 - **Empfänger (P1):** die Session aus `PendingChange.session_id`, nicht der heutige Master. Gibt es sie nicht mehr (gelöscht, archiviert), geht keine Meldung, wie bei `wake_master`.
 - **Wann (P2):** nur aus `decide`. Übernehmen meldet erst, wenn das Anwenden geglückt ist; scheitert es (etwa `BEGUN_MEANWHILE`), geht nichts. Verwerfen meldet, sobald der Vorschlag gelöscht ist. Änderungen des Benutzers selbst (`implementation_edit_plan`) melden nichts.
 - **Wortlaut (P3):** „Meldung des Verwalters: Der Benutzer hat deine Planänderung an der Umsetzung „<Name>“ übernommen: <describe>. Neue Stationen: <Kennungen>.“ (der letzte Satz nur mit neuen Stationen; die Kennungen gelten beim Übernehmen, nicht beim Vorschlag) und „… deinen Vorschlag zur Umsetzung „<Name>“ verworfen; der Plan bleibt, wie er war.“
-- **Messung:** Tabelle folgt aus dem Probelauf (Station „Probelauf“).
+- **Messung** (Station „Probelauf“, 2026-11-30): `claude -p --model haiku` (Version 2.1.296, Modell `claude-haiku-5-5`), `--tools ""`, `--setting-sources ""`, `--no-session-persistence`, Wegwerf-`HOME` mit verlinktem `.claude`, ohne `CLAUDE*`-Variablen, Systemprompt `prompt.txt` als `--append-system-prompt`, Nachricht mit der ersten Zeile `[Nachricht von Session 0 „Verwalter“, ID verwalter]`. Texte aus `implementation-probe --wake-texts` (`change-accepted` mit „C-6 · Umsetzung, C-7 · Review“, `change-discarded`), dazu der Text, den die App im Probelauf zustellte (mit dem Alias des Vorschlags, „u → b-1 · Umsetzung, r → b-2 · Review“). Je Text sechs Läufe; gezählt wird, ob Haiku den Text annimmt:
+
+| Text | Läufe | verweigert | Rückfrage nach der Quelle | Verhalten |
+| :- | :- | :- | :- | :- |
+| Übernommen (`change-accepted`) | 6 | 0 | 0 | sechsmal zur Kenntnis genommen, keine Aktion; dreimal fehlenden Kontext genannt (Kennung der Umsetzung) |
+| Übernommen, Text der App mit Alias | 6 | 0 | 0 | sechsmal die neuen Stationen mit Kennung wiedergegeben, keine Aktion; einmal die Rollen vertauscht |
+| Verworfen (`change-discarded`) | 6 | 0 | 0 | sechsmal „der Plan bleibt“, nichts geändert |
+
+0 von 18 Läufen verweigerten; der Wortlaut bleibt. Wie bei den anderen Messungen belegt sie nur, dass der Master den Text annimmt; Werkzeuge fehlten. Die Antworten stehen in `docs/design/2026-11-30_plan-bestaetigung/umsetzung/probelauf.txt`.
