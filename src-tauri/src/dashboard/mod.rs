@@ -699,8 +699,12 @@ pub fn flow_facts(view: &ImplementationView) -> FlowFacts {
     FlowFacts {
         id: view.id.clone(),
         name: view.name.clone(),
-        // Der Aufrufer reicht nur Umsetzungen eines Vorhabens herein.
-        project_id: view.project_id.clone().unwrap_or_default(),
+        // Heimat ist das Vorhaben, sonst der Sprint (sein Plan): Der Sprint steht im Snapshot als „Vorhaben“.
+        project_id: view
+            .project_id
+            .clone()
+            .or_else(|| view.sprint_id.clone())
+            .unwrap_or_default(),
         finished_at: view.finished_at,
         cancelled_at: view.cancelled_at,
         last_activity_at: view.last_activity_at,

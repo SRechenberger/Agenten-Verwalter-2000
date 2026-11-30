@@ -79,7 +79,9 @@ impl SessionRegistry {
                 .collect(),
             flows: views
                 .iter()
-                .filter(|view: &&ImplementationView| view.project_id.is_some())
+                .filter(|view: &&ImplementationView| {
+                    view.project_id.is_some() || view.sprint_id.is_some()
+                })
                 .map(flow_facts)
                 .collect::<Vec<FlowFacts>>(),
             seen,

@@ -331,6 +331,15 @@ const cases: [string, unknown, unknown][] = [
     ['a', 'b', 'c'],
   ],
   [
+    'Postfach: der Ordner des Sprints zählt auch die Karten seines Ablaufs (bereit zum Start, durch dich)',
+    folderCount(
+      [...cards, { ...card('f', 'sp1'), kind: 'ready', implementationId: 'i1', stationId: 'st1' }],
+      sprintFolder('sp1'),
+      scopes,
+    ),
+    4,
+  ],
+  [
     'Postfach: ohne Wissen über den Sprint ist der Ordner leer',
     folderCount(cards, sprintFolder('sp1')),
     0,
