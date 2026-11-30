@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, ModelId};
+use crate::endpoints::model::EndpointChoice;
 
 /// Ein Agententyp aus den Einstellungen; die Liste kommt in der Reihenfolge der Anlage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -19,6 +20,11 @@ pub struct AgentType {
     /// `Some` zusammen mit `effort`, oder beide `None` („Standard“).
     pub model: Option<ModelId>,
     pub effort: Option<Effort>,
+    /// ADR 083: Endpunkt-Modell statt `model`; beide schließen sich aus, `effort` gibt es dann nicht. Ein
+    /// Wert des Typs gilt für den Anbieter der Station unabhängig von der Betriebsart (V12 gilt nicht).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endpoint: Option<EndpointChoice>,
     /// Bis 16 000 UTF-16-Einheiten; leer erlaubt.
     pub prompt: String,
     /// Null bis 10; absolut, `~/…` oder relativ zu den Repositories des Vorhabens.
@@ -36,6 +42,9 @@ pub struct AgentTypeInput {
     pub stages: Vec<String>,
     pub model: Option<ModelId>,
     pub effort: Option<Effort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endpoint: Option<EndpointChoice>,
     pub prompt: String,
     pub files: Vec<String>,
     pub skills: Vec<String>,
@@ -49,6 +58,7 @@ impl From<&AgentType> for AgentTypeInput {
             stages: agent_type.stages.clone(),
             model: agent_type.model,
             effort: agent_type.effort,
+            endpoint: agent_type.endpoint.clone(),
             prompt: agent_type.prompt.clone(),
             files: agent_type.files.clone(),
             skills: agent_type.skills.clone(),

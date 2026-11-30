@@ -34,6 +34,9 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         skill: Some(skill.to_owned()),
         brief: format!("Auftrag der Stufe {stage}"),
         session_id: None,
+        endpoint: None,
+        agent_endpoint: None,
+        agent_endpoint_from: None,
         session_number: None,
         state: StationState::Done,
         starts_at: None,
@@ -307,6 +310,7 @@ fn agent_type(name: &str, stages: &[&str], pair: Option<(ModelId, Effort)>) -> A
             .collect(),
         model: pair.map(|(model, _): (ModelId, Effort)| model),
         effort: pair.map(|(_, effort): (ModelId, Effort)| effort),
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -663,6 +667,8 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         result: None,
         agent: None,
         agent_used: None,
+        endpoint: None,
+        planned: None,
         effort: None,
         prompt: None,
         start_error: None,
@@ -944,6 +950,7 @@ fn renaming_a_type_renames_the_agent_of_unstarted_stations_only() {
         stages: vec!["Review".to_owned()],
         model: None,
         effort: None,
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -1201,6 +1208,7 @@ fn set_station_agent_replaces_all_five_values() {
         agent: Some(" Reviewer ".to_owned()),
         model: Some(ModelId::Haiku),
         effort: Some(Effort::Low),
+        endpoint: None,
         prompt: Some("  Prüfe nur die Tests.  ".to_owned()),
         skill: Some("/review".to_owned()),
     };
@@ -9860,6 +9868,7 @@ fn add_long_type(database: &Database, prompt_units: usize) -> AgentTypeInput {
         stages: vec!["Umsetzung".to_owned()],
         model: None,
         effort: None,
+        endpoint: None,
         prompt: "x".repeat(prompt_units),
         files: Vec::new(),
         skills: Vec::new(),
@@ -10104,6 +10113,7 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
 
 mod message_station;
 mod paused;
+mod provider;
 mod providers;
 
 /// Eine Umsetzung „Eins“ unter Master `a` mit einem offenen Vorschlag der Session `proposer`.

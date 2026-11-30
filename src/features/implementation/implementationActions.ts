@@ -62,6 +62,8 @@ export async function applyEditedProposal(
         await setStationAgent(implementationId, station.id, {
           agent: override.agent,
           model: override.model,
+          // Ein Claude-Modell ersetzt das Endpunkt-Modell der Station; sonst bleibt es (ADR 083).
+          endpoint: override.model === null ? station.endpoint : null,
           effort: override.effort,
           prompt: station.prompt,
           skill: station.skill,

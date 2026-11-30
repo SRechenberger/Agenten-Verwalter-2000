@@ -53,6 +53,7 @@ fn input(name: &str, stages: &[&str]) -> AgentTypeInput {
         stages: texts(stages),
         model: None,
         effort: None,
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -109,6 +110,7 @@ fn selftest(path: &Path) -> Result<bool, CommandError> {
         &AgentTypeInput {
             model: Some(ModelId::Opus),
             effort: Some(Effort::High),
+            endpoint: None,
             prompt: "Du setzt den Brief um.".to_owned(),
             files: texts(&["~/rollen/developer.md"]),
             skills: texts(&["vault:role-rust-developer"]),
@@ -140,6 +142,7 @@ fn selftest(path: &Path) -> Result<bool, CommandError> {
         &AgentTypeInput {
             model: Some(ModelId::Sonnet),
             effort: Some(Effort::High),
+            endpoint: None,
             ..input("reviewer", &["Review"])
         },
     )?;
@@ -207,6 +210,7 @@ fn selftest(path: &Path) -> Result<bool, CommandError> {
         &AgentTypeInput {
             model: Some(ModelId::Sonnet),
             effort: Some(Effort::Max),
+            endpoint: None,
             ..input("Reviewer", &["review", "Gesamt-Review"])
         },
     )?;

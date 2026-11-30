@@ -5,13 +5,18 @@ import { isBegun, type StationRef } from '@/features/implementation/implementati
 import {
   ADDITION_LABEL,
   ADDITION_PLACEHOLDER,
+  EFFORT_ENDPOINT_TITLE,
   EFFORT_LABEL,
   EMPTY_SYSTEM_PROMPT,
+  ENDPOINT_MODEL_HINT,
+  ENDPOINT_MODEL_LABEL,
+  ENDPOINT_MODEL_NONE,
   MODEL_LABEL,
   NO_SYSTEM_PROMPT,
   NO_TYPE_LABEL,
   NOT_SAVED,
   overLimitReason,
+  runsOnEndpointText,
   runsWithText,
   SECTION_AGENT,
   SECTION_WORKER,
@@ -41,9 +46,14 @@ import {
   type AgentValue,
   type CardAgentFacts,
 } from '@/features/implementation/stationAgent';
+import { choiceLabel } from '@/features/implementation/stationProvider';
+import { useEndpointList } from '@/features/remote/useOperatingMode';
 import { MAX_STATION_PROMPT_CHARS, stationPromptLength } from '@/lib/agentTypes';
 import type { AgentType } from '@/lib/bindings/AgentType';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
+import type { EndpointModel } from '@/lib/bindings/EndpointModel';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
@@ -51,6 +61,7 @@ import type { StationSettings } from '@/lib/bindings/StationSettings';
 import type { StationView } from '@/lib/bindings/StationView';
 import { setStationAgent } from '@/lib/implementation';
 import { EFFORT_OPTIONS, MODEL_OPTIONS } from '@/lib/labels';
+import { offeredEndpoints, offeredModels } from '@/lib/provider';
 import { useActionError } from '@/lib/useActionError';
 
 interface AdditionFieldProps {
@@ -123,10 +134,16 @@ function settingsOf(station: StationView): StationSettings {
   return {
     agent: station.agent,
     model: station.model,
+    endpoint: station.endpoint,
     effort: station.effort,
     prompt: station.prompt,
     skill: station.skill,
   };
+}
+
+/** Die Wahl des Endpunkt-Modells als Wert des Menüs: `<Endpunkt-ID>|<Modell>`, leer ohne Wahl. */
+function choiceValue(choice: EndpointChoice | null): string {
+  return choice === null ? '' : `${choice.endpointId}|${choice.model}`;
 }
 
 function emptyAsNull(text: string): string | null {
@@ -155,6 +172,12 @@ export function StationAgentSection({
   const isEditable: boolean = isWaiting && !isLocked;
   const type: AgentType | null = typeOfStation(types, station);
   const facts: CardAgentFacts = cardAgentFacts(station, operatingMode, session, ruleSession);
+  const endpointList: Endpoint[] = useEndpointList();
+  const offered: Endpoint[] = offeredEndpoints(endpointList);
+  // Vor dem Start das aufgelöste Endpunkt-Modell der Station, danach das der Session.
+  const runningEndpoint: EndpointChoice | null =
+    station.sessionId === null ? station.agentEndpoint : (session?.endpoint ?? null);
+  const hasEndpoints: boolean = offered.length > 0 || runningEndpoint !== null;
 
   if (station.byUser) {
     return (
@@ -217,8 +240,9 @@ export function StationAgentSection({
     station.agent === null ? null : (typeNamed(types, station.agent)?.name ?? station.agent);
   const summary: string = [
     type?.name ?? NO_TYPE_LABEL,
-    facts.model === null ? null : shortModel(facts.model.value),
-    facts.effort === null ? null : shortEffort(facts.effort.value),
+    runningEndpoint === null ? null : choiceLabel(endpointList, runningEndpoint),
+    runningEndpoint !== null || facts.model === null ? null : shortModel(facts.model.value),
+    runningEndpoint !== null || facts.effort === null ? null : shortEffort(facts.effort.value),
   ]
     .filter((part: string | null): part is string => part !== null)
     .join(' · ');
@@ -276,10 +300,46 @@ export function StationAgentSection({
           value={station.model}
           disabled={!isEditable}
           onChange={(model: ModelId | null): void => {
-            save({ model });
+            // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Ein Claude-Modell ersetzt das andere.
+            save({ model, endpoint: null });
           }}
         />
       </div>
+      {hasEndpoints && (
+        <div className="station-card__line">
+          <span className="station-card__label">{ENDPOINT_MODEL_LABEL}</span>
+          <select
+            className="station-card__input"
+            aria-label={ENDPOINT_MODEL_LABEL}
+            title={ENDPOINT_MODEL_HINT}
+            value={choiceValue(station.endpoint)}
+            disabled={!isEditable}
+            onChange={(event): void => {
+              const [endpointId = '', ...rest] = event.target.value.split('|');
+              save(
+                event.target.value === ''
+                  ? { endpoint: null }
+                  : {
+                      endpoint: { endpointId, model: rest.join('|') },
+                      model: null,
+                      effort: null,
+                    },
+              );
+            }}
+          >
+            <option value="">{ENDPOINT_MODEL_NONE}</option>
+            {offered.map((endpoint: Endpoint) => (
+              <optgroup key={endpoint.id} label={endpoint.name}>
+                {offeredModels(endpoint).map((model: EndpointModel) => (
+                  <option key={model.id} value={`${endpoint.id}|${model.id}`}>
+                    {model.id}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="station-card__line">
         <span className="station-card__label">{EFFORT_LABEL}</span>
         <SegmentGroup<Effort | null>
@@ -292,13 +352,22 @@ export function StationAgentSection({
             ...EFFORT_CHOICES,
           ]}
           value={station.effort}
-          disabled={!isEditable}
+          disabled={!isEditable || station.endpoint !== null || runningEndpoint !== null}
           onChange={(effort: Effort | null): void => {
             save({ effort });
           }}
         />
       </div>
-      <p className="station-card__hint">{runsWithText(facts.model, facts.effort, runState)}</p>
+      {runningEndpoint !== null && <p className="station-card__hint">{EFFORT_ENDPOINT_TITLE}</p>}
+      <p className="station-card__hint">
+        {runningEndpoint === null
+          ? runsWithText(facts.model, facts.effort, runState)
+          : runsOnEndpointText(
+              choiceLabel(endpointList, runningEndpoint),
+              runState,
+              station.sessionId !== null ? null : (station.agentEndpointFrom ?? 'station'),
+            )}
+      </p>
       <div className="station-card__line">
         <span className="station-card__label">{SKILL_LABEL}</span>
         <input

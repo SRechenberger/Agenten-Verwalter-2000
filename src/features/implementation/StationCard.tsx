@@ -45,6 +45,8 @@ import { StationAutomationSection } from '@/features/implementation/StationAutom
 import { StationBriefSection } from '@/features/implementation/StationBriefSection';
 import { RELEASED_MARK, RELEASED_TITLE } from '@/features/implementation/masterTexts';
 import { MarkDoneButton } from '@/features/implementation/MarkDoneButton';
+import { RetryWithClaudeButton } from '@/features/implementation/RetryWithClaudeButton';
+import { canRetryWithClaude } from '@/features/implementation/stationProvider';
 import { canMarkDone } from '@/features/implementation/markDone';
 import { StationReportSection } from '@/features/implementation/StationReportSection';
 import { StationFlowSection } from '@/features/implementation/StationFlowSection';
@@ -311,6 +313,15 @@ export function StationCard({
             {EDIT_TYPE_LABEL}
           </button>
         )}
+        {!isImplementationCancelled &&
+          canRetryWithClaude(station, (session?.endpoint ?? station.agentEndpoint) !== null) && (
+            <RetryWithClaudeButton
+              implementationId={implementationId}
+              stationId={station.id}
+              className="station-card__button"
+              isLocked={isLocked}
+            />
+          )}
         {canMarkDone(station, isImplementationCancelled) && (
           <MarkDoneButton
             implementationId={implementationId}

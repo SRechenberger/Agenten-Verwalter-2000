@@ -258,6 +258,8 @@ fn registry_with_two_implementations() -> SessionRegistry {
                         result: None,
                         agent: None,
                         agent_used: None,
+                        endpoint: None,
+                        planned: None,
                         effort: None,
                         prompt: None,
                         start_error: None,

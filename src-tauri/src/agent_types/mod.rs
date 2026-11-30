@@ -15,7 +15,7 @@ use crate::db::{Database, agent_types as agent_type_rows};
 use crate::error::CommandError;
 use model::{AgentType, AgentTypeInput, AgentTypeSaved};
 
-pub use resolve::{Resolved, StationValues, UnknownAgent, resolve};
+pub use resolve::{Resolved, StationValues, UnknownAgent, resolve, resolve_endpoint};
 pub use validate::validate;
 
 /// Nach jeder Änderung, mit der ganzen Liste als Nutzlast.

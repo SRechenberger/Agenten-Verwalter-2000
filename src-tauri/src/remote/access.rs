@@ -167,6 +167,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "implementation_start_station",
             "implementation_stop_command",
             "implementation_set_station_agent",
+            "implementation_switch_provider",
+            "implementation_retry_with_claude",
             "implementation_set_station_options",
             "implementation_remove_brief_change",
             "implementation_cancel_countdown",

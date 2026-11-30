@@ -17,15 +17,17 @@ use super::{
 use crate::agent_types::length::{self, Waiting};
 use crate::agent_types::model::{AgentType, AgentTypeInput, FieldError};
 use crate::agent_types::prompt::{Folders, read_bounded};
-use crate::agents::event::{Attachment, ChatEntry, Question, SessionRef};
+use crate::agents::event::{Attachment, ChatEntry, ModelId, Question, SessionRef};
 use crate::attachments;
 use crate::changes::{self, model::ChangesReach};
 use crate::db::agent_types as agent_type_rows;
 use crate::db::implementations::{
-    self as implementation_rows, ChangeRow, PhaseRow, StationRow, StoredImplementation,
+    self as implementation_rows, ChangeRow, PhaseRow, PlannedProvider, StationRow,
+    StoredImplementation,
 };
 use crate::db::session_inbox::Reference;
 use crate::endpoints::Provider;
+use crate::endpoints::model::{Endpoint, EndpointChoice};
 use crate::error::CommandError;
 use crate::file_links;
 use crate::implementation::changes as implementation_changes;
@@ -45,6 +47,7 @@ use crate::implementation::{
 };
 use crate::sessions::model::{PauseReason, SessionStatus};
 use crate::settings;
+use crate::tldr::model::SessionTldr;
 use crate::worktrees::SessionRepository;
 
 const NO_IMPLEMENTATION: &str = "Du führst keine Umsetzung. Leg eine mit implementation_create an.";
@@ -243,6 +246,64 @@ impl SessionRegistry {
             loaded.operating_mode,
             loaded.default_endpoint.as_ref(),
         ))
+    }
+
+    /// Die Session einer Wiederholung nach der Betriebsart, nie auf einem Endpunkt (V7a).
+    pub fn claude_provider(&self) -> Result<Provider, CommandError> {
+        Ok(Provider::of(
+            settings::load(&self.database)?.operating_mode,
+            None,
+        ))
+    }
+
+    /// Alle Endpunkte, für die Auflösung von `<Endpunktname>/<Modell>` in den Werkzeugen.
+    pub fn endpoint_list(&self) -> Result<Vec<Endpoint>, CommandError> {
+        crate::endpoints::list(&self.database)
+    }
+
+    /// Der Endpunkt gibt es und das Modell ist ausgewählt und ruft Werkzeuge auf; fragt den Server nicht.
+    pub fn check_endpoint_offered(&self, choice: &EndpointChoice) -> Result<(), CommandError> {
+        crate::endpoints::check_choice(&self.endpoint_list()?, choice)
+    }
+
+    /// „Anbieter umstellen“: schreibt Modell oder Endpunkt-Modell der wartenden Station.
+    pub fn store_station_provider(
+        &self,
+        station_id: &str,
+        model: Option<&ModelId>,
+        endpoint: Option<&EndpointChoice>,
+        planned: Option<&PlannedProvider>,
+    ) -> Result<bool, CommandError> {
+        if self.is_starting(station_id) {
+            return Ok(false);
+        }
+        self.database.with(|connection| {
+            implementation_rows::set_station_provider(
+                connection, station_id, model, endpoint, planned,
+            )
+        })
+    }
+
+    /// „Mit Claude wiederholen“: bindet die Station von ihrer Session los.
+    pub fn reset_station_for_retry(&self, station_id: &str) -> Result<bool, CommandError> {
+        self.database
+            .with(|connection| implementation_rows::reset_station_for_retry(connection, station_id))
+    }
+
+    /// Das TL;DR einer Session für die Übergabe: das vorhandene, sonst ein frisches (Haiku); ein Satz bei
+    /// einem Fehler. Blockiert; nie unter einer Sperre aufrufen.
+    pub fn handoff_tldr(&self, app: &AppHandle, session_id: &str) -> Result<String, String> {
+        let session = self
+            .get(session_id)
+            .map_err(|error: CommandError| error.to_string())?;
+        self.session_tldr_now(app, &session, ModelId::Haiku)
+            .map(|(tldr, _): (SessionTldr, bool)| tldr.short)
+    }
+
+    /// V8 für eine Station: Der Endpunkt gibt es, antwortet, nimmt den Schlüssel und bietet das Modell
+    /// an; sonst ein Satz mit dem Grund. Fragt den Server, also nie unter einer Sperre aufrufen.
+    pub fn check_endpoint(&self, choice: &EndpointChoice) -> Result<(), CommandError> {
+        self.agent_backend(Some(choice)).map(|_| ())
     }
 
     /// Die Umsetzung der Session (ADR 076, S7), der Reihe nach: die unfertige, die sie als Master führt;
@@ -1192,6 +1253,25 @@ impl SessionRegistry {
             deleted: std::sync::atomic::AtomicBool::new(false),
         });
         self.lock_sessions().insert(session_id.to_owned(), session);
+    }
+
+    /// Nur für Tests ohne `AppHandle`: der Endpunkt, auf dem die Session lief.
+    #[cfg(test)]
+    pub(crate) fn set_session_endpoint_for_test(
+        &self,
+        session_id: &str,
+        endpoint: Option<EndpointChoice>,
+    ) {
+        self.get(session_id)
+            .expect("Session vorhanden")
+            .lock()
+            .endpoint = endpoint;
+    }
+
+    /// Nur für Tests ohne `AppHandle`: wie viele Sessions die Registry hält.
+    #[cfg(test)]
+    pub(crate) fn session_count_for_test(&self) -> usize {
+        self.lock_sessions().len()
     }
 
     /// Nur für Tests ohne `AppHandle`: eine Session, die keine Station ist.

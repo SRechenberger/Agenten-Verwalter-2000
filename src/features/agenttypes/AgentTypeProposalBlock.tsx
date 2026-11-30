@@ -36,6 +36,8 @@ import {
   proposalUpdateTitle,
 } from '@/features/agenttypes/agentTypeTexts';
 import type { QuestionEntry, ToolDraft } from '@/features/chat/questionDraft';
+import { choiceLabel } from '@/features/implementation/stationProvider';
+import { useEndpointList } from '@/features/remote/useOperatingMode';
 import { useProjectIsRemote } from '@/features/remote/useProjectAccess';
 import { answerAgentTypeProposal, MAX_PROMPT_UNITS, promptLength } from '@/lib/agentTypes';
 import type { AgentType } from '@/lib/bindings/AgentType';
@@ -146,6 +148,7 @@ export function AgentTypeProposalBlock({
   const [isPromptOpen, setIsPromptOpen] = useState<boolean>(false);
   const [isDialogOpen, setIsDialogOpen] = useState<boolean>(false);
   const [isShown, setIsShown] = useState<boolean>(false);
+  const endpointList = useEndpointList();
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const isFocusRequested = useRef<boolean>(false);
   const isRemote: boolean = useProjectIsRemote(projectId);
@@ -238,6 +241,9 @@ export function AgentTypeProposalBlock({
   }
 
   function pairText(input: AgentTypeInput): ReactNode {
+    if (input.endpoint !== undefined) {
+      return choiceLabel(endpointList, input.endpoint);
+    }
     if (input.model === null || input.effort === null) {
       return <span className="agent-type-proposal__muted">{PAIR_DEFAULT}</span>;
     }
@@ -330,7 +336,12 @@ export function AgentTypeProposalBlock({
     if (!sameList(before.stages, after.stages)) {
       rows.push({ field: 'stages', content: renderChipChange(before.stages, after.stages, true) });
     }
-    if (before.model !== after.model || before.effort !== after.effort) {
+    if (
+      before.model !== after.model ||
+      before.effort !== after.effort ||
+      before.endpoint?.endpointId !== after.endpoint?.endpointId ||
+      before.endpoint?.model !== after.endpoint?.model
+    ) {
       rows.push({ field: 'model', content: oldAndNew(pairText(before), pairText(after), false) });
     }
     if (before.prompt !== after.prompt) {

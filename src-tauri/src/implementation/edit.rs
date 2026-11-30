@@ -265,6 +265,7 @@ fn patch_row(
     let input = StationInput {
         stage: patch.stage.clone().unwrap_or_else(|| row.stage.clone()),
         model: patch.model.clone(),
+        endpoint: patch.endpoint.clone(),
         skill: patch.skill.clone(),
         brief: patch.brief.clone(),
         agent: patch.agent.clone(),
@@ -319,8 +320,14 @@ fn patch_row(
     };
     checked_station(field, &input, types)?;
     row.stage = input.stage.trim().to_owned();
+    // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Was die Änderung nennt, ersetzt das andere.
     if input.model.is_some() {
         row.model = input.model_id();
+        row.endpoint = None;
+    }
+    if input.endpoint.is_some() {
+        row.endpoint = input.endpoint_choice();
+        row.model = None;
     }
     if input.effort.is_some() {
         row.effort = input.effort_level();

@@ -5,7 +5,7 @@ use crate::error::CommandError;
 
 /// Eine neue Migration hängt als neue Datei hinten an und verlängert diese Liste (`LATEST` folgt
 /// ihr, Tests vergleichen damit); eine bestehende wird nie geändert, weil sie auf fremden Rechnern schon gelaufen ist.
-const MIGRATIONS: [&str; 46] = [
+const MIGRATIONS: [&str; 47] = [
     include_str!("migrations/001_sessions_and_chat.sql"),
     include_str!("migrations/002_repositories_and_worktrees.sql"),
     include_str!("migrations/003_background.sql"),
@@ -52,6 +52,7 @@ const MIGRATIONS: [&str; 46] = [
     include_str!("migrations/044_sprints.sql"),
     include_str!("migrations/045_session_endpoint.sql"),
     include_str!("migrations/046_sprint_stations.sql"),
+    include_str!("migrations/047_station_endpoints.sql"),
 ];
 
 /// Die Schema-Version nach `run`: die Zahl der Migrationen.

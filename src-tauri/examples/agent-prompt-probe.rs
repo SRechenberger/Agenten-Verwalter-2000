@@ -127,6 +127,7 @@ fn agent_type(prompt: &str, files: &[String]) -> AgentType {
         stages: vec!["Review".to_owned()],
         model: None,
         effort: None,
+        endpoint: None,
         prompt: prompt.to_owned(),
         files: files.to_vec(),
         skills: Vec::new(),

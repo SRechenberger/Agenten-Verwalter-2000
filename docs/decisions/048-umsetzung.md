@@ -45,3 +45,7 @@ Ein Satz oben stimmt nicht mehr: Im Kontext trägt nicht mehr die Einstiegszeile
 ### Nachtrag 2026-11-30: Sprint-Station (Taiga 353)
 
 Eine fünfte Art der Station, die Sprint-Station (`kind: "project"`, Text „Vorhaben“), gibt es nur in der Umsetzung eines Sprints: Sie legt ein Vorhaben an und startet darin dessen Master, der an den Sprint-Master meldet ([ADR 084](084-sprint.md), Abschnitt „Sprint-Stationen“).
+
+### Nachtrag 2026-11-30: Anbieter umstellen und mit Claude wiederholen (Taiga 200)
+
+Zwei Befehle ändern den Anbieter von Stationen ([ADR 083](083-openai-endpunkte.md), Abschnitt „Stationen“): `implementation_switch_provider` stellt alle noch nicht begonnenen, nicht gesperrten Stationen der Umsetzung oder einer Lane auf ein Claude-Modell, ein Endpunkt-Modell oder „wie geplant“ um (Migration 47 merkt den Plan in `planned_provider`); `implementation_retry_with_claude` startet eine Endpunkt-Station mit Fehler, Startfehler oder Zugende ohne Meldung als Claude-Session neu, mit der Übergabe der alten in der ersten Nachricht. Beide haben die Klasse von `implementation_set_station_agent`.

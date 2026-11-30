@@ -160,6 +160,7 @@ fn start_first(
                 first_message: "Sprint: „Release 0.81.0“\nAuftrag: Baue a.".to_owned(),
                 model: Some(ModelId::Sonnet),
                 effort: None,
+                endpoint: None,
                 agent_prompt: None,
             },
             &loaded,
@@ -839,5 +840,48 @@ fn after_a_restart_run_pass_starts_no_due_sprint_station_of_an_implementation_th
             view.phases[0].stations[1].id.clone()
         ],
         "erst ein Ereignis schaltet scharf; dann startet der Durchgang die fälligen bis „Parallel max.“"
+    );
+}
+
+#[test]
+fn a_sprint_station_with_an_endpoint_model_starts_its_child_master_on_the_endpoint() {
+    let scratch = Scratch::new("endpunkt");
+    let registry = registry_with(None);
+    let (sprint, _, view) = sprint_with_plan(&registry, &scratch);
+    let station = first_station(&view);
+    assert!(
+        registry
+            .begin_project_station(&station.id, Some(2))
+            .expect("Beginn")
+    );
+    let loaded = settings::load(&registry.database).expect("Einstellungen");
+    let choice = crate::endpoints::model::EndpointChoice {
+        endpoint_id: "e1".to_owned(),
+        model: "qwen3-coder".to_owned(),
+    };
+    let (_, master) = registry
+        .create_sprint_project_in(
+            &scratch.data(),
+            &scratch.staging(),
+            SprintProject {
+                sprint_id: sprint.id.clone(),
+                sprint_implementation_id: view.id.clone(),
+                name: "Vorhaben a".to_owned(),
+                repositories: Vec::new(),
+                group_id: None,
+                priority: ProjectPriority::High,
+                first_message: "Sprint: „Release 0.81.0“\nAuftrag: Baue a.".to_owned(),
+                model: None,
+                effort: None,
+                endpoint: Some(choice.clone()),
+                agent_prompt: None,
+            },
+            &loaded,
+        )
+        .expect("Kind-Vorhaben");
+    assert_eq!(
+        registry.endpoint_of(&master.id).expect("lesbar"),
+        Some(choice),
+        "der Master des Kind-Vorhabens läuft auf dem Endpunkt der Sprint-Station"
     );
 }

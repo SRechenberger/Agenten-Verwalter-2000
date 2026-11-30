@@ -613,7 +613,12 @@ pub fn keep_settings(removed: &[StationRow], stations: &mut [StationRow]) {
             continue;
         };
         station.agent = station.agent.take().or_else(|| old.agent.clone());
-        station.model = station.model.or(old.model);
+        // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Nennt die Eingabe eines, gilt es allein.
+        if station.model.is_none() && station.endpoint.is_none() {
+            station.model = old.model;
+            station.endpoint.clone_from(&old.endpoint);
+            station.planned.clone_from(&old.planned);
+        }
         station.effort = station.effort.or(old.effort);
         station.prompt = station.prompt.take().or_else(|| old.prompt.clone());
         station.skill = station.skill.take().or_else(|| old.skill.clone());

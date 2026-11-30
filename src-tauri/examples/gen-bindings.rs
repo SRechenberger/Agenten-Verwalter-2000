@@ -53,6 +53,7 @@ use verwalter_lib::{
         PhaseInput, PhaseMark, PhaseView, PlanEdit, PredecessorsMay, StationAddition, StationInput,
         StationOptions, StationPatch, StationSettings, StationState, StationView,
     },
+    implementation::provider::{ProviderSwitch, ProviderSwitched, ProviderTarget},
     implementation::slots::{AgentQueue, ProviderSlots, QueueEntry},
     mcp::model::{
         McpAction, McpActionError, McpAuthWait, McpChangedEvent, McpServer, McpServerStatus,
@@ -269,6 +270,9 @@ fn main() -> Result<(), ts_rs::ExportError> {
     ChangeView::export_all(&cfg)?;
     PendingChange::export_all(&cfg)?;
     PlanEdit::export_all(&cfg)?;
+    ProviderSwitch::export_all(&cfg)?;
+    ProviderSwitched::export_all(&cfg)?;
+    ProviderTarget::export_all(&cfg)?;
     StationAddition::export_all(&cfg)?;
     StationPatch::export_all(&cfg)?;
     PhaseInput::export_all(&cfg)?;
