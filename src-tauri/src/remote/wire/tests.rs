@@ -1,7 +1,15 @@
-//! Die Rahmen genau so, wie der Vertrag sie schreibt, und die Grenzen von Zeile und Warteschlange.
+//! Die Rahmen genau so, wie der Vertrag sie schreibt, die Grenzen von Zeile und Warteschlange und
+//! das Ende einer Verbindung, wenn `shutdown` die blockierten Threads nicht weckt.
+use std::fs;
+use std::net::TcpListener;
+use std::sync::mpsc;
+
+use rustls::pki_types::ServerName;
+use rustls::{ClientConnection, ServerConnection, StreamOwned};
 use serde_json::json;
 
 use super::*;
+use crate::remote::tls;
 
 fn round_trip(frame: Frame, expected: Value) {
     let line = encode(&frame);
@@ -161,4 +169,140 @@ fn the_queue_holds_at_most_its_limit_even_for_a_single_line() {
     assert_eq!(outbox.push(vec![0; 1]), Err(SendError::Full));
     outbox.close();
     assert_eq!(outbox.push(vec![0; 1]), Err(SendError::Closed));
+}
+
+const LIMIT: Duration = Duration::from_millis(100);
+/// `ping` so selten, dass er in den Tests nicht vorkommt.
+const TIMING: Timing = Timing {
+    ping_interval: Duration::from_secs(60),
+    idle_limit: LIMIT,
+};
+/// Mehr, als die Socket-Puffer fassen.
+const BULK: usize = 32 * 1024 * 1024;
+
+fn socket_pair() -> (TcpStream, TcpStream) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let near = TcpStream::connect(listener.local_addr().expect("Adresse")).expect("connect");
+    let (far, _) = listener.accept().expect("accept");
+    (near, far)
+}
+
+/// Ein Link, dessen `close` einen unbeteiligten Socket abschaltet: `shutdown` weckt Lese- und
+/// Schreib-Thread nicht, wie unter Windows (Taiga 363).
+fn link_without_wakeup(queue: usize) -> Link {
+    let (unrelated, _) = socket_pair();
+    Link {
+        inner: Arc::new(LinkInner {
+            outbox: Outbox::new(queue),
+            socket: unrelated,
+            closed: AtomicBool::new(false),
+            full: AtomicBool::new(false),
+            idle: AtomicBool::new(false),
+            last_line: Mutex::new(Instant::now()),
+            watcher: OnceLock::new(),
+        }),
+    }
+}
+
+/// TLS über ein Socket-Paar nach dem Handschlag: die Seite des Hosts und der Gast.
+fn signed_in_pair() -> (
+    (rustls::Connection, TcpStream),
+    StreamOwned<ClientConnection, TcpStream>,
+) {
+    let folder = std::env::temp_dir().join(format!("verwalter-wire-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&folder).expect("Ordner");
+    let identity = tls::load_or_create(&folder.join("host.pem")).expect("Schlüssel");
+    let _ = fs::remove_dir_all(&folder);
+    let mut host =
+        ServerConnection::new(tls::server_config(&identity).expect("Server")).expect("TLS");
+    let guest = ClientConnection::new(
+        tls::client_config(&identity.fingerprint).expect("Gast"),
+        ServerName::try_from(tls::SERVER_NAME).expect("Name"),
+    )
+    .expect("TLS");
+    let (mut host_socket, guest_socket) = socket_pair();
+    let guest = thread::spawn(move || {
+        let mut guest = StreamOwned::new(guest, guest_socket);
+        while guest.conn.is_handshaking() {
+            guest
+                .conn
+                .complete_io(&mut guest.sock)
+                .expect("Handschlag des Gasts");
+        }
+        guest
+    });
+    while host.is_handshaking() {
+        host.complete_io(&mut host_socket)
+            .expect("Handschlag des Hosts");
+    }
+    let guest = guest.join().expect("Gast");
+    ((rustls::Connection::from(host), host_socket), guest)
+}
+
+#[test]
+fn the_reader_waits_while_open_and_ends_after_close_even_when_shutdown_does_not_wake_it() {
+    let link = link_without_wakeup(MAX_QUEUE);
+    let ((connection, socket), _silent_guest) = signed_in_pair();
+    let reader = link.clone();
+    let (done, ended) = mpsc::channel();
+    thread::spawn(move || {
+        let reason = read_loop(
+            &reader,
+            &Mutex::new(connection),
+            socket,
+            &mut LineBuffer::new(MAX_LINE),
+            &mut |_: &Link, _: Frame| {},
+            LIMIT,
+        );
+        let _ = done.send(reason);
+    });
+    thread::sleep(LIMIT * 3);
+    assert!(
+        ended.try_recv().is_err(),
+        "das Zeitlimit allein trennt nicht"
+    );
+    link.close();
+    assert!(
+        ended.recv_timeout(LIMIT * 20).is_ok(),
+        "der Lese-Thread hängt nach dem Schließen weiter"
+    );
+}
+
+#[test]
+fn the_writer_ends_after_close_even_when_the_guest_reads_nothing_and_shutdown_does_not_wake_it() {
+    let link = link_without_wakeup(BULK * 2);
+    let ((connection, socket), _deaf_guest) = signed_in_pair();
+    link.inner.outbox.push(vec![b'x'; BULK]).expect("Platz");
+    let writer = link.clone();
+    let (done, ended) = mpsc::channel();
+    thread::spawn(move || {
+        write_loop(&writer, &Mutex::new(connection), socket, TIMING);
+        let _ = done.send(());
+    });
+    thread::sleep(LIMIT * 3);
+    assert!(
+        ended.try_recv().is_err(),
+        "das Zeitlimit allein trennt nicht"
+    );
+    link.close();
+    assert!(
+        ended.recv_timeout(LIMIT * 20).is_ok(),
+        "der Schreib-Thread hängt nach dem Schließen weiter"
+    );
+}
+
+#[test]
+fn a_guest_that_reads_only_after_several_write_timeouts_gets_the_whole_line() {
+    let link = link_without_wakeup(BULK * 2);
+    let ((connection, socket), mut guest) = signed_in_pair();
+    let mut line = vec![b'x'; BULK];
+    line.push(b'\n');
+    link.inner.outbox.push(line).expect("Platz");
+    let writer = link.clone();
+    thread::spawn(move || write_loop(&writer, &Mutex::new(connection), socket, TIMING));
+    thread::sleep(LIMIT * 5);
+    let received = read_line(&mut guest, &mut LineBuffer::new(MAX_LINE)).expect("ganze Zeile");
+    assert_eq!(received.len(), BULK);
+    assert!(!link.is_closed(), "das Zeitlimit allein trennt nicht");
+    link.close();
 }

@@ -106,6 +106,7 @@ Was der Vertrag offenlässt, ist so festgelegt:
 - Ein falsches Geheimnis zählt als Fehlversuch für jede offene Einladung, denn es sagt nicht, welche gemeint war.
 - Die Warteschlange hält höchstens 16 MiB, auch für eine einzelne Zeile: Eine Zeile über 16 MiB trennt die Verbindung, auf beiden Seiten. Gelesen werden Zeilen bis 64 MiB.
 - Den Abbruch nach 45 s ohne Zeile erkennt ein eigener Wächter je Verbindung, nicht der Schreib-Thread; der kann im Schreiben hängen, wenn der Gast verschwunden ist.
+- Nachtrag (Taiga 363): Das Ende der Verbindung hängt nicht davon ab, dass `shutdown` einen blockierten Aufruf in einem anderen Thread weckt; unter Windows tut es das nicht, und ein stockender Gast blieb „online“. Lese- und Schreib-Thread blockieren deshalb höchstens `idle_limit` lang (Zeitlimit am Socket) und sehen danach nach, ob die Verbindung zu ist. Das Zeitlimit trennt nicht selbst: Ein Gast, der langsam, aber stetig liest, bleibt verbunden.
 - Der Gast verbindet nach einem Abbruch von selbst neu (1 s, dann doppelt so lange bis 30 s). Abgelehnt wegen Protokoll, Token oder Sperre, oder bei falschem Fingerabdruck, versucht er es nicht weiter. „Trennen“ ohne „Vergessen“ gilt bis zum nächsten Start der App.
 
 ## Übernahme über das Netz
