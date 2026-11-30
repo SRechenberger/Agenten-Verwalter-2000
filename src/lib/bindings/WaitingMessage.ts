@@ -5,7 +5,11 @@ import type { WaitsFor } from "./WaitsFor";
  * Eine Zeile aus `session_inbox`, wie `inbox_list` sie zeigt (Taiga-Story 218). Der Absender einer
  * eigenen Nachricht ist `user` (`from_user`).
  */
-export type WaitingMessage = { id: number, sessionId: string, recipientNumber: number, recipientTitle: string, projectId: string, senderId: string, senderNumber: number, senderTitle: string, fromUser: boolean, 
+export type WaitingMessage = { id: number, sessionId: string, recipientNumber: number, recipientTitle: string, 
+/**
+ * `None` bei einer Empfängerin eines Sprints (ADR 084).
+ */
+projectId: string | null, senderId: string, senderNumber: number, senderTitle: string, fromUser: boolean, 
 /**
  * Betreff einer Nachricht, die über eine Referenz zugestellt wird.
  */

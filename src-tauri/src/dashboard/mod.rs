@@ -699,7 +699,8 @@ pub fn flow_facts(view: &ImplementationView) -> FlowFacts {
     FlowFacts {
         id: view.id.clone(),
         name: view.name.clone(),
-        project_id: view.project_id.clone(),
+        // Der Aufrufer reicht nur Umsetzungen eines Vorhabens herein.
+        project_id: view.project_id.clone().unwrap_or_default(),
         finished_at: view.finished_at,
         cancelled_at: view.cancelled_at,
         last_activity_at: view.last_activity_at,

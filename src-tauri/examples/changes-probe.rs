@@ -111,7 +111,9 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             Reach::Session => row.created_at,
             Reach::Project => projects::load_active(connection)?
                 .iter()
-                .find(|project: &&ProjectRow| project.id == row.project_id)
+                .find(|project: &&ProjectRow| {
+                    row.project_id.as_deref() == Some(project.id.as_str())
+                })
                 .map_or(row.created_at, |project: &ProjectRow| project.created_at),
         };
         let ticket_roots = worktrees::ticket_roots(&repositories);

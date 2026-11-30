@@ -36,6 +36,7 @@ import type { PhaseView } from '@/lib/bindings/PhaseView';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { ActionError } from '@/lib/useActionError';
 import './CardStack.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 interface CardStackProps {
   implementation: ImplementationView;
@@ -170,7 +171,7 @@ export function CardStack({
           stationsAfter={stationsAfterProposal(implementation, pending)}
           edit={pending.edit ?? null}
           stations={refs}
-          projectId={implementation.projectId}
+          projectId={homeIdOf(implementation)}
           sessions={sessions}
           onApply={onApplyChange}
           onApplyEdited={onApplyEdited}
@@ -202,7 +203,7 @@ export function CardStack({
         key={focusedStation.station.id}
         implementationId={implementation.id}
         masterSessionId={implementation.masterSessionId}
-        projectId={implementation.projectId}
+        projectId={homeIdOf(implementation)}
         isImplementationCancelled={implementation.cancelledAt !== null}
         stationRef={focusedStation}
         refs={refs}
@@ -215,7 +216,7 @@ export function CardStack({
             ? null
             : (sessions.find((session: SessionSummary) => session.id === stationSessionId) ?? null)
         }
-        ruleSession={latestSessionOf(sessions, implementation.projectId)}
+        ruleSession={latestSessionOf(sessions, homeIdOf(implementation))}
         changesCount={changesCount}
         openSections={openSections}
         onToggleSection={(key: CardSectionKey): void => {

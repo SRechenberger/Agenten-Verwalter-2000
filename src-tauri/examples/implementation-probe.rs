@@ -236,7 +236,7 @@ fn create(database_path: &Path, session_id: &str, json_file: &Path) -> Result<St
                 )));
             }
             let (implementation, phases, stations) = new_rows(
-                &row.project_id,
+                row.project_id.as_deref().unwrap_or_default(),
                 session_id,
                 &input.name,
                 &source,

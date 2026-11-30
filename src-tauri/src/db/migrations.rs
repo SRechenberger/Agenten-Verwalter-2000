@@ -1,11 +1,11 @@
 //! Nummerierte Schema-Änderungen. `PRAGMA user_version` zählt, wie viele davon angewendet sind.
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::CommandError;
 
 /// Eine neue Migration hängt als neue Datei hinten an und verlängert diese Liste (`LATEST` folgt
 /// ihr, Tests vergleichen damit); eine bestehende wird nie geändert, weil sie auf fremden Rechnern schon gelaufen ist.
-const MIGRATIONS: [&str; 42] = [
+const MIGRATIONS: [&str; 43] = [
     include_str!("migrations/001_sessions_and_chat.sql"),
     include_str!("migrations/002_repositories_and_worktrees.sql"),
     include_str!("migrations/003_background.sql"),
@@ -48,6 +48,7 @@ const MIGRATIONS: [&str; 42] = [
     include_str!("migrations/040_token_usage.sql"),
     include_str!("migrations/041_message_stations.sql"),
     include_str!("migrations/042_project_position.sql"),
+    include_str!("migrations/044_sprints.sql"),
 ];
 
 /// Die Schema-Version nach `run`: die Zahl der Migrationen.
@@ -70,6 +71,10 @@ pub(crate) fn first(count: usize) -> impl Iterator<Item = &'static str> {
 /// derselben Transaktion.
 const EDGES_MIGRATION: usize = 25;
 
+/// Erste Zeile einer Migration, die eine Tabelle neu aufbaut (ADR 084): `run` schaltet für sie die
+/// Fremdschlüssel aus, damit `DROP TABLE` keine Kind-Zeilen über `ON DELETE CASCADE` mitnimmt.
+const FOREIGN_KEYS_OFF: &str = "-- foreign_keys: off";
+
 pub fn run(connection: &mut Connection) -> Result<(), CommandError> {
     let stored_version: u32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let applied: usize = usize::try_from(stored_version).unwrap_or(usize::MAX);
@@ -79,13 +84,46 @@ pub fn run(connection: &mut Connection) -> Result<(), CommandError> {
         ));
     }
     for (index, script) in MIGRATIONS.iter().enumerate().skip(applied) {
-        let transaction = connection.transaction()?;
-        transaction.execute_batch(script)?;
-        if index + 1 == EDGES_MIGRATION {
-            crate::db::implementations::backfill_edges(&transaction)?;
+        // Außerhalb der Transaktion: In ihr wirkt das Pragma nicht. Danach wieder wie vorher.
+        let rebuilds = script.starts_with(FOREIGN_KEYS_OFF);
+        let enforced: bool = connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+        if rebuilds {
+            connection.execute_batch("PRAGMA foreign_keys = OFF")?;
         }
-        transaction.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
-        transaction.commit()?;
+        let applied = apply(connection, index, script, rebuilds);
+        if rebuilds && enforced {
+            connection.execute_batch("PRAGMA foreign_keys = ON")?;
+        }
+        applied?;
     }
+    Ok(())
+}
+
+/// Eine Migration in ihrer Transaktion. `rebuilds`: Die Fremdschlüssel sind aus, also prüft sie vor dem
+/// Commit selbst, dass jeder Verweis noch trifft; sonst rollt sie zurück.
+fn apply(
+    connection: &mut Connection,
+    index: usize,
+    script: &str,
+    rebuilds: bool,
+) -> Result<(), CommandError> {
+    let transaction = connection.transaction()?;
+    transaction.execute_batch(script)?;
+    if index + 1 == EDGES_MIGRATION {
+        crate::db::implementations::backfill_edges(&transaction)?;
+    }
+    if rebuilds {
+        let broken: Option<String> = transaction
+            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+            .optional()?;
+        if let Some(table) = broken {
+            return Err(CommandError::Database(format!(
+                "Migration {}: Ein Verweis in „{table}“ trifft nicht mehr.",
+                index + 1
+            )));
+        }
+    }
+    transaction.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
+    transaction.commit()?;
     Ok(())
 }

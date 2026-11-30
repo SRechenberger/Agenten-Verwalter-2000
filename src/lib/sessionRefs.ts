@@ -12,7 +12,8 @@ export interface RefSession {
   id: string;
   number: number;
   name: string;
-  projectId: string;
+  /** `null` bei einer Session eines Sprints (ADR 084). */
+  projectId: string | null;
 }
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';

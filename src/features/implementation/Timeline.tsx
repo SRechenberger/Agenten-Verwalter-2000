@@ -79,6 +79,7 @@ import { useAgentQueueStore, waitQueuesOf } from '@/stores/agentQueue';
 import { TempoStation } from '@/features/tempo/TempoStation';
 import { sessionTitle } from '@/features/tempo/tempoTexts';
 import './Timeline.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 interface TimelineProps {
   implementation: ImplementationView;
@@ -146,7 +147,7 @@ export function Timeline({
     refs.map((ref: StationRef) => [ref.station.planId, ref]),
   );
   const byId = new Map<string, StationRef>(refs.map((ref: StationRef) => [ref.station.id, ref]));
-  const ruleSession: SessionSummary | null = latestSessionOf(sessions, implementation.projectId);
+  const ruleSession: SessionSummary | null = latestSessionOf(sessions, homeIdOf(implementation));
 
   /** „Nachricht wartet · Platz n“ vor dem Zustand, sonst der Zustand (ADR 068). */
   function rowText(station: StationView): string {

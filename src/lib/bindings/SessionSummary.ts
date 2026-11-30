@@ -42,9 +42,13 @@ fallbackModel: string | null,
 /**
  * `fallback_model` als bekanntes Modell; `None`, wenn die Kennung dem Verwalter fremd ist.
  */
-fallbackModelId: ModelId | null, repositoryCount: number, projectId: string, 
+fallbackModelId: ModelId | null, repositoryCount: number, 
 /**
- * Laufende Nummer im Vorhaben, ab 1; angezeigt als `#N`.
+ * Genau eines von `project_id` und `sprint_id` ist gesetzt (ADR 084).
+ */
+projectId: string | null, sprintId: string | null, 
+/**
+ * Laufende Nummer im Vorhaben oder Sprint, ab 1; angezeigt als `#N`.
  */
 number: number, 
 /**

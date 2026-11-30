@@ -53,7 +53,7 @@ export function CacheColdHint({
   const cache: PromptCache | null = session.promptCache;
   const state: PromptCacheState = promptCacheState(cache, session.model, now);
 
-  async function continueInNewSession(): Promise<void> {
+  async function continueInNewSession(projectId: string): Promise<void> {
     setPhase('summarizing');
     setErrorMessage(null);
     let brief: HandoffBrief;
@@ -67,7 +67,7 @@ export function CacheColdHint({
     setPhase('creating');
     let created: SessionSummary;
     try {
-      created = await createSessionInProject(session.projectId);
+      created = await createSessionInProject(projectId);
     } catch (reason: unknown) {
       setErrorMessage(commandErrorText(reason));
       setPhase('idle');
@@ -111,6 +111,11 @@ export function CacheColdHint({
   ) {
     return null;
   }
+  // Eine Session eines Sprints (ADR 084) hat kein Vorhaben für eine neue Session.
+  const projectId: string | null = session.projectId;
+  if (projectId === null) {
+    return null;
+  }
 
   return (
     <div className="cache-cold-hint" role="note">
@@ -125,7 +130,7 @@ export function CacheColdHint({
           title={CONTINUE_TITLE}
           disabled={phase !== 'idle'}
           onClick={(): void => {
-            void continueInNewSession();
+            void continueInNewSession(projectId);
           }}
         >
           {CONTINUE_LABELS[phase]}

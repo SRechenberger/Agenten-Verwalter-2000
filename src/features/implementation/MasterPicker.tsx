@@ -27,6 +27,7 @@ import { setMaster } from '@/lib/implementation';
 import { createSessionInProject } from '@/lib/sessions';
 import type { ActionError } from '@/lib/useActionError';
 import './MasterPicker.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 const ICON_SIZE = 14;
 
@@ -50,17 +51,20 @@ export function MasterPicker({
 }: MasterPickerProps): ReactElement {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const master: string | null = masterOf(implementation, sessions);
-  const candidates: SessionSummary[] = sessionsOf(implementation.projectId, sessions);
+  const candidates: SessionSummary[] = sessionsOf(homeIdOf(implementation), sessions);
 
   function choose(sessionId: string): void {
     setIsOpen(false);
     run(() => setMaster(implementation.id, sessionId), MASTER_NOT_SET);
   }
 
-  function chooseNew(): void {
+  // Nur im Vorhaben; die Umsetzung eines Sprints (ADR 084) bekommt keinen neuen Master von hier.
+  const projectId: string | null = implementation.projectId;
+
+  function chooseNew(projectId: string): void {
     setIsOpen(false);
     run(async (): Promise<void> => {
-      const created: SessionSummary = await createSessionInProject(implementation.projectId);
+      const created: SessionSummary = await createSessionInProject(projectId);
       await setMaster(implementation.id, created.id);
     }, MASTER_NEW_NOT_CREATED);
   }
@@ -142,14 +146,18 @@ export function MasterPicker({
               </button>
             );
           })}
-          <button
-            type="button"
-            role="menuitem"
-            className="master-picker__item master-picker__item--new"
-            onClick={chooseNew}
-          >
-            + {MASTER_NEW_LABEL}
-          </button>
+          {projectId !== null && (
+            <button
+              type="button"
+              role="menuitem"
+              className="master-picker__item master-picker__item--new"
+              onClick={(): void => {
+                chooseNew(projectId);
+              }}
+            >
+              + {MASTER_NEW_LABEL}
+            </button>
+          )}
         </Popover>
       )}
     </div>

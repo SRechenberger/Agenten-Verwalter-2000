@@ -161,7 +161,7 @@ pub(super) fn start_command(
         ));
     }
     let rows = registry.station_rows(implementation_id)?;
-    let (folder, repositories) = registry.command_roots(&view.project_id);
+    let (folder, repositories) = registry.command_roots(view.home());
     let prepared = rows
         .iter()
         .find(|row: &&StationRow| row.id == station_id)

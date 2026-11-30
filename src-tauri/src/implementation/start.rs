@@ -554,7 +554,7 @@ fn start_claimed(
     }
     let types: Vec<AgentType> = registry.agent_types()?;
     let home = home_dir(app)?;
-    let repositories = registry.repository_dirs_of_project(&view.project_id);
+    let repositories = registry.repository_dirs_of_project(view.home());
     let folders = Folders {
         home: &home,
         repositories: &repositories,
@@ -585,7 +585,8 @@ fn start_claimed(
             return Err(CommandError::Implementation(reason));
         }
     };
-    let created: SessionSummary = registry.create_fresh_in_project(&view.project_id)?;
+    // Im Vorhaben der Umsetzung, bei einem Sprint in dessen Workspace (ADR 084).
+    let created: SessionSummary = registry.create_fresh_in(view.home())?;
     registry.bind_station(app, implementation_id, station_id, &created.id)?;
     // Ab jetzt zählt der Start, nicht die Session (ADR 068).
     registry.note_station_session(station_id, &created.id);

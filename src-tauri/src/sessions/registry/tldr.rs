@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
-    Outbox, PROJECT_CHANGED_EVENT, ProjectState, Session, SessionRegistry, SessionState, now_ms,
-    project_not_found, update,
+    Home, Outbox, PROJECT_CHANGED_EVENT, ProjectState, Session, SessionRegistry, SessionState,
+    now_ms, project_not_found, update,
 };
 use crate::agents::claude::print::{
     HaikuRequest, PrintProgram, ask_haiku, ask_model, print_program,
@@ -102,7 +102,7 @@ impl SessionRegistry {
                 .begin_tldr()
                 .ok_or_else(|| CommandError::Internal(NO_SESSION_HISTORY.to_owned()))?
         };
-        emit_tldr_changed(app, &session.project_id, Some(&session.id));
+        emit_tldr_changed(app, session.project_id(), Some(&session.id));
         let thread_app = app.clone();
         let thread_session_id = session.id.clone();
         let spawned = thread::Builder::new()
@@ -124,7 +124,7 @@ impl SessionRegistry {
                 state.tldr_running = false;
                 state.tldr_error = Some(message.clone());
             }
-            emit_tldr_changed(app, &session.project_id, Some(&session.id));
+            emit_tldr_changed(app, session.project_id(), Some(&session.id));
             return Err(CommandError::Internal(message));
         }
         Ok(())
@@ -160,7 +160,7 @@ impl SessionRegistry {
             }
         };
         if let Some((transcript, seq)) = begun {
-            emit_tldr_changed(app, &session.project_id, Some(&session.id));
+            emit_tldr_changed(app, session.project_id(), Some(&session.id));
             run_session_tldr(app, &session.id, &program, model, &transcript, seq);
         } else {
             wait_for_tldr(session)?;
@@ -262,8 +262,8 @@ impl SessionRegistry {
                     return;
                 };
                 retitle_session(&thread_app, &session, &title);
-                if session.number == 1 {
-                    registry.retitle_project(&thread_app, &session.project_id, &title);
+                if let (1, Some(project_id)) = (session.number, session.project_id()) {
+                    registry.retitle_project(&thread_app, project_id, &title);
                 }
             });
     }
@@ -296,11 +296,38 @@ impl SessionRegistry {
         let mut members: Vec<Arc<Session>> = self
             .lock_sessions()
             .values()
-            .filter(|session: &&Arc<Session>| session.project_id == project_id)
+            .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
             .cloned()
             .collect();
         members.sort_by_key(|session: &Arc<Session>| session.number);
         members
+    }
+
+    /// Die Sessions des Sprints (ADR 084) nach Nummer: Sprint-Master und Stationen der Sprint-Umsetzung.
+    pub(super) fn sprint_members(&self, sprint_id: &str) -> Vec<Arc<Session>> {
+        let mut members: Vec<Arc<Session>> = self
+            .lock_sessions()
+            .values()
+            .filter(|session: &&Arc<Session>| session.sprint_id() == Some(sprint_id))
+            .cloned()
+            .collect();
+        members.sort_by_key(|session: &Arc<Session>| session.number);
+        members
+    }
+
+    /// Die Sessions, die Workspace und Ordner mit `session` teilen: die ihres Vorhabens, sonst die ihres
+    /// Sprints.
+    pub(super) fn home_members(&self, session: &Session) -> Vec<Arc<Session>> {
+        self.members_of(Home::of(session.project_id(), session.sprint_id()))
+    }
+
+    /// Die Sessions eines Vorhabens oder Sprints nach Nummer.
+    pub(super) fn members_of(&self, home: Home<'_>) -> Vec<Arc<Session>> {
+        match home {
+            Home::Project(project_id) => self.project_members(project_id),
+            Home::Sprint(sprint_id) => self.sprint_members(sprint_id),
+            Home::None => Vec::new(),
+        }
     }
 
     /// Ein inzwischen archiviertes Vorhaben bekommt nichts mehr.
@@ -411,7 +438,7 @@ fn run_session_tldr(
     if let Some(title) = title {
         retitle_session(app, &session, &title);
     }
-    emit_tldr_changed(app, &session.project_id, Some(&session.id));
+    emit_tldr_changed(app, session.project_id(), Some(&session.id));
 }
 
 /// Wartet höchstens `TLDR_TIMEOUT` auf den Lauf eines anderen Threads.
@@ -502,7 +529,7 @@ fn begin_missing_tldr(app: &AppHandle, session: &Session) -> Option<(String, u32
         Ok(state) => state,
         Err(error) => {
             session.lock().tldr_error = Some(format!("Verlauf nicht lesbar: {error}"));
-            emit_tldr_changed(app, &session.project_id, Some(&session.id));
+            emit_tldr_changed(app, session.project_id(), Some(&session.id));
             return None;
         }
     };
@@ -535,11 +562,15 @@ fn tldr_json<T: serde::Serialize>(tldr: &T) -> Result<String, CommandError> {
 }
 
 /// Wie die übrigen Ereignisse ohne Session-Protokoll: ein Sendefehler ändert nichts am TL;DR.
-fn emit_tldr_changed(app: &AppHandle, project_id: &str, session_id: Option<&str>) {
+fn emit_tldr_changed<'a>(
+    app: &AppHandle,
+    project_id: impl Into<Option<&'a str>>,
+    session_id: Option<&str>,
+) {
     let _ = app.emit(
         TLDR_CHANGED_EVENT,
         TldrChangedEvent {
-            project_id: project_id.to_owned(),
+            project_id: project_id.into().map(str::to_owned),
             session_id: session_id.map(str::to_owned),
         },
     );

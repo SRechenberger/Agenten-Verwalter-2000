@@ -107,6 +107,7 @@ mod remote;
 mod restore;
 mod retro;
 mod session_tools;
+mod sprint;
 // Rein; die Tests der Agententypen prüfen daran, dass `chat_answer` keinen Vorschlag beantwortet.
 #[cfg(test)]
 pub(crate) use session_tools::tool_answer_label;
@@ -251,6 +252,57 @@ impl ProjectState {
     }
 }
 
+/// Wem Sessions und Umsetzungen gehören (ADR 084): einem Vorhaben oder einem Sprint. Die Sessions eines
+/// Zuhauses teilen Workspace und Repositories. `None`: weder noch, etwa eine Ansicht ohne beides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Home<'a> {
+    Project(&'a str),
+    Sprint(&'a str),
+    None,
+}
+
+impl<'a> Home<'a> {
+    pub fn of(project_id: Option<&'a str>, sprint_id: Option<&'a str>) -> Self {
+        match (project_id, sprint_id) {
+            (Some(project_id), _) => Home::Project(project_id),
+            (None, Some(sprint_id)) => Home::Sprint(sprint_id),
+            (None, None) => Home::None,
+        }
+    }
+}
+
+impl<'a> From<&'a str> for Home<'a> {
+    fn from(project_id: &'a str) -> Self {
+        Home::Project(project_id)
+    }
+}
+
+impl<'a> From<&'a String> for Home<'a> {
+    fn from(project_id: &'a String) -> Self {
+        Home::Project(project_id)
+    }
+}
+
+/// Das Vorhaben einer Ansicht; ohne Vorhaben ist sie kein Zuhause, das sich so finden ließe.
+impl<'a> From<&'a Option<String>> for Home<'a> {
+    fn from(project_id: &'a Option<String>) -> Self {
+        Home::of(project_id.as_deref(), None)
+    }
+}
+
+impl<'a> From<&'a crate::implementation::model::ImplementationView> for Home<'a> {
+    fn from(view: &'a crate::implementation::model::ImplementationView) -> Self {
+        view.home()
+    }
+}
+
+impl crate::implementation::model::ImplementationView {
+    /// Das Vorhaben oder der Sprint, dem die Umsetzung gehört (ADR 084).
+    pub fn home(&self) -> Home<'_> {
+        Home::of(self.project_id.as_deref(), self.sprint_id.as_deref())
+    }
+}
+
 /// Die Ticket-Worktrees der Sessions ohne Doppelte. Eine Session nach der anderen gesperrt — nie zwei
 /// zugleich und nie unter der Map-Sperre.
 fn ticket_worktrees_of(members: &[Arc<Session>]) -> Vec<(u32, String)> {
@@ -274,8 +326,11 @@ fn ticket_worktrees_of(members: &[Arc<Session>]) -> Vec<(u32, String)> {
 
 pub struct Session {
     pub id: String,
-    /// Nach dem Anlegen unveränderlich, wie `number`.
-    project_id: String,
+    /// Nach dem Anlegen unveränderlich, wie `number`. Genau eines von `project_id` und `sprint_id` ist
+    /// gesetzt (ADR 084): Der Sprint-Master und die Stationen der Sprint-Umsetzung gehören zu keinem
+    /// Vorhaben.
+    project_id: Option<String>,
+    sprint_id: Option<String>,
     number: u32,
     workspace: PathBuf,
     /// Wächst nur durch `add_repository`; die Sperre ist ein Blatt — nie zusammen mit der
@@ -546,6 +601,9 @@ enum TurnOrigin<'a> {
     Queued {
         seq: u32,
         folders: &'a [Option<PathBuf>],
+        /// Der erste Zug eines Sprint-Masters ist sein Planungszug (ADR 084): `plan_prompt` und Wächter
+        /// wie bei „Plane Vorhaben“.
+        planning: PlanTurn,
     },
     Session {
         sender: &'a SessionRef,
@@ -734,15 +792,8 @@ impl SessionRegistry {
             for project in project_list {
                 projects.insert(project.id.clone(), ProjectState::restored(&project));
             }
-            // Eine Session, deren Vorhaben fehlt, bekommt eins im Speicher — sonst verschwände sie
-            // aus der Liste, obwohl ihre Zeile noch aktiv ist.
-            for stored in &loaded {
-                projects
-                    .entry(stored.row.project_id.clone())
-                    .or_insert_with(|| {
-                        ProjectState::new(stored.row.name.clone(), stored.row.created_at)
-                    });
-            }
+            // Kein Vorhaben wird erfunden (ADR 084): Eine Session ohne Vorhaben gehört zu einem Sprint,
+            // und `load_active` lässt Zeilen ohne beides weg.
         }
         let mut interrupted: Vec<SessionRow> = Vec::new();
         let mut built: Vec<Arc<Session>> = Vec::with_capacity(loaded.len());
@@ -844,7 +895,8 @@ impl SessionRegistry {
             .with(|connection| project_rows::next_top_position(connection))?;
         let session = Arc::new(Session {
             id: id.clone(),
-            project_id: project_id.clone(),
+            project_id: Some(project_id.clone()),
+            sprint_id: None,
             number: 1,
             workspace,
             repositories: RwLock::new(repositories),
@@ -938,17 +990,23 @@ impl SessionRegistry {
         &self,
         project_id: &str,
     ) -> Result<SessionSummary, CommandError> {
+        self.create_fresh_in(Home::Project(project_id))
+    }
+
+    /// Wie `create_fresh_in_project`, im Vorhaben oder im Sprint (ADR 084): Eine Station der Umsetzung
+    /// eines Sprints gehört zum Sprint und arbeitet in seinem Workspace.
+    pub fn create_fresh_in(&self, home: Home<'_>) -> Result<SessionSummary, CommandError> {
         let Some(latest) = self
-            .project_members(project_id)
+            .members_of(home)
             .into_iter()
             .max_by_key(|session: &Arc<Session>| session.number)
         else {
-            return Err(project_not_found(project_id));
+            return Err(home_not_found(home));
         };
         let mode = latest.lock().mode;
         let (model, codex_model, effort) =
             new_session_defaults(&settings::load(&self.database)?, None);
-        let session = self.insert_new_session(project_id, |number: u32| {
+        let session = self.insert_new_session(home, |number: u32| {
             let mut state = SessionState::new(format!("Session {number}"), model, effort, mode);
             state.codex_model = codex_model;
             state.status = SessionStatus::New;
@@ -962,7 +1020,7 @@ impl SessionRegistry {
     /// Nummer; `build` bekommt ihre Nummer. Zwei gleichzeitige Aufrufe bekommen verschiedene Nummern.
     fn insert_new_session(
         &self,
-        project_id: &str,
+        home: Home<'_>,
         build: impl FnOnce(u32) -> SessionState,
     ) -> Result<Arc<Session>, CommandError> {
         // Die Vorhaben-Sperre hält ein gleichzeitiges `add_repository` an, bis die neue Session in
@@ -970,9 +1028,9 @@ impl SessionRegistry {
         // Session (`row_of`) darunter kann sich nicht verklemmen: solange sie in keiner Map steht,
         // kennt sie niemand sonst.
         let projects = self.lock_projects();
-        let members = self.project_members(project_id);
+        let members = self.members_of(home);
         let Some(latest) = members.last() else {
-            return Err(project_not_found(project_id));
+            return Err(home_not_found(home));
         };
         let number = latest.number + 1;
         let id = uuid::Uuid::new_v4().to_string();
@@ -981,7 +1039,8 @@ impl SessionRegistry {
         state.ticket_roots = worktrees::ticket_roots(&repositories);
         let session = Arc::new(Session {
             id: id.clone(),
-            project_id: project_id.to_owned(),
+            project_id: latest.project_id.clone(),
+            sprint_id: latest.sprint_id.clone(),
             number,
             workspace: latest.workspace.clone(),
             repositories: RwLock::new(repositories.clone()),
@@ -1014,7 +1073,10 @@ impl SessionRegistry {
         // `session_repositories`), dann das Vorhaben, auf das sie verweist.
         let _ = self.database.with(|connection| {
             session_rows::delete(connection, &session.id)?;
-            project_rows::delete(connection, &session.project_id)
+            match session.project_id() {
+                Some(project_id) => project_rows::delete(connection, project_id),
+                None => Ok(()),
+            }
         });
         let _ = fs::remove_dir_all(&session.workspace);
     }
@@ -1113,7 +1175,7 @@ impl SessionRegistry {
         let first: Option<Arc<Session>> = self
             .lock_sessions()
             .values()
-            .filter(|session: &&Arc<Session>| session.project_id == project_id)
+            .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
             .min_by_key(|session: &&Arc<Session>| session.number)
             .cloned();
         first
@@ -1350,7 +1412,7 @@ impl SessionRegistry {
         let mut members: Vec<Arc<Session>> = self
             .lock_sessions()
             .values()
-            .filter(|session: &&Arc<Session>| session.project_id == project_id)
+            .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
             .cloned()
             .collect();
         let is_known = self.lock_projects().contains_key(project_id);
@@ -1412,7 +1474,7 @@ impl SessionRegistry {
             let mut members: Vec<Arc<Session>> = self
                 .lock_sessions()
                 .values()
-                .filter(|session: &&Arc<Session>| session.project_id == project_id)
+                .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
                 .cloned()
                 .collect();
             members.sort_by_key(|session: &Arc<Session>| session.number);
@@ -1854,10 +1916,14 @@ impl SessionRegistry {
         let backend = self
             .agent_backend()
             .map_err(|error: CommandError| error.to_string());
-        let carried: Option<String> = self
-            .lock_projects()
-            .get(&session.project_id)
-            .and_then(|project: &ProjectState| project.tldr.as_ref())
+        // Ein Sprint hat kein TL;DR eines Vorhabens.
+        let tldr: Option<ProjectTldr> = session.project_id().and_then(|project_id: &str| {
+            self.lock_projects()
+                .get(project_id)
+                .and_then(|project: &ProjectState| project.tldr.clone())
+        });
+        let carried: Option<String> = tldr
+            .as_ref()
             .map(|tldr: &ProjectTldr| with_project_tldr(text, tldr));
         let overlap: Option<SessionOverlap> = self.overlap_of(&session.id);
         TurnInput {
@@ -2016,28 +2082,34 @@ impl SessionRegistry {
         // Bis zum Entfernen gehalten: ein gleichzeitiges `create_in_project` wartet darauf.
         let mut projects = self.lock_projects();
         // Atomar, und „letzte“ nach der Datenbank, nicht nach der Map im Speicher.
+        // Eine Session eines Sprints ist nie die letzte eines Vorhabens; der Sprint bleibt (ADR 084).
         let is_last = self.database.with(|connection| {
             let transaction = connection.transaction()?;
             session_rows::delete(&transaction, &session.id)?;
-            let remaining: i64 = transaction.query_row(
-                "SELECT COUNT(*) FROM sessions WHERE project_id = ?1",
-                [&session.project_id],
-                |row| row.get(0),
-            )?;
-            let is_last = remaining == 0;
-            if is_last {
-                project_rows::delete(&transaction, &session.project_id)?;
+            let is_last = match session.project_id() {
+                Some(project_id) => {
+                    let remaining: i64 = transaction.query_row(
+                        "SELECT COUNT(*) FROM sessions WHERE project_id = ?1",
+                        [project_id],
+                        |row| row.get(0),
+                    )?;
+                    remaining == 0
+                }
+                None => false,
+            };
+            if let (true, Some(project_id)) = (is_last, session.project_id()) {
+                project_rows::delete(&transaction, project_id)?;
             }
             transaction.commit()?;
             Ok(is_last)
         })?;
         self.lock_sessions().remove(&session.id);
         let mut was_shared = false;
-        if is_last {
-            projects.remove(&session.project_id);
+        if let (true, Some(project_id)) = (is_last, session.project_id()) {
+            projects.remove(project_id);
             was_shared = self.remote.with(|control| {
-                let was_shared = control.is_shared(&session.project_id);
-                control.forget(&session.project_id);
+                let was_shared = control.is_shared(project_id);
+                control.forget(project_id);
                 was_shared
             });
         }
@@ -2045,8 +2117,8 @@ impl SessionRegistry {
             access.forget(&session.id);
         }
         drop(projects);
-        if was_shared {
-            remote::announce_unshared(app, &session.project_id);
+        if let (true, Some(project_id)) = (was_shared, session.project_id()) {
+            remote::announce_unshared(app, project_id);
         }
         {
             let mut viewed = self.viewed.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2311,8 +2383,8 @@ impl SessionRegistry {
         &self,
         session_id: &str,
     ) -> Result<Vec<(u32, String)>, CommandError> {
-        let project_id = self.get(session_id)?.project_id.clone();
-        Ok(ticket_worktrees_of(&self.project_members(&project_id)))
+        let session = self.get(session_id)?;
+        Ok(ticket_worktrees_of(&self.home_members(&session)))
     }
 
     /// Der Ordner zu jedem Kommentar, in dessen Reihenfolge. Der Schlüssel aus der Oberfläche wird
@@ -2374,8 +2446,8 @@ impl SessionRegistry {
     /// Oberfläche den Status zeigt) — sie halten die Sperre der Git-Werkzeuge (ADR 025), weil alle
     /// Sessions eines Vorhabens dieselben Ordner teilen.
     pub fn busy_in_project(&self, session_id: &str) -> Result<Vec<GitBusySession>, CommandError> {
-        let project_id = self.get(session_id)?.project_id.clone();
-        let mut members = self.project_members(&project_id);
+        let session = self.get(session_id)?;
+        let mut members = self.home_members(&session);
         members.sort_by_key(|member: &Arc<Session>| member.number);
         // Eine Session nach der anderen sperren — nie zwei zugleich und nie unter der Map-Sperre.
         let busy = members
@@ -2447,10 +2519,12 @@ impl SessionRegistry {
         reach: ChangesReach,
     ) -> Result<ChangesInput, CommandError> {
         let session = self.get(session_id)?;
-        let project_created = self
-            .lock_projects()
-            .get(&session.project_id)
-            .map(|project: &ProjectState| project.created_at);
+        // Ein Sprint ist kein Vorhaben: ohne dessen Anlegezeit gilt die der Session.
+        let project_created = session.project_id().and_then(|project_id: &str| {
+            self.lock_projects()
+                .get(project_id)
+                .map(|project: &ProjectState| project.created_at)
+        });
         let (ids, remembered, ticket_roots, since_ms) = match reach {
             ChangesReach::Session => {
                 let (remembered, ticket_roots, created_at) = {
@@ -2484,7 +2558,7 @@ impl SessionRegistry {
                 })?;
                 // Stationen und Rückfragen derselben Umsetzung; eine Session ohne Umsetzung zählt nicht.
                 let members: Vec<Arc<Session>> = self
-                    .project_members(&session.project_id)
+                    .home_members(&session)
                     .into_iter()
                     .filter(|member: &Arc<Session>| {
                         let state = member.lock();
@@ -2508,7 +2582,7 @@ impl SessionRegistry {
             }
             ChangesReach::Project => {
                 let ids: Vec<String> = self
-                    .project_members(&session.project_id)
+                    .home_members(&session)
                     .iter()
                     .map(|member: &Arc<Session>| member.id.clone())
                     .collect();
@@ -2806,6 +2880,16 @@ fn project_not_found(project_id: &str) -> CommandError {
     CommandError::Internal(format!("Vorhaben nicht gefunden: {project_id}"))
 }
 
+fn home_not_found(home: Home<'_>) -> CommandError {
+    match home {
+        Home::Project(project_id) => project_not_found(project_id),
+        Home::Sprint(sprint_id) => {
+            CommandError::Internal(format!("Sprint nicht gefunden: {sprint_id}"))
+        }
+        Home::None => CommandError::Internal("Weder Vorhaben noch Sprint angegeben.".to_owned()),
+    }
+}
+
 /// Baut eine Session aus ihrer gespeicherten Zeile, ohne Verlauf und ohne Agenten; steht in noch
 /// keiner Map. Die zweite Hälfte ist die Zeile als „pausiert“, wenn die Session beim Beenden aktiv
 /// war — der Aufrufer schreibt sie mit `write_paused` zurück, nachdem er die Session eingefügt hat.
@@ -2840,6 +2924,7 @@ fn build_session(
     let session = Arc::new(Session {
         id: row.id,
         project_id: row.project_id,
+        sprint_id: row.sprint_id,
         number: row.number,
         workspace,
         repositories: RwLock::new(repositories),
@@ -2863,6 +2948,16 @@ fn write_paused(database: &Database, rows: &[SessionRow]) -> Result<(), CommandE
 }
 
 impl Session {
+    /// Das Vorhaben der Session; `None` bei einer Session eines Sprints (ADR 084).
+    pub(crate) fn project_id(&self) -> Option<&str> {
+        self.project_id.as_deref()
+    }
+
+    /// Der Sprint der Session; `None` bei einer Session eines Vorhabens.
+    pub(crate) fn sprint_id(&self) -> Option<&str> {
+        self.sprint_id.as_deref()
+    }
+
     fn lock(&self) -> MutexGuard<'_, SessionState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -4993,6 +5088,7 @@ fn row_of(session: &Session, state: &SessionState) -> SessionRow {
         workspace_dir: Some(session.workspace.to_string_lossy().into_owned()),
         scratchpad_dir: state.scratchpad_dir.clone(),
         project_id: session.project_id.clone(),
+        sprint_id: session.sprint_id.clone(),
         number: session.number,
         // `upsert` schreibt die TL;DR-Spalten nicht; das tut `db::tldr`.
         tldr: None,
@@ -5086,6 +5182,7 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
             .and_then(ModelId::from_cli_id),
         repository_count: u32::try_from(session.repositories().len()).unwrap_or(u32::MAX),
         project_id: session.project_id.clone(),
+        sprint_id: session.sprint_id.clone(),
         number: session.number,
         mcp_problems: state.mcp_problem_count(),
         last_activity_at: state.last_activity_at,
@@ -5152,7 +5249,8 @@ fn start_turn(
     };
     let plan_turn: PlanTurn = match origin {
         TurnOrigin::User { planning, .. } => planning,
-        TurnOrigin::Session { .. } | TurnOrigin::Queued { .. } => PlanTurn::No,
+        TurnOrigin::Queued { planning, .. } => planning,
+        TurnOrigin::Session { .. } => PlanTurn::No,
         // Ein Wächter bleibt, wie er ist.
         TurnOrigin::Compact => PlanTurn::Reminder,
     };
@@ -5226,9 +5324,20 @@ fn start_turn(
             (titled, line)
         }
         TurnOrigin::Compact => (false, user_message(text)),
-        TurnOrigin::Queued { seq, folders } => {
-            let released =
-                release_queued(session, state, outbox, seq, folders, input.overlap.as_ref())?;
+        TurnOrigin::Queued {
+            seq,
+            folders,
+            planning,
+        } => {
+            let released = release_queued_as(
+                session,
+                state,
+                outbox,
+                seq,
+                folders,
+                input.overlap.as_ref(),
+                planning,
+            )?;
             by_hand = released.by_hand;
             (released.titled, released.line)
         }
@@ -5259,6 +5368,7 @@ struct QueuedTurn {
 /// Der Zug einer eingereihten eigenen Nachricht (Taiga-Story 190), ohne Prozess und Pipe: Text, Anhänge,
 /// Kommentare und Skill kommen aus dem Eintrag `seq`, ein zweiter Eintrag entsteht nicht, und der Eintrag
 /// verliert `queued`. Ein Eintrag, der nicht mehr wartet, ist ein Fehler.
+#[cfg(test)]
 fn release_queued(
     session: &Session,
     state: &mut SessionState,
@@ -5266,6 +5376,20 @@ fn release_queued(
     seq: u32,
     folders: &[Option<PathBuf>],
     overlap: Option<&SessionOverlap>,
+) -> Result<QueuedTurn, CommandError> {
+    release_queued_as(session, state, outbox, seq, folders, overlap, PlanTurn::No)
+}
+
+/// Wie `release_queued`; mit `PlanTurn::Start` geht der Text in `plan_prompt` an den Agenten, der Chat
+/// zeigt ihn wie eingereiht (der erste Zug eines Sprint-Masters, ADR 084).
+fn release_queued_as(
+    session: &Session,
+    state: &mut SessionState,
+    outbox: &mut Outbox,
+    seq: u32,
+    folders: &[Option<PathBuf>],
+    overlap: Option<&SessionOverlap>,
+    planning: PlanTurn,
 ) -> Result<QueuedTurn, CommandError> {
     let Some(ChatEntry::User {
         text,
@@ -5283,8 +5407,13 @@ fn release_queued(
         &sent_attachments,
         &mut comments,
     )?);
+    let for_agent: Cow<str> = if planning == PlanTurn::Start {
+        Cow::Owned(plan_prompt(&text))
+    } else {
+        Cow::Borrowed(&text)
+    };
     let agent_text = with_overlap_hint(
-        review::agent_text(&text, &comments, folders),
+        review::agent_text(&for_agent, &comments, folders),
         state,
         overlap,
     );
@@ -6079,7 +6208,8 @@ mod tests {
     fn implementation_row(master: Option<&str>) -> crate::db::implementations::ImplementationRow {
         crate::db::implementations::ImplementationRow {
             id: "i".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             name: "U".to_owned(),
             source: String::new(),
             created_by_session_id: None,
@@ -6574,7 +6704,8 @@ mod tests {
     fn row_of_state(current: &SessionState) -> SessionRow {
         let session = Session {
             id: "s".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -7117,7 +7248,8 @@ mod tests {
                 connection.execute_batch("PRAGMA foreign_keys = OFF")?;
                 let row = implementations::ImplementationRow {
                     id: "i".to_owned(),
-                    project_id: "p".to_owned(),
+                    project_id: Some("p".to_owned()),
+                    sprint_id: None,
                     name: "Umsetzung".to_owned(),
                     source: String::new(),
                     created_by_session_id: None,
@@ -7204,7 +7336,8 @@ mod tests {
                 connection.execute_batch("PRAGMA foreign_keys = OFF")?;
                 let row = implementations::ImplementationRow {
                     id: "i".to_owned(),
-                    project_id: "p".to_owned(),
+                    project_id: Some("p".to_owned()),
+                    sprint_id: None,
                     name: "Umsetzung".to_owned(),
                     source: String::new(),
                     created_by_session_id: None,
@@ -7383,7 +7516,8 @@ mod tests {
             .expect("schreibbar");
         Session {
             id: id.to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -7862,7 +7996,8 @@ mod tests {
     fn recipient_like(session: &Session) -> Session {
         Session {
             id: String::new(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -8133,7 +8268,8 @@ mod tests {
     fn a_deleted_session_sends_no_changed_summary() {
         let session = Session {
             id: "s".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -8490,7 +8626,8 @@ mod tests {
         state.status = SessionStatus::Completed;
         let session = Arc::new(Session {
             id: "q".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 2,
             workspace,
             repositories: RwLock::new(Vec::new()),

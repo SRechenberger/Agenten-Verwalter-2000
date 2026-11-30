@@ -80,6 +80,7 @@ use verwalter_lib::{
     },
     side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage},
     skills::model::{SkillInfo, SkillKind, SkillOrigin, SkillRef, SkillUse},
+    sprints::model::{Sprint, SprintCreated, SprintInput, SprintPatch},
     tempo::{
         TempoChangedEvent, TempoMinute, TempoScope, TempoSessionRate, TempoSnapshot, TempoTotals,
     },
@@ -307,5 +308,9 @@ fn main() -> Result<(), ts_rs::ExportError> {
     PromptTemplateField::export_all(&cfg)?;
     PromptTemplateError::export_all(&cfg)?;
     PromptTemplateSaved::export_all(&cfg)?;
+    Sprint::export_all(&cfg)?;
+    SprintInput::export_all(&cfg)?;
+    SprintCreated::export_all(&cfg)?;
+    SprintPatch::export_all(&cfg)?;
     Ok(())
 }

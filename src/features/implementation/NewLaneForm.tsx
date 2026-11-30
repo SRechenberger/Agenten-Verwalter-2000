@@ -86,6 +86,7 @@ import { EFFORT_OPTIONS, MODEL_OPTIONS } from '@/lib/labels';
 import type { ActionError } from '@/lib/useActionError';
 import './NewLaneForm.css';
 import './StationCard.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 interface NewLaneFormProps {
   implementation: ImplementationView;
@@ -212,7 +213,7 @@ export function NewLaneForm({
   const [preds, setPreds] = useState<Set<string>>(() => new Set<string>());
   const [succs, setSuccs] = useState<Set<string>>(() => new Set<string>());
   const operatingMode = useOperatingMode(implementation.projectId);
-  const rule: SessionSummary | null = latestSessionOf(sessions, implementation.projectId);
+  const rule: SessionSummary | null = latestSessionOf(sessions, homeIdOf(implementation));
   const refs: StationRef[] = flatStations(implementation);
   const byPlanId = new Map<string, StationRef>(
     refs.map((ref: StationRef) => [ref.station.planId, ref]),

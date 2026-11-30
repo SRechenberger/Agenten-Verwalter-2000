@@ -49,8 +49,10 @@ pub struct SessionSummary {
     /// `fallback_model` als bekanntes Modell; `None`, wenn die Kennung dem Verwalter fremd ist.
     pub fallback_model_id: Option<ModelId>,
     pub repository_count: u32,
-    pub project_id: String,
-    /// Laufende Nummer im Vorhaben, ab 1; angezeigt als `#N`.
+    /// Genau eines von `project_id` und `sprint_id` ist gesetzt (ADR 084).
+    pub project_id: Option<String>,
+    pub sprint_id: Option<String>,
+    /// Laufende Nummer im Vorhaben oder Sprint, ab 1; angezeigt als `#N`.
     pub number: u32,
     /// Server mit Status `Failed` oder `NeedsAuth`; 0 ohne Liste.
     pub mcp_problems: u32,
@@ -213,7 +215,8 @@ pub struct WaitingMessage {
     pub session_id: String,
     pub recipient_number: u32,
     pub recipient_title: String,
-    pub project_id: String,
+    /// `None` bei einer Empfängerin eines Sprints (ADR 084).
+    pub project_id: Option<String>,
     pub sender_id: String,
     pub sender_number: u32,
     pub sender_title: String,

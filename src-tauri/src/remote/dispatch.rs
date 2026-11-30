@@ -467,9 +467,12 @@ fn queue_for(
 ) -> Result<Value, CommandError> {
     let held: HashSet<String> = control.with(|control| control.held_by(&device.id));
     let mut queue = host.agent_queue();
-    queue
-        .entries
-        .retain(|entry: &QueueEntry| held.contains(&entry.project_id));
+    queue.entries.retain(|entry: &QueueEntry| {
+        entry
+            .project_id
+            .as_ref()
+            .is_some_and(|project_id: &String| held.contains(project_id))
+    });
     to_json(&queue)
 }
 
@@ -481,7 +484,12 @@ fn inbox_for(
 ) -> Result<Value, CommandError> {
     let held: HashSet<String> = control.with(|control| control.held_by(&device.id));
     let mut messages = host.inbox_list()?;
-    messages.retain(|message: &WaitingMessage| held.contains(&message.project_id));
+    messages.retain(|message: &WaitingMessage| {
+        message
+            .project_id
+            .as_ref()
+            .is_some_and(|project_id: &String| held.contains(project_id))
+    });
     to_json(&messages)
 }
 
@@ -689,10 +697,12 @@ impl TerminalHost for AppHost {
 pub fn project_of<R: Runtime>(manager: &impl Manager<R>, target: &TargetId) -> Option<String> {
     match target.kind {
         IdKind::Project => Some(target.value.clone()),
+        // Eine Session ohne Vorhaben (Sprint, ADR 084) hat hier keins: Der Gast-Zugang lehnt sie ab.
         IdKind::Session => manager
             .try_state::<SessionRegistry>()?
             .project_of(&target.value)
-            .ok(),
+            .ok()
+            .flatten(),
         IdKind::Implementation => manager
             .try_state::<SessionRegistry>()?
             .project_of_implementation(&target.value),
@@ -720,6 +730,8 @@ fn command_error(value: Value) -> CommandError {
 mod create_tests;
 #[cfg(test)]
 mod extern_tests;
+#[cfg(test)]
+mod sprint_tests;
 #[cfg(test)]
 mod tempo_tests;
 #[cfg(test)]

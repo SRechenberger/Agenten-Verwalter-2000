@@ -210,7 +210,7 @@ export function Sidebar({
 
   // Solange ein Gast das Vorhaben steuert oder der Host fehlt, lehnt der Core Umbenennen, Archivieren und
   // Löschen ab; die Leiste meldet es gleich, statt einen Fehler abzuwarten.
-  function isLockedProject(projectId: string | undefined): boolean {
+  function isLockedProject(projectId: string | null | undefined): boolean {
     const found: ProjectSummary | undefined = projects.find(
       (project: ProjectSummary) => project.id === projectId,
     );
@@ -219,7 +219,8 @@ export function Sidebar({
 
   const startRename = useCallback(
     (kind: RenameKind, id: string): void => {
-      let projectId: string | undefined;
+      // Eine Session oder Umsetzung eines Sprints hat kein Vorhaben (ADR 084) und ist so nie gesperrt.
+      let projectId: string | null | undefined;
       if (kind === 'project') {
         projectId = id;
       } else if (kind === 'session') {
@@ -1186,7 +1187,7 @@ function collapsedGroupOf(
   sessions: readonly SessionSummary[],
   implementations: readonly ImplementationView[],
 ): string | null {
-  const projectId: string | undefined =
+  const projectId: string | null | undefined =
     target.kind === 'project'
       ? target.id
       : target.kind === 'session'

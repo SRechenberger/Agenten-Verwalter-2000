@@ -38,6 +38,7 @@ pub mod settings;
 pub mod side;
 pub mod skills;
 pub mod sourcing;
+pub mod sprints;
 pub mod standalone;
 pub mod tempo;
 pub mod terminal;
@@ -365,6 +366,10 @@ pub fn run() {
             commands::prompt_templates::prompt_template_update,
             commands::prompt_templates::prompt_template_delete,
             commands::prompt_templates::prompt_template_proposal_answer,
+            commands::sprints::sprint_list,
+            commands::sprints::sprint_create,
+            commands::sprints::sprint_update,
+            commands::sprints::sprint_delete,
             commands::environment::environment_status,
             commands::environment::environment_mirror,
             commands::codex::codex_models,

@@ -95,6 +95,7 @@ import {
 import { useSettingsStore } from '@/stores/settings';
 import { useTerminalStore } from '@/stores/terminal';
 import './App.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 export function App(): ReactElement {
   const { sessions, upsertSession, removeSession, error: sessionsError } = useSessionSummaries();
@@ -179,11 +180,16 @@ export function App(): ReactElement {
     let unlisten: UnlistenFn | null = null;
     onArtifactShow((event: ArtifactShowEvent) => {
       const { boxes } = useReviewStore.getState();
-      const isArtifactBoxOpen: boolean = sessionsOf(event.projectId, sessionsRef.current).some(
+      // Eine Session eines Sprints hat kein Vorhaben (ADR 084): Ihre Artefakte liegen beim Sprint.
+      const owner: SessionSummary | undefined = sessionsRef.current.find(
+        (session: SessionSummary) => session.id === event.sessionId,
+      );
+      const homeId: string = event.projectId ?? (owner === undefined ? '' : homeIdOf(owner));
+      const isArtifactBoxOpen: boolean = sessionsOf(homeId, sessionsRef.current).some(
         (session: SessionSummary) => boxes[session.id]?.lineId.startsWith('artifact|') ?? false,
       );
       if (!isArtifactBoxOpen) {
-        useArtifactsStore.getState().select(event.projectId, event.file);
+        useArtifactsStore.getState().select(homeId, event.file);
       }
       const state = useSessionsStore.getState();
       if (
@@ -543,7 +549,7 @@ export function App(): ReactElement {
     reloadImplementations();
     // Das Löschen sendet kein Ereignis: Die Karte „Master ausgefallen“ stünde sonst erst beim nächsten.
     reloadDashboard();
-    if (isProjectDeleted) {
+    if (isProjectDeleted && session.projectId !== null) {
       removeProject(session.projectId);
     }
   }
@@ -697,7 +703,7 @@ export function App(): ReactElement {
       return (
         <ArtifactsView
           sessionId={session.id}
-          projectId={session.projectId}
+          projectId={homeIdOf(session)}
           currentSessionId={session.id}
           list={artifacts}
         />
@@ -815,10 +821,15 @@ export function App(): ReactElement {
                 candidate.masterSessionId === currentSession.id && candidate.finishedAt === null,
             )}
             onOpenProject={(): void => {
-              selectProject(currentSession.projectId);
+              // Eine Session eines Sprints hat kein Vorhaben zum Öffnen (ADR 084).
+              if (currentSession.projectId !== null) {
+                selectProject(currentSession.projectId);
+              }
             }}
           />
-          <RemoteBanner projectId={currentSession.projectId} />
+          {currentSession.projectId !== null && (
+            <RemoteBanner projectId={currentSession.projectId} />
+          )}
           {trailImplementation !== undefined && (
             <StationTrail
               implementation={trailImplementation}
@@ -828,7 +839,7 @@ export function App(): ReactElement {
           )}
           <SessionActionError sessionId={currentSession.id} />
           {isClaude && <UsageAlertBar />}
-          <OverlapBar sessionId={currentSession.id} projectId={currentSession.projectId} />
+          <OverlapBar sessionId={currentSession.id} projectId={homeIdOf(currentSession)} />
           {renderSessionBody(currentSession)}
         </Fragment>
       );

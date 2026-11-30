@@ -25,7 +25,10 @@ pub struct QueueEntry {
     pub position: u32,
     #[ts(type = "\"station\" | \"message\" | \"resume\"")]
     pub kind: QueueKind,
-    pub project_id: String,
+    // Genau eines von `projectId` und `sprintId` ist gesetzt (ADR 084). Ein Wartender eines Sprints
+    // steht wie einer eines eigenen, nie pausierten Vorhabens mit Stufe „normal“.
+    pub project_id: Option<String>,
+    pub sprint_id: Option<String>,
     pub session_id: Option<String>,
     pub implementation_id: Option<String>,
     pub station_id: Option<String>,
@@ -165,7 +168,8 @@ fn advance_master_messages(waiters: &mut Vec<Waiter>) {
         return;
     }
     let mut slots: Vec<Option<Waiter>> = std::mem::take(waiters).into_iter().map(Some).collect();
-    let mut seen_projects: HashSet<String> = HashSet::new();
+    // Vorhaben oder Sprint: Wer zum selben gehört, rückt zusammen.
+    let mut seen_projects: HashSet<(Option<String>, Option<String>)> = HashSet::new();
     for index in 0..slots.len() {
         let Some(current) = slots[index].as_ref() else {
             continue;
@@ -174,11 +178,16 @@ fn advance_master_messages(waiters: &mut Vec<Waiter>) {
             waiters.extend(slots[index].take());
             continue;
         }
-        let project_id: String = current.entry.project_id.clone();
-        if seen_projects.insert(project_id.clone()) {
+        let home = (
+            current.entry.project_id.clone(),
+            current.entry.sprint_id.clone(),
+        );
+        if seen_projects.insert(home.clone()) {
             for later in &mut slots[index + 1..] {
                 if later.as_ref().is_some_and(|waiter: &Waiter| {
-                    waiter.advances() && waiter.entry.project_id == project_id
+                    waiter.advances()
+                        && waiter.entry.project_id == home.0
+                        && waiter.entry.sprint_id == home.1
                 }) {
                     waiters.extend(later.take());
                 }
@@ -499,6 +508,7 @@ pub fn station_waiters(
             position: 0,
             kind: QueueKind::Station,
             project_id: view.project_id.clone(),
+            sprint_id: view.sprint_id.clone(),
             session_id: station.session_id.clone(),
             implementation_id: Some(view.id.clone()),
             station_id: Some(station.id.clone()),
