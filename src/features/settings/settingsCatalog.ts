@@ -182,7 +182,7 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Agent',
     label: 'Stationen anhalten ab … % Kontingent',
-    info: 'Erreicht das 5-Stunden- oder das Wochenfenster des Kontingents diesen Anteil, startet der Verwalter keine Station von selbst, weder nach dem Countdown noch neu nach einem Fehler. Sie wartet bis zum Zurücksetzen des Fensters, bei der Woche also bis zu deren Reset, und rückt danach von selbst nach. „Jetzt starten“ startet trotzdem; Nachrichten zwischen Sessions, das Wecken des Masters, „Automatisch fortsetzen“ und eigene Nachrichten laufen weiter. Eine laufende Session hält er nicht an. Gilt nur in der Betriebsart Claude. Leer = aus, Standard 90.',
+    info: 'Erreicht das 5-Stunden- oder das Wochenfenster des Kontingents diesen Anteil, startet der Verwalter keine Station von selbst, weder nach dem Countdown noch neu nach einem Fehler. Sie wartet bis zum Zurücksetzen des Fensters, bei der Woche also bis zu deren Reset, und rückt danach von selbst nach. „Jetzt starten“ startet trotzdem; Nachrichten zwischen Sessions, das Wecken des Masters, „Automatisch fortsetzen“ und eigene Nachrichten laufen weiter. Eine laufende Session hält er nicht an. Gilt nur in der Betriebsart Claude und nur für Stationen von Claude: Stationen auf Endpunkten starten weiter. Leer = aus, Standard 90.',
   },
   endpoints: {
     category: 'agent',

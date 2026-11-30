@@ -646,7 +646,13 @@ fn session_entry_subject<'a>(
 /// ADR 083). Die einzige Stelle, die das für Nachrichten, Rückgaben und erste Nachrichten entscheidet.
 fn readable<T>(by_reference: Option<T>, provider: impl Into<Provider>) -> Option<T> {
     let provider: Provider = provider.into();
-    by_reference.filter(|_| provider != Provider::Codex)
+    by_reference.filter(|_| has_session_tools(&provider))
+}
+
+/// Die Session-Werkzeuge hat jeder Anbieter mit MCP-Zugang: Claude und die Endpunkte, nicht Codex
+/// (ADR 046, 083).
+fn has_session_tools(provider: &Provider) -> bool {
+    *provider != Provider::Codex
 }
 
 /// Der Text der ersten Nachricht einer Station an den Agenten: mit Betreff in einer Claude-Session über
@@ -5766,9 +5772,7 @@ fn start_process(
     state.forget_mcp(outbox);
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
-    // Die Session-Werkzeuge hat jeder Anbieter mit MCP-Zugang: Claude und die Endpunkte, nicht Codex
-    // (ADR 046, 083).
-    let session_tools = codex_exe.is_none();
+    let session_tools = has_session_tools(provider);
     let verwalter_mcp = app
         .try_state::<Arc<McpAccess>>()
         .and_then(|access| access.config_for(&session.id, ProcessKind::Main, session_tools));
@@ -7898,6 +7902,13 @@ mod tests {
         )
         .expect("gebaut");
         assert!(by_claude.starts_with("/role-rust-developer\n[Nachricht von Session 0"));
+    }
+
+    #[test]
+    fn claude_and_endpoint_sessions_get_the_session_tools_and_codex_does_not() {
+        assert!(has_session_tools(&Provider::Claude));
+        assert!(has_session_tools(&Provider::Endpoint(an_endpoint_choice())));
+        assert!(!has_session_tools(&Provider::Codex));
     }
 
     #[test]

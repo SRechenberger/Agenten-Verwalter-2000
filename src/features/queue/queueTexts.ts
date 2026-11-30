@@ -335,7 +335,7 @@ export function chipCount(sections: readonly QueueSection[], messageCount: numbe
 export const QUEUE_NOTHING_WAITING = 'Nichts wartet.';
 
 export const SLOTS_TITLE =
-  'Agenten, die gerade einen Platz belegen, über alle Vorhaben. Eigene Nachrichten an ruhende Sessions warten, wenn die Grenze erreicht ist; mit ‚Jetzt senden‘ gehen sie trotzdem sofort hinaus. Antworten auf Rückfragen, laufende Sessions und erste Nachrichten starten sofort und zählen mit. Was der Verwalter von selbst startet, wartet. Über der Grenze liegt die Zahl nach einem eigenen Start oder nach dem Senken der Grenze. Ist das Kontingent knapp („Stationen anhalten ab“), startet der Verwalter keine Station von selbst, bis das Fenster zurückgesetzt ist.';
+  'Agenten, die gerade einen Platz belegen, über alle Vorhaben. Eigene Nachrichten an ruhende Sessions warten, wenn die Grenze erreicht ist; mit ‚Jetzt senden‘ gehen sie trotzdem sofort hinaus. Antworten auf Rückfragen, laufende Sessions und erste Nachrichten starten sofort und zählen mit. Was der Verwalter von selbst startet, wartet. Über der Grenze liegt die Zahl nach einem eigenen Start oder nach dem Senken der Grenze. Ist das Kontingent knapp („Stationen anhalten ab“), startet der Verwalter keine Station von Claude von selbst, bis das Fenster zurückgesetzt ist; Stationen auf Endpunkten starten weiter.';
 export const SLOTS_SETTINGS_LINK = 'Grenze in den Einstellungen';
 
 // Belegung je Anbieter (ADR 083): Neben der allgemeinen Grenze hat jeder Anbieter seine eigene.
