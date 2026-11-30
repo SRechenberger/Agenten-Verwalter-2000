@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master warmhalten</title>
+<style>
+  :root { --page-bg: #f4f4f2; --page-fg: #2b2b2b; --page-muted: #6e6e6e; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --page-bg: #141414; --page-fg: #d4d4d4; --page-muted: #8f8f8f; }
+  }
+  :root[data-theme="dark"] { --page-bg: #141414; --page-fg: #d4d4d4; --page-muted: #8f8f8f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-fg); font: 14px/1.5 system-ui, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 64px; }
+  .pair { display: flex; flex-wrap: wrap; gap: 12px; }
+  .frame { flex: 1 1 340px; min-width: 0; }
+  .caption { font-size: 12px; color: var(--page-muted); margin: 0 0 4px; }
+  .app { --bg-base: #ffffff; --border: #cecece; --border-subtle: #e5e5e5; --fg-primary: #3c3c3c;
+    --fg-muted: #6e6e6e; font: 13px/1.4 system-ui, sans-serif; color: var(--fg-primary);
+    background: var(--bg-base); border: 1px solid var(--border); border-radius: 2px; }
+  .app.dark { --bg-base: #1f1f1f; --border: #3c3c3c; --border-subtle: #2b2b2b; --fg-primary: #d4d4d4; --fg-muted: #8f8f8f; }
+  .set__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
+  .set__label { flex: 1 1 auto; }
+  .input { width: 96px; height: 28px; line-height: 26px; text-align: center; border: 1px solid var(--border); border-radius: 2px; }
+  .set__info { flex-basis: 100%; color: var(--fg-muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Master warmhalten (Taiga 142)</h1>
+  <div class="pair">
+    <div class="frame"><p class="caption">hell</p><div class="app set">
+      <div class="set__row"><span class="set__label">Master zusammenfassen ab … Tokens</span><span class="input">150 000</span></div>
+      <div class="set__row"><span class="set__label">Master warmhalten bis … Stunden Ruhe</span><span class="input">8</span>
+        <span class="set__info">Ruht der Master einer unfertigen Umsetzung, schickt der Verwalter 55 Minuten nach seiner letzten Anfrage einen Ping über einen Fork, damit der Prompt-Cache nicht kalt wird. Der Ping erscheint nicht im Chat und zählt im Tacho bei der Session. Nach so vielen Stunden ohne eigenen Zug kommen keine Pings mehr. Kein Ping bei 5-Minuten-Cache (Overage), in einem pausierten Vorhaben und nach einem Compact bis zum nächsten Zug. Nur in der Betriebsart Claude. Erlaubt 1 bis 24, leer = Aus, Standard 8.</span></div>
+    </div></div>
+    <div class="frame"><p class="caption">dunkel</p><div class="app dark set">
+      <div class="set__row"><span class="set__label">Master zusammenfassen ab … Tokens</span><span class="input">150 000</span></div>
+      <div class="set__row"><span class="set__label">Master warmhalten bis … Stunden Ruhe</span><span class="input">8</span>
+        <span class="set__info">Ruht der Master einer unfertigen Umsetzung, schickt der Verwalter 55 Minuten nach seiner letzten Anfrage einen Ping über einen Fork, damit der Prompt-Cache nicht kalt wird. Der Ping erscheint nicht im Chat und zählt im Tacho bei der Session. Nach so vielen Stunden ohne eigenen Zug kommen keine Pings mehr. Kein Ping bei 5-Minuten-Cache (Overage), in einem pausierten Vorhaben und nach einem Compact bis zum nächsten Zug. Nur in der Betriebsart Claude. Erlaubt 1 bis 24, leer = Aus, Standard 8.</span></div>
+    </div></div>
+  </div>
+</main>
+</body>
+</html>

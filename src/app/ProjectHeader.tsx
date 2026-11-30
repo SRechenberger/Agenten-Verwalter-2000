@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
+import { headerImplementationsText } from '@/app/sidebarMarks';
 import { formatRuntime } from '@/app/SessionHeader';
 import { StatusIcon } from '@/components/StatusIcon';
 import { formatCount } from '@/features/changes/changesScope';
@@ -24,6 +25,8 @@ const VIEW_LABEL: Record<ProjectView, string> = {
 interface ProjectHeaderProps {
   project: ProjectSummary;
   sessions: readonly SessionSummary[];
+  /** Unfertige Umsetzungen des Vorhabens; sie lösen „Abgeschlossen“ der Sessions ab (Taiga 326). */
+  runningImplementations: number;
   activeView: ProjectView;
   /** Dateien unter „Alle“; `null`, solange die Changes nicht gelesen sind. */
   changesCount: number | null;
@@ -41,6 +44,7 @@ interface ProjectHeaderProps {
 export function ProjectHeader({
   project,
   sessions,
+  runningImplementations,
   activeView,
   changesCount,
   artifactCount,
@@ -87,6 +91,10 @@ export function ProjectHeader({
       (view === 'changes' && project.repositoryNames.length > 0) ||
       (view === 'artifacts' && artifactCount > 0),
   );
+  const implementationsText: string | null = headerImplementationsText(
+    urgent === null ? null : headerStatus(urgent),
+    runningImplementations,
+  );
   const sessionCountLabel: string =
     sessions.length === 1 ? '1 Session' : `${String(sessions.length)} Sessions`;
 
@@ -94,13 +102,24 @@ export function ProjectHeader({
     <header className="session-header">
       <div className="session-header__title">
         <h1 className="session-header__name">{project.name}</h1>
-        {urgent !== null && (
+        {implementationsText !== null && (
+          <span
+            className="session-header__status session-header__status--running"
+            title={implementationsText}
+          >
+            <StatusIcon status="running" size={10} />
+            <span className="session-header__status-label">{implementationsText}</span>
+          </span>
+        )}
+        {implementationsText === null && urgent !== null && (
           <span
             className={`session-header__status session-header__status--${headerStatus(urgent)}`}
-            title={urgent.awaitedScript?.title}
+            title={urgent.awaitedScript?.title ?? headerStatusLabel(urgent, scriptNow)}
           >
             <StatusIcon status={headerStatus(urgent)} size={10} />
-            <span>{headerStatusLabel(urgent, scriptNow)}</span>
+            <span className="session-header__status-label">
+              {headerStatusLabel(urgent, scriptNow)}
+            </span>
           </span>
         )}
       </div>
@@ -129,7 +148,10 @@ export function ProjectHeader({
       <div className="session-header__tools">
         <ProjectPrioritySegment project={project} onProjectChanged={onProjectChanged} />
         <RemoteHostBadge projectId={project.id} />
-        <span className="session-header__mono" title="Laufzeit aller Sessions des Vorhabens">
+        <span
+          className="session-header__mono session-header__runtime"
+          title="Laufzeit aller Sessions des Vorhabens"
+        >
           {sessionCountLabel} · {formatRuntime(totalRuntimeMs)}
         </span>
         <button

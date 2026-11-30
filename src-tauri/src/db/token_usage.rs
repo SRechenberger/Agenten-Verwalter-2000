@@ -28,6 +28,10 @@ pub struct Sample {
 
 /// Die spätere Zeile derselben Antwort ersetzt die Zahlen der früheren; die Uhrzeit der ersten
 /// bleibt, damit die Antwort nicht in eine spätere Minute wandert.
+///
+/// `at_ms` geht als ganze Millisekunden in die Spalte (Taiga 327): Ein `f64` mit Nachkommastellen
+/// legte `real`-Werte ab, die sich mit Ganzzahlen schlecht vergleichen und auswerten lassen. Ältere
+/// `real`-Zeilen bleiben stehen (keine Migration); `load_since` und `totals` lesen beide Typen.
 pub fn upsert_all(
     connection: &mut Connection,
     session_id: &str,
@@ -48,7 +52,7 @@ pub fn upsert_all(
             statement.execute(params![
                 session_id,
                 row.message_id,
-                row.at_ms,
+                row.at_ms as i64,
                 row.model,
                 to_sql(row.input),
                 to_sql(row.cache_write),

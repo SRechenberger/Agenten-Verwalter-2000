@@ -32,7 +32,7 @@ Status-Farben tragen die Absicht, nicht den Farbton, und folgen dem Session-Stat
 
 - Sprechende Namen statt Zahlen: `--space-md` statt `--spacing-3`, `--z-modal` statt `--z-400`
 - Abstände und Radien in T-Shirt-Größen (`2xs` … `2xl`)
-- Z-Index nach Ebene: `base`, `dropdown`, `sticky`, `overlay`, `modal`, `toast`, `tooltip`
+- Z-Index nach Ebene: `base`, `dropdown`, `sticky`, `overlay`, `modal`, `toast`, `tooltip`. Ein Menü (`Popover`) liegt auf `overlay`: Der Griff einer Leiste (`ResizeHandle`, `sticky`) ragt 3 px in beide Nachbarn und fängt sonst die Klicks auf ein Menü, das über die Kante reicht.
 - Feste Präfixe: `--color-`, `--space-`, `--radius-`, `--shadow-`, `--z-`, `--duration-`, `--ease-`, `--font-`, `--font-size-`
 
 ## Projektregel — BEM + CSS-Datei pro Komponente, keine Utility-Klassen im JSX
@@ -65,7 +65,7 @@ Umgesetzt in `src/styles/theme.css`: `@import 'tailwindcss' source(none);` schal
 
 ## Flacher Stil für Inhalte
 
-Chat, Karten und Hinweise über dem Eingabefeld, die Popups des Dashboards, die Übersicht des Vorhabens (Block „Fernsteuerung“, Automatik-Block, Session-Karten, Intro „Neue Session“, TL;DR-Karte und -Knöpfe, Pillen der Warteschlange, „Übernehmen“) und „Neues Vorhaben“ (Kasten, Knöpfe, Liste der Repositories), jeweils ohne Ausnahme, und die Eingabesperre (Taiga 236, 255, 256, 269; `docs/design/2026-11-25_chat-flach/`, `docs/design/2026-11-25_flacher-stil-reste/`):
+Chat, Karten und Hinweise über dem Eingabefeld, die Kopfzeilen von Vorhaben, Session und Umsetzung (`SessionHeader.css`: Kontext-Anzeige `.session-gauge__trigger` in `SessionGauge.css`, Vorhabenname, Status, Reiter samt Zähler, `>_`, Knöpfe; nur `__menu-item` behält die Rundung des Menüs) samt der Prioritätsgruppe `SegmentGroup`, die Popups des Dashboards, die Übersicht des Vorhabens (Block „Fernsteuerung“, Automatik-Block, Session-Karten, Intro „Neue Session“, TL;DR-Karte und -Knöpfe, Pillen der Warteschlange, „Übernehmen“) und „Neues Vorhaben“ (Kasten, Knöpfe, Liste der Repositories), jeweils ohne Ausnahme, und die Eingabesperre (Taiga 236, 255, 256, 269, 335; `docs/design/2026-11-25_chat-flach/`, `docs/design/2026-11-25_flacher-stil-reste/`):
 
 - Keine runden Kästen mit eigener Fläche. Die Art eines Eintrags zeigt eine 2-px-Linie links (`border-left`) in ihrer Farbe.
 - Listen sind Zeilen mit Haarlinien (`--color-border-subtle`).

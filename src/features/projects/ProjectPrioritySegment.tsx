@@ -23,7 +23,7 @@ interface ProjectPrioritySegmentProps {
   onProjectChanged: (summary: ProjectSummary) => void;
 }
 
-/** „Priorität hoch | normal | niedrig“ im Kopf des Vorhabens (ADR 068). */
+/** „Priorität hoch | normal | niedrig | pausiert“ im Kopf des Vorhabens (ADR 068, Taiga 288). */
 export function ProjectPrioritySegment({
   project,
   onProjectChanged,
@@ -32,7 +32,7 @@ export function ProjectPrioritySegment({
   const { error, run } = useActionError(project.id);
   return (
     <span className="project-priority" title={error ?? PRIORITY_TITLE}>
-      <span>{PRIORITY_GROUP_LABEL}</span>
+      <span className="project-priority__label">{PRIORITY_GROUP_LABEL}</span>
       <SegmentGroup
         label={`${PRIORITY_GROUP_LABEL} des Vorhabens`}
         options={OPTIONS}

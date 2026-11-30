@@ -25,6 +25,9 @@ pub(super) fn waits_for(
 ) -> (WaitsFor, Option<u32>) {
     if has_pending {
         (WaitsFor::Answer, None)
+    } else if queue_position == Some(0) {
+        // Platz 0 hat nur ein Wartender eines pausierten Vorhabens (`slots::Countdowns::pass`).
+        (WaitsFor::ProjectPaused, None)
     } else if let Some(position) = queue_position {
         (WaitsFor::Slot, Some(position))
     } else if status == SessionStatus::New {

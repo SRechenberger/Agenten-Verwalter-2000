@@ -1,0 +1,79 @@
+Probelauf Master über Vorhaben (Taiga 141), Station master-vh-3, Zeiten UTC
+=========================================================================
+Aufbau: App aus dem Worktree (pnpm tauri dev, Stand der Lane nach Fix-Runde 2), Vite auf 1493 mit --strictPort, privates Xvfb :193,
+Wegwerf-HOME mit frischer Datenbank (Seed), Agent als Attrappe (kein Modell, kein Kontingent). Werkzeugaufrufe über den MCP-Zugang
+des Verwalters (ADR 046) mit examples/mcp-probe und dem Schlüssel der jeweiligen Session (die Attrappe hält ihn beim Start fest).
+Klicks echt per XTest auf :193 (Erlauben, Farbschema, Segment „pausiert“).
+Seed: Vorhaben A (Master A = Master von „Umsetzung A“, Station A = a-1 von Umsetzung A, Frei A), Vorhaben B (Master B = Master von
+„Umsetzung B“, Frei B). Beide mit Selbstfreigabe für Nachrichten und TL;DR an. Lauf 1 (28.11.) endete mit dem Ende der Session nach K1;
+Lauf 2 (29.11.) wiederholt alles mit frischem Seed. Unten die Werte aus Lauf 2; Lauf 1 ergab dieselben Antworten.
+IDs Lauf 2: Master A 2c652d6c, Station A eaf74196, Frei A 08973400, Master B c946baf6, Frei B d758fa76
+
+-- K4 verwalter_get_sessions --
+Master A: isError=False text={"otherProjectMasters":[{"id":"c946baf6-87a3-4ae7-8283-965107cced18","implementation":"Umsetzung B","project":"Vorhaben B","title":"Master B"}],"sessions":[{"id":"eaf74196-7778-43af-88cf-f5380e675abc","title":"Station A"},{"id":"08973400-5b2a-494b-a057-e4f4e66ce1e5","title":"Frei A"}]}
+Frei A: isError=False text={"sessions":[{"id":"2c652d6c-9f3c-4564-956b-e5dfd4fc0d88","title":"Master A"},{"id":"eaf74196-7778-43af-88cf-f5380e675abc","title":"Station A"}]}
+Station A: isError=False text={"sessions":[{"id":"2c652d6c-9f3c-4564-956b-e5dfd4fc0d88","title":"Master A"},{"id":"08973400-5b2a-494b-a057-e4f4e66ce1e5","title":"Frei A"}]}
+Master B: isError=False text={"otherProjectMasters":[{"id":"2c652d6c-9f3c-4564-956b-e5dfd4fc0d88","implementation":"Umsetzung A","project":"Vorhaben A","title":"Master A"}],"sessions":[{"id":"d758fa76-723f-46f4-9a36-bf8b401f77e0","title":"Frei B"}]}
+
+-- K3 und M1 (Ablehnungen, vor jedem Kasten) --
+Station A → Master B, senden: isError=True text=Als Station sprichst du nur mit deinem Master, Session #1 „Master A“, ID 2c652d6c-9f3c-4564-956b-e5dfd4fc0d88. Melde mit implementation_complete_station; eine Antwort ohne Meldung geht an ihn.
+Frei A → Master B, senden: isError=True text=Die Session c946baf6-87a3-4ae7-8283-965107cced18 gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung.
+Master A → Frei B, senden: isError=True text=Die Session d758fa76-723f-46f4-9a36-bf8b401f77e0 gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung.
+Station A → Master B, TL;DR: isError=True text=Die Session c946baf6-87a3-4ae7-8283-965107cced18 gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung.
+Frei A → Master B, TL;DR: isError=True text=Die Session c946baf6-87a3-4ae7-8283-965107cced18 gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung.
+Master A → Frei B, TL;DR: isError=True text=Die Session d758fa76-723f-46f4-9a36-bf8b401f77e0 gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung.
+Frei B → Master A, TL;DR: isError=True text=Die Session 2c652d6c-9f3c-4564-956b-e5dfd4fc0d88 gehört zu einem anderen Vorhaben. Über Vorhaben hinweg sprechen nur Master einer unfertigen Umsetzung mit Master einer unfertigen Umsetzung.
+Master B liest msg-1 (eigene): isError=False text={"from":{"id":"2c652d6c-9f3c-4564-956b-e5dfd4fc0d88","number":1,"title":"Master A"},"reference":"msg-1","sentAt":1795942453370.065,"subject":"Frage zur Schnittstelle","text":"Hallo Master B, nutzt Umsetzung B schon das neue Feld? Gruß, Master A"}
+Frei B liest msg-1 (an Master B): isError=True text=Unbekannte Referenz.
+Master A liest msg-1 (an Master B): isError=True text=Unbekannte Referenz.
+
+-- M4 TL;DR Master A → Master B (ohne Kasten) --
+Master A → Master B, TL;DR: isError=True text=Claude beendete sich ohne Antwort
+  Kein Kasten erschien; der Fehler kommt danach aus dem TL;DR-Lauf (die Attrappe beantwortet den Druckmodus nicht).
+
+-- K1 / K2 / Kette / K5 (Ablauf mit Werkzeugergebnis) --
+K1  Master A (Zug offen, attrappe:halt) → Master B: Kasten im Chat von A, Chip „Session 1 Master B · Vorhaben „Vorhaben B““,
+    kein Schalter „Künftig ohne Nachfrage“ (kein Checkbox/Switch im DOM), Hinweis „Über Vorhaben hinweg immer mit Freigabe. Kette 1 von 6.“,
+    Selbstfreigabe in A und B an. Dashboard: Karte „Freigabe Nachricht“ unter „Hält einen Agenten an“, im Lesebereich derselbe Kasten.
+    Erlauben (Klick) → isError=False text={"decision":"allowed","recipients":[{"id":"c946baf6-87a3-4ae7-8283-965107cced18","status":"delivered","title":"Master B"}]}
+K2  Master B (ohne Zug, keine Nutzernachricht vorher) → Master A: Kasten im Chat von B, Hinweis „Kette 2 von 6“ (B bekam Absender + 1).
+    Erlauben (Klick) → isError=False text={"decision":"allowed","recipients":[{"id":"2c652d6c-9f3c-4564-956b-e5dfd4fc0d88","status":"queued","title":"Master A"}]} (A war im offenen Zug, Zustellung nach Zugende)
+Kette Master A → Frei A #1 (eigenes Vorhaben): isError=False text={"decision":"auto","recipients":[{"id":"08973400-5b2a-494b-a057-e4f4e66ce1e5","status":"delivered","title":"Frei A"}]}
+Kette Master A → Frei A #2 (eigenes Vorhaben): isError=False text={"decision":"auto","recipients":[{"id":"08973400-5b2a-494b-a057-e4f4e66ce1e5","status":"delivered","title":"Frei A"}]}
+Kette Master A → Frei A #3 (eigenes Vorhaben): isError=False text={"decision":"auto","recipients":[{"id":"08973400-5b2a-494b-a057-e4f4e66ce1e5","status":"delivered","title":"Frei A"}]}
+    A hatte nach der Antwort von B Zähler 2 (max(0, 2)), nach drei selbst freigegebenen Nachrichten 5.
+K1  an der Grenze: Master A → Master B: Kasten mit „Kette 6 von 6“, Karte im Dashboard ebenso (hell und dunkel).
+K5  Vorhaben B per Klick auf „pausiert“ (project_list: Vorhaben B paused), dann Erlauben (Klick) →
+    isError=False text={"decision":"allowed","recipients":[{"id":"c946baf6-87a3-4ae7-8283-965107cced18","status":"queued","title":"Master B"}]}
+    inbox_list Master B: waitsFor projectPaused; agent_queue: Eintrag message „Master B“ priority paused; die Attrappe von Master B
+    bekam keine Nachricht. Leiste: Zeile „#1 Master B ◆ ✉ ⏸“; im Chat von B „1 Nachricht einer anderen Session wartet“ mit
+    Marke „Vorhaben pausiert“.
+
+-- Erste Zeile beim Empfänger (Log der Attrappe, Lauf 2) --
+08:53:45.098 pid=4563: [Nachricht von Session 0 „Verwalter“, ID verwalter]
+08:54:13.375 pid=4748: [Nachricht von Session 1 „Master A“ aus Vorhaben „Vorhaben A“, ID 2c652d6c-9f3c-4564-956b-e5dfd4fc0d88]
+08:55:20.200 pid=4563: [Nachricht von Session 1 „Master B“ aus Vorhaben „Vorhaben B“, ID c946baf6-87a3-4ae7-8283-965107cced18]
+08:55:31.519 pid=4688: [Nachricht von Session 1 „Master A“, ID 2c652d6c-9f3c-4564-956b-e5dfd4fc0d88]
+08:55:31.564 pid=4688: [Nachricht von Session 1 „Master A“, ID 2c652d6c-9f3c-4564-956b-e5dfd4fc0d88]
+08:55:31.613 pid=4688: [Nachricht von Session 1 „Master A“, ID 2c652d6c-9f3c-4564-956b-e5dfd4fc0d88]
+  (Die Zeilen „Interne Nachricht“ an Frei A tragen im selben Vorhaben die Kopfzeile ohne Zusatz.)
+
+-- Belege (Bilder) --
+k1-chat-hell/-dunkel, k1-dashboard-karte-hell/-dunkel: Kasten A → B, Kette 1 von 6 (dunkel und Karte aus Lauf 1, gleiche Lage)
+k1-grenze-chat-hell/-dunkel, k1-grenze-dashboard-hell/-dunkel: Kette 6 von 6
+k2-chat-b-hell/-dunkel: Nachricht im Chat von B; k2-antwort-kasten-b-dunkel: Antwort von B über den Kasten, Kette 2 von 6
+k5-pausiert-hell/-dunkel: ✉ ⏸ an Master B, wartende Nachricht mit „Vorhaben pausiert“
+vergleich-entwurf-hell/-dunkel: Entwurf (mockup.html, Abschnitt 4), headless gerendert
+
+-- Vergleich mit dem Entwurf und Beobachtungen --
+1. Chip: Im Entwurf ein Kästchen „Session 2 „Planung 0.81.0“ · Vorhaben „Release 0.81.0““ (Vorhaben fett). In der App die bestehende
+   Form des Empfänger-Chips (Marke „Session 1“, Titel als Link ohne Anführungszeichen) und daneben gedämpft „· Vorhaben „Vorhaben B““.
+   Text und Lage stimmen, Form und Gewicht weichen ab; der Entwurf zeichnet auch den Chip im selben Vorhaben als Kästchen. Flach: ja.
+2. Im Chat des Empfängers zeigt die Absenderzeile „Von Session 1 „Master A““ ohne Vorhaben (SessionMessage.tsx, strukturiert, Tooltip
+   „Zu dieser Session springen“). Die Kopfzeile mit „aus Vorhaben“ bekommt nur der Agent. Der Entwurf verlangt die Zeile nur „beim
+   Empfänger, erste Zeile“; der Nutzer sieht im Chat von B nicht, dass die Nachricht aus einem anderen Vorhaben kommt.
+3. Die Zusammenfassung der Karte „Freigabe Nachricht“ (Titel, Zeile im Chatkopf, Leiste über dem Eingabefeld) nennt das Vorhaben nicht:
+   „Claude möchte eine Nachricht an Session 1 „Master B“ senden: …“. Der Kasten darunter trägt es.
+4. Aufbau, kein Befund: Nach einem freigegebenen Aufruf außerhalb eines Zugs (Master B) bleibt die Session „läuft“, weil die Attrappe
+   kein Zugende schickt; eine Nachricht des Nutzers („attrappe:normal“) beendete das vor K5. Die rote Zeile „TL;DR nicht erstellt“
+   stammt aus der M4-Probe (Attrappe ohne Druckmodus).

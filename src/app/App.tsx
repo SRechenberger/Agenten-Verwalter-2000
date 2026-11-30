@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { ReactElement } from 'react';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { ProjectHeader } from '@/app/ProjectHeader';
+import { countRunningImplementations } from '@/app/sidebarMarks';
 import { SessionActionError } from '@/app/SessionActionError';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { SessionHeader } from '@/app/SessionHeader';
@@ -570,6 +571,7 @@ export function App(): ReactElement {
         <ProjectHeader
           project={project}
           sessions={overviewSessions}
+          runningImplementations={countRunningImplementations(project.id, implementations)}
           activeView={projectViewShown()}
           changesCount={changes === null ? null : countChangedFiles(changes)}
           artifactCount={artifactCount}

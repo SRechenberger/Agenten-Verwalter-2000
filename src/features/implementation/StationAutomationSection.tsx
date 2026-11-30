@@ -9,6 +9,8 @@ import {
   autoResumeHint,
   autoStartHint,
   autoStartOptions,
+  messageAutoStartHint,
+  messageAutomationSummary,
   BY_USER_AUTOMATION_HINT,
   NOT_SAVED,
   ON_ERROR_HINT,
@@ -71,6 +73,31 @@ export function StationAutomationSection({
           ...patch,
         }),
       NOT_SAVED,
+    );
+  }
+
+  if (station.kind === 'message') {
+    return (
+      <CardSection
+        title={SECTION_AUTOMATION}
+        summary={messageAutomationSummary(station.autoStart)}
+        isOpen={isOpen}
+        onToggle={onToggle}
+      >
+        <div className="station-card__line">
+          <span className="station-card__label">{AUTO_START_STATION_LABEL}</span>
+          <SegmentGroup<boolean | null>
+            label={AUTO_START_STATION_LABEL}
+            options={autoStartOptions(isImplementationAutomatic)}
+            value={station.autoStart}
+            disabled={isBegun(station) || isLocked}
+            onChange={(autoStart: boolean | null): void => {
+              save({ autoStart });
+            }}
+          />
+        </div>
+        <p className="station-card__hint">{messageAutoStartHint(station.startsAutomatically)}</p>
+      </CardSection>
     );
   }
 

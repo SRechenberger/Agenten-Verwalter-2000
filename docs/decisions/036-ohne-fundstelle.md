@@ -14,7 +14,7 @@ Eine Antwort des Agenten nennt Pfade, Zeilennummern und Zahlen, die er nie nachg
 
 ## Entscheidung
 
-- **Geprüft** werden Pfade, Datei:Zeile-Angaben und Zahlen ab zwei Ziffern. Nicht geprüft: einstellige Zahlen, Datumsangaben, Uhrzeiten, Versionsnummern mit zwei Punkten und alles in Code-Blöcken mit Zaun.
+- **Geprüft** werden Pfade, Datei:Zeile-Angaben und Zahlen ab zwei Ziffern. Nicht geprüft: einstellige Zahlen, Datumsangaben, Uhrzeiten, Versionsnummern mit zwei Punkten und alles in Code-Blöcken mit Zaun. UUIDs (in jeder Schreibweise, im Text und in Inline-Code) gelten wie Pfade als abgedeckt: Ihre Ziffernblöcke sind keine Angaben (Taiga 333).
 - **Quellen einer Antwort:** der Text aller Werkzeug-Ergebnisse des Hauptagenten, die Pfade und Befehle der Werkzeug-Aufrufe und die Nachricht des Users, mit der die Antwort begann. Nicht: Eingaben der Werkzeuge (sonst belegte sich der Agent mit dem, was er selbst in ein Edit schreibt).
 - **Großzügig vergleichen:** Zahlen ohne Trenner und ohne `%`; bei Pfaden zählt der Dateiname, bei Datei:Zeile zusätzlich die Zeilennummer als Zahl. Lieber eine Marke zu wenig als eine zu Unrecht.
 - **Im Core, in der Session-Sperre:** der Abgleich läuft beim Ende der Antwort über die Text-Einträge dieser Antwort; die Treffer stehen als `unsourced` im Eintrag, die `seq` der betroffenen Einträge in `TurnSummary`. Die Quellen bleiben im Speicher und werden danach verworfen.

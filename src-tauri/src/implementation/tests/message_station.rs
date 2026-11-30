@@ -646,3 +646,90 @@ fn the_tool_schemas_name_message_to_and_text() {
         }
     }
 }
+
+fn wake_text_of(event: &wake::WakeEvent) -> String {
+    let facts = wake::WakeFacts {
+        implementation: "Umsetzung".to_owned(),
+        lane: "3".to_owned(),
+        stage: "Nachricht".to_owned(),
+        text: String::new(),
+        note: String::new(),
+    };
+    wake::decide(event, &facts, true, &mut HashSet::new()).expect("weckt")
+}
+
+#[test]
+fn the_wake_of_a_failed_message_station_names_the_missing_session() {
+    let mut recipient = node("a", &[]);
+    recipient.session_id = None;
+    let reason = message::target_of("a", &[recipient], None).expect_err("keine Session");
+    let event = command_run::failure_event("m", 0, Some(5.0), &reason);
+    let text = wake_text_of(&event);
+    assert!(text.contains("mit einem Fehler: "), "{text}");
+    assert!(text.contains("hat keine Session"), "{text}");
+}
+
+#[test]
+fn the_wake_of_a_failed_command_station_names_the_reason() {
+    let event = command_run::failure_event("merge", 0, Some(5.0), "Schritt 1: Exit 1");
+    let text = wake_text_of(&event);
+    assert!(
+        text.contains("mit einem Fehler: Schritt 1: Exit 1."),
+        "{text}"
+    );
+    // Der Grund geht nicht in den Schlüssel ein: dasselbe Zugende weckt einmal.
+    let other = command_run::failure_event("merge", 0, Some(5.0), "anderer Grund");
+    let facts = wake::WakeFacts {
+        implementation: "U".to_owned(),
+        lane: "3".to_owned(),
+        stage: "Merge".to_owned(),
+        text: String::new(),
+        note: String::new(),
+    };
+    let mut claimed = HashSet::new();
+    assert!(wake::decide(&event, &facts, true, &mut claimed).is_some());
+    assert!(wake::decide(&other, &facts, true, &mut claimed).is_none());
+}
+
+#[test]
+fn the_wake_of_a_failed_agent_station_stays_without_a_reason() {
+    let event = wake::WakeEvent::Failed {
+        station_id: "st".to_owned(),
+        returns: 0,
+        turn: 1,
+        stopped: false,
+        reason: None,
+    };
+    assert!(wake_text_of(&event).ends_with("(station_id: st) mit einem Fehler."));
+}
+
+#[test]
+fn a_stopped_run_keeps_its_text_without_a_reason() {
+    let event = command_run::failure_event("merge", 0, Some(5.0), command::REASON_ABORTED);
+    let text = wake_text_of(&event);
+    assert!(text.contains("gestoppt worden"), "{text}");
+    assert!(!text.contains("Fehler"), "{text}");
+}
+
+#[test]
+fn a_message_station_with_automatic_start_off_waits_after_its_predecessor_for_the_start() {
+    let mut manual = message_node("m", &["a"], "master", "x");
+    manual.auto_start = Some(false);
+    let database = database_with(&[finished(node("a", &[])), manual]);
+    let view = view_from(&database);
+    assert!(
+        message::due_messages(&view.phases).is_empty(),
+        "die Automatik startet nicht"
+    );
+    assert_eq!(station_of(&view, "m").state, StationState::Ready);
+    // Auf ▶ beginnt der Lauf von Hand.
+    assert!(
+        database
+            .with(|connection| implementation_rows::begin_message_run(connection, "m", 2.0))
+            .expect("schreibbar")
+    );
+    assert_eq!(
+        station_of(&view_from(&database), "m").state,
+        StationState::Running
+    );
+}

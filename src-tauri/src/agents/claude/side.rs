@@ -14,6 +14,9 @@ use crate::processes::{self, hide_console};
 /// Freigegebene Werkzeuge laufen auch hier; die Session-Werkzeuge sperrt ihr Schlüssel (ADR 046).
 const PERMISSION_MODE: &str = "dontAsk";
 
+/// Kürzester Text für den Ping: ein Wort zurück, kein Werkzeug.
+const PING_TEXT: &str = "Antworte nur mit dem einen Wort „ok“. Ruf keine Werkzeuge auf.";
+
 pub struct SideRequest {
     /// Dieselben Optionen wie der Hauptprozess der Session: Systemprompt, Werkzeugliste und Modell
     /// müssen übereinstimmen, damit der Fork aus dem Cache der Session liest.
@@ -38,7 +41,42 @@ pub struct SideAnswer {
 /// Der Prozess wird in jedem Fall samt seiner Gruppe beendet, auch nach Zeitlimit oder Fehler, und
 /// bis dahin beendet ihn auch das App-Ende (`ChildGroup`).
 pub fn run_side(request: &SideRequest) -> Result<SideAnswer, String> {
-    let call = ChildGroup::spawn(side_command(&request.options))
+    run(request, side_command(&request.options))
+}
+
+/// Der Ping, der den Prompt-Cache eines ruhenden Masters warmhält (ADR 082): eine Nebenfrage so kurz wie
+/// möglich, mit der Bitte um ein Wort und ohne Werkzeuge. Der Verwalter und die Probe `warm-probe` rufen
+/// genau diese Funktion.
+pub fn run_ping(options: SpawnOptions) -> Result<SideAnswer, String> {
+    run_side(&SideRequest {
+        options,
+        prompt: PING_TEXT.to_owned(),
+        timeout: crate::side::TIMEOUT_CLAUDE,
+    })
+}
+
+/// Ein echter Zug auf der Session selbst, ohne Fork und mit Transkript: `options.resume` wählt
+/// `--resume` oder `--session-id`, und der Rechte-Modus ist wie beim Hauptprozess der der Session
+/// (`options.mode`), nicht `dontAsk` des Pings. Nur für die Messung `warm-probe`; die App führt ihre
+/// Züge über den Hauptprozess.
+pub fn run_turn(request: &SideRequest) -> Result<SideAnswer, String> {
+    let options = &request.options;
+    let mut command = side_command_base(options, options.mode.cli_value());
+    command
+        .arg(if options.resume {
+            "--resume"
+        } else {
+            "--session-id"
+        })
+        .arg(&options.session_id)
+        .arg("--output-format")
+        .arg("json");
+    hide_console(&mut command);
+    run(request, command)
+}
+
+fn run(request: &SideRequest, command: Command) -> Result<SideAnswer, String> {
+    let call = ChildGroup::spawn(command)
         .map_err(|error| format!("Claude-Kommandozeile startet nicht: {error}"))?;
     let (stdin, stdout, _) = call.take_pipes();
     let output = exchange(stdin, stdout, &request.prompt, request.timeout);
@@ -46,7 +84,7 @@ pub fn run_side(request: &SideRequest) -> Result<SideAnswer, String> {
     side_answer(&output?)
 }
 
-fn side_command(options: &SpawnOptions) -> Command {
+fn side_command_base(options: &SpawnOptions, permission_mode: &str) -> Command {
     let mut command = processes::command(&options.exe);
     command
         .args(&options.leading_args)
@@ -55,7 +93,12 @@ fn side_command(options: &SpawnOptions) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .arg("-p");
-    common_args(&mut command, options, PERMISSION_MODE);
+    common_args(&mut command, options, permission_mode);
+    command
+}
+
+fn side_command(options: &SpawnOptions) -> Command {
+    let mut command = side_command_base(options, PERMISSION_MODE);
     command
         .arg("--resume")
         .arg(&options.session_id)

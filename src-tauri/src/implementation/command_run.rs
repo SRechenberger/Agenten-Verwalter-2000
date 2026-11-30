@@ -396,6 +396,7 @@ pub fn failure_event(
         returns,
         turn: started_at.unwrap_or_else(now_ms).to_bits(),
         stopped: reason == REASON_ABORTED,
+        reason: (reason != REASON_ABORTED && !reason.is_empty()).then(|| reason.to_owned()),
     }
 }
 

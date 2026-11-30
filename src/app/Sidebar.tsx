@@ -3,6 +3,7 @@ import type { PointerEvent, ReactElement } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { buildSidebarRows } from '@/app/buildSidebarRows';
 import type { SidebarGroupEntry, SidebarProjectEntry, SidebarRow } from '@/app/buildSidebarRows';
+import { countRunningImplementations } from '@/app/sidebarMarks';
 import { SidebarGroup } from '@/app/SidebarGroup';
 import { SidebarImplementation } from '@/app/SidebarImplementation';
 import { SidebarItem } from '@/app/SidebarItem';
@@ -686,14 +687,7 @@ export function Sidebar({
         <SidebarProject
           project={project}
           sessions={projectSessions}
-          runningImplementations={
-            implementations.filter(
-              (implementation: ImplementationView) =>
-                implementation.projectId === project.id &&
-                implementation.finishedAt === null &&
-                implementation.cancelledAt === null,
-            ).length
-          }
+          runningImplementations={countRunningImplementations(project.id, implementations)}
           isOverviewActive={showProjectOverview && activeProjectId === project.id}
           isExpanded={isExpanded}
           renaming={renaming}

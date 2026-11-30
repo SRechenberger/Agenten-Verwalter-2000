@@ -482,7 +482,11 @@ pub fn session_tools_prompt() -> String {
          Zugende einer Station, und du entscheidest mit \
          {AGENT_TOOL_PREFIX}implementation_review_station, ob du eine Meldung annimmst, \
          zurückgibst oder eine Station „durch dich“ freigibst. Eine Station schreibt nur an ihren \
-         Master."
+         Master.\n\
+         Master einer laufenden Umsetzung erreichen mit denselben Werkzeugen die Master anderer \
+         Vorhaben, immer mit Freigabe des Nutzers. Eine Nachricht von dort erkennst du an der \
+         ersten Zeile: [Nachricht von Session <Nummer> „<Titel>“ aus Vorhaben „<Vorhaben>“, ID \
+         <uuid>]"
     )
 }
 

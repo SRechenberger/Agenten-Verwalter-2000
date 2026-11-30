@@ -113,6 +113,7 @@ pub(crate) use session_tools::tool_answer_label;
 mod side;
 mod terminal;
 mod tldr;
+mod warm;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
@@ -399,6 +400,10 @@ struct SessionState {
     /// Seit wann die Session pausiert ist. Anders als `idle_since` löschen weder der Reaper noch ein
     /// Neustart es: Grundlage dafür, welche Nachricht des Masters die Pause überhaupt aufheben darf.
     paused_since: Option<f64>,
+    /// Wann der Verwalter zuletzt versucht hat, den Prompt-Cache dieses Masters mit einem Ping
+    /// warmzuhalten (ADR 082); nur im Speicher. Ein gescheiterter Ping bleibt so bis zum nächsten
+    /// fälligen Zeitpunkt ohne zweiten Versuch.
+    warm_ping_at: Option<f64>,
     /// Eine wiederhergestellte Session lädt ihren Verlauf erst beim ersten Zugriff (`Session::lock_loaded`).
     entries_loaded: bool,
     /// Die Session war beim Beenden aktiv: beim Laden des Verlaufs werden offene Rückfragen und
@@ -2750,6 +2755,8 @@ impl SessionRegistry {
                     registry.reap_idle(&app, idle_ms);
                     // Halt bei knappem Kontingent: wieder anlaufen, Stand aktuell halten.
                     registry.quota_tick(&app);
+                    // Prompt-Cache der ruhenden Master warmhalten (ADR 082).
+                    registry.warm_tick(&app);
                 }
             });
         // Ohne den Reaper laufen ruhende Agenten nur länger — kein Grund, die App zu beenden.
@@ -2941,6 +2948,7 @@ impl SessionState {
             mcp_auth: None,
             idle_since: None,
             paused_since: None,
+            warm_ping_at: None,
             entries_loaded: true,
             needs_settling: false,
             entries: Vec::new(),
@@ -6512,6 +6520,39 @@ mod tests {
     }
 
     #[test]
+    fn master_warm_hours_defaults_to_8_and_checks_the_range() {
+        use crate::settings::model::SettingsChange;
+        let database =
+            crate::db::Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let hours = |db: &crate::db::Database| settings::load(db).expect("laden").master_warm_hours;
+        assert_eq!(hours(&database), Some(8));
+        for bad in [0, 25] {
+            let refused = settings::update(
+                &database,
+                SettingsChange::MasterWarmHours { value: Some(bad) },
+            );
+            assert!(refused.is_err(), "{bad}");
+        }
+        assert_eq!(hours(&database), Some(8), "eine Ablehnung ändert nichts");
+        for good in [1, 24] {
+            settings::update(
+                &database,
+                SettingsChange::MasterWarmHours { value: Some(good) },
+            )
+            .expect("erlaubt");
+            assert_eq!(hours(&database), Some(good));
+        }
+        settings::update(&database, SettingsChange::MasterWarmHours { value: None }).expect("aus");
+        assert_eq!(hours(&database), None, "leer = Aus bleibt nach dem Laden");
+        let json =
+            serde_json::to_value(SettingsChange::MasterWarmHours { value: None }).expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "masterWarmHours", "value": null})
+        );
+    }
+
+    #[test]
     fn an_old_compacted_notice_reads_without_origin() {
         let old = serde_json::json!({
             "kind": "compacted",
@@ -7668,12 +7709,14 @@ mod tests {
                 returns: 0,
                 turn: 1,
                 stopped: false,
+                reason: None,
             },
             wake::WakeEvent::Failed {
                 station_id: "st".to_owned(),
                 returns: 0,
                 turn: 1,
                 stopped: true,
+                reason: None,
             },
             wake::WakeEvent::Interrupted {
                 station_id: "st".to_owned(),
@@ -10125,6 +10168,63 @@ mod tests {
         session.lock().begin_preparation();
         session.lock().compact_phase = Some(CompactPhase::Ready);
         assert_eq!(session.lock().compact_waiting_since(9_000.0), Some(9_000.0));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Taiga 288, A1: Das Tor hält jeden Wartenden eines pausierten Vorhabens, nur den wartenden
+    /// Compact nicht. `waiters` gibt ihm die Stufe `Low`, ein fälliges Fortsetzen behält `Paused`.
+    #[test]
+    fn a_waiting_compact_passes_in_a_paused_project_but_a_due_resume_there_does_not() {
+        use crate::implementation::slots::QueueKind;
+        let base = temp_base("compact-paused");
+        let (registry, session) = registry_with_full_limit(&base);
+        registry.add_project_for_test("p", "Vorhaben");
+        registry
+            .lock_projects()
+            .get_mut("p")
+            .expect("Vorhaben")
+            .priority = ProjectPriority::Paused;
+        session.lock().compact_phase = Some(CompactPhase::Ready);
+        // Gegenfall im selben Vorhaben: am Kontingent pausiert, das Fortsetzen ist fällig.
+        registry.add_session_for_test("r", "p", SessionStatus::Paused);
+        registry.get("r").expect("Session").lock().pause_reason = Some(PauseReason::Quota {
+            resets_at: Some(1.0),
+            auto_resume: true,
+        });
+        let now = crate::sessions::auto_resume::due_at(1.0);
+        let waiters = slots::without_held_resumes(registry.waiters(now), &[]);
+        let stage = |key: &str| {
+            waiters
+                .iter()
+                .find(|waiter: &&slots::Waiter| waiter.key == key)
+                .map(|waiter: &slots::Waiter| (waiter.entry.kind, waiter.entry.priority))
+        };
+        assert_eq!(
+            stage("q"),
+            Some((QueueKind::Resume, ProjectPriority::Low)),
+            "der Compact geht mit der Stufe niedrig"
+        );
+        assert_eq!(
+            stage("r"),
+            Some((QueueKind::Resume, ProjectPriority::Paused)),
+            "das Fortsetzen trägt die Stufe des Vorhabens"
+        );
+        let mut countdowns = Countdowns::default();
+        let seen = countdowns.releases();
+        let claimed: Vec<String> = countdowns
+            .pass(seen, Some(5), &[], waiters, now, now + 1.0)
+            .expect("frische Zählung")
+            .into_iter()
+            .map(|(waiter, _): slots::Claimed| waiter.key)
+            .collect();
+        assert_eq!(claimed, ["q"], "Platz frei: nur der Compact bekommt ihn");
+        let held: Vec<(Option<&str>, u32)> = countdowns
+            .queue()
+            .entries
+            .iter()
+            .map(|entry: &slots::QueueEntry| (entry.session_id.as_deref(), entry.position))
+            .collect();
+        assert_eq!(held, [(Some("r"), 0)], "das Fortsetzen wartet ohne Platz");
         let _ = fs::remove_dir_all(&base);
     }
 

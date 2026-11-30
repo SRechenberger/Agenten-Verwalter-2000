@@ -293,6 +293,22 @@ pub fn load_for_project(
     stored.into_iter().map(StoredRow::into_row).collect()
 }
 
+/// Das Vorhaben der Session (ID, Name); `None` bei einer unbekannten Session (Taiga 141: die Kopfzeile
+/// einer Nachricht über Vorhaben hinweg).
+pub fn project_of(
+    connection: &Connection,
+    session_id: &str,
+) -> Result<Option<(String, String)>, CommandError> {
+    Ok(connection
+        .query_row(
+            "SELECT p.id, p.name FROM sessions s JOIN projects p ON p.id = s.project_id \
+             WHERE s.id = ?1",
+            params![session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
 /// Wann die Aufzeichnung für die älteste Session der Auswahl begann; `None`, wenn alle ab Anlegen
 /// aufgezeichnet sind.
 pub fn untracked_before(

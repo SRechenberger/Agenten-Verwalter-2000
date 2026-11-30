@@ -37,6 +37,7 @@ import { LocalModelMenu } from '@/features/settings/LocalModelMenu';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
 import { MasterCompactRow } from '@/features/settings/MasterCompactRow';
+import { MasterWarmRow } from '@/features/settings/MasterWarmRow';
 import { MaxAgentsRow } from '@/features/settings/MaxAgentsRow';
 import { OperatingModeSegment } from '@/features/settings/OperatingModeSegment';
 import { SelectButton } from '@/features/settings/SelectButton';
@@ -462,6 +463,8 @@ export function SettingsView({
         );
       case 'masterCompactTokens':
         return <MasterCompactRow value={current.masterCompactTokens} save={save} />;
+      case 'masterWarmHours':
+        return <MasterWarmRow value={current.masterWarmHours} save={save} />;
       case 'artifactFolders':
         return <ArtifactFoldersRow value={current.artifactFolders} save={save} />;
       case 'commandPrograms':

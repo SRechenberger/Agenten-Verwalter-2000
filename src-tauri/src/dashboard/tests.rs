@@ -87,6 +87,7 @@ fn station(id: &str, state: StationState) -> StationFacts {
         reported_at: None,
         returns_left: 3,
         released: false,
+        error: None,
     }
 }
 
@@ -1684,4 +1685,29 @@ fn migration_38_adds_the_empty_seen_table_to_a_database_of_version_37() {
         .query_row("SELECT COUNT(*) FROM projects", [], |row| row.get(0))
         .expect("Vorhaben");
     assert_eq!(projects, 1, "der Bestand bleibt");
+}
+
+#[test]
+fn a_station_error_card_carries_the_reason_of_the_failure() {
+    let failed = StationFacts {
+        error: Some("Die Station „a · Umsetzung“ hat keine Session.".to_owned()),
+        ..with_session(station("st", StationState::Error))
+    };
+    let view = view_of(
+        vec![station_session(SessionStatus::Error)],
+        vec![flow("i", vec![failed])],
+    );
+    let [task] = &view.tasks[..] else {
+        panic!("Erwartet: eine Karte");
+    };
+    assert_eq!(task.kind, DashboardTaskKind::Error);
+    assert_eq!(
+        task.detail.as_deref(),
+        Some("Die Station „a · Umsetzung“ hat keine Session.")
+    );
+    // Ein älterer Host schickt `detail` nicht: Die Karte entsteht ohne Einzelheit.
+    let mut json = serde_json::to_value(task).expect("serialisierbar");
+    json.as_object_mut().expect("Objekt").remove("detail");
+    let old: DashboardTask = serde_json::from_value(json).expect("lesbar");
+    assert_eq!(old.detail, None);
 }

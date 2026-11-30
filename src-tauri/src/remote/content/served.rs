@@ -1,5 +1,5 @@
 //! Was der Server am Gast aus den Dateien eines Hosts macht (ADR 059): Brücke und Policy wie für
-//! lokale Artefakte, Betrachter ohne Abruf, Fehler als Status. Der Host ist hier ein Zähler.
+//! lokale Artefakte, Betrachter nach der Antwort des Hosts, Fehler als Status. Der Host ist hier ein Zähler.
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -84,20 +84,48 @@ fn a_remote_folder_listing_asks_the_host_for_the_folder_with_a_slash() {
 }
 
 #[test]
-fn a_remote_viewer_page_is_rendered_here_without_asking_the_host() {
+fn a_remote_viewer_page_is_rendered_here_after_the_host_delivers_the_file() {
     let (source, asked) = host(|_, _| content("text/csv", b"a,b"));
     let reply = get(&source, "daten/tabelle.csv", "view=1");
     assert_eq!(reply.status, 200);
     assert_eq!(reply.content_type, "text/html; charset=utf-8");
-    assert!(asked.lock().expect("Sperre").is_empty());
+    assert_eq!(
+        *asked.lock().expect("Sperre"),
+        vec![("remote_artifact".to_owned(), "daten/tabelle.csv".to_owned())]
+    );
 }
 
 #[test]
-fn a_remote_folder_viewer_is_rendered_here_without_asking_the_host() {
+fn a_remote_folder_viewer_is_rendered_here_after_the_host_lists_the_folder() {
     let (source, asked) = host(|_, _| content("text/csv", b"a,b"));
     let reply = get(&source, "ordner/", "view=1");
     assert_eq!(reply.status, 200);
-    assert!(asked.lock().expect("Sperre").is_empty());
+    assert_eq!(
+        *asked.lock().expect("Sperre"),
+        vec![("remote_artifact".to_owned(), "ordner/".to_owned())]
+    );
+}
+
+#[test]
+fn a_remote_viewer_of_a_missing_file_or_an_unknown_extern_key_is_not_found() {
+    let (source, _) = host(|_, path| Err(CommandError::FileNotFound(path.to_owned())));
+    assert_eq!(get(&source, "sitzung/gibtsnicht.md", "view=1").status, 404);
+    assert_eq!(get(&source, ".extern/unbekannt/a.md", "view=1").status, 404);
+    assert_eq!(get(&source, "fehlt/", "view=1").status, 404);
+}
+
+#[test]
+fn a_remote_viewer_of_a_withdrawn_folder_is_forbidden() {
+    let (source, _) = host(|_, path| Err(CommandError::FileNotAllowed(path.to_owned())));
+    assert_eq!(get(&source, ".extern/abc/a.md", "view=1").status, 403);
+    assert_eq!(get(&source, "ordner/", "view=1").status, 403);
+}
+
+#[test]
+fn a_remote_viewer_is_a_bad_gateway_when_the_host_does_not_answer() {
+    let (source, _) = host(|_, _| Err(CommandError::HostUnreachable("Host".to_owned())));
+    assert_eq!(get(&source, "seite.md", "view=1").status, 502);
+    assert_eq!(get(&source, "ordner/", "view=1").status, 502);
 }
 
 #[test]

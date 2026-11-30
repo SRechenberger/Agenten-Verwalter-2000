@@ -4,31 +4,61 @@
 use crate::agents::event::SessionRef;
 use crate::implementation::wake;
 
-/// Die erste Zeile jeder Nachricht einer Session.
-fn header(sender: &SessionRef) -> String {
+/// Die erste Zeile jeder Nachricht einer Session. Über Vorhaben hinweg (`project`: das Vorhaben des
+/// Absenders, Taiga 141) nennt sie es; im selben Vorhaben bleibt sie, wie sie war.
+fn header(sender: &SessionRef, project: Option<&str>) -> String {
+    let origin: String =
+        project.map_or_else(String::new, |name: &str| format!(" aus Vorhaben „{name}“"));
     format!(
-        "[Nachricht von Session {} „{}“, ID {}]",
+        "[Nachricht von Session {} „{}“{origin}, ID {}]",
         sender.number, sender.title, sender.id
     )
 }
 
 /// Der ganze Text, wie bisher: in anderen Betriebsarten und für alle Texte ohne Betreff.
 pub fn direct(sender: &SessionRef, text: &str) -> String {
-    format!("{}\n\n{text}", header(sender))
+    direct_from(sender, None, text)
+}
+
+/// Wie `direct`, mit dem Vorhaben des Absenders, wenn es ein anderes ist als das des Empfängers.
+pub fn direct_from(sender: &SessionRef, project: Option<&str>, text: &str) -> String {
+    format!("{}\n\n{text}", header(sender, project))
 }
 
 /// Die drei Zeilen des Vertrags; den Wortlaut der dritten misst die Probe `--wake-texts`.
 pub fn by_reference(sender: &SessionRef, subject: &str, id: i64) -> String {
+    by_reference_from(sender, None, subject, id)
+}
+
+/// Wie `by_reference`, mit dem Vorhaben des Absenders über Vorhaben hinweg.
+pub fn by_reference_from(
+    sender: &SessionRef,
+    project: Option<&str>,
+    subject: &str,
+    id: i64,
+) -> String {
     format!(
         "{}\nBetreff: {subject}\nInhalt: msg-{id} — lies ihn mit verwalter_read_message, bevor du handelst.",
-        header(sender)
+        header(sender, project)
     )
 }
 
 /// „Gemeldet“: Nur die Notiz wird zur Referenz, der übrige Weck-Text bleibt.
 pub fn by_note(sender: &SessionRef, text: &str, note: &str, id: i64) -> String {
-    direct(
+    by_note_from(sender, None, text, note, id)
+}
+
+/// Wie `by_note`, mit dem Vorhaben des Absenders über Vorhaben hinweg.
+pub fn by_note_from(
+    sender: &SessionRef,
+    project: Option<&str>,
+    text: &str,
+    note: &str,
+    id: i64,
+) -> String {
+    direct_from(
         sender,
+        project,
         &text.replace(
             &wake::note_fragment(note),
             &format!("Notiz: msg-{id} (lies sie mit verwalter_read_message)"),

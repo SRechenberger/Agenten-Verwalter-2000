@@ -1,0 +1,53 @@
+Probelauf Master warmhalten (Taiga 142), 2026-11-28
+
+K1 Messung (echtes Konto, Freigabe W3, einmal)
+  Weg: warm-probe --measure mit Standard (65 Minuten, zwei Haiku-Sessions), Wegwerf-HOME, das nur
+       ~/.claude/.credentials.json verlinkt, ohne CLAUDE*-Variablen; Arbeitsordner im Scratchpad.
+       Start 19:43:13 UTC, Ende 20:48:23 UTC. Rohausgabe: messung.txt.
+  Haltedauer von zug1 (Transkripte unter dem Wegwerf-HOME, usage.cache_creation):
+    mit_ping  zug1: ephemeral_1h_input_tokens=8007, ephemeral_5m_input_tokens=0
+    ohne_ping zug1: ephemeral_1h_input_tokens=8009, ephemeral_5m_input_tokens=0
+    -> beide 1 Stunde, die Messung sagt also etwas über den Ping.
+  Zahlen (gelesen / geschrieben):
+    mit_ping  zug1 21972 / 8007   ping (dontAsk, Fork) 25871 / 5050   zug2 (auto) 25871 / 4806
+    ohne_ping zug1 21972 / 8009                                       zug2 (auto) 21972 / 8707
+  Erwartet: mit_ping zug2 liest mindestens 90 % des Präfixes, schreibt wenig; ohne_ping schreibt neu.
+  Tatsächlich: mit_ping zug2 liest 25871 von 30677 (84,3 %) und schreibt 4806; ohne_ping liest
+    21972 von 30679 (71,6 %) und schreibt 8707. Der Ping spart 3901 geschriebene Token, hält aber nicht
+    den ganzen Präfix warm.
+  Deutung (nicht durch einen weiteren Lauf geprüft): Ping und echter Zug teilen nur die ersten 25871
+    Token. Der Ping las vom 1h-Eintrag aus zug1 genau so viel und schrieb danach 5050 neu; zug2 las
+    wieder genau 25871. Der Unterschied liegt also vor dem Gespräch (zug1 hatte nur eine kurze
+    Nachricht), im System-Prompt oder in den Werkzeugen. Wahrscheinlichste Ursache: Rechte-Modus dontAsk
+    des Pings gegen auto des Zugs (ADR 082, Grenzen); möglich auch --fork-session oder
+    --no-session-persistence. Für einen Master mit großem Verlauf hieße das: Der Ping hält nur den
+    Anfang warm, der ganze Verlauf dahinter würde neu geschrieben.
+  Urteil: offen (Kriterium verfehlt). Nach Brief „When blocked“ gestoppt, Regel nicht geändert.
+
+K2 Einstellung in der App (Attrappe, kein Modell)
+  Weg: pnpm tauri dev im Worktree, Port 1495 mit --strictPort, eigenes Xvfb :73, Wegwerf-HOME (leere Datenbank),
+       VERWALTER_CLAUDE_PATH auf eine Attrappe; Klicks und Tasten per XTEST, fest auf :73.
+  Einstellungen > Agent: Zeile „Master warmhalten bis … Stunden Ruhe“ direkt unter „Master zusammenfassen ab … Tokens“.
+  - Standard: Feld zeigt 8 (k2-zeile-dunkel.png, k2-zeile-hell.png), Tabelle settings ohne Eintrag master_warm_hours.
+  - 0 + Enter: rote Meldung „Eine ganze Zahl von 1 bis 24; leer = Aus.“, nichts gespeichert (k2-null-dunkel.png).
+  - 25 + Enter: dieselbe Meldung, nichts gespeichert (k2-25-dunkel.png, k2-25-hell.png).
+  - leer + Enter: Feld zeigt „Aus“, settings.master_warm_hours = '' ; nach Neuladen (F5) weiter „Aus“ (k2-leer-dunkel.png).
+  - 8 + Enter: settings.master_warm_hours = '8'.
+  - Infotext (Tooltip am i): wörtlich wie Entwurf 5 (k2-info-dunkel.png, k2-info-hell.png).
+  Urteil: belegt.
+
+K3 Kein Ping im Chat (Attrappe, kein Modell)
+  Weg: Wegwerf-Datenbank geseedet: Vorhaben, Session #1 „Master Probe“ (Status completed, Sonnet, Auto),
+       offene Umsetzung mit master_session_id = Session, prompt_cache {anchorAt: jetzt − 56 min, ttlMs: 3600000,
+       compactedAt: null}, last_activity_at jetzt − 56 min; master_warm_hours = 8, Betriebsart Claude.
+       Die Attrappe beantwortet nur einen Aufruf mit --fork-session mit einem JSON-Ergebnis samt usage.
+  Ergebnis 12 s nach dem Start (Reaper-Takt):
+  - Aufruf: -p … --permission-mode dontAsk … --resume <Session> --fork-session --no-session-persistence --output-format json
+  - Text des Pings: „Antworte nur mit dem einen Wort „ok“. Ruf keine Werkzeuge auf.“
+  - token_usage: message_id ping-<uuid>, at_ms typeof integer, input 3, cache_write 120, cache_read 29880, output 2
+  - prompt_cache.anchorAt neu (Zeitpunkt des Pings), ttlMs 3600000 unverändert, last_activity_at unverändert,
+    Status bleibt completed
+  - chat_entries der Session: 0 vor und nach dem Ping; Chat der Session leer, Cache-Punkt grün, Tempo 0,1 k/min · 1
+    (k3-ping-ohne-chat-eintrag.png); kein Dashboard-Eintrag
+  - 35 s später (zwei weitere Takte): kein zweiter Ping
+  Urteil: belegt.

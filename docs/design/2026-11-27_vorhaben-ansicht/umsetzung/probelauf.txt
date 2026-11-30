@@ -1,0 +1,134 @@
+Probelauf Kopf, Leiste und Ordnerspalte eines Vorhabens (Taiga 326, 334, 335, 336), Sa 28. Nov 2026, ~19:45–20:02 UTC
+=====================================================================================================================
+Aufbau: App aus dem Worktree (pnpm tauri dev), Vite auf 1502 mit --strictPort, Fernsteuerung des Hosts auf 1503, Gast aus
+dem Debug-Binary des Worktrees, private Xvfb-Displays :201 (Host) und :202 (Gast, 1920×1000), Wegwerf-HOME je Seite mit
+frischer Datenbank (Seed), Agent als Attrappe (kein echtes Modell, kein Kontingent). Fenstergröße per Xlib XResizeWindow,
+Hauptbereich = Fenster − 256. Farbschema per echtem Klick in Einstellungen › Allgemein › Farbschema. Der Hostname der
+Maschine erscheint am Gast als Name des Hosts („kropotkin“).
+
+Seed (Host, ohne Gruppe): „K1 erledigt“ (4 erledigte Sessions, 2 unfertige Umsetzungen), „K1 Stationen“ (keine eigene
+Session, 2 unfertige Umsetzungen mit je einer erledigten Stationssession), „K1 leer“ (nichts), „K1 Rückfrage“ (1 Session,
+1 unfertige Umsetzung), „K1 Wiedereinstieg“ (1 erledigte Session mit Einstiegszeile „Neues Vorhaben …“, ohne Folgesession,
+2 unfertige Umsetzungen), „K2 Stationen“ (Master-Session; Umsetzung mit a-1 erledigt samt Session, a-2 mit Session, a-3 offen),
+„K5 drei“ (3 erledigte Sessions), „K4 geteilt“ (für Gäste freigegeben, Priorität pausiert, 1 Session, 1 unfertige Umsetzung).
+Gruppe „Buchstaben“: Anlegezeit Echo < Foxtrot < Golf, Positionen Echo 0, Golf 1, Foxtrot 2. Gruppe „Zweite“: Hotel.
+Rückfragen echt erzeugt: „Fragt nach“ (K1 Rückfrage) und a-2 (K2) bekamen per chat_send „attrappe:frage“; die Attrappe
+schickt darauf eine AskUserQuestion als can_use_tool, die Sessions stehen danach auf „wartet auf deine Antwort“.
+Plan-Vorschlag für PlanChangeCard: pending_change von „U K2“ in der Wegwerf-DB gesetzt (neue Lane b mit zwei Stationen),
+danach Host neu gestartet (dieselbe DB).
+
+K1 #326 (Kopf; Bilder k1-*-1700-* mit Statustext, k1-*-1440-* in der Stufe „Eng“ nur Punkt mit Tooltip)
+  K1 erledigt        Pille running „2 Umsetzungen laufen“ (title gleich)                  erwartet ebenso → belegt
+  K1 Stationen       Pille running „2 Umsetzungen laufen“; Laufzeit „2 Sessions · 0:00“ zählt die Stationssessions mit
+  K1 Wiedereinstieg  Pille running „2 Umsetzungen laufen“ (Leiste: „wartet auf Wiedereinstieg“)
+  K1 Rückfrage       Pille waiting „Wartet“ (Umsetzung läuft, Rückfrage geht vor)
+  K1 leer            kein Kopf des Vorhabens: Store-Wahl und echter Klick in der Leiste lassen die zuletzt gewählte Session
+                     („K1 erledigt › #4 Erledigt 4“) in der Hauptfläche (k1-k1-leer-klick-1700-light.png); Code dazu unverändert
+K2 N3 (Leiste, k2-leiste-*): unter „K2 Stationen“ stehen „#1 K2 Master“, „U K2 1/3“ und darunter nur „a-2 · Review fragt“.
+  Die erledigte Stationssession (#2) und die Session der fragenden Station (#3) haben keine eigene Zeile unter dem Vorhaben;
+  die Übersicht des Vorhabens zeigt alle drei („Sessions 3“), die Zeile sagt „1 Session“. Ursache wie in ADR 048:
+  visibleSessions lässt stationOf ≠ null weg; isBelowImplementation holt Stationen mit asking/waitsForYou/error unter die
+  Umsetzung. Keine andere Ursache gesehen.
+K3 #334 (Reihenfolge je Gruppe; Leiste ohne Gruppe oben ohne Kopf, Ordnerspalte „Ohne Gruppe“ unten)
+  dark  vorher       Leiste {"Ohne Gruppe (oben, ohne Kopf)": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "K4 geteilt"], "BUCHSTABEN": ["Echo", "Golf", "Foxtrot"], "ZWEITE": ["Hotel"]}
+                     Ordner {"BUCHSTABEN": ["Echo", "Golf", "Foxtrot"], "ZWEITE": ["Hotel"], "OHNE GRUPPE": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "⏸ K4 geteilt"]}
+  dark  nach-ziehen  Leiste {"Ohne Gruppe (oben, ohne Kopf)": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "K4 geteilt"], "BUCHSTABEN": ["Foxtrot", "Echo", "Golf"], "ZWEITE": ["Hotel"]}
+                     Ordner {"BUCHSTABEN": ["Foxtrot", "Echo", "Golf"], "ZWEITE": ["Hotel"], "OHNE GRUPPE": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "⏸ K4 geteilt"]}
+  light vorher       Leiste {"Ohne Gruppe (oben, ohne Kopf)": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "K4 geteilt"], "BUCHSTABEN": ["Foxtrot", "Echo", "Golf"], "ZWEITE": ["Hotel"]}
+                     Ordner {"BUCHSTABEN": ["Foxtrot", "Echo", "Golf"], "ZWEITE": ["Hotel"], "OHNE GRUPPE": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "⏸ K4 geteilt"]}
+  light nach-ziehen  Leiste {"Ohne Gruppe (oben, ohne Kopf)": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "K4 geteilt"], "BUCHSTABEN": ["Golf", "Foxtrot", "Echo"], "ZWEITE": ["Hotel"]}
+                     Ordner {"BUCHSTABEN": ["Golf", "Foxtrot", "Echo"], "ZWEITE": ["Hotel"], "OHNE GRUPPE": ["K1 erledigt", "K1 Stationen", "K1 leer", "K1 Rückfrage", "K1 Wiedereinstieg", "K2 Stationen", "K5 drei", "⏸ K4 geteilt"]}
+  Gast: Leiste [Gast leer, K4 geteilt], Ordnerspalte [Gast leer, ⏸ K4 geteilt] (k3-gast-light.png)
+
+K4 #335 Kopf des Vorhabens (head.py: Koordinaten relativ zum Kopf)
+  host  dark  fenster 1440 haupt 1184: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label False; laufzeit „1 Session · 0:00“ sichtbar False; zurückgeben ok None
+  host  dark  fenster 1700 haupt 1444: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label True; laufzeit „1 Session · 0:00“ sichtbar True; zurückgeben ok None
+  host  dark  fenster 1281 haupt 1025: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label False; laufzeit „1 Session · 0:00“ sichtbar False; zurückgeben ok None
+  guest dark  fenster 1440 haupt 1184: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label False; laufzeit „1 Session · 0:00“ sichtbar False; zurückgeben ok True
+  guest dark  fenster 1700 haupt 1444: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label True; laufzeit „1 Session · 0:00“ sichtbar True; zurückgeben ok True
+  guest dark  fenster 1281 haupt 1025: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label False; laufzeit „1 Session · 0:00“ sichtbar False; zurückgeben ok True
+  guest light fenster 1440 haupt 1184: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label False; laufzeit „1 Session · 0:00“ sichtbar False; zurückgeben ok True
+  guest light fenster 1700 haupt 1444: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label True; laufzeit „1 Session · 0:00“ sichtbar True; zurückgeben ok True
+  host  light fenster 1440 haupt 1184: kopf h 48; segment y 13–34 4×klickbar True gewählt ['normal']; chip-title 2 Umsetzungen laufen; label False; laufzeit „4 Sessions · 0:00“ sichtbar False; zurückgeben ok None
+  host  light fenster 1440 haupt 1184: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label False; laufzeit „1 Session · 0:00“ sichtbar False; zurückgeben ok None
+  host  light fenster 1700 haupt 1444: kopf h 48; segment y 13–34 4×klickbar True gewählt ['pausiert']; chip-title 1 Umsetzung läuft; label True; laufzeit „1 Session · 0:00“ sichtbar True; zurückgeben ok None
+
+K4 #335 Radien und Umbruch je Kopf (k4.py: alle Elemente im Kopf mit Rahmen, Fläche oder Radius)
+  host  dark  1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  dark  1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  dark  1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+  host  dark  1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  dark  1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  dark  1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+  host  dark  1700 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__tab-count": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  dark  1700 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__tab-count": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  dark  1700 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+  host  dark  1700 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  dark  1700 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  dark  1700 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+  host  dark  1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px", "session-header__button": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  dark  1700 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px", "session-header__button": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  light 1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__tab-count": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  light 1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__tab-count": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  light 1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+  host  light 1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  light 1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  light 1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+  host  light 1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px", "session-header__button": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  guest light 1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "segment-group": "2px", "segment-group__button": "0px", "remote-chip": "2px", "session-header__background": "2px", "remote-give-back": "2px"}
+  guest light 1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "remote-chip": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px", "remote-give-back": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  guest light 1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "remote-chip": "2px", "session-header__background": "2px", "remote-give-back": "2px"}
+  guest dark  1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "segment-group": "2px", "segment-group__button": "0px", "remote-chip": "2px", "session-header__background": "2px", "remote-give-back": "2px"}
+  guest dark  1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "remote-chip": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px", "remote-give-back": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  guest dark  1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "remote-chip": "2px", "session-header__background": "2px", "remote-give-back": "2px"}
+  host  dark  1440 project h 48 umgebrochen [] radien {"session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__tab-count": "2px", "segment-group": "2px", "segment-group__button": "0px", "session-header__background": "2px"}
+  host  dark  1440 session h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__tab-count": "2px", "session-header__background": "2px", "session-gauge__trigger": "6px", "tempo-button__trigger": "2px"}  NICHT FLACH [('session-gauge__trigger', '6px')]
+  host  dark  1440 impl    h 48 umgebrochen [] radien {"session-header__project": "2px", "session-header__status": "2px", "session-header__tabs": "2px", "session-header__tab": "2px", "session-header__background": "2px"}
+
+K4 #335 übrige Nutzer der Segmentgruppe (k4seg.py; Radius der Gruppe, Radius des ersten Knopfs)
+  light planaenderung        [('plan-change-card__station', 'Denkaufwand', '2px', '0px'), ('plan-change-card__station', 'Modell', '2px', '0px'), ('plan-change-card__station', 'Typ', '2px', '0px')]
+  light stationskarte        [('station-card__section-body', 'Automatisch fortsetzen', '2px', '0px'), ('station-card__section-body', 'Automatisch starten', '2px', '0px'), ('station-card__section-body', 'Bearbeiter', '2px', '0px'), ('station-card__section-body', 'Bei Fehler', '2px', '0px'), ('station-card__section-body', 'Denkaufwand', '2px', '0px'), ('station-card__section-body', 'Modell', '2px', '0px'), ('station-card__section-body', 'Typ', '2px', '0px'), ('station-card__section-body', 'Vorgänger dürfen', '2px', '0px')]
+  light stationskarte-unten  [('station-card__section-body', 'Automatisch fortsetzen', '2px', '0px'), ('station-card__section-body', 'Automatisch starten', '2px', '0px'), ('station-card__section-body', 'Bearbeiter', '2px', '0px'), ('station-card__section-body', 'Bei Fehler', '2px', '0px'), ('station-card__section-body', 'Denkaufwand', '2px', '0px'), ('station-card__section-body', 'Modell', '2px', '0px'), ('station-card__section-body', 'Typ', '2px', '0px'), ('station-card__section-body', 'Vorgänger dürfen', '2px', '0px')]
+  light neue-lane            [('new-lane__station', 'Denkaufwand', '2px', '0px'), ('new-lane__station', 'Modell', '2px', '0px'), ('new-lane__station', 'Typ', '2px', '0px'), ('station-card__section-body', 'Automatisch fortsetzen', '2px', '0px'), ('station-card__section-body', 'Automatisch starten', '2px', '0px'), ('station-card__section-body', 'Bearbeiter', '2px', '0px'), ('station-card__section-body', 'Bei Fehler', '2px', '0px'), ('station-card__section-body', 'Denkaufwand', '2px', '0px'), ('station-card__section-body', 'Modell', '2px', '0px'), ('station-card__section-body', 'Typ', '2px', '0px'), ('station-card__section-body', 'Vorgänger dürfen', '2px', '0px')]
+  dark  planaenderung        [('plan-change-card__station', 'Denkaufwand', '2px', '0px'), ('plan-change-card__station', 'Modell', '2px', '0px'), ('plan-change-card__station', 'Typ', '2px', '0px')]
+  dark  stationskarte        [('station-card__section-body', 'Automatisch fortsetzen', '2px', '0px'), ('station-card__section-body', 'Automatisch starten', '2px', '0px'), ('station-card__section-body', 'Bearbeiter', '2px', '0px'), ('station-card__section-body', 'Bei Fehler', '2px', '0px'), ('station-card__section-body', 'Denkaufwand', '2px', '0px'), ('station-card__section-body', 'Modell', '2px', '0px'), ('station-card__section-body', 'Typ', '2px', '0px'), ('station-card__section-body', 'Vorgänger dürfen', '2px', '0px')]
+  dark  stationskarte-unten  [('station-card__section-body', 'Automatisch fortsetzen', '2px', '0px'), ('station-card__section-body', 'Automatisch starten', '2px', '0px'), ('station-card__section-body', 'Bearbeiter', '2px', '0px'), ('station-card__section-body', 'Bei Fehler', '2px', '0px'), ('station-card__section-body', 'Denkaufwand', '2px', '0px'), ('station-card__section-body', 'Modell', '2px', '0px'), ('station-card__section-body', 'Typ', '2px', '0px'), ('station-card__section-body', 'Vorgänger dürfen', '2px', '0px')]
+  dark  neue-lane            [('new-lane__station', 'Denkaufwand', '2px', '0px'), ('new-lane__station', 'Modell', '2px', '0px'), ('new-lane__station', 'Typ', '2px', '0px'), ('station-card__section-body', 'Automatisch fortsetzen', '2px', '0px'), ('station-card__section-body', 'Automatisch starten', '2px', '0px'), ('station-card__section-body', 'Bearbeiter', '2px', '0px'), ('station-card__section-body', 'Bei Fehler', '2px', '0px'), ('station-card__section-body', 'Denkaufwand', '2px', '0px'), ('station-card__section-body', 'Modell', '2px', '0px'), ('station-card__section-body', 'Typ', '2px', '0px'), ('station-card__section-body', 'Vorgänger dürfen', '2px', '0px')]
+
+K5 #336 Zeilen der Leiste
+  host  dark  ["K1 erledigt 4 Sessions · 2 Umsetzungen laufen", "K1 Stationen 2 Umsetzungen laufen", "K1 leer", "K1 Rückfrage 1 Session · wartet auf deine Antwort · 1 Umsetzung läuft", "K1 Wiedereinstieg 1 Session · wartet auf Wiedereinstieg · 2 Umsetzungen laufen", "K2 Stationen 1 Session · 1 Umsetzung läuft", "K5 drei 3 Sessions", "K4 geteilt ⏸ Gesteuert von Gast · 1 Umsetzung läuft", "Foxtrot 1 Session", "Echo 1 Session", "Golf 1 Session", "Hotel 1 Session"]
+  guest dark  ["Gast leer 1 Session", "K4 geteilt ⏸ kropotkin · 1 Session · 1 Umsetzung läuft"]
+  host  light ["K1 erledigt 4 Sessions · 2 Umsetzungen laufen", "K1 Stationen 2 Umsetzungen laufen", "K1 leer", "K1 Rückfrage 1 Session · wartet auf deine Antwort · 1 Umsetzung läuft", "K1 Wiedereinstieg 1 Session · wartet auf Wiedereinstieg · 2 Umsetzungen laufen", "K2 Stationen 1 Session · 1 Umsetzung läuft", "K5 drei 3 Sessions", "K4 geteilt ⏸ Gesteuert von Gast · 1 Umsetzung läuft", "Foxtrot 1 Session", "Echo 1 Session", "Golf 1 Session", "Hotel 1 Session"]
+  guest light ["Gast leer 1 Session", "K4 geteilt ⏸ kropotkin · 1 Session · 1 Umsetzung läuft"]
+  Gast nach Neustart des Hosts (Vorhaben nicht mehr gehalten): „K4 geteilt ⏸ Frei · kropotkin“ (k5-guest-frei-light.png)
+
+Befund K4: Der Knopf der Kontext-Anzeige im Session-Kopf (`session-gauge__trigger`, SessionGauge.css, „0:00“ mit Ring) hat
+border-radius var(--radius-md) = 6 px und beim Überfahren und bei offenem Popover eine Fläche (--color-bg-hover/-selected):
+gerundete Fläche neben den eckigen `>_` und „Hintergrund“. Er steht in jedem Session-Kopf (Host und Gast). Alle übrigen
+Elemente der drei Köpfe sind 2 px (Punkte rund, Segment-Knöpfe 0). Die Bilder dieses Befunds ersetzt der zweite Lauf.
+
+Zweiter Lauf nach der Fix-Runde 3, Sa 28. Nov 2026, ~20:12–20:25 UTC (nur, was die Fix-Runde geändert hat)
+-----------------------------------------------------------------------------------------------------
+Aufbau wie oben (frische Wegwerf-HOMEs, Seed, Vite 1502 --strictPort, Fernsteuerung 1503, Xvfb :201/:202, Attrappe).
+K4 Kontext-Anzeige (gauge.py: Session wählen, Fenster 1440, Knopf echt überfahren, dann echt anklicken; Radius und Fläche
+   aus getComputedStyle, Bild k4-gauge-<hover|offen>-<host|guest>-<light|dark>.png; Host „Erledigt 4“, Gast „Geteilt eins“)
+  host  light  überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  guest light  überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  host  dark   überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  guest dark   überfahren: Radius 2px, Fläche ja   offen: Radius 2px, Fläche ja, Popover offen
+  Erwartet: eckig wie `>_` und „Hintergrund“ → belegt. Das Popover selbst bleibt rund (tailwind.md: Popover außerhalb
+  des Chats behalten ihre Rundung). Der schwarze Balken unter dem Knopf ist der native Tooltip, den Xvfb ohne Text zeichnet.
+Hinweis der Vorhabenzeile (rows.py: Text, Breite und title jeder .sidebar-project__meta aus dem DOM; leiste-title-*.png)
+  host  „1 Session · wartet auf Wiedereinstieg · 2 Umsetzungen laufen“ (181 px, abgeschnitten) title = derselbe volle Text
+  host  „4 Sessions · 2 Umsetzungen laufen“ (abgeschnitten) title = voller Text; ebenso „1 Session · pausiert · Haiku 5.5 · …“
+  guest „kropotkin · 1 Session · 1 Umsetzung läuft“ (abgeschnitten) title = voller Text
+  Erwartet: abgeschnittene Zeile eines eigenen Vorhabens zeigt beim Überfahren den vollen Text → belegt (title im DOM).
+Getrennt (Gast über seine Prozessgruppe beendet; leiste-getrennt-host-*.png)
+  host  „Gast getrennt · 3:14 · 1 Umsetzung läuft“ title „Gast getrennt · frei in 3:14“ → eigener Hinweis bleibt.
+  Anmerkung: Dieser Hinweis nennt die Umsetzung nicht, die abgeschnittene Zeile zeigt „1 Umse…“.
+
+Log der Attrappe (Auszug, Zeit UTC):
+2026-11-28T19:49:54.530Z 1795895394530 pid=1206500 nachricht fall=frage text="attrappe:frage Bitte entscheide."
+2026-11-28T19:49:54.530Z 1795895394530 pid=1206500 frage gestellt
+2026-11-28T19:49:54.713Z 1795895394713 pid=1206528 nachricht fall=frage text="attrappe:frage Bitte entscheide."
+2026-11-28T19:49:54.713Z 1795895394713 pid=1206528 frage gestellt

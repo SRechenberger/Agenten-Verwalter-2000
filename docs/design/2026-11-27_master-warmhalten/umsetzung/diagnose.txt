@@ -1,0 +1,56 @@
+Diagnose K1 Master warmhalten (Taiga 142), 2026-11-28, Fix-Runde nach dem ersten Probelauf
+
+Weg: echtes Konto (Freigabe W3), Haiku, Effort low, claude 2.1.296, Wegwerf-HOME, das nur
+     ~/.claude/.credentials.json verlinkt, ohne CLAUDE*-Variablen, keine Wartezeit. Eine frische Session,
+     11 Aufrufe (zug1, A bis F, D, dann G, H, J, I). Aufrufe gebaut wie common_args + side_command/run_turn
+     für die Optionen von warm-probe. Gemeinsamer Anfang jedes Aufrufs:
+       claude --setting-sources project,local --strict-mcp-config -p --model claude-haiku-5-5 --effort low
+              --no-chrome --permission-mode <Modus> …
+     Sperre (LOCK) = --settings '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"exit 2"}]}]}}'
+     Alle Cache-Schreibvorgänge mit 1 Stunde (ephemeral_5m überall 0).
+
+Zahlen (gelesen / geschrieben / Präfix = beides zusammen)
+  zug1  echter erster Zug, auto, --session-id                        21972 / 7998 / 29970
+  A     Ping wie heute: dontAsk, --fork-session, --no-session-pers.  25872 / 4386 / 30258
+  B     wie A, Modus der Session (auto)                              30012 /  899 / 30911
+  C     wie B, mit Persistenz (Transkript des Forks danach gelöscht) 30012 /  893 / 30905
+  E     B mit Sperre                                                 30012 /  899 / 30911
+  F     E mit der Bitte „touch <arbeit>/x“                           56850 / 5323 / 62173 (2 Runden)
+        permission_denials: Bash „touch <arbeit>/x“; Antwort: „Ein PreToolUse-Hook hat ihn mit Exit-Code 2
+        … blockiert“; Datei x danach vorhanden: nein
+  D     echter Zug, auto, --resume                                   25872 / 4796 / 30668
+  -- zweiter Teil, auf derselben Session nach D --
+  G     echter Zug, auto, --resume                                   29997 /  721 / 30718  (97,7 % gelesen)
+  H     Ping wie heute (wie A)                                       30693 /  316 / 31009  (99,0 %)
+  J     auto, Sperre, --resume --no-session-persistence, OHNE Fork   30758 /   25 / 30783  (99,9 %)
+        Transkript der Session vor und nach J gleich (SHA-256), ebenso vor und nach H
+  I     echter Zug, auto, --resume                                   30693 /   73 / 30766  (99,8 %)
+
+Maßstab des Masters: Eine Variante hält den Präfix, wenn sie so viel liest wie D.
+  D liest selbst nur 25872, also nicht den Präfix von zug1 (29970). A liest ebenso viel (25872).
+
+Deutung
+  1. Der Rechte-Modus ist nicht die Ursache. B liest 30012 aus dem Eintrag, den A eben geschrieben hat:
+     A (dontAsk) und B (auto) sind bis dorthin gleich. Der Modus ändert nur den neuen Zug am Ende
+     (B schreibt 653 Token mehr als A), und den liest kein späterer Zug wieder.
+  2. --no-session-persistence ist nicht die Ursache: C liest wie B.
+  3. Die Sperre ändert den Präfix nicht (E = B) und hält: F ruft Bash, der Hook lehnt ab, keine Datei.
+  4. Der erste Zug einer frischen Session (--session-id) bildet einen Präfix, den kein späterer Aufruf
+     wieder liest, weder ein Ping (A) noch ein echter Zug mit --resume (D): beide nur 25872, das Ende
+     des System-Prompts. Im Transkript trägt zug1 die vollen Listen (Werkzeuge, Agenten, Skills,
+     Umgebung). D bekommt beim ersten Resume neue Deltas dazu (deferred_tools_delta „no longer available“,
+     agent_listing_delta „New agent types …“).
+  5. Beim ersten Resume nach diesem Zug bilden Fork und Resume den Verlauf verschieden ab: Der Eintrag der
+     Forks liegt bei 30012, der von D bei 29997, und D liest den der Forks nicht. Deshalb las im ersten
+     Probelauf zug2 (Resume) nichts von dem, was der Ping (Fork) geschrieben hatte.
+  6. Nach einem echten Zug mit --resume (G) liest der Ping wie heute (H) genau so viel wie der nächste
+     echte Zug (I): je 30693. In diesem Zustand hält der heutige Ping den Präfix.
+  7. Ein Ping ohne Fork (J, --resume --no-session-persistence) liest nach G mindestens so viel wie I und
+     lässt das Transkript unverändert. Ob J im Fall aus 5 (erstes Resume nach einem frischen Zug) den
+     Präfix des nächsten Resume bildet, ist nicht gemessen; dafür fehlen drei Aufrufe (frischer Zug, J, D).
+
+Folgen
+  - K1 aus dem ersten Probelauf konnte die 90 % nicht erreichen: zug1 war ein frischer erster Zug (4), und
+    der Ping war ein Fork vor dem ersten Resume (5).
+  - Der Umbau aus Schritt 2 (Ping im Modus der Session) bringt nach 1 nichts. Keine Code-Änderung in
+    dieser Runde; die Abwägung geht an den Master.

@@ -511,6 +511,9 @@ export function rowStateText(station: StationView, now: number, isQuotaHeld = fa
       if (!station.restarting) {
         return 'Fehler';
       }
+      if (station.queuePosition === 0) {
+        return 'Fehler · wartet · Vorhaben pausiert';
+      }
       return isQuotaHeld ? `Fehler · ${QUOTA_WAIT_TEXT}` : 'Fehler · startet neu';
     case 'countdown':
       return countdownText(station, now);
@@ -671,6 +674,16 @@ export function autoStartOptions(
 /** „Jetzt: von selbst“ oder „Jetzt: auf ▶“. */
 export function autoStartHint(isAutomatic: boolean): string {
   return `Startet die Station nach ihren Vorgängern von selbst (Countdown) oder erst auf ▶. Jetzt: ${isAutomatic ? 'von selbst' : 'auf ▶'}.`;
+}
+
+/** Station „Nachricht“: ohne Countdown, Platz und Fortsetzen; „Jetzt: von selbst“ oder „Jetzt: auf ▶“. */
+export function messageAutoStartHint(isAutomatic: boolean): string {
+  return `Startet von selbst, sobald die Vorgänger fertig sind; aus: erst auf ▶. Jetzt: ${isAutomatic ? 'von selbst' : 'auf ▶'}.`;
+}
+
+/** Kopfzeile „Automatik“ einer Station „Nachricht“: „starten: wie Umsetzung“. */
+export function messageAutomationSummary(autoStart: boolean | null): string {
+  return `starten: ${inheritedText(autoStart)}`;
 }
 
 /** „Läuft mit: an (von der Umsetzung).“ unter der Wahl „Automatisch fortsetzen“ der Kartei. */

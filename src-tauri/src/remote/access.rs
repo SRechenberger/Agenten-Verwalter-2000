@@ -94,6 +94,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "background_stop",
             "chat_send",
             "chat_send_now",
+            "queue_force_session",
             "chat_discard_queued",
             "chat_compact_now",
             "chat_compact_abort",

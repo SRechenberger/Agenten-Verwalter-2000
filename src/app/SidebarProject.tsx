@@ -3,7 +3,7 @@ import type { MouseEvent, PointerEvent, ReactElement } from 'react';
 import { Popover } from '@/components/Popover';
 import { StatusIcon } from '@/components/StatusIcon';
 import { RenameField } from '@/app/SidebarItem';
-import { runningImplementationsText } from '@/app/sidebarMarks';
+import { projectRowText, sessionsMetaText } from '@/app/sidebarMarks';
 import { useNow } from '@/features/background/useNow';
 import {
   hasUnread,
@@ -165,15 +165,11 @@ export function SidebarProject({
     }
     const remote: RemoteMeta = remoteMeta(
       access,
-      projectMetaLine(sessions, now),
+      sessionsMetaText(visibleSessions(sessions).length, projectMetaLine(sessions, now)),
       lock,
       reservedLeft,
     );
-    const parts: string[] = [
-      remote.text,
-      runningImplementationsText(runningImplementations),
-    ].filter((part: string | null): part is string => part !== null);
-    const meta: string | null = parts.length === 0 ? null : parts.join(' · ');
+    const meta: string | null = projectRowText(remote.text, runningImplementations);
     const markTitle: string | null = markTitleOf();
     const priority: PriorityMark | null = priorityMark(project.priority);
     const isDone: boolean =
@@ -260,7 +256,7 @@ export function SidebarProject({
               )}
             </span>
             {meta !== null && (
-              <span className={metaClass} title={remote.title}>
+              <span className={metaClass} title={remote.title ?? meta}>
                 {meta}
               </span>
             )}

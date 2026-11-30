@@ -191,7 +191,8 @@ pub(crate) fn sort_newest_first(items: &mut [Artifact]) {
 pub fn resolve(dir: &Path, relative: &str) -> Result<PathBuf, CommandError> {
     let target = resolve_entry(dir, relative)?;
     // `.extern.json` nennt Pfade außerhalb des Vorhabens (Taiga 139): weder eine Seite noch ein Gast
-    // bekommt sie, auch nicht über einen Symlink im Ordner.
+    // über `remote_artifact` bekommt sie, auch nicht über einen Symlink im Ordner. Über `remote_file`
+    // liest ein Gast sie wie jede Datei des Workspace (ADR 026 X3, Taiga 331).
     if target.is_dir() || extern_files::is_store(dir, &target) {
         return Err(CommandError::FileNotFound(relative.to_owned()));
     }

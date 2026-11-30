@@ -171,7 +171,7 @@ Prüfung: `a_declined_compact_lets_the_waiting_message_through`, `a_failed_compa
 ## Nachtrag 2026-11-25: Umsetzungen je Session ([ADR 076](076-umsetzungen-je-session.md), Taiga #217)
 
 - **D9:** `verwalter_open_session` gibt es nicht mehr (ADR 076); die Sperre `open_refusal` entfällt. Stattdessen legt eine Station keine Umsetzung an: `implementation_create` lehnt mit „Eine Station legt keine Umsetzung an. Melde dein Ergebnis mit implementation_complete_station.“ ab.
-- **D11:** Ein Masterwechsel auf eine Session, die schon eine unfertige Umsetzung führt, wird abgelehnt („Die Session führt schon die Umsetzung „…“.“); der `MasterPicker` sperrt sie mit „führt schon „…““.
+- **D11:** Ein Masterwechsel auf eine Session, die schon eine unfertige Umsetzung führt, wird abgelehnt („Die Session führt schon die Umsetzung „…“.“); der `MasterPicker` sperrt sie mit „führt schon „…““. Master einer unfertigen Umsetzung erreichen über Vorhaben hinweg die Master anderer Vorhaben, immer mit Freigabe des Nutzers ([ADR 052](052-session-werkzeuge.md), Nachtrag „Master über Vorhaben“, Taiga 141).
 
 ## Nachtrag 2026-11-25: Compact mit Vorbereitung (Taiga #215)
 

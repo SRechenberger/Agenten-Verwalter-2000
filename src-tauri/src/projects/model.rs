@@ -30,7 +30,8 @@ pub struct ProjectSummary {
 }
 
 // Priorität eines Vorhabens in der globalen Warteschlange (ADR 068): hoch rückt vor normal vor
-// niedrig nach. Die Reihenfolge der Varianten ist die Rangfolge.
+// niedrig nach; `Paused` (Taiga 288) kommt zuletzt und hält alle Wartenden des Vorhabens im Tor. Die
+// Reihenfolge der Varianten ist die Rangfolge.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS,
 )]
@@ -40,6 +41,7 @@ pub enum ProjectPriority {
     #[default]
     Normal,
     Low,
+    Paused,
 }
 
 /// Eine Gruppe von Vorhaben; die Liste kommt in Anlegereihenfolge.

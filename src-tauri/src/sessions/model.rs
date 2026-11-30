@@ -174,6 +174,9 @@ pub enum WaitsFor {
     /// Das Ende des Compacts, auf den sich die Session vorbereitet (ADR 070, Nachtrag „Compact mit
     /// Vorbereitung“).
     Compact,
+    /// Das Vorhaben steht auf „pausiert“ (Taiga 288): Der Platz 0 der Warteschlange hält die Nachricht,
+    /// bis die Stufe wieder steht oder jemand sie einspielt.
+    ProjectPaused,
 }
 
 /// Wo der Master-Compact mit Vorbereitung steht (ADR 070, Nachtrag „Compact mit Vorbereitung“). Solange

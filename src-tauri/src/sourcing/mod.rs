@@ -22,6 +22,11 @@ static FILE_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[\w.-]+\.[A-Za-z0-9]{1,8}:\d+")
         .expect("FILE_LINE ist ein gültiger regulärer Ausdruck")
 });
+/// Eine UUID in jeder Schreibweise; ihre Ziffernblöcke sind keine Angaben (Taiga 333).
+static UUID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        .expect("UUID ist ein gültiger regulärer Ausdruck")
+});
 /// Frisst auch ein abschließendes `.` oder `,`; `claimed_number` schneidet es wieder ab.
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\d[\d.,]*%?").expect("NUMBER ist ein gültiger regulärer Ausdruck")
@@ -103,7 +108,7 @@ pub fn unsourced(text: &str, sources: &Sources) -> Vec<String> {
     }
     let prose: String = strip_fences(text);
     let mut claims: Vec<(usize, String)> = Vec::new();
-    // Bereiche, in denen keine Zahl einzeln geprüft wird: Pfade, Datei:Zeile, Datum.
+    // Bereiche, in denen keine Zahl einzeln geprüft wird: Pfade, Datei:Zeile, Datum, UUID.
     let mut covered: Vec<Range<usize>> = Vec::new();
     collect_paths(&prose, sources, &mut claims, &mut covered);
     collect_numbers(&prose, sources, &covered, &mut claims);
@@ -138,7 +143,7 @@ fn collect_paths(
             claims.push((found.start(), found.as_str().to_owned()));
         }
     }
-    for found in ISO_DATE.find_iter(prose) {
+    for found in ISO_DATE.find_iter(prose).chain(UUID.find_iter(prose)) {
         covered.push(found.range());
     }
 }
@@ -285,4 +290,52 @@ fn strip_fences(text: &str) -> String {
         }
     }
     kept.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UUID_TEXT: &str = "0e8a4c12-3456-4789-9abc-0123456789ab";
+
+    fn unsourced_in(text: &str) -> Vec<String> {
+        unsourced(text, &Sources::default())
+    }
+
+    #[test]
+    fn an_answer_of_only_uuids_has_no_unsourced_claims() {
+        let text = format!("{UUID_TEXT}\n{}", "12345678-1234-1234-1234-123456789012");
+        assert!(unsourced_in(&text).is_empty());
+    }
+
+    #[test]
+    fn a_uuid_in_prose_and_in_inline_code_counts_no_digits() {
+        assert!(unsourced_in(&format!("Die Session {UUID_TEXT} läuft.")).is_empty());
+        assert!(unsourced_in(&format!("Die Session `{UUID_TEXT}` läuft.")).is_empty());
+    }
+
+    #[test]
+    fn an_uppercase_uuid_counts_no_digits() {
+        assert!(unsourced_in(&UUID_TEXT.to_uppercase()).is_empty());
+    }
+
+    #[test]
+    fn a_number_next_to_a_uuid_still_counts() {
+        assert_eq!(
+            unsourced_in(&format!("{UUID_TEXT} hat 4711 Zeilen")),
+            vec!["4711".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_claim_without_a_uuid_still_counts() {
+        assert_eq!(
+            unsourced_in("Es sind 4711 Zeilen."),
+            vec!["4711".to_owned()]
+        );
+        assert_eq!(
+            unsourced_in("Siehe src/lib/foo.rs:42."),
+            vec!["src/lib/foo.rs:42".to_owned()]
+        );
+    }
 }

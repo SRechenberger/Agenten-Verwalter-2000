@@ -37,6 +37,8 @@ const KEY_MAX_AGENTS: &str = "max_agents";
 const KEY_QUOTA_HOLD_PERCENT: &str = "quota_hold_percent";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 070).
 const KEY_MASTER_COMPACT_TOKENS: &str = "master_compact_tokens";
+/// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 082).
+const KEY_MASTER_WARM_HOURS: &str = "master_warm_hours";
 /// JSON-Liste; fehlt der Schlüssel, gilt `DEFAULT_COMMAND_PROGRAMS` (ADR 073).
 const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
@@ -54,6 +56,9 @@ pub const QUOTA_HOLD_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
 
 /// Erlaubte Grenzen von „Master zusammenfassen ab … Tokens“.
 pub const MASTER_COMPACT_RANGE: std::ops::RangeInclusive<u32> = 50_000..=2_000_000;
+
+/// Erlaubte Werte von „Master warmhalten bis … Stunden Ruhe“.
+pub const MASTER_WARM_RANGE: std::ops::RangeInclusive<u32> = 1..=24;
 
 /// Grenzen für die gemerkte Größe des Terminal-Docks in Pixeln.
 const TERMINAL_SIZE_RANGE: std::ops::RangeInclusive<u32> = 100..=10000;
@@ -126,6 +131,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     max_agents: Some(4),
     quota_hold_percent: Some(90),
     master_compact_tokens: Some(150_000),
+    master_warm_hours: Some(8),
     // ponytail: eine `const` hält keine Zeichenketten; `load` setzt `DEFAULT_COMMAND_PROGRAMS` ein.
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
@@ -197,6 +203,11 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_MASTER_COMPACT_TOKENS)
             .map_or(DEFAULT_SETTINGS.master_compact_tokens, |text: &String| {
                 stored_master_compact_tokens(text)
+            }),
+        master_warm_hours: stored
+            .get(KEY_MASTER_WARM_HOURS)
+            .map_or(DEFAULT_SETTINGS.master_warm_hours, |text: &String| {
+                stored_master_warm_hours(text)
             }),
         command_programs: stored
             .get(KEY_COMMAND_PROGRAMS)
@@ -284,6 +295,13 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             "Master zusammenfassen: 50 000 bis 2 000 000 Tokens oder leer".to_owned(),
         ));
     }
+    if let SettingsChange::MasterWarmHours { value: Some(hours) } = &change
+        && !MASTER_WARM_RANGE.contains(hours)
+    {
+        return Err(CommandError::Internal(
+            "Master warmhalten: 1 bis 24 Stunden oder leer".to_owned(),
+        ));
+    }
     if let SettingsChange::PanelWidth {
         value: Some(width), ..
     } = &change
@@ -353,6 +371,12 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     .map(|tokens: u32| tokens.to_string())
                     .unwrap_or_default();
                 setting_rows::write(&transaction, KEY_MASTER_COMPACT_TOKENS, &text)?;
+            }
+            SettingsChange::MasterWarmHours { value } => {
+                let text = value
+                    .map(|hours: u32| hours.to_string())
+                    .unwrap_or_default();
+                setting_rows::write(&transaction, KEY_MASTER_WARM_HOURS, &text)?;
             }
             SettingsChange::CommandPrograms { value } => {
                 let programs = checked_programs(&value)?;
@@ -574,6 +598,19 @@ fn stored_master_compact_tokens(text: &str) -> Option<u32> {
         .ok()
         .filter(|tokens: &u32| MASTER_COMPACT_RANGE.contains(tokens))
         .or(DEFAULT_SETTINGS.master_compact_tokens)
+}
+
+/// Gespeicherter Wert von „Master warmhalten“: leer = aus, ein unlesbarer oder unzulässiger Wert = der
+/// Standard.
+fn stored_master_warm_hours(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    text.parse::<u32>()
+        .ok()
+        .filter(|hours: &u32| MASTER_WARM_RANGE.contains(hours))
+        .or(DEFAULT_SETTINGS.master_warm_hours)
 }
 
 fn stored_or<T: DeserializeOwned>(stored: &HashMap<String, String>, key: &str, default: T) -> T {

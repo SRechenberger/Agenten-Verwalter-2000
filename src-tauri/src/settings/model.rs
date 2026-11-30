@@ -116,6 +116,9 @@ pub struct Settings {
     // „Master zusammenfassen ab … Tokens“ (ADR 070): eine ruhende Master-Session über dieser Grenze
     // bekommt `/compact`; `None` = aus. Gilt für die ganze App.
     pub master_compact_tokens: Option<u32>,
+    // „Master warmhalten bis … Stunden Ruhe“ (ADR 082, Taiga 142): so lange nach dem letzten eigenen Zug
+    // hält der Verwalter den Prompt-Cache eines ruhenden Masters mit einem Ping warm; `None` = aus.
+    pub master_warm_hours: Option<u32>,
     // Freigabeliste der Befehls-Stationen (ADR 073): nur diese Programme führt der Verwalter aus, als
     // bloße Namen ohne Pfad; Standard `gh` und `glab`.
     pub command_programs: Vec<String>,
@@ -192,6 +195,10 @@ pub enum SettingsChange {
     },
     // `None` = aus; sonst 50 000 bis 2 000 000 (ADR 070).
     MasterCompactTokens {
+        value: Option<u32>,
+    },
+    // `None` = aus; sonst 1 bis 24 (ADR 082).
+    MasterWarmHours {
         value: Option<u32>,
     },
     // `None` = unbegrenzt (ADR 068).

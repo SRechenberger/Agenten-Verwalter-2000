@@ -26,7 +26,7 @@
     padding: 0 var(--space-sm);
     overflow: hidden;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-flat);
     background: transparent;
     color: var(--color-fg-muted);
     font: inherit;
@@ -88,7 +88,7 @@
     height: 22px;
     padding: 0 var(--space-md);
     border: 1px solid var(--color-border-subtle);
-    border-radius: var(--radius-full);
+    border-radius: var(--radius-flat);
     font-size: var(--font-size-xs);
     font-weight: 500;
 
@@ -128,7 +128,7 @@
     gap: var(--space-2xs);
     padding: var(--space-2xs);
     border: 1px solid var(--color-border-subtle);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-flat);
   }
 
   &__tab {
@@ -138,7 +138,7 @@
     height: 26px;
     padding: 0 14px;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-flat);
     background: transparent;
     color: var(--color-fg-secondary);
     font: inherit;
@@ -166,7 +166,7 @@
     min-width: 18px;
     height: 18px;
     padding: 0 5px;
-    border-radius: 9px;
+    border-radius: var(--radius-flat);
     background: var(--color-bg-hover);
     color: var(--color-fg-secondary);
     font-size: var(--font-size-2xs);
@@ -198,7 +198,7 @@
     height: 28px;
     padding: 0 var(--space-lg);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-flat);
     background: transparent;
     color: var(--color-fg-secondary);
     font: inherit;
@@ -244,6 +244,11 @@
     font-size: 11.5px;
   }
 
+  /* „N Sessions · Laufzeit“ im Kopf des Vorhabens: bricht nie um, fällt in der engen Stufe weg. */
+  &__runtime {
+    white-space: nowrap;
+  }
+
   &__menu-item {
     display: flex;
     align-items: center;
@@ -286,7 +291,7 @@
     height: 28px;
     padding: 0 var(--space-lg);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-flat);
     background: transparent;
     color: var(--color-fg-secondary);
     font: inherit;
@@ -341,24 +346,31 @@
     }
   }
 
-  /* Eng: Status nur noch als farbiges Symbol, Branch-Pille ohne Namen (Zweig, ↑↓, Punkt bleiben). */
+  /* Eng: Status nur noch als farbiges Symbol, Branch-Pille ohne Namen (Zweig, ↑↓, Punkt bleiben),
+     das Segment der Priorität ohne das Wort davor (es steht weiter im Tooltip und im aria-label),
+     im Kopf des Vorhabens ohne „N Sessions · Laufzeit“ (wie die Laufzeit im Session-Kopf ab 1400). */
   @container main (max-width: 1200px) {
     &__status {
       padding: 0 var(--space-sm);
     }
 
     &__status-label,
-    & .git-branch-pill__branch {
+    & .git-branch-pill__branch,
+    & .project-priority__label,
+    &__runtime {
       display: none;
     }
   }
 
   /* Schmal: zwei Zeilen — Titel oben über die ganze Breite, darunter Tabs links und
      Werkzeuge rechts. Die Höhe wächst mit dem Inhalt statt ihn zu überlagern. Der Titel hat jetzt
-     eine eigene Zeile, Status und Branch dürfen wieder ausgeschrieben sein. */
+     eine eigene Zeile, Status, Branch, „Priorität“ und die Laufzeit des Vorhabens dürfen wieder
+     ausgeschrieben sein. */
   @container main (max-width: 900px) {
     &__status-label,
-    & .git-branch-pill__branch {
+    & .git-branch-pill__branch,
+    & .project-priority__label,
+    &__runtime {
       display: inline;
     }
 

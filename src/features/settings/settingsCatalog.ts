@@ -133,6 +133,12 @@ const ENTRY_DATA = {
     label: 'Master zusammenfassen ab … Tokens',
     info: 'Eine ruhende Master-Session einer unfertigen Umsetzung, deren Kontext über dieser Grenze liegt, wird vom Verwalter zuerst gebeten, sich vorzubereiten: Sie sichert ihren Stand und meldet sich mit verwalter_compact_ready zurück. Bis der Compact fertig ist, warten alle Nachrichten an sie (deine, die anderer Sessions, die des Verwalters) und gehen danach in ihrer Reihenfolge hinaus; „Jetzt zusammenfassen“ und „Compact abbrechen“ stehen über dem Eingabefeld. Meldet sie sich nicht, folgt eine Erinnerung, danach fasst der Verwalter trotzdem zusammen. Der Compact-Zug ist keine Eingabe: Dashboard und Ungelesen bleiben, im Chat steht nur „Verlauf zusammengefasst“. Erlaubt 50 000 bis 2 000 000, leer = Aus, Standard 150 000. Die Vorbereitung gibt es nur in der Betriebsart Claude; Claude Code + LM Studio bekommt wie bisher gleich /compact, Autark fasst selbst zusammen. Gilt für die ganze App.',
   },
+  masterWarmHours: {
+    category: 'agent',
+    section: 'Agent',
+    label: 'Master warmhalten bis … Stunden Ruhe',
+    info: 'Ruht der Master einer unfertigen Umsetzung, schickt der Verwalter 55 Minuten nach seiner letzten Anfrage einen Ping über einen Fork, damit der Prompt-Cache nicht kalt wird. Der Ping erscheint nicht im Chat und zählt im Tacho bei der Session. Nach so vielen Stunden ohne eigenen Zug kommen keine Pings mehr. Kein Ping bei 5-Minuten-Cache (Overage), in einem pausierten Vorhaben und nach einem Compact bis zum nächsten Zug. Nur in der Betriebsart Claude. Erlaubt 1 bis 24, leer = Aus, Standard 8.',
+  },
   commandPrograms: {
     category: 'agent',
     section: 'Agent',
@@ -161,7 +167,7 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Agent',
     label: 'Gleichzeitige Agenten max.',
-    info: 'Was der Verwalter von selbst startet (Stationen, zugestellte Nachrichten, Fortsetzen nach Kontingent), wartet, wenn so viele Agenten laufen, und rückt in der Reihenfolge der Warteschlange nach: Priorität des Vorhabens, Vorrang der Station, Wartezeit; eine Nachricht an den Master einer Umsetzung rückt vor die Wartenden ihres eigenen Vorhabens. Eigene Nachrichten an ruhende Sessions warten auf einen freien Platz; ‚Jetzt senden‘ schickt sie sofort ab. Nachrichten an laufende Sessions, erste Nachrichten und Antworten auf Rückfragen gehen sofort und zählen mit. Leer = unbegrenzt, Standard 4. Eine höhere Zahl lässt sofort nachrücken, eine niedrigere beendet nichts. Gilt für die ganze App.',
+    info: 'Was der Verwalter von selbst startet (Stationen, zugestellte Nachrichten, Fortsetzen nach Kontingent), wartet, wenn so viele Agenten laufen, und rückt in der Reihenfolge der Warteschlange nach: Priorität des Vorhabens, Vorrang der Station, Wartezeit (ein pausiertes Vorhaben hält seine Wartenden zurück, ‚Jetzt einspielen‘ startet einen einzeln); eine Nachricht an den Master einer Umsetzung rückt vor die Wartenden ihres eigenen Vorhabens. Eigene Nachrichten an ruhende Sessions warten auf einen freien Platz; ‚Jetzt senden‘ schickt sie sofort ab. Nachrichten an laufende Sessions, erste Nachrichten und Antworten auf Rückfragen gehen sofort und zählen mit. Leer = unbegrenzt, Standard 4. Eine höhere Zahl lässt sofort nachrücken, eine niedrigere beendet nichts. Gilt für die ganze App.',
   },
   quotaHoldPercent: {
     category: 'agent',
