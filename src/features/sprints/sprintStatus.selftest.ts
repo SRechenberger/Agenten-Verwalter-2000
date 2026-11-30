@@ -13,7 +13,7 @@ import {
   sprintPhase,
   sprintProgress,
   sprintScopes,
-  stationProgressText,
+  projectsOfSprint,
   todayOf,
   underSprintIds,
   type SprintPlan,
@@ -188,12 +188,8 @@ const cases: [string, unknown, unknown][] = [
     progressLong({ done: 2, total: 5 }),
     '2 von 5 angenommen',
   ],
-  [
-    'Fortschritt: Karte der Station „7 von 16“',
-    stationProgressText({ done: 7, total: 16 }),
-    '7 von 16',
-  ],
-  ['Fortschritt: Karte ohne Vorhaben-Station „–“', stationProgressText(null), '–'],
+  ['Fortschritt: Karte der Station „7 von 16“', progressOf({ done: 7, total: 16 }), '7 von 16'],
+  ['Fortschritt: Karte ohne Vorhaben-Station „–“', progressOf(null), '–'],
   // Zustände und Knöpfe
   ['Zustand: nicht gestartet ist in Planung', sprintPhase(sprint({ started: false })), 'planning'],
   ['Zustand: gestartet läuft', sprintPhase(sprint()), 'running'],
@@ -302,6 +298,16 @@ const cases: [string, unknown, unknown][] = [
   [
     'Platzierung L-A: nach dem Abbruch rücken die Vorhaben in die allgemeine Liste',
     [...projectsUnderSprints([sprint({ cancelledAt: 'x' })], [implementation('sp1', ['p1'])])],
+    [],
+  ],
+  [
+    'Platzierung L-A: nach dem Abbruch bleibt die Zeile des Sprints, ohne Vorhaben darunter',
+    [
+      ...projectsOfSprint(
+        projectsUnderSprints([sprint({ cancelledAt: 'x' })], [implementation('sp1', ['p1'])]),
+        'sp1',
+      ),
+    ],
     [],
   ],
   [

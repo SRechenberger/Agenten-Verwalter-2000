@@ -204,11 +204,6 @@ export function progressLong(progress: ProjectProgress | null): string {
     : `${String(progress.done)} von ${String(progress.total)} angenommen`;
 }
 
-/** „n von m“ an der Karte einer Sprint-Station: angenommene von allen Stationen des Vorhabens; ohne Zahl „–“. */
-export function stationProgressText(progress: ProjectProgress | null): string {
-  return progress === null ? '–' : `${String(progress.done)} von ${String(progress.total)}`;
-}
-
 /** Wohin die Vorhaben der offenen Sprints gehören (L-A): Sprint-ID → die Vorhaben, die seine Sprint-Stationen
  *  angelegt haben, in der Reihenfolge des Plans. Ein abgeschlossener oder abgebrochener Sprint fehlt: Seine
  *  Vorhaben stehen wieder in der allgemeinen Liste. */
@@ -236,6 +231,14 @@ export function projectsUnderSprints(
     result.set(sprint.id, ids);
   }
   return result;
+}
+
+/** Die Vorhaben unter einem Sprint; bei einem geschlossenen Sprint keine, seine Zeile bleibt trotzdem. */
+export function projectsOfSprint(
+  placement: ReadonlyMap<string, readonly string[]>,
+  sprintId: string,
+): readonly string[] {
+  return placement.get(sprintId) ?? [];
 }
 
 /** Alle Vorhaben, die unter einem Sprint stehen. */

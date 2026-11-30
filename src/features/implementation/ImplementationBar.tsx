@@ -293,7 +293,7 @@ export function ImplementationBar({
           {isReportBusy && <span className="implementation-bar__spinner" aria-hidden="true" />}
           {REPORT_LABEL}
         </button>
-        {isOpen && (
+        {(sprintState === null ? isOpen : sprintState.cancel) && (
           <button
             type="button"
             className="implementation-bar__button"

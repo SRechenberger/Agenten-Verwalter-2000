@@ -20,7 +20,11 @@ import { useSidebarDrag } from '@/app/useSidebarDrag';
 import { PENDING_FOCUS } from '@/features/implementation/implementationOrder';
 import { useOpenStation } from '@/features/implementation/useOpenStation';
 import { sessionsByNumber, visibleSessions } from '@/features/projects/projectStatus';
-import { projectsUnderSprints, underSprintIds } from '@/features/sprints/sprintStatus';
+import {
+  projectsOfSprint,
+  projectsUnderSprints,
+  underSprintIds,
+} from '@/features/sprints/sprintStatus';
 import {
   NEW_SPRINT_LABEL,
   NEW_SPRINT_TITLE,
@@ -307,23 +311,23 @@ export function Sidebar({
     // Ein `groupId` ohne Gruppe in der Liste (Ereignisse sind noch unterwegs) gilt als „ohne Gruppe“.
     const knownGroupIds = new Set<string>(groups.map((group: ProjectGroup) => group.id));
     // L-A: Die Vorhaben eines offenen Sprints stehen nur unter ihm; nach Abschluss oder Abbruch kehren sie in die
-    // allgemeine Liste zurück (nach Gruppe wie heute).
+    // allgemeine Liste zurück (nach Gruppe wie heute), die Zeile des Sprints samt Master bleibt.
     const placement: Map<string, string[]> = projectsUnderSprints(sprints, implementations);
     const inSprint: Set<string> = underSprintIds(placement);
-    const sprintEntries: SidebarSprintEntry[] = sprints
-      .filter((sprint: Sprint) => placement.has(sprint.id))
-      .map((sprint: Sprint): SidebarSprintEntry => ({
+    const sprintEntries: SidebarSprintEntry[] = sprints.map(
+      (sprint: Sprint): SidebarSprintEntry => ({
         sprint,
         implementation:
           implementations.find(
             (implementation: ImplementationView) => implementation.sprintId === sprint.id,
           ) ?? null,
         sessions: sessionsByNumber(sprint.id, sessions),
-        projects: (placement.get(sprint.id) ?? []).flatMap(
+        projects: projectsOfSprint(placement, sprint.id).flatMap(
           (projectId: string): SidebarProjectEntry[] =>
             ranked.filter((entry: SidebarProjectEntry) => entry.project.id === projectId),
         ),
-      }));
+      }),
+    );
     const listed: SidebarProjectEntry[] = ranked.filter(
       (entry: SidebarProjectEntry) => !inSprint.has(entry.project.id),
     );

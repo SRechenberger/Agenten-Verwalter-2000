@@ -9,6 +9,7 @@ import { TaskPanel, TaskReader } from '@/features/dashboard/TaskPanel';
 import { badgeCount } from '@/features/dashboard/dashboardTexts';
 import {
   canDismiss,
+  canResume,
   entriesOf,
   folderName,
   isThreadId,
@@ -39,6 +40,7 @@ import { resumeSession } from '@/lib/sessions';
 import { useActionError } from '@/lib/useActionError';
 import { usePanelCollapsed } from '@/lib/usePanelCollapsed';
 import { usePanelWidth } from '@/lib/usePanelWidth';
+import { useWaitingSessionIds } from '@/stores/agentQueue';
 import { useSettingsStore } from '@/stores/settings';
 import { useDashboardStore } from '@/stores/dashboard';
 import './DashboardView.css';
@@ -91,6 +93,7 @@ export function DashboardView({
   const openThreads = useDashboardStore((state) => state.openThreads);
   const collapsed = useDashboardStore((state) => state.collapsed);
   const now: number = useNow(true);
+  const waiting: ReadonlySet<string> = useWaitingSessionIds();
   const { error, run } = useActionError('postfach');
   const [toast, setToast] = useState<Toast | null>(null);
   const foldersWidth = usePanelWidth('dashboardFolders');
@@ -278,7 +281,7 @@ export function DashboardView({
     }
     if (kind === 'resume') {
       const sessionIds: string[] = sessionsOf(
-        cards.filter((task: DashboardTask) => task.kind === 'paused'),
+        cards.filter((task: DashboardTask) => canResume(task, (id: string) => waiting.has(id))),
       );
       run(async () => {
         for (const sessionId of sessionIds) {

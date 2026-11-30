@@ -65,8 +65,8 @@ impl SessionRegistry {
             })
             .collect();
         projects.extend(sprint_projects);
-        // Die Sessions eines Sprints (sein Master) tragen die ID des Sprints als Vorhaben. Seine Umsetzung
-        // steht nicht im Dashboard: Ihre Stationen sind Vorhaben, die ihr eigenes Postfach haben.
+        // Die Sessions eines Sprints (sein Master) tragen die ID des Sprints als Vorhaben; auch seine Umsetzung
+        // steht im Dashboard, im Ordner des Sprints (die Karten „durch dich“ und „bereit zum Start“).
         let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
         Ok(Snapshot {
             projects,

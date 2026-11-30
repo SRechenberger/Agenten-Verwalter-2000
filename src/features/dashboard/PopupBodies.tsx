@@ -475,24 +475,13 @@ function StationReadNote({ task }: Pick<PopupProps, 'task'>): ReactElement | nul
 export function ErrorBody(props: PopupProps): ReactElement {
   const { task, isLocked, run, open } = props;
   const { sessionId } = task;
-  // Wartet die Nachricht der Session auf einen Platz, startet sie über die Warteschlange: „Fortsetzen“ tut nichts.
-  const isWaiting: boolean = useWaitingSessionIds().has(sessionId ?? '');
   return (
     <Layout
       open={open}
       actions={
         <>
           <ReadButton task={task} run={run} isLocked={isLocked} />
-          {sessionId !== null && isWaiting && (
-            <span
-              className="popup-button popup-button--static"
-              role="status"
-              title={RESUME_WAITS_TITLE}
-            >
-              {RESUME_WAITS_LABEL}
-            </span>
-          )}
-          {sessionId !== null && !isWaiting && (
+          {sessionId !== null && (
             <button
               type="button"
               className="popup-button popup-button--primary"
@@ -518,13 +507,25 @@ export function ErrorBody(props: PopupProps): ReactElement {
 export function PausedBody(props: PopupProps): ReactElement {
   const { task, isLocked, run, open } = props;
   const { sessionId } = task;
+  // Wartet die Nachricht der Session auf einen Platz, startet sie über die Warteschlange: „Fortsetzen“ tut nichts.
+  const waiting: ReadonlySet<string> = useWaitingSessionIds();
+  const isWaiting: boolean = sessionId !== null && waiting.has(sessionId);
   return (
     <Layout
       open={open}
       actions={
         <>
           <ReadButton task={task} run={run} isLocked={isLocked} />
-          {sessionId !== null && (
+          {sessionId !== null && isWaiting && (
+            <span
+              className="popup-button popup-button--static"
+              role="status"
+              title={RESUME_WAITS_TITLE}
+            >
+              {RESUME_WAITS_LABEL}
+            </span>
+          )}
+          {sessionId !== null && !isWaiting && (
             <button
               type="button"
               className="popup-button popup-button--primary"
