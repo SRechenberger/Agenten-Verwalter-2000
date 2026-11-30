@@ -49,6 +49,7 @@ src-tauri/src/
 ## Datenbank
 
 - Schema-Änderungen nur über nummerierte Migrationen in `db/` (`db/migrations/NNN_*.sql`, in `db/migrations.rs` an die Liste hängen, nie eine bestehende ändern).
+- Eine Migration, die eine Tabelle neu aufbaut (etwa um NOT NULL zu entfernen), beginnt mit der Zeile `-- foreign_keys: off`: `migrations::run` schaltet die Fremdschlüssel für sie aus und prüft vor dem Commit `PRAGMA foreign_key_check`. Ohne die Zeile löscht `DROP TABLE` die Kind-Zeilen jeder Bestandsdatenbank über `ON DELETE CASCADE` ([ADR 084](../decisions/084-sprint.md)).
 - Datei `<Benutzerordner>\.verwalter\verwalter.db`, eine Verbindung hinter einem Mutex (`Database::with`), WAL-Modus. Wer die Datenbank unter einer Session-Sperre benutzt, nimmt erst die Session-Sperre, dann die der Datenbank — nie umgekehrt; unter `Database::with` wird keine Session gesperrt.
 - rusqlite ist synchron: längere Zugriffe laufen nicht auf dem Tauri-Haupt-Thread.
 - Chat und Events werden seitenweise gelesen (Cursor), nie vollständig in den Speicher geladen.

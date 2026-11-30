@@ -4,9 +4,12 @@ use rusqlite::Connection;
 use crate::db::migrations;
 use crate::db::sessions::{self as session_rows, SessionRow};
 
-/// Die Schemaversion vor der Sprint-Migration: alle Migrationen außer der letzten.
+/// Die Schemaversion vor der Sprint-Migration, an ihrem Inhalt bestimmt: Folgen ihr weitere, prüft der
+/// Test weiter 044; wird die Datei umbenannt, bricht er beim Kompilieren.
 fn before_sprints() -> usize {
-    usize::try_from(migrations::LATEST).expect("Zahl") - 1
+    migrations::first(usize::MAX)
+        .position(|script| script == include_str!("../migrations/044_sprints.sql"))
+        .expect("Migration 044 in der Liste")
 }
 
 /// Ein Bestand im Stand vor der Migration: ein Vorhaben, zwei Sessions, eine unfertige und eine fertige

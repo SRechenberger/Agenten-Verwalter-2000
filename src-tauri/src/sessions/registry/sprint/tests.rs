@@ -17,7 +17,6 @@ use crate::sessions::model::SessionStatus;
 use crate::sessions::registry::SessionRegistry;
 use crate::settings::{self, model::SettingsChange};
 use crate::sprints::model::{Sprint, SprintInput};
-use crate::sprints::refuse_delete_after_start;
 
 /// Ein Wegwerf-Ordner unter dem Temp-Ordner; er wird beim Verlassen entfernt.
 struct Scratch(PathBuf);
@@ -228,8 +227,8 @@ fn sprint_delete_is_refused_once_a_station_of_the_sprint_implementation_has_star
                      VALUES ('plan', '{sprint}', 'Plan', 1.0, '{master}'); \
                  INSERT INTO implementation_phases (id, implementation_id, position, key, title) \
                      VALUES ('lane', 'plan', 0, 'a', 'Lane'); \
-                 INSERT INTO implementation_stations (id, phase_id, position, stage) \
-                     VALUES ('station', 'lane', 0, 'Umsetzung'); \
+                 INSERT INTO implementation_stations (id, phase_id, position, stage, started_at) \
+                     VALUES ('station', 'lane', 0, 'Umsetzung', 2.0); \
                  INSERT INTO projects (id, name, created_at, sprint_id) \
                      VALUES ('kind', 'Kind', 1.0, '{sprint}');",
                 sprint = sprint.id,
@@ -238,30 +237,47 @@ fn sprint_delete_is_refused_once_a_station_of_the_sprint_implementation_has_star
             Ok(())
         })
         .expect("Plan des Sprints");
-    let started = |registry: &SessionRegistry| {
-        registry
-            .database
-            .with(|connection| sprint_rows::has_started_station(connection, &sprint.id))
-            .expect("lesbar")
-    };
-    assert!(refuse_delete_after_start(started(&registry)).is_ok());
+    let mut stopped = Vec::new();
+    let refused = registry.delete_sprint_with(&sprint.id, |member| {
+        stopped.push(member.id.clone());
+        Ok(())
+    });
+    assert!(refused.is_err(), "eine Station hat begonnen");
+    assert!(stopped.is_empty(), "keine Session beendet");
+    assert!(registry.get(&master.id).is_ok(), "der Master bleibt");
+    assert!(
+        PathBuf::from(&sprint.workspace).is_dir(),
+        "der Workspace bleibt"
+    );
+
     registry
         .database
         .with(|connection| {
             connection.execute(
-                "UPDATE implementation_stations SET started_at = 2.0 WHERE id = 'station'",
+                "UPDATE implementation_stations SET started_at = NULL WHERE id = 'station'",
                 [],
             )?;
             Ok(())
         })
-        .expect("gestartet");
-    assert!(refuse_delete_after_start(started(&registry)).is_err());
-
-    // Das Löschen selbst nimmt Sessions, Umsetzung und Zeile mit; das Vorhaben bleibt ohne Verweis.
-    registry
-        .database
-        .with(|connection| sprint_rows::delete(connection, &sprint.id))
+        .expect("nicht gestartet");
+    // Das Löschen nimmt Sessions, Umsetzung, Zeile und Workspace mit; das Vorhaben bleibt ohne Verweis.
+    let deleted = registry
+        .delete_sprint_with(&sprint.id, |member| {
+            stopped.push(member.id.clone());
+            Ok(())
+        })
         .expect("gelöscht");
+    assert_eq!(
+        stopped,
+        [master.id.as_str()],
+        "der Master wurde vorher beendet"
+    );
+    assert_eq!(deleted.len(), 1);
+    assert!(registry.get(&master.id).is_err(), "nicht mehr in der Map");
+    assert!(
+        !PathBuf::from(&sprint.workspace).exists(),
+        "Workspace entfernt"
+    );
     let counts: (i64, i64, i64, Option<String>) = registry
         .database
         .with(|connection| {
@@ -373,4 +389,32 @@ fn get_sessions_of_the_sprint_master_names_the_sessions_of_its_sprint_and_the_ma
         "eine Session eines Vorhabens sieht die des Sprints nicht: {of_project}"
     );
     assert!(of_project.get("sprintProjectMasters").is_none());
+}
+
+#[test]
+fn resume_leaves_the_waiting_planning_task_of_a_fresh_sprint_master_to_the_queue() {
+    let scratch = Scratch::new("fortsetzen");
+    let registry = registry_with(None);
+    let (_sprint, master) = create(&registry, &scratch);
+    assert!(
+        !registry.resumes(&master.id).expect("Session"),
+        "kein Zug am Tor vorbei, ohne plan_prompt"
+    );
+    {
+        let state = master.lock();
+        assert_eq!(state.status, SessionStatus::Paused);
+        assert!(state.process.is_none(), "kein Agent gestartet");
+        assert!(
+            matches!(
+                state.entries.first(),
+                Some(ChatEntry::User { queued: true, .. })
+            ),
+            "der Auftrag wartet weiter"
+        );
+    }
+    master.lock().has_agent_history = true;
+    assert!(
+        registry.resumes(&master.id).expect("Session"),
+        "nach dem ersten Zug setzt „Fortsetzen“ fort wie bisher"
+    );
 }

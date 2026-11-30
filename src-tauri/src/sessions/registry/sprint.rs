@@ -216,6 +216,23 @@ impl SessionRegistry {
     /// Agenten vorher beendet), seine Umsetzung, seine Zeile und seinen Workspace. Vorhaben, die er
     /// angelegt hat, bleiben.
     pub fn sprint_delete(&self, app: &AppHandle, id: &str) -> Result<(), CommandError> {
+        let members = self.delete_sprint_with(id, |member| self.cancel(app, &member.id))?;
+        if let Some(access) = app.try_state::<Arc<McpAccess>>() {
+            for member in &members {
+                access.forget(&member.id);
+            }
+        }
+        self.emit_sprints_changed(app);
+        Ok(())
+    }
+
+    /// Der Teil von `sprint_delete` ohne Oberfläche: Prüfung, `stop` je Session des Sprints, Zeilen, Map
+    /// und Workspace. Gibt die gelöschten Sessions zurück.
+    pub(super) fn delete_sprint_with(
+        &self,
+        id: &str,
+        mut stop: impl FnMut(&Session) -> Result<(), CommandError>,
+    ) -> Result<Vec<Arc<Session>>, CommandError> {
         let sprint = self.load_sprint(id)?;
         let has_started = self
             .database
@@ -223,7 +240,7 @@ impl SessionRegistry {
         sprints::refuse_delete_after_start(has_started)?;
         let members = self.sprint_members(id);
         for member in &members {
-            self.cancel(app, &member.id)?;
+            stop(member)?;
             member
                 .deleted
                 .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -236,15 +253,9 @@ impl SessionRegistry {
                 sessions.remove(&member.id);
             }
         }
-        if let Some(access) = app.try_state::<Arc<McpAccess>>() {
-            for member in &members {
-                access.forget(&member.id);
-            }
-        }
         // Ein Ordner, den Windows noch festhält, bleibt liegen; für den Nutzer kein Fehler.
         let _ = fs::remove_dir_all(&sprint.workspace);
-        self.emit_sprints_changed(app);
-        Ok(())
+        Ok(members)
     }
 
     fn load_sprint(&self, id: &str) -> Result<Sprint, CommandError> {

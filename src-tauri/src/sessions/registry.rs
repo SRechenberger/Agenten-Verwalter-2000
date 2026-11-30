@@ -1972,12 +1972,24 @@ impl SessionRegistry {
     }
 
     pub fn resume(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
-        let session = self.get(session_id)?;
-        let status = session.lock().status;
-        if status != SessionStatus::Paused {
+        if !self.resumes(session_id)? {
             return Ok(());
         }
         self.send_resume(app, session_id, RESUME_MESSAGE)
+    }
+
+    /// Ob „Fortsetzen“ einen Zug sendet: nur bei einer pausierten Session. Hatte sie noch nie einen Zug
+    /// und wartet ihre eigene Nachricht (der Sprint-Master vor seinem Planungsauftrag, ADR 084), gibt
+    /// die Warteschlange sie frei, mit `plan_prompt` und Wächter; „Fortsetzen“ ginge am Tor vorbei.
+    pub(super) fn resumes(&self, session_id: &str) -> Result<bool, CommandError> {
+        let session = self.get(session_id)?;
+        let state = session.lock();
+        let waits_for_first_turn = !state.has_agent_history
+            && state
+                .entries
+                .iter()
+                .any(|entry| matches!(entry, ChatEntry::User { queued: true, .. }));
+        Ok(state.status == SessionStatus::Paused && !waits_for_first_turn)
     }
 
     /// Fortsetzen einer pausierten Session, von Hand oder mit dem Zeitgeber. Pausierte der Compact in der
