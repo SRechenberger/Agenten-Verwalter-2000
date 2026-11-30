@@ -10,7 +10,9 @@
 //! `shutdown` einen blockierten Aufruf in einem anderen Thread nicht (Taiga 363). Das Zeitlimit
 //! trennt nicht selbst. Ein `recv` läuft nur ab, wenn `idle_limit` lang kein Byte kam, und dann
 //! trennt der Wächter ohnehin; der unbestimmte Zustand eines Windows-Sockets nach dem Ablauf
-//! schadet deshalb nicht.
+//! schadet deshalb nicht. Nach einem abgelaufenen `send` schreibt der Schreib-Thread weiter;
+//! unter Windows kann das den TLS-Strom brechen, wenn ein Gast `idle_limit` lang nichts liest,
+//! aber pingt, und der Gast verbindet neu (ADR 059).
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
