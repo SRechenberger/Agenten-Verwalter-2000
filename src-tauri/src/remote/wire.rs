@@ -7,12 +7,14 @@
 //! Den Abbruch erkennt ein dritter Thread, der Wächter, denn der Schreib-Thread kann im Schreiben
 //! hängen, wenn die Gegenseite verschwunden ist. Lese- und Schreib-Thread blockieren höchstens
 //! `idle_limit` lang und sehen danach nach, ob die Verbindung zu ist: Unter Windows weckt
-//! `shutdown` einen blockierten Aufruf in einem anderen Thread nicht (Taiga 363). Das Zeitlimit
-//! trennt nicht selbst. Ein `recv` läuft nur ab, wenn `idle_limit` lang kein Byte kam, und dann
-//! trennt der Wächter ohnehin; der unbestimmte Zustand eines Windows-Sockets nach dem Ablauf
-//! schadet deshalb nicht. Nach einem abgelaufenen `send` schreibt der Schreib-Thread weiter;
-//! unter Windows kann das den TLS-Strom brechen, wenn ein Gast `idle_limit` lang nichts liest,
-//! aber pingt, und der Gast verbindet neu (ADR 059).
+//! `shutdown` einen blockierten Aufruf in einem anderen Thread nicht (Taiga 363). Das
+//! Lese-Zeitlimit trennt nicht selbst. Ein `recv` läuft nur ab, wenn `idle_limit` lang kein Byte
+//! kam, und dann trennt der Wächter ohnehin; der unbestimmte Zustand eines Windows-Sockets nach
+//! dem Ablauf schadet deshalb nicht. Läuft ein `send` ab, hat der Gast `idle_limit` lang kein
+//! Stück angenommen: Der Schreib-Thread trennt dann mit dem Grund Leerlauf, denn unter Windows ist
+//! der Socket danach unbestimmt, und Weiterschreiben bricht den TLS-Strom (ADR 059). Ein Gast,
+//! der langsam, aber stetig liest, trifft das nicht, weil in Stücken von `WRITE_CHUNK` geschrieben
+//! wird.
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -588,7 +590,8 @@ fn write_loop(
     mut socket: TcpStream,
     timing: Timing,
 ) {
-    // Nicht unter `idle_limit`: Ein Gast, der langsam, aber stetig liest, bleibt verbunden.
+    // Läuft es ab, trennt der Schreib-Thread; nicht unter `idle_limit`, damit ein Gast, der langsam,
+    // aber stetig liest, verbunden bleibt.
     if socket.set_write_timeout(Some(timing.idle_limit)).is_err() {
         link.close();
         return;
@@ -599,20 +602,24 @@ fn write_loop(
         let written = match link.inner.outbox.next(last_sent + timing.ping_interval) {
             Next::Line(line) => {
                 last_sent = Instant::now();
-                write_plain(link, connection, &mut socket, &line)
+                write_plain(connection, &mut socket, &line)
             }
             Next::Quiet => {
                 last_sent = Instant::now();
-                write_plain(link, connection, &mut socket, &ping)
+                write_plain(connection, &mut socket, &ping)
             }
-            Next::Flush => write_plain(link, connection, &mut socket, &[]),
+            Next::Flush => write_plain(connection, &mut socket, &[]),
             Next::Closed => {
                 lock(connection).send_close_notify();
-                let _ = write_plain(link, connection, &mut socket, &[]);
+                let _ = write_plain(connection, &mut socket, &[]);
                 return;
             }
         };
-        if written.is_err() {
+        if let Err(error) = written {
+            // Der Gast hat `idle_limit` lang kein Stück angenommen; der Socket ist danach unbestimmt.
+            if timed_out(&error) && !link.is_closed() {
+                link.inner.idle.store(true, Ordering::SeqCst);
+            }
             link.close();
             return;
         }
@@ -635,7 +642,6 @@ fn watch_loop(link: &Link, idle_limit: Duration) {
 
 /// Verschlüsselt `plain` stückweise und schreibt die Sätze außerhalb der Sperre auf den Socket.
 fn write_plain(
-    link: &Link,
     connection: &Mutex<rustls::Connection>,
     socket: &mut TcpStream,
     plain: &[u8],
@@ -652,27 +658,12 @@ fn write_plain(
             }
             records
         };
-        write_until_closed(link, socket, &records)?;
+        socket.write_all(&records)?;
         rest = &rest[take..];
         if rest.is_empty() {
             return socket.flush();
         }
     }
-}
-
-/// Schreibt `bytes` ganz. Ein abgelaufenes Zeitlimit trennt nicht: Solange die Verbindung offen
-/// ist, geht es weiter.
-fn write_until_closed(link: &Link, socket: &mut TcpStream, mut bytes: &[u8]) -> io::Result<()> {
-    while !bytes.is_empty() {
-        match socket.write(bytes) {
-            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(written) => bytes = &bytes[written..],
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if timed_out(&error) && !link.is_closed() => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
 }
 
 /// Ein abgelaufenes Zeitlimit: `WouldBlock` unter Unix, `TimedOut` unter Windows.

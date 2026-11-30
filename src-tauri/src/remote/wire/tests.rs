@@ -269,7 +269,8 @@ fn the_reader_waits_while_open_and_ends_after_close_even_when_shutdown_does_not_
 }
 
 #[test]
-fn the_writer_ends_after_close_even_when_the_guest_reads_nothing_and_shutdown_does_not_wake_it() {
+fn a_guest_that_reads_nothing_for_the_write_limit_is_closed_as_idle_even_when_shutdown_does_not_wake_it()
+ {
     let link = link_without_wakeup(BULK * 2);
     let ((connection, socket), _deaf_guest) = signed_in_pair();
     link.inner.outbox.push(vec![b'x'; BULK]).expect("Platz");
@@ -279,20 +280,21 @@ fn the_writer_ends_after_close_even_when_the_guest_reads_nothing_and_shutdown_do
         write_loop(&writer, &Mutex::new(connection), socket, TIMING);
         let _ = done.send(());
     });
-    thread::sleep(LIMIT * 3);
-    assert!(
-        ended.try_recv().is_err(),
-        "das Zeitlimit allein trennt nicht"
-    );
-    link.close();
     assert!(
         ended.recv_timeout(LIMIT * 20).is_ok(),
-        "der Schreib-Thread hängt nach dem Schließen weiter"
+        "der Schreib-Thread hängt nach dem Zeitlimit weiter"
+    );
+    assert!(link.is_closed(), "das Zeitlimit beim Schreiben trennt");
+    assert!(
+        link.inner.idle.load(Ordering::SeqCst),
+        "der Grund ist Leerlauf"
     );
 }
 
 #[test]
-fn a_guest_that_reads_only_after_several_write_timeouts_gets_the_whole_line() {
+fn a_guest_that_reads_slowly_but_steadily_gets_the_whole_line() {
+    /// Nach so viel Klartext macht der Gast eine Pause von `LIMIT / 2`.
+    const PAUSE_EVERY: usize = 2 * 1024 * 1024;
     let link = link_without_wakeup(BULK * 2);
     let ((connection, socket), mut guest) = signed_in_pair();
     let mut line = vec![b'x'; BULK];
@@ -300,9 +302,25 @@ fn a_guest_that_reads_only_after_several_write_timeouts_gets_the_whole_line() {
     link.inner.outbox.push(line).expect("Platz");
     let writer = link.clone();
     thread::spawn(move || write_loop(&writer, &Mutex::new(connection), socket, TIMING));
-    thread::sleep(LIMIT * 5);
-    let received = read_line(&mut guest, &mut LineBuffer::new(MAX_LINE)).expect("ganze Zeile");
-    assert_eq!(received.len(), BULK);
-    assert!(!link.is_closed(), "das Zeitlimit allein trennt nicht");
+    let started = Instant::now();
+    let mut received: Vec<u8> = Vec::new();
+    let mut buffer = vec![0_u8; READ_BUFFER];
+    let mut since_pause = PAUSE_EVERY;
+    while received.last() != Some(&b'\n') {
+        if since_pause >= PAUSE_EVERY {
+            since_pause = 0;
+            thread::sleep(LIMIT / 2);
+        }
+        let read = guest.read(&mut buffer).expect("lesen");
+        assert_ne!(read, 0, "die Verbindung endet vor der ganzen Zeile");
+        received.extend_from_slice(&buffer[..read]);
+        since_pause += read;
+    }
+    assert!(started.elapsed() > LIMIT * 3, "der Gast las langsam");
+    assert_eq!(received.len(), BULK + 1);
+    assert!(
+        !link.is_closed(),
+        "ein stetig lesender Gast bleibt verbunden"
+    );
     link.close();
 }
