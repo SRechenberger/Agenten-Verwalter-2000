@@ -106,7 +106,7 @@ const PLAN_TITLE =
 const PLAN_TITLE_EMPTY = 'Schreib zuerst den Auftrag ins Feld.';
 const PLAN_TITLE_WAITING = 'Beantworte zuerst die Rückfrage des Agenten.';
 const PLAN_TITLE_NO_TOOLS =
-  'Plane Vorhaben gibt es nur in Claude-Sessions ohne Endpunkt (Betriebsart „Claude“): Nur dort hat die Session die Werkzeuge des Verwalters.';
+  'Plane Vorhaben gibt es nur in Claude- und Endpunkt-Sessions, nicht in Codex: Nur dort hat die Session die Werkzeuge des Verwalters.';
 const ATTACH_TITLE = 'Bilder und Dateien hinzufügen';
 const ATTACH_TITLE_WHILE_WAITING = 'Anhänge gehen erst, wenn die Rückfrage beantwortet ist';
 
@@ -220,16 +220,11 @@ function ComposerForm({
   const isWaiting: boolean = session.status === 'waiting';
   const hasContent: boolean = draft.trim() !== '' || pending.length > 0 || collected.length > 0;
   const canSend: boolean = hasContent && !isSending && !isLocked && !isDictating;
-  // Der Planungs-Prompt verweist auf die Werkzeuge des Verwalters; die hat nur die Betriebsart Claude.
+  // Der Planungs-Prompt verweist auf die Werkzeuge des Verwalters; die haben Claude- und Endpunkt-Sessions, nicht Codex.
   const canPlan: boolean =
-    draft.trim() !== '' &&
-    !isSending &&
-    !isLocked &&
-    !isWaiting &&
-    !isDictating &&
-    provider === 'claude';
+    draft.trim() !== '' && !isSending && !isLocked && !isWaiting && !isDictating && hasMcp;
   let planTitle: string = PLAN_TITLE;
-  if (provider !== 'claude') {
+  if (!hasMcp) {
     planTitle = PLAN_TITLE_NO_TOOLS;
   } else if (isWaiting) {
     planTitle = PLAN_TITLE_WAITING;

@@ -376,6 +376,20 @@ fn a_handoff_line_names_an_endpoint_model_as_written() {
     assert_eq!(claude[0].endpoint_model, None);
 }
 
+#[test]
+fn an_endpoint_model_name_ends_at_a_comma() {
+    let sonnet = handoff::handoff_lines(
+        "Neues Vorhaben Doku: Schreibe die Anleitung, Modell Sonnet, Repo agenten/verwalter",
+    );
+    assert_eq!(sonnet[0].endpoint_model, None);
+    let endpoint =
+        handoff::handoff_lines("Neues Vorhaben Doku: Schreibe sie, Modell LM Studio/qwen3, Repo x");
+    assert_eq!(
+        endpoint[0].endpoint_model.as_deref(),
+        Some("LM Studio/qwen3")
+    );
+}
+
 // ----- Umzug der alten Betriebsarten (A2) -----
 
 /// Eine Datenbank im Stand nach dem Update: Betriebsart und lokales Modell wie in 0.80.0, ein Vorhaben
@@ -583,4 +597,121 @@ fn deleting_the_default_endpoint_clears_the_default_and_another_one_stays() {
     super::delete(&database, &second.id).expect("gelöscht");
     let loaded = crate::settings::load(&database).expect("Einstellungen");
     assert_eq!(loaded.default_endpoint, None);
+}
+
+#[test]
+fn standalone_without_a_local_model_moves_to_an_empty_lm_studio_and_the_sessions_follow_claude() {
+    let database = old_installation("standalone", None);
+    let moved = migrate::run(&database, no_env)
+        .expect("Umzug")
+        .expect("umgezogen");
+    assert_eq!(moved.choice, None);
+    let (endpoints, settings) = after_move(&database);
+    let [lm_studio] = &endpoints[..] else {
+        panic!("genau ein Endpunkt: {endpoints:?}");
+    };
+    assert_eq!(lm_studio.name, "LM Studio");
+    assert!(lm_studio.models.is_empty());
+    assert_eq!(settings.default_endpoint, None);
+    assert_eq!(settings.operating_mode, OperatingMode::Claude);
+    assert_eq!(session_endpoints(&database), [(None, None), (None, None)]);
+}
+
+/// Alle Zellen einer Tabelle als Text.
+fn table_text(database: &Database, table: &str) -> String {
+    database
+        .with(|connection| {
+            let mut statement = connection.prepare(&format!("SELECT * FROM {table}"))?;
+            let columns = statement.column_count();
+            let rows = statement
+                .query_map([], |row| {
+                    (0..columns)
+                        .map(|at| {
+                            row.get::<_, rusqlite::types::Value>(at)
+                                .map(|v| format!("{v:?}"))
+                        })
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(format!("{rows:?}"))
+        })
+        .expect("lesbar")
+}
+
+#[test]
+fn the_key_value_is_stored_nowhere_and_leaves_the_host_profile_out() {
+    use crate::codex::models::CodexModels;
+    use crate::remote::model::HostProfile;
+    use crate::settings::model::SettingsChange;
+    const SECRET: &str = "geheim-gespeichert";
+    let server = vllm_with_chat();
+    let database = Database::open(Path::new(":memory:")).expect("Datenbank");
+    let created = super::create(
+        &database,
+        &super::model::EndpointInput {
+            name: "GPU".to_owned(),
+            kind: EndpointKind::Vllm,
+            base_url: server.url.clone(),
+            key_variable: Some("GPU_SCHLUESSEL".to_owned()),
+            max_agents: None,
+            models: vec![model(MODEL, true)],
+        },
+    )
+    .expect("angelegt");
+    let choice = EndpointChoice {
+        endpoint_id: created.id.clone(),
+        model: MODEL.to_owned(),
+    };
+    crate::settings::update(
+        &database,
+        SettingsChange::DefaultEndpoint {
+            value: Some(choice.clone()),
+        },
+    )
+    .expect("Standard gesetzt");
+    database
+        .with(|connection| {
+            connection.execute(
+                "INSERT INTO projects (id, name, created_at) VALUES ('p', 'V', 1.0)",
+                [],
+            )?;
+            connection.execute(
+                "INSERT INTO sessions (id, project_id, name, status, model, effort, mode, \
+                     created_at, running_ms, context_used, context_window, has_agent_history, \
+                     endpoint_id, endpoint_model) \
+                 VALUES ('s', 'p', 'S', 'idle', 'opus', 'high', 'auto', 1.0, 0, 0, 0, 0, ?1, ?2)",
+                [&choice.endpoint_id, &choice.model],
+            )?;
+            Ok(())
+        })
+        .expect("Session angelegt");
+    let env = env_of(&[("GPU_SCHLUESSEL", SECRET)]);
+    let backend = local::resolve_in(&created, MODEL, &env).expect("startbar");
+    let mut command = processes::command(Path::new("verwalter"));
+    common_args(&mut command, &spawn_options(Some(backend.clone())), "auto");
+    local::apply_with(&mut command, &backend, &env);
+    // Der Wert erreicht den Agenten, sonst wäre der Test leer.
+    assert_eq!(
+        env_value(&command, API_KEY_VARIABLE),
+        Some(Some(SECRET.to_owned()))
+    );
+    assert!(args_of(&command).iter().all(|arg| !arg.contains(SECRET)));
+    for table in ["endpoints", "sessions", "settings"] {
+        assert!(!table_text(&database, table).contains(SECRET), "{table}");
+    }
+    let endpoints = super::list(&database).expect("Endpunkte");
+    let profile = HostProfile {
+        operating_mode: OperatingMode::Claude,
+        endpoint_models: offered_labels(&endpoints),
+        codex_models: CodexModels {
+            models: Vec::new(),
+            error: None,
+        },
+        skill_uses: Vec::new(),
+        can_create: false,
+    };
+    let profile = serde_json::to_string(&profile).expect("serialisierbar");
+    assert!(profile.contains("GPU/"), "{profile}");
+    assert!(!profile.contains(SECRET));
+    assert!(!profile.contains("GPU_SCHLUESSEL"));
 }

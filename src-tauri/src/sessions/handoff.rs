@@ -17,10 +17,11 @@ static MODEL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("MODEL ist ein gültiger regulärer Ausdruck")
 });
 
-/// „Modell <Endpunktname>/<Modell>“ (ADR 083, A6): der Name ohne „/“ und höchstens 40 Zeichen, das
-/// Modell bis zum nächsten Leerraum, Komma, Semikolon oder zur schließenden Klammer.
+/// „Modell <Endpunktname>/<Modell>“ (ADR 083, A6): der Name ohne „/“, Komma und Semikolon (Leerzeichen
+/// erlaubt, etwa „LM Studio“) und höchstens 40 Zeichen, das Modell bis zum nächsten Leerraum, Komma,
+/// Semikolon oder zur schließenden Klammer.
 static ENDPOINT_MODEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bModell\s+([^/\n]{1,40}/[^\s,;)]+)")
+    Regex::new(r"(?i)\bModell\s+([^/\n,;]{1,40}/[^\s,;)]+)")
         .expect("ENDPOINT_MODEL ist ein gültiger regulärer Ausdruck")
 });
 
