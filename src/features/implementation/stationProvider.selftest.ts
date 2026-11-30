@@ -2,7 +2,14 @@
 // Endpunkt-Modelle: `node src/features/implementation/stationProvider.selftest.ts` (`pnpm selftest`). Je Fall
 // `PASS`/`FAIL`, Exit 1 bei einem Fehlschlag. Node streicht die Typen; die geprüfte Datei importiert nur Typen.
 import type { Endpoint } from '../../lib/bindings/Endpoint.ts';
-import { canRetryWithClaude, choiceLabel, isSwitchable, switchPreview } from './stationProvider.ts';
+import {
+  canRetryWithClaude,
+  choiceLabel,
+  isSwitchable,
+  retryButtonText,
+  stationMarkOf,
+  switchPreview,
+} from './stationProvider.ts';
 
 const ENDPOINTS = [
   { id: 'e1', name: 'GPU-Server', models: [] },
@@ -97,6 +104,51 @@ const cases: [string, boolean][] = [
   [
     'ohne Startfehler und ohne Session gibt es nichts zu wiederholen',
     !canRetryWithClaude({ ...failed, sessionId: null, state: 'ready' }, true),
+  ],
+  [
+    'der Knopf nennt, was startet: Claude, in der Betriebsart Codex Codex',
+    retryButtonText('claude') === '✳ Mit Claude wiederholen' &&
+      retryButtonText('codex') === '◎ Mit Codex wiederholen',
+  ],
+  [
+    'Marke an der Karte: Endpunkt mit Namen und Modell, Claude und Codex nach der Betriebsart',
+    same(
+      stationMarkOf(
+        { endpoint: { endpointId: 'e1', model: 'qwen' }, model: 'opus', codexModel: null },
+        'claude',
+        ENDPOINTS,
+        true,
+      ),
+      { provider: 'endpoint', name: 'GPU-Server', model: 'qwen', claudeModel: null },
+    ) &&
+      same(
+        stationMarkOf(
+          { endpoint: null, model: 'opus', codexModel: null },
+          'claude',
+          ENDPOINTS,
+          true,
+        ),
+        { provider: 'claude', name: 'Claude', model: null, claudeModel: 'opus' },
+      ) &&
+      same(
+        stationMarkOf(
+          { endpoint: null, model: 'opus', codexModel: 'gpt-5' },
+          'codex',
+          ENDPOINTS,
+          true,
+        ),
+        { provider: 'codex', name: 'Codex', model: 'gpt-5', claudeModel: null },
+      ),
+  ],
+  [
+    'ohne Session oder ohne angelegten Endpunkt keine Marke (A13)',
+    stationMarkOf(null, 'claude', ENDPOINTS, true) === null &&
+      stationMarkOf(
+        { endpoint: null, model: 'opus', codexModel: null },
+        'claude',
+        ENDPOINTS,
+        false,
+      ) === null,
   ],
 ];
 

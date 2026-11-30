@@ -4,6 +4,10 @@
 // Reine Regeln, nur Typ-Importe (`pnpm selftest` fährt den Selbsttest direkt mit Node).
 import type { Endpoint } from '../../lib/bindings/Endpoint.ts';
 import type { EndpointChoice } from '../../lib/bindings/EndpointChoice.ts';
+import type { ModelId } from '../../lib/bindings/ModelId.ts';
+import type { OperatingMode } from '../../lib/bindings/OperatingMode.ts';
+import type { SessionSummary } from '../../lib/bindings/SessionSummary.ts';
+import { agentNameOf, providerOf, type Provider } from '../../lib/provider.ts';
 import type { ImplementationView } from '../../lib/bindings/ImplementationView.ts';
 import type { PhaseView } from '../../lib/bindings/PhaseView.ts';
 import type { StationView } from '../../lib/bindings/StationView.ts';
@@ -82,4 +86,46 @@ export function canRetryWithClaude(station: RetryableStation, onEndpoint: boolea
     return station.startError !== null;
   }
   return station.state === 'error' || station.state === 'waitsForYou';
+}
+
+/** „✳ Mit Claude wiederholen“, in der Betriebsart Codex „◎ Mit Codex wiederholen“: Der Knopf nennt, was
+ *  startet. Die Wiederholung läuft nach der Betriebsart, nie auf einem Endpunkt (V7a). */
+export function retryButtonText(mode: OperatingMode): string {
+  return mode === 'codex' ? '◎ Mit Codex wiederholen' : '✳ Mit Claude wiederholen';
+}
+
+export function retryTitle(mode: OperatingMode): string {
+  const name: string = mode === 'codex' ? 'Codex' : 'Claude';
+  return `Startet die Station neu als ${name}-Session mit demselben Auftrag. Die erste Nachricht nennt Endpunkt, Modell, Nummer und Ausgang der alten Session, ihre Changes und ihre Kurzfassung; die alte Session bleibt zum Nachlesen. Ohne alte Session (Startfehler) gibt es keine Übergabe.`;
+}
+
+export interface StationMark {
+  provider: Provider;
+  /** Claude, Codex oder der Name des Endpunkts. */
+  name: string;
+  /** Das Modell der Session; bei Claude die Kennung, die der Aufrufer benennt (`claudeModel`). */
+  model: string | null;
+  claudeModel: ModelId | null;
+}
+
+/** Die Anbieter-Marke an der Karte nach dem Start (A13, A14, V5): dieselbe wie Leiste und Kopf. Ohne Session
+ *  oder ohne einen angelegten Endpunkt (`showsMark` falsch) keine. */
+export function stationMarkOf(
+  session: Pick<SessionSummary, 'endpoint' | 'model' | 'codexModel'> | null,
+  mode: OperatingMode,
+  endpoints: readonly Endpoint[],
+  showsMark: boolean,
+): StationMark | null {
+  if (session === null || !showsMark) {
+    return null;
+  }
+  const provider: Provider = providerOf(mode, session.endpoint);
+  const name: string = agentNameOf(mode, session.endpoint, endpoints);
+  if (session.endpoint !== null) {
+    return { provider, name, model: session.endpoint.model, claudeModel: null };
+  }
+  if (provider === 'codex') {
+    return { provider, name, model: session.codexModel ?? 'Standardmodell', claudeModel: null };
+  }
+  return { provider, name, model: null, claudeModel: session.model };
 }

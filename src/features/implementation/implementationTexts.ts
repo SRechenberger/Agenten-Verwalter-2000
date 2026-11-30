@@ -966,7 +966,4 @@ export function switchConfirmText(count: number): string {
   return count === 1 ? '1 Station umstellen' : `${String(count)} Stationen umstellen`;
 }
 
-export const RETRY_BUTTON = '✳ Mit Claude wiederholen';
-export const RETRY_TITLE =
-  'Startet die Station neu als Claude-Session mit demselben Auftrag. Die erste Nachricht nennt Endpunkt, Modell, Nummer und Ausgang der alten Session, ihre Changes und ihre Kurzfassung; die alte Session bleibt zum Nachlesen. Ohne alte Session (Startfehler) gibt es keine Übergabe.';
 export const RETRY_NOT_DONE = 'Die Station ist nicht neu gestartet.';

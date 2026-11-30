@@ -45,6 +45,7 @@ import { StationAutomationSection } from '@/features/implementation/StationAutom
 import { StationBriefSection } from '@/features/implementation/StationBriefSection';
 import { RELEASED_MARK, RELEASED_TITLE } from '@/features/implementation/masterTexts';
 import { MarkDoneButton } from '@/features/implementation/MarkDoneButton';
+import { StationProviderMark } from '@/features/implementation/StationProviderMark';
 import { RetryWithClaudeButton } from '@/features/implementation/RetryWithClaudeButton';
 import { canRetryWithClaude } from '@/features/implementation/stationProvider';
 import { canMarkDone } from '@/features/implementation/markDone';
@@ -320,6 +321,7 @@ export function StationCard({
               stationId={station.id}
               className="station-card__button"
               isLocked={isLocked}
+              operatingMode={operatingMode}
             />
           )}
         {canMarkDone(station, isImplementationCancelled) && (
@@ -356,6 +358,7 @@ export function StationCard({
       <div className="station-card__head">
         <b className="station-card__title">{stationDisplay(station)}</b>
         <span className="station-card__number">{number}</span>
+        <StationProviderMark session={session} operatingMode={operatingMode} />
         <TempoStation
           projectId={projectId}
           sessionId={station.sessionId}
