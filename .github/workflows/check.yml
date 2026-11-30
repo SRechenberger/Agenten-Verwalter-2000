@@ -32,7 +32,7 @@ jobs:
       - name: Selbsttests der Proben
         shell: bash
         run: |
-          for probe in agent-prompt compact implementation notify plan-guard project-group quota remote reset-text warm; do
+          for probe in agent-prompt agent-type compact implementation notify plan-guard project-group quota remote reset-text warm; do
             echo "::group::$probe-probe"
             cargo run --manifest-path src-tauri/Cargo.toml --example "$probe-probe" -- --selftest || exit 1
             echo "::endgroup::"
