@@ -302,6 +302,29 @@ pub fn new_master_message(
     )
 }
 
+/// Die Nachricht an die Session, deren Plan-Änderung der Benutzer übernommen hat (Taiga 361): was sich
+/// geändert hat (`change`, `describe`) und, wenn es neue Stationen gibt, ihre Kennungen (`named`,
+/// `assigned_text`).
+pub fn plan_change_accepted(implementation: &str, change: &str, named: &str) -> String {
+    let new_stations = if named.is_empty() {
+        String::new()
+    } else {
+        format!(" Neue Stationen: {named}.")
+    };
+    format!(
+        "{SOURCE}: Der Benutzer hat deine Planänderung an der Umsetzung „{implementation}“ \
+         übernommen: {change}.{new_stations}"
+    )
+}
+
+/// Die Nachricht an die Session, deren Plan-Änderung der Benutzer verworfen hat (Taiga 361).
+pub fn plan_change_discarded(implementation: &str) -> String {
+    format!(
+        "{SOURCE}: Der Benutzer hat deinen Vorschlag zur Umsetzung „{implementation}“ verworfen; \
+         der Plan bleibt, wie er war."
+    )
+}
+
 /// Der Betreff der Zeile, die die Notiz trägt: das Ergebnis der Station in einer Zeile.
 pub fn subject_of(result: &str) -> String {
     let subject = shorten_to(result, crate::session_tools::tools::MAX_SUBJECT_CHARS);
@@ -924,6 +947,34 @@ mod tests {
         }
         let without = new_master_message("Master-Session", &[]);
         assert!(without.contains("keine Meldung"), "{without}");
+    }
+
+    #[test]
+    fn an_accepted_plan_change_names_the_source_the_implementation_the_change_and_new_stations() {
+        let with = plan_change_accepted("Release", "neu 5/6, entfallen 7", "X-6 · Umsetzung, X-7");
+        assert!(with.starts_with("Meldung des Verwalters:"), "{with}");
+        for part in [
+            "„Release“",
+            "übernommen",
+            "neu 5/6, entfallen 7",
+            "Neue Stationen: X-6 · Umsetzung, X-7.",
+        ] {
+            assert!(with.contains(part), "{part} fehlt in: {with}");
+        }
+        let without = plan_change_accepted("Release", "entfallen 7", "");
+        assert!(!without.contains("Neue Stationen"), "{without}");
+        assert!(without.starts_with("Meldung des Verwalters:"), "{without}");
+    }
+
+    #[test]
+    fn a_discarded_plan_change_names_the_source_the_implementation_and_that_the_plan_stays() {
+        let text = plan_change_discarded("Release");
+        assert!(text.starts_with("Meldung des Verwalters:"), "{text}");
+        assert!(
+            text.contains("„Release“") && text.contains("verworfen"),
+            "{text}"
+        );
+        assert!(text.contains("Plan bleibt"), "{text}");
     }
 
     #[test]

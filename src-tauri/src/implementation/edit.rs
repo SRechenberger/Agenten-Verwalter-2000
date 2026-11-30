@@ -438,7 +438,7 @@ pub fn apply(
     implementation_id: &str,
     edit: &PlanEdit,
     proposed_by: Option<&str>,
-) -> Result<(), CommandError> {
+) -> Result<(ChangeSummary, String), CommandError> {
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
     if view.finished_at.is_some() {
@@ -469,7 +469,7 @@ pub fn apply(
         // Beendete Countdowns geben ihre Plätze frei (ADR 068).
         start::refill(app);
     }
-    Ok(())
+    Ok((edited.summary, edited.named))
 }
 
 /// Die Marke steht nach der letzten fertigen Station zum Zeitpunkt der Übernahme.

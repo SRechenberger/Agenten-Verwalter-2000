@@ -10103,3 +10103,86 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
 
 mod message_station;
 mod paused;
+
+/// Eine Umsetzung „Eins“ unter Master `a` mit einem offenen Vorschlag der Session `proposer`.
+fn registry_with_proposal(proposer: &str) -> (crate::sessions::registry::SessionRegistry, String) {
+    let (registry, _) = registry_with_two_masters();
+    let view = registry
+        .create_implementation("a", "Eins", "", &one_phase())
+        .expect("a legt an");
+    let pending = PendingChange {
+        session_id: proposer.to_owned(),
+        session_number: 1,
+        at: 1.0,
+        summary: ChangeSummary::default(),
+        phases: Vec::new(),
+        edit: None,
+    };
+    registry
+        .store_pending_change(&view.id, Some(&pending))
+        .expect("Vorschlag");
+    (registry, view.id)
+}
+
+fn applied_with_new_station() -> Result<changes::Applied, CommandError> {
+    Ok(changes::Applied {
+        summary: ChangeSummary {
+            added: vec!["2".to_owned()],
+            ..ChangeSummary::default()
+        },
+        named: "Eins-2 · Umsetzung".to_owned(),
+    })
+}
+
+#[test]
+fn an_accepted_proposal_tells_its_session_once_with_the_new_station() {
+    let (registry, id) = registry_with_proposal("b");
+    let (session, text) =
+        changes::decide_with(&registry, &id, true, |_, _| applied_with_new_station())
+            .expect("übernommen")
+            .expect("Meldung");
+    assert_eq!(session.id, "b");
+    assert!(text.starts_with("Meldung des Verwalters:"), "{text}");
+    assert!(
+        text.contains("übernommen") && text.contains("Eins-2 · Umsetzung"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_discarded_proposal_tells_its_session_once_that_it_is_discarded() {
+    let (registry, id) = registry_with_proposal("b");
+    let (session, text) = changes::decide_with(&registry, &id, false, |_, _| {
+        panic!("Verwerfen wendet nichts an")
+    })
+    .expect("verworfen")
+    .expect("Meldung");
+    assert_eq!(session.id, "b");
+    assert!(text.contains("verworfen"), "{text}");
+    assert!(
+        registry
+            .implementation_view(&id)
+            .expect("Ansicht")
+            .pending_change
+            .is_none()
+    );
+}
+
+#[test]
+fn a_proposal_whose_session_is_gone_tells_nobody() {
+    let (registry, id) = registry_with_proposal("gone");
+    let told = changes::decide_with(&registry, &id, true, |_, _| applied_with_new_station())
+        .expect("übernommen");
+    assert!(told.is_none());
+}
+
+#[test]
+fn an_accepted_proposal_that_cannot_be_applied_tells_nobody() {
+    let (registry, id) = registry_with_proposal("b");
+    let result = changes::decide_with(&registry, &id, true, |_, _| {
+        Err(CommandError::Implementation(
+            edit::BEGUN_MEANWHILE.to_owned(),
+        ))
+    });
+    assert!(result.is_err());
+}
