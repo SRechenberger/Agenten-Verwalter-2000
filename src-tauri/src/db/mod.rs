@@ -24,6 +24,7 @@ pub mod session_ticket_worktrees;
 pub mod sessions;
 pub mod settings;
 pub mod skill_uses;
+pub mod sprints;
 pub mod tldr;
 pub mod token_usage;
 pub mod tool_details;

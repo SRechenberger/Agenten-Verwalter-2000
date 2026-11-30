@@ -29,7 +29,8 @@ fn implementation(
 ) -> ImplementationRow {
     ImplementationRow {
         id: id.to_owned(),
-        project_id: project.to_owned(),
+        project_id: Some(project.to_owned()),
+        sprint_id: None,
         name: format!("Umsetzung {id}"),
         source: String::new(),
         created_by_session_id: None,

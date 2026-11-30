@@ -319,7 +319,7 @@ export function SessionHeader({
         ))}
       </div>
       <div className="session-header__tools">
-        <RemoteHostBadge projectId={session.projectId} />
+        {session.projectId !== null && <RemoteHostBadge projectId={session.projectId} />}
         <button
           type="button"
           className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
@@ -384,7 +384,7 @@ export function SessionHeader({
           variant="head"
         />
         {renderControls()}
-        <RemoteGiveBack projectId={session.projectId} />
+        {session.projectId !== null && <RemoteGiveBack projectId={session.projectId} />}
       </div>
     </header>
   );

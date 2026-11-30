@@ -95,7 +95,9 @@ impl SessionRegistry {
             }
             facts.master_of_open_implementation =
                 self.is_master_of_open_implementation(&session.id);
-            facts.project_paused = self.project_is_paused(&session.project_id);
+            facts.project_paused = session
+                .project_id()
+                .is_some_and(|project_id: &str| self.project_is_paused(project_id));
             if next_ping_at(&facts).is_none_or(|due: f64| due > now) {
                 continue;
             }

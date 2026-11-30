@@ -180,7 +180,7 @@ pub(super) fn checked_view(
     let view = registry
         .require_implementation_of_session(session_id)
         .map_err(|error: CommandError| error.to_string())?;
-    registry.check_commands(&view.project_id, &stations_in("phases", inputs), &[])?;
+    registry.check_commands(view.home(), &stations_in("phases", inputs), &[])?;
     refuse_taken_kennungen(&view, inputs)?;
     Ok(view)
 }
@@ -361,7 +361,7 @@ pub fn propose(app: &AppHandle, session_id: &str, inputs: &[PhaseInput]) -> Resu
         .station_rows(&view.id)
         .map_err(|error: CommandError| error.to_string())?;
     let (_, replanned_rows, named) = replanned(&view, inputs, &rows)?;
-    registry.check_row_lengths(&view.project_id, &rows, &replanned_rows)?;
+    registry.check_row_lengths(view.home(), &rows, &replanned_rows)?;
     let pending = PendingChange {
         session_id: session_id.to_owned(),
         session_number: registry.session_number(session_id),
@@ -467,7 +467,7 @@ pub(super) fn checked_replacement(
     record: Option<&Record>,
 ) -> Result<Replacement, String> {
     let replaced = replacement(view, inputs, rows, record)?;
-    registry.check_row_lengths(&view.project_id, rows, &replaced.stations)?;
+    registry.check_row_lengths(view.home(), rows, &replaced.stations)?;
     Ok(replaced)
 }
 

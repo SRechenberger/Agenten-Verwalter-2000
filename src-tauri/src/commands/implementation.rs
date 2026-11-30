@@ -257,7 +257,7 @@ pub async fn implementation_delete(
     // Die Zeile ist danach weg; das Vorhaben braucht das Ereignis für den Gast.
     let project_id = registry.implementation_view(&id)?.project_id;
     registry.delete_implementation(&app, &id)?;
-    announce_removed(&app, &id, &project_id);
+    announce_removed(&app, &id, project_id.as_deref());
     Ok(())
 }
 
@@ -288,7 +288,7 @@ pub async fn implementation_apply_cancel(
     // Abgebrochen ist schon; ein Fehler beim Löschen ist kein gescheitertes Bestätigen.
     match registry.delete_implementation(&app, &id) {
         Ok(()) => {
-            announce_removed(&app, &id, &view.project_id);
+            announce_removed(&app, &id, view.project_id.as_deref());
             Ok(None)
         }
         Err(error) => Ok(Some(error.to_string())),

@@ -24,8 +24,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Wächst bei jeder Änderung an Rahmen oder an den Argumenten erlaubter Befehle.
-pub const PROTOCOL: u32 = 5;
+/// Wächst bei jeder Änderung an Rahmen oder an den Argumenten erlaubter Befehle. 6: `projectId` von
+/// Sessions und Umsetzungen ist nullbar (ADR 084); ein Gast sieht keine ohne Vorhaben.
+pub const PROTOCOL: u32 = 6;
 /// Längste Zeile ohne den Zeilenumbruch.
 pub const MAX_LINE: usize = 64 * 1024 * 1024;
 /// Längste erste Zeile (`pair` oder `hello`): Vor der Anmeldung puffert der Host nicht mehr.

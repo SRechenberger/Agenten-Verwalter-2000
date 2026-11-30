@@ -281,6 +281,11 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "prompt_template_create",
             "prompt_template_update",
             "prompt_template_delete",
+            // Sprints (ADR 084): Ein Gast sieht keine Sessions ohne Vorhaben und keinen Sprint.
+            "sprint_list",
+            "sprint_create",
+            "sprint_update",
+            "sprint_delete",
             "archive_search",
             "project_create",
             "project_group_list",

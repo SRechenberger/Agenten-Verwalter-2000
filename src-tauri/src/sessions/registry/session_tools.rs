@@ -11,9 +11,9 @@ use tauri::{AppHandle, Emitter};
 
 use super::compact;
 use super::{
-    ANSWER_SEPARATOR, Outbox, PROJECT_CHANGED_EVENT, PendingRequest, QUEUED_ANSWER_FIRST, Session,
-    SessionRegistry, SessionState, TurnOrigin, now_ms, project_not_found, schedule_pass,
-    start_turn, update,
+    ANSWER_SEPARATOR, Home, Outbox, PROJECT_CHANGED_EVENT, PendingRequest, PlanTurn,
+    QUEUED_ANSWER_FIRST, Session, SessionRegistry, SessionState, TurnOrigin, now_ms,
+    project_not_found, schedule_pass, start_turn, update,
 };
 use crate::agent_types::model::{AgentType, AgentTypeInput};
 use crate::agent_types::tools as agent_type_tools;
@@ -39,6 +39,7 @@ use crate::session_tools::reach::{self, Parties, Tool, Verdict};
 use crate::session_tools::reference as message_text;
 use crate::session_tools::tools::ToolReply;
 use crate::sessions::model::SessionStatus;
+use crate::settings;
 
 const NO_RECIPIENTS: &str = "Die Liste der Empfänger ist leer.";
 const UNKNOWN_REFERENCE: &str = "Unbekannte Referenz.";
@@ -155,8 +156,9 @@ impl SessionRegistry {
             .unwrap_or_default()
             .into_iter()
             .collect();
+        // Die Sessions desselben Vorhabens, beim Sprint-Master die seines Sprints (ADR 084).
         let sessions: Vec<Value> = self
-            .project_members(&caller.project_id)
+            .home_members(&caller)
             .iter()
             .filter(|member: &&Arc<Session>| member.id != caller.id)
             .filter_map(|member: &Arc<Session>| {
@@ -179,7 +181,63 @@ impl SessionRegistry {
         if caller.lock().station_of.is_none() && self.is_master_of_open_implementation(&caller.id) {
             reply["otherProjectMasters"] = json!(self.other_project_masters(&caller));
         }
+        // Eine Session eines Sprints sieht die Master der Vorhaben, die der Sprint angelegt hat (ADR 084).
+        if let Some(sprint_id) = caller.sprint_id() {
+            reply["sprintProjectMasters"] = json!(self.sprint_project_masters(sprint_id));
+        }
         Ok(reply)
+    }
+
+    /// Die Master der Vorhaben mit `projects.sprint_id` = `sprint_id`: je Vorhaben die Master seiner
+    /// unfertigen Umsetzungen, ohne solche die Session mit der kleinsten Nummer (die, die die
+    /// Sprint-Station gestartet hat). Nur Sessions mit laufendem Agenten. Die Datenbank ohne Session-Sperre.
+    fn sprint_project_masters(&self, sprint_id: &str) -> Vec<Value> {
+        let (project_ids, all) = self
+            .database
+            .with(|connection| {
+                Ok((
+                    crate::db::sprints::projects_of(connection, sprint_id)?,
+                    implementation_rows::load_all(connection)?,
+                ))
+            })
+            .unwrap_or_default();
+        let mut masters: Vec<Value> = Vec::new();
+        for project_id in project_ids {
+            let Some(project) = self
+                .lock_projects()
+                .get(&project_id)
+                .map(|project| project.name.clone())
+            else {
+                continue;
+            };
+            let mut leaders: Vec<Arc<Session>> = all
+                .iter()
+                .map(|stored| &stored.row)
+                .filter(|row| {
+                    row.finished_at.is_none() && row.project_id.as_deref() == Some(&project_id)
+                })
+                .filter_map(|row| self.get(row.master_session_id.as_deref()?).ok())
+                .filter(|master: &Arc<Session>| master.project_id() == Some(&project_id))
+                .collect();
+            if leaders.is_empty() {
+                leaders.extend(self.project_members(&project_id).into_iter().take(1));
+            }
+            for master in leaders {
+                let state = master.lock();
+                let is_running = !matches!(
+                    state.status,
+                    SessionStatus::New | SessionStatus::Cancelled | SessionStatus::Error
+                );
+                if is_running {
+                    masters.push(json!({
+                        "id": master.id,
+                        "title": state.name,
+                        "project": project,
+                    }));
+                }
+            }
+        }
+        masters
     }
 
     /// Die Master unfertiger Umsetzungen in anderen Vorhaben, die ein Master erreicht: Vorhaben,
@@ -190,9 +248,11 @@ impl SessionRegistry {
             .database
             .with(|connection| implementation_rows::load_all(connection))
             .unwrap_or_default();
+        // Nur Umsetzungen eines Vorhabens; der Plan eines Sprints hat keins (ADR 084).
         let open = all.iter().map(|stored| &stored.row).filter(|row| {
             row.finished_at.is_none()
                 && row.cancelled_at.is_none()
+                && row.project_id.is_some()
                 && row.project_id != caller.project_id
         });
         open.filter_map(|row| {
@@ -201,7 +261,11 @@ impl SessionRegistry {
             if master.project_id != row.project_id {
                 return None;
             }
-            let project = self.lock_projects().get(&row.project_id)?.name.clone();
+            let project = self
+                .lock_projects()
+                .get(row.project_id.as_ref()?)?
+                .name
+                .clone();
             let state = master.lock();
             let is_running = !matches!(
                 state.status,
@@ -559,7 +623,9 @@ impl SessionRegistry {
         let target = self
             .get(id)
             .map_err(|_| format!("Unbekannte Session: {id}"))?;
-        let same_project = target.project_id == caller.project_id;
+        // Zwei Sessions desselben Sprints zählen wie zwei desselben Vorhabens (ADR 084).
+        let same_project = Home::of(target.project_id(), target.sprint_id())
+            == Home::of(caller.project_id(), caller.sprint_id());
         // Nur über Vorhaben hinweg sind die Rollen wichtig; die Datenbank ohne Session-Sperre.
         let parties = Parties {
             sender_is_master: !same_project && self.is_master_of_open_implementation(&caller.id),
@@ -579,20 +645,28 @@ impl SessionRegistry {
 
     /// Der Name des Vorhabens, in dem die Session liegt, wenn es nicht das des Aufrufers ist.
     fn project_name_abroad(&self, caller: &Session, target: &Session) -> Option<String> {
-        (target.project_id != caller.project_id)
+        let target_project = target.project_id()?;
+        (Some(target_project) != caller.project_id())
             .then(|| {
                 self.lock_projects()
-                    .get(&target.project_id)
+                    .get(target_project)
                     .map(|project| project.name.clone())
             })
             .flatten()
     }
 
+    /// Die Selbstfreigabe des Vorhabens; eine Session eines Sprints (ADR 084) hat keins und bekommt die
+    /// Vorgabe der Einstellungen, wie ein neues Vorhaben sie bekäme.
     fn self_release(&self, session: &Session) -> Result<SelfRelease, String> {
+        let Some(project_id) = session.project_id() else {
+            return settings::load(&self.database)
+                .map(|loaded| loaded.default_self_release)
+                .map_err(text_of);
+        };
         self.lock_projects()
-            .get(&session.project_id)
+            .get(project_id)
             .map(|project| project.self_release)
-            .ok_or_else(|| text_of(project_not_found(&session.project_id)))
+            .ok_or_else(|| text_of(project_not_found(project_id)))
     }
 
     /// Lässt den Aufruf ohne Kasten durch oder blockiert, bis der Nutzer entschieden hat.
@@ -829,9 +903,11 @@ impl SessionRegistry {
     ) -> (&'static str, Option<String>) {
         // Vor `update`: Die Abfrage bei LM Studio gehört nicht unter die Sperre.
         let input = self.prepare_turn(target, text);
-        let claimed = claims_slot(self.project_is_paused(&target.project_id), || {
-            self.claim_session_slot(&target.id)
-        });
+        // Eine Session eines Sprints steht in keinem Vorhaben und ist so nie pausiert (ADR 084).
+        let is_paused = target
+            .project_id()
+            .is_some_and(|project_id: &str| self.project_is_paused(project_id));
+        let claimed = claims_slot(is_paused, || self.claim_session_slot(&target.id));
         // Vor der Session-Sperre: erst die Session kurz, dann die Datenbank.
         let is_from_master = self.is_master_of(target, sender);
         // Ruht das Ziel trotz wartender Zeile, käme ohne Anstoß kein Haken mehr, etwa nach einem
@@ -1063,6 +1139,8 @@ impl SessionRegistry {
             let comments = queued_comments(session, seq)?;
             let folders = self.comment_folders(&session.id, &comments);
             let input = self.prepare_turn(session, &row.text);
+            // Vor der Session-Sperre: Die Datenbank kommt erst nach ihr an die Reihe.
+            let plans_sprint = self.plans_sprint(session);
             let released = update(
                 app,
                 session,
@@ -1088,6 +1166,11 @@ impl SessionRegistry {
                         TurnOrigin::Queued {
                             seq,
                             folders: &folders,
+                            planning: if plans_sprint && !state.has_agent_history {
+                                PlanTurn::Start
+                            } else {
+                                PlanTurn::No
+                            },
                         },
                     )?;
                     Ok(UserRelease::Sent)
@@ -1358,7 +1441,7 @@ fn sender_project_abroad(session: &Session, sender: &SessionRef) -> Option<Strin
         .with(|connection| session_rows::project_of(connection, &sender.id))
         .ok()
         .flatten()?;
-    (project_id != session.project_id).then_some(name)
+    (session.project_id() != Some(project_id.as_str())).then_some(name)
 }
 
 /// Die erste Nachricht einer Station: `/<skill>` bleibt allein vorn, der Rest wird der Inhalt (ADR 072).

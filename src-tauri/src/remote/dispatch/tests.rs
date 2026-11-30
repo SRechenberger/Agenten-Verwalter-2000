@@ -520,7 +520,7 @@ fn waiting_in_two_projects() -> Vec<WaitingMessage> {
         session_id: format!("{project_id}-session"),
         recipient_number: 1,
         recipient_title: format!("{project_id} Empfänger"),
-        project_id: project_id.to_owned(),
+        project_id: Some(project_id.to_owned()),
         sender_id: "sender".to_owned(),
         sender_number: 2,
         sender_title: "Absender".to_owned(),
@@ -541,7 +541,7 @@ fn inbox_list_gives_a_guest_only_the_messages_of_projects_it_holds() {
     let value = call(&host, &held_by_a(), "a", "inbox_list", Value::Null).expect("Liste");
     let messages: Vec<WaitingMessage> = serde_json::from_value(value.clone()).expect("Liste");
     assert_eq!(messages.len(), 1, "{messages:?}");
-    assert_eq!(messages[0].project_id, PROJECT);
+    assert_eq!(messages[0].project_id.as_deref(), Some(PROJECT));
     assert!(!value.to_string().contains("foreign"), "{value}");
     assert!(
         host.invoked().is_empty(),
@@ -572,7 +572,8 @@ fn queue_of_two_projects() -> AgentQueue {
     let entry = |position: u32, project_id: &str| QueueEntry {
         position,
         kind: QueueKind::Station,
-        project_id: project_id.to_owned(),
+        project_id: Some(project_id.to_owned()),
+        sprint_id: None,
         session_id: None,
         implementation_id: Some(format!("{project_id}-impl")),
         station_id: Some(format!("{project_id}-{position}")),
@@ -609,7 +610,12 @@ fn agent_queue_gives_a_guest_only_the_waiters_of_projects_it_holds_with_the_rank
     let ranks: Vec<(u32, &str)> = queue
         .entries
         .iter()
-        .map(|entry| (entry.position, entry.project_id.as_str()))
+        .map(|entry| {
+            (
+                entry.position,
+                entry.project_id.as_deref().unwrap_or_default(),
+            )
+        })
         .collect();
     assert_eq!(
         ranks,

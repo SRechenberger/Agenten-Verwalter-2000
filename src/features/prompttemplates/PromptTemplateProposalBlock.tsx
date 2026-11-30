@@ -127,7 +127,7 @@ interface PromptTemplateProposalBlockProps {
   request: PromptTemplateProposal;
   sessionId: string;
   sessionNumber: number;
-  projectId: string;
+  projectId: string | null;
   /** Begründung und Meldungen leben in `ChatTimeline`: Der Kasten verlässt beim Scrollen das DOM. */
   draft: ToolDraft;
   /** Wird gesendet, oder das Vorhaben steht unter fremder Kontrolle: Die Knöpfe sind gesperrt. */

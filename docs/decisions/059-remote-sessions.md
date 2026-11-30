@@ -219,3 +219,7 @@ Der Host erlaubt einzelnen Geräten, Vorhaben bei ihm anzulegen (Migration 39: `
 ### Nachtrag 2026-11-28: Protokoll 5 (Taiga 288)
 
 `PROTOCOL` steigt von 4 auf 5 (E12). Grund: Die neuen Werte `ProjectPriority::Paused` (`"paused"`) und `WaitsFor::ProjectPaused` (`"projectPaused"`) brächten einen Gast mit Protokoll 4 still um das pausierte Vorhaben (`project_list` filtert es heraus), und `agent_queue` und `inbox_list` scheiterten ganz beim Lesen. Ein Gast mit Protokoll 4 wird beim Verbinden mit der vorhandenen Meldung abgelehnt. Ein Gast sieht „pausiert“ und darf es bei freigegebenen Vorhaben setzen (Klasse von `project_set_priority` unverändert); der neue Befehl `queue_force_session` ist Klasse C mit Session-ID wie `chat_send_now`.
+
+### Nachtrag 2026-11-30: Protokoll 6, Sessions ohne Vorhaben (Taiga 353)
+
+`PROTOCOL` steigt von 5 auf 6 (E12). Grund: `projectId` an `SessionSummary`, `ImplementationView`, `QueueEntry`, `WaitingMessage` und den Ereignissen ist nullbar, daneben steht `sprintId` ([ADR 084](084-sprint.md)). Ein Gast mit Protokoll 5 läse `null` als Text und scheiterte. Er wird beim Verbinden mit der vorhandenen Meldung abgelehnt, ohne serde-Alias für die alte Form. Sessions und Umsetzungen eines Sprints bleiben beim Host. Die Listen filtern sie über das fehlende Vorhaben heraus (`filter_list`), ebenso Warteschlange und Postfach. Eine Session-ID ohne Vorhaben löst `project_of` zu nichts auf, also lehnt der Gast-Zugang sie ab. Die Befehle `sprint_list`, `sprint_create`, `sprint_update` und `sprint_delete` sind `LocalOnly`.

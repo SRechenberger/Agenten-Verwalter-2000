@@ -135,7 +135,9 @@ export function ImplementationHeader({
           isLocked={isLocked}
           run={run}
         />
-        <RemoteHostBadge projectId={implementation.projectId} />
+        {implementation.projectId !== null && (
+          <RemoteHostBadge projectId={implementation.projectId} />
+        )}
         <button
           type="button"
           className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
@@ -149,7 +151,9 @@ export function ImplementationHeader({
             <span className="session-header__background-count">{String(terminalCount)}</span>
           )}
         </button>
-        <RemoteGiveBack projectId={implementation.projectId} />
+        {implementation.projectId !== null && (
+          <RemoteGiveBack projectId={implementation.projectId} />
+        )}
       </div>
     </header>
   );

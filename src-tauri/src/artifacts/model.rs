@@ -124,7 +124,8 @@ pub struct ArtifactList {
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactShowEvent {
     pub session_id: String,
-    pub project_id: String,
+    /// `None` bei einer Session eines Sprints (ADR 084).
+    pub project_id: Option<String>,
     /// Dateiname im Ordner, wie ihn die Liste führt.
     pub file: String,
 }
