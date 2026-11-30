@@ -241,3 +241,12 @@ Prüfung: Tests unter `sessions::registry::tests::` (`cargo test --manifest-path
 **Fortsetzen am Weg erkannt (Taiga 253):** Die Sperre im Compact ließ das Fortsetzen einer pausierten Session am Text durch („Mach weiter.“, Text von „Automatisch fortsetzen“); ein Zug mit demselben Text über `send` oder `plan_vorhaben` kam ebenfalls hinein. Jetzt gibt `send_resume` dem Start ein Kennzeichen „Fortsetzen“ mit (Parameter von `send_turn`), und `refuses_start` prüft nur das Kennzeichen. „Automatisch fortsetzen“ (ADR 064) läuft über `send_resume` und setzt es ebenso. `is_resume_text` entfällt.
 
 **Grenze angezeigt (Taiga 252):** Bei einer Session, die Master einer unfertigen Umsetzung ist, in der Betriebsart Claude, mit gesetzter Grenze, zeigt das Kontext-Panel eine zweite Marke auf dem Balken samt Zeile „Grenze „Master zusammenfassen ab“ …“, und der Tooltip der Anzeige im Kopf nennt „Kontext … / Grenze“. Die Bedingung steht in `masterCompactLimit` (`compactTexts.ts`), Kopf und Panel teilen sie. Die Zeile des Masters in der Leiste zeigt im Compact neben „⧗ Compact“ die Zahl „✉ n“: alle Zeilen in `session_inbox` an die Session, eigene und fremde, aus dem Store `inbox.ts`; sie verschwindet nach dem Einspielen.
+
+## Nachtrag 2026-11-30: Planänderung entschieden (Taiga 361)
+
+Bisher erfuhr ein Master von keinem Ausgang der Karte „Plan ändern?“. Jetzt stellt der Verwalter der Session, die den Vorschlag mit `implementation_edit` oder `implementation_set_phases` machte, eine Meldung zu (`changes::decide`, Kern `decide_with`, Text in `wake.rs`).
+
+- **Empfänger (P1):** die Session aus `PendingChange.session_id`, nicht der heutige Master. Gibt es sie nicht mehr (gelöscht, archiviert), geht keine Meldung, wie bei `wake_master`.
+- **Wann (P2):** nur aus `decide`. Übernehmen meldet erst, wenn das Anwenden geglückt ist; scheitert es (etwa `BEGUN_MEANWHILE`), geht nichts. Verwerfen meldet, sobald der Vorschlag gelöscht ist. Änderungen des Benutzers selbst (`implementation_edit_plan`) melden nichts.
+- **Wortlaut (P3):** „Meldung des Verwalters: Der Benutzer hat deine Planänderung an der Umsetzung „<Name>“ übernommen: <describe>. Neue Stationen: <Kennungen>.“ (der letzte Satz nur mit neuen Stationen; die Kennungen gelten beim Übernehmen, nicht beim Vorschlag) und „… deinen Vorschlag zur Umsetzung „<Name>“ verworfen; der Plan bleibt, wie er war.“
+- **Messung:** Tabelle folgt aus dem Probelauf (Station „Probelauf“).

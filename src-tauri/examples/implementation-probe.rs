@@ -2046,6 +2046,19 @@ fn write_wake_texts(folder: &Path) -> Result<(), String> {
         fs::write(folder.join(format!("{name}.txt")), format!("{line}{text}"))
             .map_err(|error| error.to_string())?;
     }
+    for (name, text) in [
+        (
+            "change-accepted",
+            wake::plan_change_accepted("Master-Session", "neu 5/6, entfallen 7", "C-6, C-7"),
+        ),
+        (
+            "change-discarded",
+            wake::plan_change_discarded("Master-Session"),
+        ),
+    ] {
+        fs::write(folder.join(format!("{name}.txt")), format!("{line}{text}"))
+            .map_err(|error| error.to_string())?;
+    }
     write_reference_texts(folder, &events[0].2)?;
     println!("Texte in {} geschrieben.", folder.display());
     Ok(())
