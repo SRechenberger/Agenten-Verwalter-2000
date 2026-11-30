@@ -51,7 +51,7 @@ const MIGRATIONS: [&str; 46] = [
     include_str!("migrations/043_endpoints.sql"),
     include_str!("migrations/044_sprints.sql"),
     include_str!("migrations/045_session_endpoint.sql"),
-    include_str!("migrations/045_sprint_stations.sql"),
+    include_str!("migrations/046_sprint_stations.sql"),
 ];
 
 /// Die Schema-Version nach `run`: die Zahl der Migrationen.
