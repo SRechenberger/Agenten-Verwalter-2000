@@ -33,7 +33,6 @@ import {
   SAVE_TITLE,
   SAVING_LABEL,
   SMALL_WINDOW_HINT,
-  STALE_HINT,
   URL_HINT,
   URL_LABEL,
   WINDOW_PLACEHOLDER,
@@ -246,7 +245,7 @@ export function EndpointDialog({ endpoint, onClose }: EndpointDialogProps): Reac
   }
 
   function renderRow(row: ModelRow): ReactElement {
-    const hint: string | null = hintOf(row, STALE_HINT);
+    const hint: string | null = hintOf(row, draft.kind);
     const isSmall: boolean = row.isSelected && isSmallWindow(row.contextWindow);
     return (
       <tr key={row.id} className={row.isSelected ? undefined : 'endpoint-dialog__row--off'}>

@@ -178,7 +178,7 @@ fn a_window_under_32768_tokens_gets_a_warning_and_32768_does_not() {
             .warning
             .as_deref()
             .unwrap_or_default()
-            .contains("8192 unter 32768"),
+            .contains("8 192 unter 32 768"),
         "{:?}",
         small.warning
     );

@@ -1,6 +1,6 @@
 // Selbsttest der Modellzeilen im Dialog eines Endpunkts: `node src/features/endpoints/modelRows.selftest.ts`
 // (`pnpm selftest`). Je Fall `PASS`/`FAIL`, Exit 1 bei einem Fehlschlag.
-import { NO_TOOLS_HINT } from './endpointTexts.ts';
+import { NO_TOOLS_HINT, smallWindowHint, unknownWindowHint } from './endpointTexts.ts';
 import {
   hintOf,
   isSmallWindow,
@@ -10,6 +10,19 @@ import {
   selectedModels,
 } from './modelRows.ts';
 import type { ModelRow } from './modelRows.ts';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+
+function saved(models: Endpoint['models']): Endpoint {
+  return {
+    id: '1',
+    name: 'GPU',
+    kind: 'vllm',
+    baseUrl: 'http://gpu:8000',
+    keyVariable: null,
+    maxAgents: null,
+    models,
+  };
+}
 
 function row(id: string, patch: Partial<ModelRow> = {}): ModelRow {
   return {
@@ -18,7 +31,6 @@ function row(id: string, patch: Partial<ModelRow> = {}): ModelRow {
     contextWindow: '40960',
     hasVision: false,
     hasTools: true,
-    warning: null,
     isReported: false,
     isStale: false,
     ...patch,
@@ -68,41 +80,78 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     ],
   },
   {
-    name: 'a_model_without_tools_stays_listed_but_unselected',
+    name: 'a_saved_model_stays_selected_when_a_new_query_reports_no_tools',
     actual: () =>
-      mergeQuery([row('v')], {
-        models: [{ id: 'v', contextWindow: 8192, hasVision: true, hasTools: false, warning: 'x' }],
-        error: null,
-      }).map((entry: ModelRow) => [entry.id, entry.isSelected, entry.hasTools, entry.isReported]),
-    expected: [['v', false, false, true]],
+      mergeQuery(
+        rowsOfEndpoint(
+          saved([{ id: 'gemma3:4b', contextWindow: 4096, hasVision: true, hasTools: true }]),
+        ),
+        {
+          models: [
+            {
+              id: 'gemma3:4b',
+              contextWindow: null,
+              hasVision: true,
+              hasTools: false,
+              warning: 'x',
+            },
+            { id: 'neu', contextWindow: 8192, hasVision: false, hasTools: false, warning: 'x' },
+          ],
+          error: null,
+        },
+      ).map((entry: ModelRow) => [entry.id, entry.isSelected, entry.hasTools, entry.isReported]),
+    expected: [
+      ['gemma3:4b', true, false, true],
+      ['neu', false, false, true],
+    ],
   },
   {
     name: 'a_saved_model_without_tools_shows_the_hint_when_the_dialog_reopens',
     actual: () =>
-      rowsOfEndpoint({
-        id: '1',
-        name: 'GPU',
-        kind: 'vllm',
-        baseUrl: 'http://gpu:8000',
-        keyVariable: null,
-        maxAgents: null,
-        models: [
+      rowsOfEndpoint(
+        saved([
           { id: 'ohne', contextWindow: 40960, hasVision: false, hasTools: false },
           { id: 'mit', contextWindow: 40960, hasVision: false, hasTools: true },
-        ],
-      }).map((entry: ModelRow) => hintOf(entry, 'weg')),
+        ]),
+      ).map((entry: ModelRow) => hintOf(entry, 'vllm')),
     expected: [NO_TOOLS_HINT, null],
   },
   {
-    name: 'a_model_unticked_by_hand_shows_the_hint_after_the_query_sentence',
-    actual: () => hintOf(row('m', { hasTools: false, warning: 'klein.' }), 'weg'),
-    expected: `klein. ${NO_TOOLS_HINT}`,
+    name: 'a_model_unticked_by_hand_shows_the_hint_after_the_window_sentence',
+    actual: () => hintOf(row('m', { hasTools: false, contextWindow: '8192' }), 'vllm'),
+    expected: `${smallWindowHint(8192)} ${NO_TOOLS_HINT}`,
   },
   {
-    name: 'a_reported_model_without_tools_keeps_only_the_sentence_of_the_query',
+    name: 'a_reported_model_without_tools_shows_the_hint_once',
+    actual: () => hintOf(row('m', { hasTools: false, isReported: true }), 'ollama'),
+    expected: NO_TOOLS_HINT,
+  },
+  {
+    name: 'an_entered_window_replaces_the_unknown_window_sentence',
+    actual: () => [
+      hintOf(row('gemma3:4b', { contextWindow: '' }), 'ollama'),
+      hintOf(row('gemma3:4b', { contextWindow: '4096' }), 'ollama'),
+    ],
+    expected: [
+      unknownWindowHint('ollama'),
+      'Kontextfenster 4 096 unter 32 768: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund 2 500 Tokens.',
+    ],
+  },
+  {
+    name: 'a_saved_small_window_shows_its_sentence_when_the_dialog_reopens',
     actual: () =>
-      hintOf(row('m', { hasTools: false, isReported: true, warning: 'meldet keine' }), 'weg'),
-    expected: 'meldet keine',
+      rowsOfEndpoint(
+        saved([{ id: 'Llama-3.2', contextWindow: 16384, hasVision: false, hasTools: true }]),
+      ).map((entry: ModelRow) => hintOf(entry, 'vllm')),
+    expected: [smallWindowHint(16384)],
+  },
+  {
+    name: 'a_window_sentence_groups_thousands',
+    actual: () => [smallWindowHint(16384), smallWindowHint(512)],
+    expected: [
+      'Kontextfenster 16 384 unter 32 768: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund 2 500 Tokens.',
+      'Kontextfenster 512 unter 32 768: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund 2 500 Tokens.',
+    ],
   },
 ];
 

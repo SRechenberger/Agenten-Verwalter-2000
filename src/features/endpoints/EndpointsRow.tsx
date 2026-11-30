@@ -43,7 +43,7 @@ export function EndpointsRow(): ReactElement {
         <span className="agent-types__actions">
           <button
             type="button"
-            className="settings-view__button"
+            className="settings-view__button endpoints__button"
             title="Endpunkt bearbeiten"
             aria-label={editAriaLabel(endpoint)}
             onClick={(): void => {
@@ -54,7 +54,7 @@ export function EndpointsRow(): ReactElement {
           </button>
           <button
             type="button"
-            className="settings-view__button agent-types__danger"
+            className="settings-view__button agent-types__danger endpoints__button"
             title="Endpunkt löschen"
             aria-label={deleteAriaLabel(endpoint)}
             onClick={(): void => {
@@ -78,7 +78,7 @@ export function EndpointsRow(): ReactElement {
     if (endpoints.length === 0) {
       return <span className="agent-types__muted">{EMPTY_TEXT}</span>;
     }
-    return <ul className="agent-types__list">{endpoints.map(renderItem)}</ul>;
+    return <ul className="agent-types__list endpoints__list">{endpoints.map(renderItem)}</ul>;
   }
 
   return (
@@ -89,7 +89,7 @@ export function EndpointsRow(): ReactElement {
         action={
           <button
             type="button"
-            className="settings-view__button"
+            className="settings-view__button endpoints__button"
             title="Neuen Endpunkt anlegen"
             aria-label="Neuen Endpunkt anlegen"
             onClick={(): void => {

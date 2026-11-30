@@ -1,5 +1,14 @@
 .endpoint-dialog {
   width: min(860px, 94vw);
+  /* Häkchen und Art im Akzent wie in FileTree.css; `accent-color` erbt. */
+  accent-color: var(--color-accent);
+
+  /* Flacher Stil (docs/conventions/tailwind.md) über den geliehenen Klassen der Agententypen, deren CSS
+     unverändert bleibt: Felder und Rückfrage eckig, Knöpfe mit --radius-flat. Der Rahmen bleibt rund. */
+  & .agent-type-dialog__input,
+  & .agent-type-dialog__confirm {
+    border-radius: 0;
+  }
 
   &__mono {
     font-family: var(--font-mono);
@@ -71,5 +80,12 @@
   &__hint {
     max-width: 260px;
     color: var(--color-fg-muted);
+  }
+}
+
+.endpoint-dialog,
+.endpoint-delete {
+  & .settings-view__button {
+    border-radius: var(--radius-flat);
   }
 }

@@ -1,4 +1,15 @@
 .endpoints {
+  /* Flacher Stil: Zeilen mit Haarlinien statt des gerahmten Kastens der Agententypen, Knöpfe mit
+     --radius-flat. Zwei Klassen, damit es unabhängig von der Reihenfolge der Stylesheets gilt. */
+  &__list.agent-types__list {
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+
+  &__button.settings-view__button {
+    border-radius: var(--radius-flat);
+  }
+
   &__kind {
     margin-left: var(--space-sm);
     padding: 0 5px;

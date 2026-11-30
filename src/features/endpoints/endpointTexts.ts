@@ -50,6 +50,26 @@ export const OLLAMA_NOTE =
 export const STALE_HINT = 'Der Server nennt dieses Modell nicht mehr.';
 /** A8: Ein Modell ohne Werkzeuge bleibt in der Liste, wird für Sessions aber nicht angeboten. */
 export const NO_TOOLS_HINT = 'Ohne Werkzeuge: wird für Sessions nicht angeboten.';
+/** Darunter warnt die Liste der Modelle (A9; im Core `endpoints::query::WARN_BELOW_TOKENS`). */
+export const WARN_BELOW_TOKENS = 32_768;
+/** Systemprompt samt Werkzeugen des eigenen Agenten (im Core `endpoints::AGENT_OVERHEAD_TOKENS`). */
+const AGENT_OVERHEAD_TOKENS = 2_500;
+
+/** Tausender mit Leerzeichen getrennt, wie im Tooltip: „32 768“. */
+export function grouped(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/** A9, dieselben Sätze wie im Core (`endpoints::query::warning`). */
+export function unknownWindowHint(kind: EndpointKind): string {
+  return kind === 'ollama'
+    ? 'Kontextfenster unbekannt, Ollama nutzt dann seinen Standard (4k unter 24 GiB).'
+    : 'Kontextfenster unbekannt; trage es ein.';
+}
+
+export function smallWindowHint(window: number): string {
+  return `Kontextfenster ${grouped(window)} unter ${grouped(WARN_BELOW_TOKENS)}: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund ${grouped(AGENT_OVERHEAD_TOKENS)} Tokens.`;
+}
 export const WINDOW_PLACEHOLDER = 'eintragen';
 export const SMALL_WINDOW_HINT = 'Unter 32 768 Tokens: zu klein für den Agenten samt Werkzeugen.';
 export const MISSING_WINDOW =

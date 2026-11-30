@@ -3,10 +3,13 @@ import type { EndpointKind } from '@/lib/bindings/EndpointKind';
 import type { EndpointModel } from '@/lib/bindings/EndpointModel';
 import type { ModelQuery } from '@/lib/bindings/ModelQuery';
 import type { QueriedModel } from '@/lib/bindings/QueriedModel';
-import { NO_TOOLS_HINT } from './endpointTexts.ts';
-
-/** Darunter warnt die Liste der Modelle (A9; im Core `endpoints::query::WARN_BELOW_TOKENS`). */
-const WARN_BELOW_TOKENS = 32_768;
+import {
+  NO_TOOLS_HINT,
+  STALE_HINT,
+  WARN_BELOW_TOKENS,
+  smallWindowHint,
+  unknownWindowHint,
+} from './endpointTexts.ts';
 
 // Die Zeilen der Modelltabelle im Dialog: Auswahl, Fenster als Text (der Nutzer tippt es), Fähigkeiten.
 // Die Regeln hier sind die der Oberfläche; die Regeln des Speicherns prüft der Core.
@@ -18,8 +21,6 @@ export interface ModelRow {
   contextWindow: string;
   hasVision: boolean;
   hasTools: boolean;
-  /** Hinweis aus der Abfrage; leer für ein gespeichertes Modell, das der Server nicht mehr nennt. */
-  warning: string | null;
   /** Der Server hat die Fähigkeit selbst gemeldet: die Häkchen sind gesperrt (Ollama). */
   isReported: boolean;
   /** Der Server kennt das Modell nicht mehr, es steht nur noch im Endpunkt. */
@@ -44,31 +45,33 @@ export function rowsOfEndpoint(endpoint: Endpoint | null): ModelRow[] {
     contextWindow: String(model.contextWindow),
     hasVision: model.hasVision,
     hasTools: model.hasTools,
-    warning: null,
     isReported: false,
     isStale: false,
   }));
 }
 
-/** Ein Modell, das der Server meldet, steht ohne Werkzeuge und ohne Häkchen da. */
-export function isNoTools(model: QueriedModel): boolean {
-  return model.hasTools === false;
-}
-
-/** Die Spalte „Hinweis“: der Satz der Abfrage (oder `staleHint` für ein verschwundenes Modell), dazu A8 an
- *  jeder Zeile ohne Werkzeuge, auch gespeichert oder von Hand abgewählt. */
-export function hintOf(row: ModelRow, staleHint: string): string | null {
-  const base: string | null = row.isStale ? staleHint : row.warning;
-  // Meldet der Server die Werkzeuge selbst (Ollama), nennt sein Satz A8 schon.
-  if (row.hasTools || row.isReported) {
-    return base;
+/** Die Spalte „Hinweis“ folgt der Zeile, wie sie gerade steht, ob gespeichert, abgefragt oder von Hand
+ *  geändert: verschwunden, das Fenster im Feld (unbekannt oder unter der Schwelle, A9) und A8 an jeder
+ *  Zeile ohne Werkzeuge. */
+export function hintOf(row: ModelRow, kind: EndpointKind): string | null {
+  const sentences: string[] = row.isStale ? [STALE_HINT] : [];
+  const window: number | null = parseWindow(row.contextWindow);
+  if (window === null) {
+    sentences.push(unknownWindowHint(kind));
+  } else if (window < WARN_BELOW_TOKENS) {
+    sentences.push(smallWindowHint(window));
   }
-  return base === null ? NO_TOOLS_HINT : `${base} ${NO_TOOLS_HINT}`;
+  if (!row.hasTools) {
+    sentences.push(NO_TOOLS_HINT);
+  }
+  return sentences.length === 0 ? null : sentences.join(' ');
 }
 
 /** Fragt der Nutzer ab, ersetzt die Antwort die Zeilen: Was schon gewählt war, bleibt mit seinen Werten
- *  gewählt (der Nutzer hat sie vielleicht von Hand gesetzt); alles andere kommt aus der Antwort. Ein
- *  gewähltes Modell, das der Server nicht mehr nennt, bleibt als „unbekannt“ stehen. */
+ *  gewählt (der Nutzer hat sie vielleicht von Hand gesetzt), auch wenn der Server keine Werkzeuge meldet
+ *  (A8: sichtbar, für Sessions nicht angeboten, nie still abgewählt); neu Gemeldetes ist nicht vorgewählt.
+ *  Alles andere kommt aus der Antwort. Ein gewähltes Modell, das der Server nicht mehr nennt, bleibt als
+ *  „unbekannt“ stehen. */
 export function mergeQuery(current: readonly ModelRow[], query: ModelQuery): ModelRow[] {
   const known = new Map<string, ModelRow>(current.map((row: ModelRow) => [row.id, row]));
   const fresh: ModelRow[] = query.models.map((model: QueriedModel): ModelRow => {
@@ -76,7 +79,7 @@ export function mergeQuery(current: readonly ModelRow[], query: ModelQuery): Mod
     const isReported: boolean = model.hasTools !== null;
     return {
       id: model.id,
-      isSelected: before?.isSelected === true && !isNoTools(model),
+      isSelected: before?.isSelected === true,
       contextWindow:
         before?.isSelected === true
           ? before.contextWindow
@@ -85,7 +88,6 @@ export function mergeQuery(current: readonly ModelRow[], query: ModelQuery): Mod
             : String(model.contextWindow),
       hasVision: model.hasVision ?? (before?.isSelected === true ? before.hasVision : false),
       hasTools: model.hasTools ?? (before?.isSelected === true ? before.hasTools : true),
-      warning: model.warning,
       isReported,
       isStale: false,
     };

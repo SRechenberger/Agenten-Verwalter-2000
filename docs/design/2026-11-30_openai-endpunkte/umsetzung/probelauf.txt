@@ -97,3 +97,4 @@ verwalter.db-shm (32768 Bytes): Wert von PROBE_VLLM_KEY nicht enthalten; Wert vo
 verwalter.db-wal (0 Bytes): Wert von PROBE_VLLM_KEY nicht enthalten; Wert von PROBE_FALSCH_KEY nicht enthalten; Name PROBE_VLLM_KEY nicht enthalten
 In Lauf 1 enthielt die WAL (45352 Bytes) den Namen PROBE_VLLM_KEY, aber keinen der Werte.
 Auch das Protokoll der App (tauri dev) und des Treibers enthalten keinen Wert (grep -c auf das Wertpräfix: 0).
+Nachtrag: Die Befunde 1 bis 4 dieses Probelaufs sind nach den Bildern in Fix-Runde 2 behoben; die Bilder zeigen den Stand davor.

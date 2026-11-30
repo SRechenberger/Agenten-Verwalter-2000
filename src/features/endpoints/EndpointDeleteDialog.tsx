@@ -15,6 +15,7 @@ import { deleteEndpoint } from '@/lib/endpoints';
 import { commandErrorText } from '@/lib/errors';
 // Dieselbe Rückfrage wie beim Löschen eines Agententyps.
 import '@/features/agenttypes/AgentTypeDeleteDialog.css';
+import './EndpointDialog.css';
 
 const TITLE_ID = 'endpoint-delete-title';
 
@@ -44,7 +45,7 @@ export function EndpointDeleteDialog({
   }
 
   return (
-    <Dialog labelledBy={TITLE_ID} className="agent-type-delete" onClose={onClose}>
+    <Dialog labelledBy={TITLE_ID} className="agent-type-delete endpoint-delete" onClose={onClose}>
       <div className="agent-type-delete__header">
         <h3 id={TITLE_ID} className="agent-type-delete__title">
           {deleteTitle(endpoint)}

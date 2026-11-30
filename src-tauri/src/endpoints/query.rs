@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::model::{EndpointKind, ModelQuery, QueriedModel};
 use super::validate::normalize_url;
+use crate::agent_types::prompt::grouped;
 
 /// Zeitlimit der ganzen Abfrage, nicht je Anfrage.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -159,8 +160,10 @@ fn warning(window: Option<u32>, has_tools: Option<bool>, unknown: &str) -> Optio
     match window {
         None => sentences.push(unknown.to_owned()),
         Some(window) if window < WARN_BELOW_TOKENS => sentences.push(format!(
-            "Kontextfenster {window} unter {WARN_BELOW_TOKENS}: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund {} Tokens.",
-            super::AGENT_OVERHEAD_TOKENS
+            "Kontextfenster {} unter {}: der Systemprompt des eigenen Agenten samt Werkzeugen braucht davon rund {} Tokens.",
+            grouped(window as usize),
+            grouped(WARN_BELOW_TOKENS as usize),
+            grouped(super::AGENT_OVERHEAD_TOKENS as usize)
         )),
         Some(_) => {}
     }
