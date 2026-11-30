@@ -1972,24 +1972,29 @@ impl SessionRegistry {
     }
 
     pub fn resume(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
-        if !self.resumes(session_id)? {
-            return Ok(());
-        }
-        self.send_resume(app, session_id, RESUME_MESSAGE)
+        self.resume_with(session_id, |id| self.send_resume(app, id, RESUME_MESSAGE))
     }
 
-    /// Ob „Fortsetzen“ einen Zug sendet: nur bei einer pausierten Session. Hatte sie noch nie einen Zug
-    /// und wartet ihre eigene Nachricht (der Sprint-Master vor seinem Planungsauftrag, ADR 084), gibt
-    /// die Warteschlange sie frei, mit `plan_prompt` und Wächter; „Fortsetzen“ ginge am Tor vorbei.
-    pub(super) fn resumes(&self, session_id: &str) -> Result<bool, CommandError> {
+    /// „Fortsetzen“ ruft `send` nur bei einer pausierten Session. Das gilt für jede Session: Hatte sie
+    /// noch nie einen Zug und wartet ihre eigene Nachricht, startet sie nur über die Warteschlange, und
+    /// „Fortsetzen“ tut nichts, weil „Mach weiter.“ sonst am Tor vorbeiginge (beim Sprint-Master auch
+    /// ohne `plan_prompt` und Wächter, ADR 084). Der Verlauf wird dafür geladen, auch nach einem Neustart.
+    pub(super) fn resume_with(
+        &self,
+        session_id: &str,
+        send: impl FnOnce(&str) -> Result<(), CommandError>,
+    ) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
-        let state = session.lock();
-        let waits_for_first_turn = !state.has_agent_history
-            && state
-                .entries
-                .iter()
-                .any(|entry| matches!(entry, ChatEntry::User { queued: true, .. }));
-        Ok(state.status == SessionStatus::Paused && !waits_for_first_turn)
+        let resumes = {
+            let state = session.lock_loaded()?;
+            let waits_for_first_turn = !state.has_agent_history
+                && state
+                    .entries
+                    .iter()
+                    .any(|entry| matches!(entry, ChatEntry::User { queued: true, .. }));
+            state.status == SessionStatus::Paused && !waits_for_first_turn
+        };
+        if resumes { send(session_id) } else { Ok(()) }
     }
 
     /// Fortsetzen einer pausierten Session, von Hand oder mit dem Zeitgeber. Pausierte der Compact in der

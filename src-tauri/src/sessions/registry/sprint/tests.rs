@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::super::{Outbox, PlanTurn, Session, release_queued_as};
+use super::super::{Outbox, PlanTurn, Session, SessionState, release_queued_as};
 use crate::agents::event::{ChatEntry, Effort, ModelId};
 use crate::db::Database;
 use crate::db::sessions as session_rows;
@@ -391,13 +391,25 @@ fn get_sessions_of_the_sprint_master_names_the_sessions_of_its_sprint_and_the_ma
     assert!(of_project.get("sprintProjectMasters").is_none());
 }
 
+/// Wie oft `resume_with` für die Session sendet.
+fn resume_sends(registry: &SessionRegistry, id: &str) -> Vec<String> {
+    let mut sent = Vec::new();
+    registry
+        .resume_with(id, |sent_to| {
+            sent.push(sent_to.to_owned());
+            Ok(())
+        })
+        .expect("Session");
+    sent
+}
+
 #[test]
 fn resume_leaves_the_waiting_planning_task_of_a_fresh_sprint_master_to_the_queue() {
     let scratch = Scratch::new("fortsetzen");
     let registry = registry_with(None);
     let (_sprint, master) = create(&registry, &scratch);
     assert!(
-        !registry.resumes(&master.id).expect("Session"),
+        resume_sends(&registry, &master.id).is_empty(),
         "kein Zug am Tor vorbei, ohne plan_prompt"
     );
     {
@@ -413,8 +425,32 @@ fn resume_leaves_the_waiting_planning_task_of_a_fresh_sprint_master_to_the_queue
         );
     }
     master.lock().has_agent_history = true;
-    assert!(
-        registry.resumes(&master.id).expect("Session"),
+    assert_eq!(
+        resume_sends(&registry, &master.id),
+        [master.id.as_str()],
         "nach dem ersten Zug setzt „Fortsetzen“ fort wie bisher"
     );
+}
+
+#[test]
+fn resume_leaves_the_waiting_planning_task_to_the_queue_also_after_a_restart() {
+    let scratch = Scratch::new("fortsetzen-neustart");
+    let registry = registry_with(None);
+    let (_sprint, master) = create(&registry, &scratch);
+    let row = registry
+        .database
+        .with(|connection| session_rows::load_active(connection))
+        .expect("Zeilen")
+        .into_iter()
+        .find(|row| row.id == master.id)
+        .expect("Zeile des Masters");
+    // Wie nach einem Neustart: Der Verlauf ist noch nicht geladen.
+    *master.lock() = SessionState::restored(&row);
+    assert!(
+        resume_sends(&registry, &master.id).is_empty(),
+        "kein Zug am Tor vorbei, auch mit noch nicht geladenem Verlauf"
+    );
+    assert_eq!(master.lock().status, SessionStatus::Paused);
+    master.lock().has_agent_history = true;
+    assert_eq!(resume_sends(&registry, &master.id), [master.id.as_str()]);
 }
