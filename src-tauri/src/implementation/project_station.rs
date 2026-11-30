@@ -319,7 +319,7 @@ fn create_child(
         "project",
     )?;
     let types: Vec<AgentType> = registry.agent_types()?;
-    let plan: StartPlan = start::start_plan(&types, station, registry.operating_mode()?)
+    let plan: StartPlan = start::start_plan(&types, station, registry.new_session_provider()?)
         .map_err(CommandError::Implementation)?;
     let agent_type: Option<&AgentType> = plan.agent_type.as_deref().and_then(|name: &str| {
         types
