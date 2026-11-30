@@ -1,0 +1,48 @@
+Probelauf Herkunft über Vorhaben (Taiga 351), Station herkunft-3, 30.11.2026, Zeiten UTC
+=====================================================================================
+Aufbau: App aus dem Worktree der Lane (pnpm tauri dev, Stand nach Umsetzung und Review), Vite auf 1511 mit --strictPort,
+privates Xvfb :211, Wegwerf-HOME mit frischer Datenbank (Seed), Agent als Attrappe (kein Modell, kein Kontingent).
+Werkzeugaufrufe über den MCP-Zugang des Verwalters mit examples/mcp-probe und dem Schlüssel der jeweiligen Session.
+Klicks echt per XTest auf :211 (Erlauben, Absenderzeile, Farbschema in Einstellungen › Allgemein).
+Seed: Vorhaben A (Master A = Master der unfertigen „Umsetzung A“, Frei A; Selbstfreigabe für Nachrichten AUS, damit die
+Karte auch im eigenen Vorhaben erscheint), Vorhaben B (Master B = Master der unfertigen „Umsetzung B“, Frei B).
+Attrappen gestartet 10:31: Master A mit offenem Zug (attrappe:halt), Master B und Frei A normal.
+
+-- K1 Nachricht Master A → Master B, Absenderzeile im Chat von B --
+Weg: verwalter_send_message_to als Master A an Master B, Freigabe per Klick auf „Erlauben“, Chat von Master B öffnen.
+Werkzeugergebnis: isError=False {"decision":"allowed","recipients":[{"status":"delivered","title":"Master B"}]}
+Absenderzeile (DOM, button.session-message__from--link): „Von Session 1 „Master A“ · Vorhaben „Vorhaben A““,
+  title „Zu dieser Session springen“.
+Klick auf die Zeile (XTest): activeSessionId vorher Master B, danach Master A (Ansicht chat).
+Erste Zeile beim Agenten von B (Log der Attrappe): „[Nachricht von Session 1 „Master A“ aus Vorhaben „Vorhaben A“, ID …]“
+Erwartet: Zeile nennt „· Vorhaben „A““, Klick springt zu Master A. Tatsächlich: so. Urteil: belegt.
+Bilder: k1-chat-b-hell, k1-chat-b-dunkel, k1-sprung-hell (nach dem Klick: Chat von Master A).
+
+-- K2 Nachricht im selben Vorhaben (Master A → Frei A) --
+Weg: verwalter_send_message_to als Master A an Frei A, Freigabe per Klick, Chat von Frei A öffnen.
+Werkzeugergebnis: isError=False {"decision":"allowed","recipients":[{"status":"delivered","title":"Frei A"}]}
+Absenderzeile (DOM): „Von Session 1 „Master A““, ohne Zusatz; Klick springt zu Master A (activeSessionId Master A).
+Erste Zeile beim Agenten von Frei A: „[Nachricht von Session 1 „Master A“, ID …]“
+Erwartet: Zeile wie vorher. Tatsächlich: so. Urteil: belegt.
+Bilder: k2-chat-freia-hell, k2-chat-freia-dunkel.
+
+-- K3 Karte „Freigabe Nachricht“ im Chat von A --
+Fremdes Vorhaben (Aufruf an Master B, offen):
+  Zeile oben im Chat (.chat-task--bar), title: „Claude möchte eine Nachricht an Session 1 „Master B“ · Vorhaben „Vorhaben B“ senden:
+    Betreff: Frage zur Schnittstelle …“
+  Leiste über dem Eingabefeld (.chat-task--hint), title: derselbe Text.
+  Dashboard, Karte unter „Hält einen Agenten an“ (.postfach__line2): „Claude möchte eine Nachricht an Session 1 „Master B“ ·
+    Vorhaben „Vorhaben B“ senden: Betreff: Frage zur Schnittstelle Hallo Master B, …“
+Eigenes Vorhaben (Aufruf an Frei A, offen):
+  Zeile oben, Leiste und Dashboard-Karte: „Claude möchte eine Nachricht an Session 2 „Frei A“ senden: Betreff: Interne Frage …“,
+  ohne Zusatz.
+Erwartet: fremd mit „Vorhaben „B““, eigen unverändert. Tatsächlich: so. Urteil: belegt.
+Bilder: k3-chat-a-hell/-dunkel, k3-dashboard-hell/-dunkel (fremd); k3-eigen-chat-a-hell/-dunkel, k3-eigen-dashboard-hell (eigen).
+
+-- Beobachtungen, kein Befund --
+1. Im Dashboard ist die Zeile der Karte in der Liste bei 1440 px Fensterbreite abgeschnitten („· Vorhaben „Vorha…“); der volle
+   Text steht im DOM. Bestehendes Kürzen der Liste, nicht Teil der Lane.
+2. Der Tooltip der Absenderzeile bleibt „Zu dieser Session springen“; er nennt das Vorhaben nicht (der Text der Zeile tut es).
+3. Vom eigenen Vorhaben gibt es das Dashboard-Bild nur hell; der Text ist oben aus dem DOM belegt.
+4. Ein erster Klick auf „Erlauben“ im eigenen Vorhaben traf den schon beantworteten Kasten darüber (Hilfsskript nahm den ersten
+   Knopf „Erlauben“); der zweite Klick auf den offenen Kasten gab frei. Fehler des Hilfsskripts, nicht der App.
