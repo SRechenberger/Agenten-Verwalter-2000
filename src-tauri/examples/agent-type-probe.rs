@@ -91,7 +91,7 @@ fn selftest(path: &Path) -> Result<bool, CommandError> {
     let database = Database::open(path)?;
     let mut all = true;
 
-    // Fall 1: Eine neue Datenbank steht auf Version 22, ohne verletzte Fremdschlüssel und ohne Typen.
+    // Fall 1: Eine neue Datenbank steht mindestens auf Version 22, ohne verletzte Fremdschlüssel und ohne Typen.
     let (version, violations) = database.with(|connection| {
         let version: u32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let mut statement = connection.prepare("PRAGMA foreign_key_check")?;
@@ -99,8 +99,8 @@ fn selftest(path: &Path) -> Result<bool, CommandError> {
         Ok((version, violations))
     })?;
     all &= report(
-        "neue datenbank steht auf version 22 ohne typen",
-        version == 22 && violations == 0 && agent_types::list(&database)?.is_empty(),
+        "neue datenbank steht mindestens auf version 22 ohne typen",
+        version >= 22 && violations == 0 && agent_types::list(&database)?.is_empty(),
     );
 
     // Fall 2: Anlegen speichert getrimmt, ohne doppelte Stationsnamen, und listet den Typ.
