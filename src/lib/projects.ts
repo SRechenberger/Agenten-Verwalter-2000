@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { Mode } from '@/lib/bindings/Mode';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { ProjectCreated } from '@/lib/bindings/ProjectCreated';
@@ -21,8 +22,10 @@ export function listProjects(): Promise<ProjectSummary[]> {
  *  bleibt nichts zurück. `groupId` ist die Gruppe, in der das Vorhaben startet; `null` startet ohne Gruppe.
  *  `name` ist der Name aus der Namensvorlage (ADR 075): von Hand gesetzt, Haiku ersetzt ihn nicht; `null` oder
  *  leer nimmt wie bisher den ersten Satz des Auftrags.
+ *  `endpoint` ist das Endpunkt-Modell der Session #1 (ADR 083); `null` = Claude oder Codex nach der Betriebsart.
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `claudeNotFound`, `io`,
- *    `repositoryMissing`, `git`, `gitNotFound`, `internal` (unbekannte Gruppe) */
+ *    `repositoryMissing`, `git`, `gitNotFound`, `internal` (unbekannte Gruppe), `endpoint` (Endpunkt
+ *    fehlt, Modell nicht ausgewählt oder ohne Werkzeuge) */
 export function createProject(
   task: string,
   name: string | null,
@@ -30,6 +33,7 @@ export function createProject(
   repositoryIds: string[],
   model: ModelId,
   codexModel: string | null,
+  endpoint: EndpointChoice | null,
   effort: Effort,
   mode: Mode,
   groupId: string | null,
@@ -41,6 +45,7 @@ export function createProject(
     repositoryIds,
     model,
     codexModel,
+    endpoint,
     effort,
     mode,
     groupId,

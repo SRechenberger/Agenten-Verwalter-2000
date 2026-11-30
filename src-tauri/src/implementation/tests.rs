@@ -11,6 +11,8 @@ use crate::artifacts::tools::ArtifactTools;
 use crate::db::implementations::{self as implementation_rows, ImplementationRow, PhaseRow};
 use crate::db::sessions::{self as session_rows, SessionRow};
 use crate::db::{Database, agent_types as agent_type_rows, session_inbox};
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::mcp_access::{Caller, ProcessKind, rpc};
@@ -327,11 +329,19 @@ fn types() -> Vec<AgentType> {
     ]
 }
 
-const OTHER_MODES: [OperatingMode; 3] = [
-    OperatingMode::ClaudeCodeLocal,
-    OperatingMode::Standalone,
-    OperatingMode::Codex,
-];
+/// Codex und eine Session auf einem Endpunkt in der Betriebsart Claude (ADR 083).
+fn other_modes() -> [Provider; 2] {
+    [
+        Provider::Codex,
+        Provider::of(
+            OperatingMode::Claude,
+            Some(&EndpointChoice {
+                endpoint_id: "e1".to_owned(),
+                model: "qwen3".to_owned(),
+            }),
+        ),
+    ]
+}
 
 /// Eine noch nicht gestartete Station ohne eigene Werte.
 fn waiting(stage: &str) -> StationView {
@@ -381,9 +391,9 @@ fn start_plan_in_claude_mode_sets_model_and_effort_from_the_type() {
 
 #[test]
 fn start_plan_in_other_modes_sets_neither_model_nor_effort() {
-    for mode in OTHER_MODES {
+    for mode in other_modes() {
         assert_eq!(
-            start_plan(&types(), &waiting("Umsetzung"), mode),
+            start_plan(&types(), &waiting("Umsetzung"), mode.clone()),
             Ok(plan(Some("developer"), None, None)),
             "{mode:?}"
         );
@@ -431,9 +441,9 @@ fn start_plan_in_other_modes_still_calls_set_effort_for_a_station_value() {
     critical.effort = Some(Effort::Max);
     let mut untyped = waiting("Test");
     untyped.effort = Some(Effort::Low);
-    for mode in OTHER_MODES {
+    for mode in other_modes() {
         assert_eq!(
-            start_plan(&types(), &critical, mode),
+            start_plan(&types(), &critical, mode.clone()),
             Ok(plan(
                 Some("reviewer"),
                 Some(ModelId::Haiku),
@@ -442,7 +452,7 @@ fn start_plan_in_other_modes_still_calls_set_effort_for_a_station_value() {
             "{mode:?}"
         );
         assert_eq!(
-            start_plan(&[], &untyped, mode),
+            start_plan(&[], &untyped, mode.clone()),
             Ok(plan(None, None, Some(Effort::Low))),
             "{mode:?} ohne Typ"
         );
@@ -8767,11 +8777,8 @@ fn a_quota_notice_holds_stations_until_the_latest_future_due_time() {
         None,
         "ohne Schwelle hält nichts"
     );
-    for mode in [
-        OperatingMode::ClaudeCodeLocal,
-        OperatingMode::Standalone,
-        OperatingMode::Codex,
-    ] {
+    {
+        let mode = OperatingMode::Codex;
         assert_eq!(
             crate::usage::pause_hold_until(mode, Some(90), &[late], now),
             None,
@@ -8900,11 +8907,8 @@ fn hold_until_is_none_outside_the_claude_mode_even_with_an_old_stand() {
         usage_limit("session", 100, Some(SESSION_RESET)),
         usage_limit("weekly_all", 100, Some(WEEKLY_RESET)),
     ];
-    for mode in [
-        OperatingMode::Standalone,
-        OperatingMode::Codex,
-        OperatingMode::ClaudeCodeLocal,
-    ] {
+    {
+        let mode = OperatingMode::Codex;
         assert_eq!(
             crate::usage::hold_until(mode, &full, Some(90), epoch_ms(HOLD_NOW)),
             None,
@@ -9132,11 +9136,8 @@ fn refresh_is_not_due_without_threshold_outside_claude_or_without_a_station() {
         threshold: None,
         ..refresh_input()
     }));
-    for mode in [
-        OperatingMode::Standalone,
-        OperatingMode::Codex,
-        OperatingMode::ClaudeCodeLocal,
-    ] {
+    {
+        let mode = OperatingMode::Codex;
         assert!(
             !refresh_due(crate::usage::RefreshInput {
                 operating_mode: mode,

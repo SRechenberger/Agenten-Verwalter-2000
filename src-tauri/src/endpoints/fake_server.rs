@@ -99,6 +99,19 @@ impl FakeServer {
             .clone()
     }
 
+    /// Das Feld `model` jeder Anfrage an `/v1/chat/completions`, in der Reihenfolge des Eintreffens.
+    pub fn chat_models(&self) -> Vec<String> {
+        self.requests()
+            .iter()
+            .filter(|request: &&Recorded| request.path == CHAT_PATH)
+            .filter_map(|request: &Recorded| {
+                serde_json::from_str::<Value>(&request.body).ok()?["model"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .collect()
+    }
+
     /// Verlangt `Authorization: Bearer <key>`; sonst 401, wie ein vLLM mit `--api-key`.
     pub fn start_with_key(
         key: &str,
@@ -270,4 +283,69 @@ pub fn other(request: &Recorded) -> Reply {
         })),
         _ => Reply::status(404),
     }
+}
+
+const CHAT_PATH: &str = "/v1/chat/completions";
+
+/// `POST /v1/chat/completions` mit `"stream": true` in der Form der OpenAI-Dokumentation („Streaming“,
+/// Objekt `chat.completion.chunk`), wie vLLM, Ollama und LM Studio sie sprechen: Server-Sent Events
+/// `data: {…}`, Werkzeug-Aufrufe als `delta.tool_calls` mit `index`, Kennung und Name im ersten Stück
+/// und den Argumenten in Teilen, `finish_reason` im letzten Stück der Wahl, mit
+/// `stream_options.include_usage` ein Stück mit leerer `choices` und `usage`, zuletzt `data: [DONE]`.
+/// Mit Werkzeugen in der Anfrage ruft das Modell das erste davon auf, sonst antwortet es „Hallo“; das
+/// Modell der Antwort ist das der Anfrage. `None` für jeden anderen Pfad.
+pub fn chat_completions(request: &Recorded) -> Option<Reply> {
+    if request.method != "POST" || request.path != CHAT_PATH {
+        return None;
+    }
+    let asked: Value = serde_json::from_str(&request.body).unwrap_or(Value::Null);
+    let model = asked["model"].as_str().unwrap_or_default().to_owned();
+    let chunk = |choices: Value| {
+        json!({
+            "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1_760_000_000,
+            "model": model, "choices": choices
+        })
+    };
+    let tool = asked["tools"][0]["function"]["name"].as_str();
+    let mut events: Vec<Value> = vec![chunk(json!([{
+        "index": 0, "delta": { "role": "assistant", "content": "" }, "logprobs": null, "finish_reason": null
+    }]))];
+    let finish = match tool {
+        Some(name) => {
+            events.push(chunk(json!([{ "index": 0, "delta": { "tool_calls": [{
+                "index": 0, "id": "call_1", "type": "function",
+                "function": { "name": name, "arguments": "" }
+            }] }, "logprobs": null, "finish_reason": null }])));
+            for part in ["{\"file_path\":", "\"README.md\"}"] {
+                events.push(chunk(json!([{ "index": 0, "delta": { "tool_calls": [{
+                    "index": 0, "function": { "arguments": part }
+                }] }, "logprobs": null, "finish_reason": null }])));
+            }
+            "tool_calls"
+        }
+        None => {
+            for part in ["Hal", "lo"] {
+                events.push(chunk(json!([{
+                    "index": 0, "delta": { "content": part }, "logprobs": null, "finish_reason": null
+                }])));
+            }
+            "stop"
+        }
+    };
+    events.push(chunk(json!([{
+        "index": 0, "delta": {}, "logprobs": null, "finish_reason": finish
+    }])));
+    let mut usage = chunk(json!([]));
+    usage["usage"] = json!({ "prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17 });
+    events.push(usage);
+    let mut body: String = events
+        .iter()
+        .map(|event: &Value| format!("data: {event}\n\n"))
+        .collect();
+    body.push_str("data: [DONE]\n\n");
+    Some(Reply {
+        status: 200,
+        content_type: "text/event-stream",
+        body,
+    })
 }

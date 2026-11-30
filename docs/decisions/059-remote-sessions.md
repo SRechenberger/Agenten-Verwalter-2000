@@ -223,3 +223,7 @@ Der Host erlaubt einzelnen Geräten, Vorhaben bei ihm anzulegen (Migration 39: `
 ### Nachtrag 2026-11-30: Protokoll 6, Sessions ohne Vorhaben (Taiga 353)
 
 `PROTOCOL` steigt von 5 auf 6 (E12). Grund: `projectId` an `SessionSummary`, `ImplementationView`, `QueueEntry`, `WaitingMessage` und den Ereignissen ist nullbar, daneben steht `sprintId` ([ADR 084](084-sprint.md)). Ein Gast mit Protokoll 5 läse `null` als Text und scheiterte. Er wird beim Verbinden mit der vorhandenen Meldung abgelehnt, ohne serde-Alias für die alte Form. Sessions und Umsetzungen eines Sprints bleiben beim Host. Die Listen filtern sie über das fehlende Vorhaben heraus (`filter_list`), ebenso Warteschlange und Postfach. Eine Session-ID ohne Vorhaben löst `project_of` zu nichts auf, also lehnt der Gast-Zugang sie ab. Die Befehle `sprint_list`, `sprint_create`, `sprint_update` und `sprint_delete` sind `LocalOnly`.
+
+### Nachtrag 2026-11-30: Endpunkt-Modelle im Host-Profil (Taiga 200)
+
+`HostProfile.endpointModels` ersetzt `localModels`: die angebotenen Endpunkt-Modelle des Hosts als `<Endpunktname>/<Modell>` (nur ausgewählte Modelle mit Werkzeugen), ohne Adressen und ohne Namen von Schlüsselvariablen ([ADR 083](083-openai-endpunkte.md)). `operatingMode` kennt nur noch `claude` und `codex`. Ein Gast mit Protokoll 5 wird ohnehin abgewiesen; `PROTOCOL` bleibt 6 (Nachtrag oben), kein serde-Alias für `localModels`. Der neue Befehl `session_set_endpoint` hat die Klasse von `session_set_model`.

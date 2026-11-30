@@ -8,7 +8,7 @@ import { useNow } from '@/features/background/useNow';
 import { useMasterCompactLimit } from '@/features/chat/useMasterCompactLimit';
 import { PromptCachePanel } from '@/features/promptcache/PromptCachePanel';
 import { promptCacheState } from '@/features/promptcache/promptCacheState';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useSessionProvider } from '@/features/remote/useOperatingMode';
 import type {
   KnownPromptCacheState,
   PromptCacheState,
@@ -34,7 +34,7 @@ interface SessionGaugeProps {
 export function SessionGauge({ session, runtime, isMaster }: SessionGaugeProps): ReactElement {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   // Den Prompt-Cache mit Haltedauer gibt es nur mit der Claude-Kommandozeile und dem Claude-Abo.
-  const hasPromptCache: boolean = useOperatingMode(session.projectId) === 'claude';
+  const hasPromptCache: boolean = useSessionProvider(session) === 'claude';
   const cacheNow: number = useNow(hasPromptCache && session.promptCache !== null);
   const cacheState: PromptCacheState = promptCacheState(
     session.promptCache,
@@ -48,7 +48,7 @@ export function SessionGauge({ session, runtime, isMaster }: SessionGaugeProps):
   const knownCacheState: KnownPromptCacheState | null =
     cacheState.kind === 'unknown' ? null : cacheState;
 
-  const compactLimit: number | null = useMasterCompactLimit(session.projectId, isMaster);
+  const compactLimit: number | null = useMasterCompactLimit(session, isMaster);
   const titleLines: string[] = [
     compactLimit === null
       ? `Kontext ${String(Math.round(contextPercent))} % belegt`

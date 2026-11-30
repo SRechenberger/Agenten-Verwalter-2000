@@ -9,6 +9,7 @@ import { formatDuration } from '@/features/background/backgroundLabels';
 import { useNow } from '@/features/background/useNow';
 import { compactPhaseOf, waitingCountText } from '@/features/chat/compactTexts';
 import { messageWaitShort, messageWaitText } from '@/features/queue/queueTexts';
+import { SessionProviderMark } from '@/features/sessions/SessionProviderMark';
 import type { DisplayStatus } from '@/features/sessions/sessionStatus';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { useWaitingCount } from '@/stores/inbox';
@@ -96,6 +97,7 @@ export function SidebarItem({
         >
           {session.name}
         </span>
+        <SessionProviderMark session={session} isMini />
         {session.inquiryOf !== null && (
           <span className="sidebar-item__inquiry" title={INQUIRY_MARK_TITLE}>
             {INQUIRY_MARK}

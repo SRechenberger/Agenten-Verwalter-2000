@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { ModelId } from '@/lib/bindings/ModelId';
 
 export const SESSION_VIEWS = ['chat', 'changes', 'artifacts'] as const;
@@ -21,6 +22,8 @@ export interface RenameTarget {
 export interface NewSessionPrefill {
   task: string;
   model: ModelId | null;
+  /** Das Endpunkt-Modell aus der Zeile (ADR 083, A6), wenn es ein angebotenes ist; sonst `null`. */
+  endpoint: EndpointChoice | null;
   repositoryIds: string[];
 }
 

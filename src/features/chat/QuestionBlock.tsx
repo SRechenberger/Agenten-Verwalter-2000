@@ -25,7 +25,7 @@ import './QuestionBlock.css';
 
 interface QuestionBlockProps {
   entry: QuestionEntry;
-  /** Name des Agenten nach der Betriebsart des Vorhabens („Claude“, „Autark“, …). */
+  /** Name des Agenten der Session: „Claude“, „Codex“ oder der Name ihres Endpunkts. */
   agentName: string;
   draft: QuestionDraft;
   isSending: boolean;

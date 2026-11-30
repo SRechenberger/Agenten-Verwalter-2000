@@ -21,7 +21,6 @@ pub mod file_links;
 pub mod filesystem;
 pub mod git;
 pub mod implementation;
-pub mod lmstudio;
 pub mod mcp;
 pub mod mcp_access;
 pub mod notices;
@@ -132,6 +131,16 @@ pub fn run() {
             let database = Arc::new(Database::open(
                 &data_dir(app.handle())?.join(DATABASE_FILE),
             )?);
+            // Vor dem Laden der Sessions: Autark und Claude Code + LM Studio ziehen auf den Endpunkt
+            // „LM Studio“ um (ADR 083, A2).
+            match endpoints::migrate::run(&database, |name: &str| std::env::var(name).ok()) {
+                Ok(Some(endpoints::migrate::Migrated {
+                    warning: Some(warning),
+                    ..
+                })) => eprintln!("{warning}"),
+                Ok(_) => {}
+                Err(error) => eprintln!("Umzug auf den Endpunkt „LM Studio“ gescheitert: {error}"),
+            }
             attachments::clear_staging(app.handle());
             let remote = Arc::new(RemoteControl::restore(&database)?);
             let registry =
@@ -240,6 +249,7 @@ pub fn run() {
             commands::sessions::session_set_effort,
             commands::sessions::session_set_chrome,
             commands::sessions::session_set_codex_model,
+            commands::sessions::session_set_endpoint,
             commands::sessions::session_log,
             commands::chat::chat_history,
             commands::chat::chat_send,
@@ -356,7 +366,6 @@ pub fn run() {
             commands::terminal::terminal_close,
             commands::settings::settings_load,
             commands::settings::settings_update,
-            commands::settings::settings_local_models,
             commands::agent_types::agent_types_list,
             commands::agent_types::agent_type_create,
             commands::agent_types::agent_type_update,

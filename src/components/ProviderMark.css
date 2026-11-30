@@ -1,0 +1,49 @@
+/* Flach (Taiga 236): keine eigene Fläche, nur das Zeichen in der Farbe des Anbieters. */
+.provider-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-secondary);
+  white-space: nowrap;
+
+  &__sign {
+    flex-shrink: 0;
+    font-weight: 700;
+  }
+
+  &__name {
+    flex-shrink: 0;
+    font-weight: 600;
+    color: var(--color-fg-primary);
+  }
+
+  &__dot {
+    color: var(--color-fg-muted);
+  }
+
+  &__model {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &--mini {
+    font-size: var(--font-size-2xs);
+    color: var(--color-fg-muted);
+  }
+
+  &--claude .provider-mark__sign {
+    color: var(--color-provider-claude);
+  }
+
+  &--endpoint .provider-mark__sign {
+    color: var(--color-provider-endpoint);
+  }
+
+  &--codex .provider-mark__sign {
+    color: var(--color-provider-codex);
+  }
+}

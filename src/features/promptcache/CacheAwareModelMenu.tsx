@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
 import { ModelMenu } from '@/components/ModelMenu';
-import type { ModelMenuEffort, ModelMenuWarning } from '@/components/ModelMenu';
+import type { ModelMenuEffort, ModelMenuEndpoints, ModelMenuWarning } from '@/components/ModelMenu';
 import { useNow } from '@/features/background/useNow';
 import { formatThousands } from '@/features/context/formatTokens';
 import { promptCacheState } from '@/features/promptcache/promptCacheState';
 import type { PromptCacheState } from '@/features/promptcache/promptCacheState';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useSessionProvider } from '@/features/remote/useOperatingMode';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { MODEL_OPTIONS, modelName } from '@/lib/labels';
@@ -17,19 +17,22 @@ interface CacheAwareModelMenuProps {
   note: string;
   /** Wird unverändert an `ModelMenu` durchgereicht. */
   effort?: ModelMenuEffort | undefined;
+  /** Endpunkt-Modelle unter den Claude-Modellen; wird unverändert an `ModelMenu` durchgereicht. */
+  endpoints?: ModelMenuEndpoints | undefined;
 }
 
-/** Das Modell-Menü für Claude-Modelle; warnt, solange ein Modellwechsel einen warmen Cache verwirft. */
+/** Das Modell-Menü für Claude-Modelle, auf Wunsch mit Endpunkt-Modellen darunter; warnt, solange ein Modellwechsel einen warmen Cache verwirft. */
 export function CacheAwareModelMenu({
   session,
   onChange,
   onClose,
   note,
   effort,
+  endpoints,
 }: CacheAwareModelMenuProps): ReactElement {
   // Eine eigene Uhr, die nur läuft, solange das Menü offen ist: die Eingabeleiste rendert nicht jede Sekunde mit.
   const now: number = useNow(true);
-  const hasPromptCache: boolean = useOperatingMode(session.projectId) === 'claude';
+  const hasPromptCache: boolean = useSessionProvider(session) === 'claude';
   const state: PromptCacheState = promptCacheState(session.promptCache, session.model, now);
   let warning: ModelMenuWarning | undefined;
   if (hasPromptCache && state.kind === 'warm' && session.promptCache !== null) {
@@ -48,6 +51,7 @@ export function CacheAwareModelMenu({
       note={note}
       warning={warning}
       effort={effort}
+      endpoints={endpoints}
     />
   );
 }

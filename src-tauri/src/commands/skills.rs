@@ -25,7 +25,8 @@ pub async fn skill_list_for_session(
     session_id: String,
 ) -> Result<Vec<SkillInfo>, CommandError> {
     let roots = registry.skill_roots(&session_id)?;
-    skills::builtin::menu_entries(&database, &home_dir(&app)?, &roots)
+    let endpoint = registry.endpoint_of(&session_id)?;
+    skills::builtin::menu_entries(&database, &home_dir(&app)?, &roots, endpoint.as_ref())
 }
 
 /// Aufrufe je Skill in den letzten 30 Tagen (ADR 039).
@@ -56,5 +57,5 @@ pub async fn skill_list_for_repositories(
         .into_iter()
         .map(|row: RepositoryRow| (row.name, PathBuf::from(row.path)))
         .collect();
-    skills::builtin::menu_entries(&database, &home_dir(&app)?, &roots)
+    skills::builtin::menu_entries(&database, &home_dir(&app)?, &roots, None)
 }

@@ -51,8 +51,6 @@ pub enum CommandError {
     VoiceCancelled,
     #[error("Download: {0}")]
     VoiceDownload(String),
-    #[error("{0}")]
-    LocalModelUnavailable(String),
     #[error("Datei nicht gefunden: {0}")]
     FileNotFound(String),
     #[error("{0}")]

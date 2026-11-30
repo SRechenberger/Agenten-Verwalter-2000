@@ -2,6 +2,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::endpoints::model::EndpointChoice;
+
 use crate::agents::event::{ChatEntry, Effort, Mode, ModelId};
 use crate::prompt_cache::model::PromptCache;
 
@@ -74,6 +76,9 @@ pub struct SessionSummary {
     #[serde(default)]
     #[ts(optional)]
     pub compact_phase: Option<CompactPhase>,
+    /// Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
+    /// Betriebsart.
+    pub endpoint: Option<EndpointChoice>,
 }
 
 /// Begründung des Status `Paused` (ADR 051). Gelöscht bei jeder neuen Nachricht, jedem Status außer
@@ -111,6 +116,8 @@ pub struct HandoffLine {
     pub text: String,
     /// `Modell <name>` aus der Zeile; `None` ohne Angabe.
     pub model: Option<ModelId>,
+    /// `Modell <Endpunktname>/<Modell>` aus der Zeile, wie geschrieben (ADR 083, A6); `None` ohne.
+    pub endpoint_model: Option<String>,
 }
 
 /// Eine laufende Session, die im selben Schreib-Ordner arbeitet wie eine andere (ADR 037).

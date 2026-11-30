@@ -10,7 +10,7 @@ import {
   promptCacheState,
 } from '@/features/promptcache/promptCacheState';
 import type { PromptCacheState } from '@/features/promptcache/promptCacheState';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useSessionProvider } from '@/features/remote/useOperatingMode';
 import type { HandoffBrief } from '@/lib/bindings/HandoffBrief';
 import type { PromptCache } from '@/lib/bindings/PromptCache';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
@@ -48,7 +48,7 @@ export function CacheColdHint({
   const [phase, setPhase] = useState<ContinuePhase>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Cache gibt es nur mit der Claude-Kommandozeile und dem Claude-Abo.
-  const hasPromptCache: boolean = useOperatingMode(session.projectId) === 'claude';
+  const hasPromptCache: boolean = useSessionProvider(session) === 'claude';
   const now: number = useNow(hasPromptCache && session.promptCache !== null);
   const cache: PromptCache | null = session.promptCache;
   const state: PromptCacheState = promptCacheState(cache, session.model, now);

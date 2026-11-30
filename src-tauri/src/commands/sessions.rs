@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::remote::client::RemoteClients;
 use crate::remote::guest;
@@ -152,6 +153,18 @@ pub async fn session_set_model(
     model: ModelId,
 ) -> Result<(), CommandError> {
     registry.set_model(&app, &session_id, model)
+}
+
+/// Endpunkt-Modell der Session (ADR 083, V4); `None` = Claude oder Codex nach der Betriebsart. Nach dem
+/// ersten Start nur zwischen Modellen desselben Endpunkts.
+#[tauri::command]
+pub async fn session_set_endpoint(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    session_id: String,
+    endpoint: Option<EndpointChoice>,
+) -> Result<(), CommandError> {
+    registry.set_endpoint(&app, &session_id, endpoint)
 }
 
 /// Schaltet „Automatisch fortsetzen“ einer Session, die auf das Kontingent wartet (ADR 051); ist sie

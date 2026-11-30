@@ -210,6 +210,7 @@ fn row(id: &str, project_id: Option<&str>, sprint_id: Option<&str>) -> SessionRo
         answer_kind: None,
         answer_line: None,
         card_dismissed_at: None,
+        endpoint: None,
     }
 }
 

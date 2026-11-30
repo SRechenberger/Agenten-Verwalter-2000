@@ -46,3 +46,7 @@ Die Betriebsart „Claude Code + LM Studio“ (ADR 016) lässt das Modell lokal 
 - **Werkzeuge:** `PowerShell` gibt es nur unter Windows, auch nicht als `pwsh`. Die Beschreibung von `Bash` nennt außerhalb von Windows weder Git Bash noch Windows.
 - **Prompt:** Die Umgebung nennt die tatsächliche Plattform (Windows, Linux, macOS, sonst `std::env::consts::OS`) und außerhalb von Windows nur die Bash als Shell; die Grundregeln sprechen nicht mehr fest von Windows und PowerShell.
 - **Hooks sperren statt zu überspringen:** Passt ein Hook und scheitert `bash_path`, ist das Ergebnis `Deny` mit dem Fehler und dem Namen der Variable; ebenso, wenn ein Hook nicht startet. Das gilt auch unter Windows ohne Git Bash. Zeitlimit und Abbruch bleiben ohne Urteil (ADR 074). Ohne passenden Hook braucht `pre_tool_use` keine Shell.
+
+## Nachtrag 2026-11-30: abgelöst durch ADR 083 (Taiga 200)
+
+Die Betriebsart Autark entfällt; der eigene Agent bleibt und läuft für jede Session mit Endpunkt, gleich welche Betriebsart gilt ([ADR 083](083-openai-endpunkte.md), „Anbieter je Session“). Eine Installation mit Autark zieht beim ersten Start von Version 0.81.0 auf den Endpunkt „LM Studio“ um. Adresse, Fenster, Bilder und Modell kommen vom Endpunkt der Session; einen Schlüssel gibt der Verwalter als `VERWALTER_AGENT_API_KEY` mit, `llm.rs` sendet ihn als `Authorization: Bearer …`.

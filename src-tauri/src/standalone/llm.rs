@@ -1,6 +1,7 @@
-//! Client für die OpenAI-kompatible Schnittstelle (`/v1/chat/completions`) von LM Studio — auch
-//! Ollama und llama.cpp sprechen sie.
+//! Client für die OpenAI-kompatible Schnittstelle (`/v1/chat/completions`) eines Endpunkts (ADR 083):
+//! vLLM, Ollama, LM Studio und andere Server, die sie sprechen.
 use std::collections::BTreeMap;
+use std::env;
 use std::io::{self, BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -56,12 +57,23 @@ struct PartialCall {
 }
 
 /// Fragt das Modell mit Streaming. `cancel` wird vor jeder gelesenen Zeile geprüft; das Fallenlassen
-/// des Readers schließt die Verbindung, und LM Studio bricht die Antwort ab.
+/// des Readers schließt die Verbindung, und der Server bricht die Antwort ab. Den Schlüssel gibt der
+/// Verwalter in `VERWALTER_AGENT_API_KEY` mit (V9); ohne ihn geht kein `Authorization`-Kopf hinaus.
 pub fn complete(request: &ChatRequest<'_>, cancel: &AtomicBool) -> Result<Completion, LlmError> {
+    let api_key = env::var(super::API_KEY_VARIABLE).ok();
+    complete_with_key(request, api_key.as_deref(), cancel)
+}
+
+/// Wie `complete`, mit dem Schlüssel in der Hand: leer oder `None` heißt kein Kopf.
+pub fn complete_with_key(
+    request: &ChatRequest<'_>,
+    api_key: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<Completion, LlmError> {
     let base_url = request.base_url;
     let failed = |error: String| -> LlmError {
         LlmError::Failed(format!(
-            "LM Studio unter {base_url} antwortet nicht: {error}"
+            "Der Endpunkt unter {base_url} antwortet nicht: {error}"
         ))
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -71,9 +83,13 @@ pub fn complete(request: &ChatRequest<'_>, cancel: &AtomicBool) -> Result<Comple
         .http_status_as_error(false)
         .build()
         .into();
-    let mut response = agent
+    let mut post = agent
         .post(&format!("{base_url}{COMPLETIONS_PATH}"))
-        .header("Content-Type", "application/json")
+        .header("Content-Type", "application/json");
+    if let Some(key) = api_key.map(str::trim).filter(|key: &&str| !key.is_empty()) {
+        post = post.header("Authorization", &format!("Bearer {key}"));
+    }
+    let mut response = post
         .send(request_body(request).to_string())
         .map_err(|error: ureq::Error| failed(error.to_string()))?;
     let status = response.status();

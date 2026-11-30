@@ -34,6 +34,10 @@
   --color-sky-500: #3d6fa8;
   --color-violet-400: #a78bfa;
   --color-violet-600: #7c3aed;
+  --color-iris-300: #a99cf0;
+  --color-iris-700: #5b48c9;
+  --color-teal-400: #3fb8af;
+  --color-teal-700: #0b7a72;
   --color-amber-400: #f2b33d;
   --color-amber-700: #a86a00;
   --color-orange-300: #eea283;
@@ -142,6 +146,10 @@
   --color-status-completed: var(--color-green-700);
   --color-status-handoff: var(--color-accent);
   --color-status-script: var(--color-violet-600);
+  /* Anbieter-Marke (ADR 083, A14): Claude im Akzent, Endpunkt Türkis, Codex Violett. */
+  --color-provider-claude: var(--color-accent);
+  --color-provider-endpoint: var(--color-teal-700);
+  --color-provider-codex: var(--color-iris-700);
   --color-cache-cold: var(--color-sky-500);
   --color-cache-cold-subtle: color-mix(in srgb, var(--color-sky-500) 10%, transparent);
   --color-diff-add-bg: var(--color-green-50);
@@ -202,6 +210,9 @@
     --color-status-completed: var(--color-green-400);
     --color-status-handoff: var(--color-accent);
     --color-status-script: var(--color-violet-400);
+    --color-provider-claude: var(--color-accent);
+    --color-provider-endpoint: var(--color-teal-400);
+    --color-provider-codex: var(--color-iris-300);
     --color-cache-cold: var(--color-sky-300);
     --color-cache-cold-subtle: color-mix(in srgb, var(--color-sky-300) 12%, transparent);
     --color-diff-add-bg: color-mix(in srgb, var(--color-green-400) 11%, transparent);
@@ -260,6 +271,9 @@
   --color-status-completed: var(--color-green-400);
   --color-status-handoff: var(--color-accent);
   --color-status-script: var(--color-violet-400);
+  --color-provider-claude: var(--color-accent);
+  --color-provider-endpoint: var(--color-teal-400);
+  --color-provider-codex: var(--color-iris-300);
   --color-cache-cold: var(--color-sky-300);
   --color-cache-cold-subtle: color-mix(in srgb, var(--color-sky-300) 12%, transparent);
   --color-diff-add-bg: color-mix(in srgb, var(--color-green-400) 11%, transparent);

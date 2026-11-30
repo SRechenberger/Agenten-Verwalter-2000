@@ -16,7 +16,6 @@ import { ErrorBlock } from '@/features/chat/ErrorBlock';
 import { HandoffAnswer } from '@/features/chat/HandoffAnswer';
 import { PinnedUserMessage } from '@/features/chat/PinnedUserMessage';
 import { lastAnswerSeq } from '@/features/chat/handoff';
-import { agentName } from '@/features/chat/agentName';
 import { QuestionBlock } from '@/features/chat/QuestionBlock';
 import { SessionMessage } from '@/features/chat/SessionMessage';
 import { SessionToolBlock } from '@/features/chat/SessionToolBlock';
@@ -45,7 +44,6 @@ import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
 import type { ChatEntry } from '@/lib/bindings/ChatEntry';
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { QuestionAnswer } from '@/lib/bindings/QuestionAnswer';
 import type { SelfRelease } from '@/lib/bindings/SelfRelease';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
@@ -53,7 +51,8 @@ import type { SessionStatus } from '@/lib/bindings/SessionStatus';
 import type { TodoItem } from '@/lib/bindings/TodoItem';
 import { useArtifactsStore } from '@/stores/artifacts';
 import { lockNote } from '@/features/remote/projectAccess';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useSessionAgentName, useSessionProvider } from '@/features/remote/useOperatingMode';
+import type { Provider } from '@/lib/provider';
 import { useProjectIsRemote } from '@/features/remote/useProjectAccess';
 import { useForeignWaiting } from '@/stores/inbox';
 import { useProjectAccessStore } from '@/stores/projectAccess';
@@ -147,9 +146,9 @@ export function ChatTimeline({
   // Auf-/Zugeklappt und halbe Antworten leben hier, nicht im Block: ein Block verlässt beim Scrollen das DOM.
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
-  const operatingMode: OperatingMode = useOperatingMode(session.projectId);
-  const isClaude: boolean = operatingMode === 'claude';
-  const agent: string = agentName(operatingMode);
+  const provider: Provider = useSessionProvider(session);
+  const isClaude: boolean = provider === 'claude';
+  const agent: string = useSessionAgentName(session);
   // Entwürfe und Senden der Antworten teilt der Chat mit dem Popup des Dashboards.
   const answering: QuestionAnswering = useQuestionAnswering(session.id, session.projectId);
   const { lock } = answering;
@@ -650,7 +649,7 @@ export function ChatTimeline({
       {selectionMenu !== null && (
         <SelectionMenu
           sessionId={session.id}
-          operatingMode={operatingMode}
+          provider={provider}
           text={selectionMenu.text}
           x={selectionMenu.x}
           y={selectionMenu.y}

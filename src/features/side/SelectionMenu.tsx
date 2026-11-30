@@ -3,9 +3,9 @@ import type { KeyboardEvent, ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { focusComposer, setQuoteDraft } from '@/features/chat/composerDraft';
 import { openSide } from '@/features/side/openSide';
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import { commandErrorText } from '@/lib/errors';
 import { MENU_ITEM_SELECTOR, moveMenuFocus } from '@/lib/menuNavigation';
+import type { Provider } from '@/lib/provider';
 import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import './SelectionMenu.css';
 
@@ -14,7 +14,7 @@ const VIEWPORT_MARGIN = 8;
 
 interface SelectionMenuProps {
   sessionId: string;
-  operatingMode: OperatingMode;
+  provider: Provider;
   /** Der markierte Text der Antwort. */
   text: string;
   /** Mausposition beim Rechtsklick (Fensterkoordinaten). */
@@ -26,7 +26,7 @@ interface SelectionMenuProps {
 /** Das Menü, das ein Rechtsklick auf markierten Text im Verlauf öffnet. */
 export function SelectionMenu({
   sessionId,
-  operatingMode,
+  provider,
   text,
   x,
   y,
@@ -108,7 +108,7 @@ export function SelectionMenu({
 
   function askAboutSelection(): void {
     onClose();
-    openSide(sessionId, operatingMode, text);
+    openSide(sessionId, provider, text);
   }
 
   function quoteInMessage(): void {

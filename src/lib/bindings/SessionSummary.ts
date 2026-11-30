@@ -2,6 +2,7 @@
 import type { AwaitedScript } from "./AwaitedScript";
 import type { CompactPhase } from "./CompactPhase";
 import type { Effort } from "./Effort";
+import type { EndpointChoice } from "./EndpointChoice";
 import type { HandoffLine } from "./HandoffLine";
 import type { Mode } from "./Mode";
 import type { ModelId } from "./ModelId";
@@ -86,4 +87,9 @@ inquiryOf: string | null,
 /**
  * Der Master-Compact mit Vorbereitung läuft; der Empfang ist gesperrt (ADR 070). Nur im Speicher.
  */
-compactPhase?: CompactPhase, };
+compactPhase?: CompactPhase, 
+/**
+ * Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
+ * Betriebsart.
+ */
+endpoint: EndpointChoice | null, };

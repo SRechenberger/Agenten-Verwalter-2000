@@ -54,7 +54,6 @@ use verwalter_lib::{
         StationOptions, StationPatch, StationSettings, StationState, StationView,
     },
     implementation::slots::{AgentQueue, QueueEntry},
-    lmstudio::model::{LocalModel, LocalModelKind, LocalModels},
     mcp::model::{
         McpAction, McpActionError, McpAuthWait, McpChangedEvent, McpServer, McpServerStatus,
         SessionMcp,
@@ -236,9 +235,6 @@ fn main() -> Result<(), ts_rs::ExportError> {
     TerminalPlacement::export_all(&cfg)?;
     PanelId::export_all(&cfg)?;
     PanelWidths::export_all(&cfg)?;
-    LocalModelKind::export_all(&cfg)?;
-    LocalModel::export_all(&cfg)?;
-    LocalModels::export_all(&cfg)?;
     CodexModel::export_all(&cfg)?;
     CodexModels::export_all(&cfg)?;
     Settings::export_all(&cfg)?;
