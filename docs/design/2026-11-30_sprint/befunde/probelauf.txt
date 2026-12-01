@@ -1,0 +1,87 @@
+Probelauf sprint-fix-3 (Taiga 353, Task 365), Befunde B1–B5 der Nachprüfung, 2026-12-01, 10:02–10:12 UTC
+=========================================================================================================
+
+Aufbau
+- App aus dem Worktree der Lane (pnpm tauri dev), Vite 1519 mit --strictPort, Xvfb :219 (Skripte setzen das Display fest,
+  :0 abgelehnt). Wegwerf-HOME mit frischer DB aus allen Migrationen; Wegwerf-Repositories repo-a, repo-b (git init, kein
+  Remote); Gruppe „Gruppe G“; „Vorhaben Frei“ mit Session „Frei 1“ außerhalb jedes Sprints.
+- Kein echtes Modell: VERWALTER_CLAUDE_PATH = Attrappe der Claude-Kommandozeile (Node-Skript, Ablauf „normal“). Sie legt
+  Konfiguration und MCP-Schlüssel je Session ab (0600, nie ausgegeben). Werkzeugaufrufe der Sessions per mcp-probe mit dem
+  Schlüssel der jeweiligen Session. Klicks und Tasten per XTest, Zustände aus der Wegwerf-DB (sqlite3 -readonly).
+- Hell beim Start, dunkel per Klick in Einstellungen › Allgemein (Klasse am <html>: dark/light), kein Neuladen dazwischen.
+- Sprint 1 „Sprint Eins“ (eine Sprint-Station Alpha, repo-a, Gruppe G) läuft bis zum Ende; Sprint 2 „Sprint Zwei“
+  (Beta, repo-b) wird gestartet und abgebrochen.
+
+K1 (B1) Neuer Sprint → implementation_create → Klick auf den Sprint ohne Neuladen und ohne Neustart — belegt
+- Weg: Klick „Neuer Sprint“, Name/Ziel/Auftrag getippt, Klick „Sprint planen“. implementation_create mit dem Schlüssel des
+  Sprint-Masters (10:04:15). Danach Klick auf den Sprint in der Leiste. Dasselbe dunkel mit Sprint Zwei (10:07).
+- Beleg: k1-04-leiste-nach-plan-hell, k1-05-klick-sprint-ansicht-hell, k1-12-leiste-nach-plan-dunkel,
+  k1-13-klick-sprint-ansicht-dunkel. Der Treiber meldet „ready“ einmal für den ganzen Lauf (kein Neuladen), die
+  Prozessgruppe der App blieb dieselbe (kein Neustart).
+- Erwartet: Der Klick öffnet die Sprint-Ansicht mit „▶ Sprint starten“.
+- Tatsächlich: Kopf „Sprint › Sprint Eins“, Ziel, „0 von 1 fertig“, Knopf „▶ Sprint starten“, Stufe 1 mit 1-1 · Vorhaben
+  Alpha (hell); ebenso „Sprint › Sprint Zwei“ (dunkel). In der Nachprüfung öffnete derselbe Klick den Chat des Masters.
+
+K2 (B2) Kopf der Plan-Änderung im Sprint und außerhalb — belegt
+- Weg: Sprint Eins mit ▶ gestartet; der Alpha-Master legt mit implementation_create „Plan Alpha“ an und ändert ihn mit
+  implementation_edit (neue Lane 2, Station 2-1 nach 1-1). Außerhalb: „Frei 1“ legt „Plan Frei“ an, implementation_edit
+  schlägt dieselbe Änderung vor, Klick „Übernehmen“ in der Kartei.
+- Beleg: k2-02-plan-alpha-hell, k2-05-sofort-uebernommen-dunkel, k2-04-von-dir-uebernommen-hell,
+  k2-06-von-dir-uebernommen-dunkel; DB unten.
+- Erwartet: im Sprint „Plan geändert · aus #1 · im Sprint sofort übernommen“, außerhalb „… · von dir übernommen“.
+- Tatsächlich: genau so. Antworten: Sprint „Übernommen: neu 2; im laufenden Sprint wirkt deine Änderung sofort.“,
+  außerhalb „Vorgeschlagen: neu 2; wartet auf Übernehmen.“. implementation_changes.summary:
+    Plan Alpha (im Sprint) | {"added":["2"],"moved":[],"removed":[],"changed":[],"replaced":[],"atOnce":true}
+    Plan Frei (außerhalb)  | {"added":["2"],"moved":[],"removed":[],"changed":[],"replaced":[],"atOnce":false}
+
+K3 (B3) Antwort von implementation_create an den Sprint-Master — belegt
+- Weg: implementation_create mit dem Schlüssel des Sprint-Masters von Sprint Eins (vor ▶), ebenso bei Sprint Zwei.
+- Erwartet: wörtlich „Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint starten“ drückt. autoStart und
+  startsAutomatically gelten danach für die Folgestationen.“ und im Lagebericht die Sprint-Zeile statt NOT_BEGUN.
+- Tatsächlich, Antwort im Wortlaut (Sprint Eins):
+    RESULT isError=False text=Kennungen: 1-1 · Vorhaben. Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint starten“ drückt. autoStart und startsAutomatically gelten danach für die Folgestationen.
+    Lage: Umsetzung Plan Sprint Eins — Stand 11:04
+    Stand: Lane 1 von 1 · 0 von 1 Sessions fertig
+    Startstationen: 1-1
+    Jetzt: nichts läuft; die Sprint-Stationen startet der Verwalter, sobald der Benutzer „▶ Sprint starten“ gedrückt hat
+    Fertig: noch nichts
+    Offen: Lane 1
+    Plan-Änderungen: keine
+    Stationen:
+      1-1 · Vorhaben — Lane 1 · Stufe 1 · bereit · wartet auf: – · danach: –
+  Sprint Zwei: dieselbe erste Zeile. Gegenprobe Kind-Master im laufenden Sprint: „Kennungen: 1-1 · Umsetzung. Im laufenden
+  Sprint startet deine Umsetzung sofort, ohne ▶ des Nutzers; …“ (unverändert).
+
+K4 (B4) tools/list des Sprint-Masters und eines Kind-Masters — belegt
+- Weg: mcp-probe „list“ mit dem Schlüssel des Sprint-Masters (Sprint Eins) und des Alpha-Masters (Kind im laufenden
+  Sprint); dazu sprint_context-Aufruf des Alpha-Masters.
+- Erwartet: sprint_context nur beim Sprint-Master; der Aufruf des Kind-Masters wird weiter abgelehnt.
+- Tatsächlich:
+    Sprint-Master: TOOLS ["agent_type_get", "agent_type_propose_create", "agent_type_propose_update", "artifact_list", "artifact_show", "implementation_agent_types", "implementation_cancel", "implementation_complete_station", "implementation_create", "implementation_describe_phase", "implementation_edit", "implementation_get", "implementation_review_station", "implementation_set_phases", "prompt_template_list", "prompt_template_propose_create", "prompt_template_propose_update", "sprint_context", "verwalter_answer_question", "verwalter_compact_ready", "verwalter_forward_question", "verwalter_get_session_tldr", "verwalter_get_sessions", "verwalter_notify_user", "verwalter_read_message", "verwalter_send_message_to"]
+    Kind-Master:   TOOLS ["agent_type_get", "agent_type_propose_create", "agent_type_propose_update", "artifact_list", "artifact_show", "implementation_agent_types", "implementation_cancel", "implementation_complete_station", "implementation_create", "implementation_describe_phase", "implementation_edit", "implementation_get", "implementation_review_station", "implementation_set_phases", "prompt_template_list", "prompt_template_propose_create", "prompt_template_propose_update", "verwalter_answer_question", "verwalter_compact_ready", "verwalter_forward_question", "verwalter_get_session_tldr", "verwalter_get_sessions", "verwalter_notify_user", "verwalter_read_message", "verwalter_send_message_to"]
+    sprint_context des Kind-Masters: isError=True „sprint_context ruft nur der Master eines Sprints auf; du bist es nicht.“
+  Beide Listen sind sonst gleich (25 gegen 26 Werkzeuge).
+
+K5 (B5) Abgebrochener Sprint und Dauer einer fertigen Sprint-Station — belegt
+- Weg a: Sprint Zwei per Klick gestartet, dann „Abbrechen…“ → „Abbrechen“ (10:07:43; implementations: finished 1,
+  cancelled 1).
+- Beleg a: k5-02-abgebrochen-kopf-dunkel, k5-05-abgebrochen-kopf-hell.
+- Erwartet a: kein „Umsetzung fertig“ im Kopf, Marke „abgebrochen“ bleibt.
+- Tatsächlich a: „0 von 1 fertig · Abgebrochen am 01.12., 11:07“, rechts „abgebrochen“, Leiste „Sprint Zwei abgebrochen“;
+  „Umsetzung fertig“ kommt im ganzen Fenster 0-mal vor (hell und dunkel). Gegenprobe: der fertige Sprint Eins zeigt
+  „1 von 1 fertig · Umsetzung fertig“.
+- Weg b: Alpha-Stationen 1-1 und 2-1 gemeldet und vom Alpha-Master angenommen, Alpha-Master meldet die Sprint-Station
+  (10:06:38), der Sprint-Master nimmt sie 10:10:02 an.
+- Beleg b: k5-03-fertige-station-dauer-dunkel, k5-04-fertige-station-dauer-hell; DB und Auswertung unten.
+- Erwartet b: Dauer der Station = Zeit des Vorhabens, so wie die Auswertung sie zählt.
+- Tatsächlich b: Karte und Kartei „fertig · 5 min“; die Auswertung an den Sprint-Master: „1-1 · Vorhaben · Vorhaben
+  „Alpha“: Dauer 5 min, Rückgaben 0, im Vorhaben 2 von 2 Stationen angenommen“. Zeiten der Sprint-Station:
+    plan_id | started_at | completed_at | sek | master_running_ms
+    1-1 | 1796119477357.7056 | 1796119802829.7783 | 325.47207275390628 | 111.982421875
+  (325 s; die Session des Kind-Masters lief 112 ms, daraus hätte die alte Rechnung „< 1 min“ gemacht.)
+  Laufende Sprint-Station: Beta im abgebrochenen Sprint zeigt „läuft · 3 min“ (runningFor nimmt now − startedAt).
+
+Aufräumen
+- App und Xvfb nur über die eigenen Prozessgruppen beendet (TERM), danach leer; Display :219 frei, Port 1519 frei;
+  alle 7 Attrappen-Prozesse beendet (SIGTERM im Attrappen-Log, keine PID mehr in /proc).
+- Kein Kontingent verbraucht (kein echtes Modell, kein .claude im Wegwerf-HOME, keine Ordner in ~/.claude/projects).
