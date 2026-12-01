@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { quotaHeldUntil, sessionWaitPosition } from '@/features/queue/queueTexts';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
@@ -73,5 +74,23 @@ export function useQuotaHeldUntil(stationId: string): string | null {
 export function useMessageWait(sessionId: string | null): number | null {
   return useAgentQueueStore((state) =>
     sessionId === null ? null : sessionWaitPosition(waitQueuesOf(state), sessionId),
+  );
+}
+
+/** Die Sessions, deren eigene Nachricht auf einen Platz wartet, in der eigenen Warteschlange und denen der Hosts.
+ *  Eine pausierte darunter hat noch keinen Zug: „Fortsetzen“ tut bei ihr nichts, sie startet über die Warteschlange. */
+export function useWaitingSessionIds(): ReadonlySet<string> {
+  const queue: AgentQueue | null = useAgentQueueStore((state) => state.queue);
+  const hostQueues = useAgentQueueStore((state) => state.hostQueues);
+  return useMemo(
+    () =>
+      new Set<string>(
+        waitQueuesOf({ queue, hostQueues }).flatMap((waiting: AgentQueue | null): string[] =>
+          (waiting?.entries ?? []).flatMap((entry): string[] =>
+            entry.kind === 'message' && entry.sessionId !== null ? [entry.sessionId] : [],
+          ),
+        ),
+      ),
+    [queue, hostQueues],
   );
 }

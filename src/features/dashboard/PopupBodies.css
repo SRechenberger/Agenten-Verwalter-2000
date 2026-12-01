@@ -33,6 +33,13 @@
     color: var(--color-fg-on-accent);
   }
 
+  /* Keine Aktion, nur der Zustand: „wartet auf einen Platz“ statt „Fortsetzen“. */
+  &--static {
+    border-style: dashed;
+    color: var(--color-fg-muted);
+    cursor: default;
+  }
+
   &--ghost {
     margin-right: auto;
     color: var(--color-fg-secondary);

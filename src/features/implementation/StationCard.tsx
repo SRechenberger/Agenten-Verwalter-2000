@@ -7,6 +7,8 @@ import {
   isMessageStation,
   stationDisplay,
 } from '@/features/implementation/commandStation';
+import { isProjectStation } from '@/features/sprints/projectStation';
+import { ProjectStationSection } from '@/features/sprints/ProjectStationSection';
 import { StationCommandSection } from '@/features/implementation/StationCommandSection';
 import { StationMessageSection } from '@/features/implementation/StationMessageSection';
 import { isBegun, type StationRef } from '@/features/implementation/implementationOrder';
@@ -158,6 +160,15 @@ export function StationCard({
   }
 
   function renderPurpose(): ReactElement {
+    if (isProjectStation(station)) {
+      return (
+        <p className="station-card__purpose">
+          {PURPOSE_LEAD} <b>Vorhaben</b> – Beim Start legt der Verwalter das Vorhaben an und startet
+          darin einen Master, der es plant und führt. Annehmen oder zurückgeben entscheidet der
+          Sprint-Master.
+        </p>
+      );
+    }
     if (isCommand) {
       return (
         <p className="station-card__purpose">
@@ -367,6 +378,7 @@ export function StationCard({
         isLocked={isLocked}
         run={run}
       />
+      {station.project !== null && <ProjectStationSection project={station.project} />}
       {isCommand && (
         <StationCommandSection
           implementationId={implementationId}

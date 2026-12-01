@@ -2,18 +2,34 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent, ReactElement } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { buildSidebarRows } from '@/app/buildSidebarRows';
-import type { SidebarGroupEntry, SidebarProjectEntry, SidebarRow } from '@/app/buildSidebarRows';
+import type {
+  SidebarGroupEntry,
+  SidebarProjectEntry,
+  SidebarRow,
+  SidebarSprintEntry,
+} from '@/app/buildSidebarRows';
 import { countRunningImplementations } from '@/app/sidebarMarks';
 import { SidebarGroup } from '@/app/SidebarGroup';
 import { SidebarImplementation } from '@/app/SidebarImplementation';
 import { SidebarItem } from '@/app/SidebarItem';
 import { SidebarProject } from '@/app/SidebarProject';
+import { SidebarSprint } from '@/app/SidebarSprint';
 import { SidebarStation } from '@/app/SidebarStation';
 import { byPosition, planDrop, planStep, type DropSpot, type MovePlan } from '@/app/sidebarOrder';
 import { useSidebarDrag } from '@/app/useSidebarDrag';
 import { PENDING_FOCUS } from '@/features/implementation/implementationOrder';
 import { useOpenStation } from '@/features/implementation/useOpenStation';
 import { sessionsByNumber, visibleSessions } from '@/features/projects/projectStatus';
+import {
+  projectsOfSprint,
+  projectsUnderSprints,
+  underSprintIds,
+} from '@/features/sprints/sprintStatus';
+import {
+  NEW_SPRINT_LABEL,
+  NEW_SPRINT_TITLE,
+  SPRINTS_HEADING,
+} from '@/features/sprints/sprintTexts';
 import { EndShareConfirm } from '@/features/remote/EndShareDialog';
 import { groupEndText, heldIn, leaveText } from '@/features/remote/groupShareText';
 import { holderOf, isLocked, isRemote, LOCKED_TITLE } from '@/features/remote/projectAccess';
@@ -28,7 +44,9 @@ import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
+import type { Sprint } from '@/lib/bindings/Sprint';
 import { renameImplementation } from '@/lib/implementation';
+import { homeIdOf } from '@/lib/sessionHome';
 import {
   createProjectGroup,
   deleteProjectGroup,
@@ -55,6 +73,9 @@ import './Sidebar.css';
 const OVERSCAN = 12;
 const ESTIMATED_HEIGHT: Record<SidebarRow['kind'], number> = {
   dropNone: 36,
+  sprintHead: 32,
+  sprint: 44,
+  projectsHead: 32,
   group: 32,
   project: 44,
   implementation: 26,
@@ -101,10 +122,14 @@ interface SidebarProps {
   groups: readonly ProjectGroup[];
   sessions: readonly SessionSummary[];
   implementations: readonly ImplementationView[];
+  /** Alle Sprints, neueste zuerst (ADR 084). */
+  sprints: readonly Sprint[];
   activeSessionId: string | null;
   activeProjectId: string | null;
   /** Die Umsetzung, die die Hauptfläche zeigt; `null` sonst. */
   activeImplementationId: string | null;
+  /** Der Sprint, dessen Ansicht die Hauptfläche zeigt; `null` sonst. */
+  activeSprintId: string | null;
   showProjectOverview: boolean;
   isSettingsOpen: boolean;
   /** Die Hauptfläche zeigt das Dashboard. */
@@ -114,6 +139,10 @@ interface SidebarProps {
   onSelectSession: (sessionId: string) => void;
   onSelectProject: (projectId: string) => void;
   onSelectImplementation: (implementationId: string) => void;
+  /** Öffnet den Sprint: seine Ansicht, ohne Plan den Chat des Sprint-Masters. */
+  onSelectSprint: (sprint: Sprint) => void;
+  /** Öffnet „Neuer Sprint“. */
+  onNewSprint: () => void;
   /** Legt eine Rückfrage zur Umsetzung an und öffnet sie. */
   onNew: () => void;
   onOpenSettings: () => void;
@@ -133,9 +162,11 @@ export function Sidebar({
   groups,
   sessions,
   implementations,
+  sprints,
   activeSessionId,
   activeProjectId,
   activeImplementationId,
+  activeSprintId,
   showProjectOverview,
   isSettingsOpen,
   isDashboardOpen,
@@ -143,6 +174,8 @@ export function Sidebar({
   onSelectSession,
   onSelectProject,
   onSelectImplementation,
+  onSelectSprint,
+  onNewSprint,
   onNew,
   onOpenSettings,
   onOpenDashboard,
@@ -277,20 +310,42 @@ export function Sidebar({
       );
     // Ein `groupId` ohne Gruppe in der Liste (Ereignisse sind noch unterwegs) gilt als „ohne Gruppe“.
     const knownGroupIds = new Set<string>(groups.map((group: ProjectGroup) => group.id));
-    const ungrouped: SidebarProjectEntry[] = ranked.filter(
+    // L-A: Die Vorhaben eines offenen Sprints stehen nur unter ihm; nach Abschluss oder Abbruch kehren sie in die
+    // allgemeine Liste zurück (nach Gruppe wie heute), die Zeile des Sprints samt Master bleibt.
+    const placement: Map<string, string[]> = projectsUnderSprints(sprints, implementations);
+    const inSprint: Set<string> = underSprintIds(placement);
+    const sprintEntries: SidebarSprintEntry[] = sprints.map(
+      (sprint: Sprint): SidebarSprintEntry => ({
+        sprint,
+        implementation:
+          implementations.find(
+            (implementation: ImplementationView) => implementation.sprintId === sprint.id,
+          ) ?? null,
+        sessions: sessionsByNumber(sprint.id, sessions),
+        projects: projectsOfSprint(placement, sprint.id).flatMap(
+          (projectId: string): SidebarProjectEntry[] =>
+            ranked.filter((entry: SidebarProjectEntry) => entry.project.id === projectId),
+        ),
+      }),
+    );
+    const listed: SidebarProjectEntry[] = ranked.filter(
+      (entry: SidebarProjectEntry) => !inSprint.has(entry.project.id),
+    );
+    const ungrouped: SidebarProjectEntry[] = listed.filter(
       (entry: SidebarProjectEntry) =>
         entry.project.groupId === null || !knownGroupIds.has(entry.project.groupId),
     );
     const groupEntries: SidebarGroupEntry[] = groups.map((group: ProjectGroup) => ({
       group,
-      projects: ranked.filter((entry: SidebarProjectEntry) => entry.project.groupId === group.id),
+      projects: listed.filter((entry: SidebarProjectEntry) => entry.project.groupId === group.id),
     }));
-    return buildSidebarRows(ungrouped, groupEntries, isDragging);
+    return buildSidebarRows(ungrouped, groupEntries, isDragging, sprintEntries);
   }, [
     projects,
     groups,
     sessions,
     implementations,
+    sprints,
     expanded,
     showAllSessions,
     renaming,
@@ -601,6 +656,21 @@ export function Sidebar({
       return null;
     }
     switch (row.kind) {
+      case 'sprintHead':
+        return <p className="sidebar-sprint-head">{`${SPRINTS_HEADING} · ${String(row.count)}`}</p>;
+      case 'projectsHead':
+        return <p className="sidebar-sprint-head">Vorhaben</p>;
+      case 'sprint':
+        return (
+          <SidebarSprint
+            sprint={row.sprint}
+            implementation={row.implementation}
+            isActive={row.sprint.id === activeSprintId}
+            onOpen={(): void => {
+              onSelectSprint(row.sprint);
+            }}
+          />
+        );
       case 'dropNone':
         return (
           <div className="sidebar__drop-none">
@@ -809,7 +879,7 @@ export function Sidebar({
           }}
           onCancelRename={stopRename}
           isOnlySession={
-            sessions.filter((other: SessionSummary) => other.projectId === session.projectId)
+            sessions.filter((other: SessionSummary) => homeIdOf(other) === homeIdOf(session))
               .length === 1
           }
           onDelete={(): void => {
@@ -1023,6 +1093,16 @@ export function Sidebar({
           </svg>
           <span className="sidebar__new-label">Neues Vorhaben</span>
           <kbd className="sidebar__new-key">Ctrl N</kbd>
+        </button>
+        <button
+          type="button"
+          className="sidebar__new sidebar__new--sprint"
+          title={NEW_SPRINT_TITLE}
+          aria-label={NEW_SPRINT_LABEL}
+          onClick={onNewSprint}
+        >
+          <span aria-hidden="true">◆</span>
+          <span className="sidebar__new-label">{NEW_SPRINT_LABEL}</span>
         </button>
       </div>
       {loadError !== null && (

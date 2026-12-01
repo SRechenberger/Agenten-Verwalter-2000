@@ -123,6 +123,15 @@
     }
   }
 
+  /* „Neuer Sprint“ steht unter „Neues Vorhaben“ (Entwurf 1). */
+  &__new--sprint {
+    margin-top: var(--space-md);
+
+    & > span:first-child {
+      color: var(--color-accent);
+    }
+  }
+
   &__new-label {
     flex-grow: 1;
     text-align: left;

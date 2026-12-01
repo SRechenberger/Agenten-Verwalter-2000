@@ -8,8 +8,10 @@ import type { DashboardTask } from '../../lib/bindings/DashboardTask.ts';
 import type { DashboardTaskKind } from '../../lib/bindings/DashboardTaskKind.ts';
 import type { ProjectGroup } from '../../lib/bindings/ProjectGroup.ts';
 import type { ProjectSummary } from '../../lib/bindings/ProjectSummary.ts';
+import type { Sprint } from '../../lib/bindings/Sprint.ts';
 
-/** Ein Ordner im Rand: `all`, `halt`, `talk`, `flow`, `err`, `done`, `impl:<Umsetzung>` oder `proj:<Vorhaben>`. */
+/** Ein Ordner im Rand: `all`, `halt`, `talk`, `flow`, `err`, `done`, `impl:<Umsetzung>`, `proj:<Vorhaben>` oder
+ *  `sprint:<Sprint>` (ADR 084). */
 export type FolderKey = string;
 
 export const ALL_FOLDER: FolderKey = 'all';
@@ -68,6 +70,15 @@ export const FOLDERS: readonly Folder[] = [
 
 const IMPL_PREFIX = 'impl:';
 const PROJECT_PREFIX = 'proj:';
+const SPRINT_PREFIX = 'sprint:';
+
+/** Zu jedem Sprint die Kennungen, deren Karten im Ordner stehen: der Sprint selbst (der Sprint-Master trägt seine
+ *  ID als `projectId` der Karte) und die Vorhaben seiner Sprint-Stationen (`sprintScopes`). */
+export type SprintScopes = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function sprintFolder(sprintId: string): FolderKey {
+  return `${SPRINT_PREFIX}${sprintId}`;
+}
 
 export function implementationFolder(implementationId: string): FolderKey {
   return `${IMPL_PREFIX}${implementationId}`;
@@ -78,7 +89,14 @@ export function projectFolder(projectId: string): FolderKey {
 }
 
 /** Was in den Ordner gehört; ein unbekannter Schlüssel gilt als „Alles“. */
-export function folderTest(key: FolderKey): (task: DashboardTask) => boolean {
+export function folderTest(
+  key: FolderKey,
+  scopes?: SprintScopes,
+): (task: DashboardTask) => boolean {
+  if (key.startsWith(SPRINT_PREFIX)) {
+    const ids: ReadonlySet<string> | undefined = scopes?.get(key.slice(SPRINT_PREFIX.length));
+    return (task: DashboardTask): boolean => ids?.has(task.projectId) ?? false;
+  }
   if (key.startsWith(IMPL_PREFIX)) {
     const id: string = key.slice(IMPL_PREFIX.length);
     return (task: DashboardTask): boolean => task.implementationId === id;
@@ -96,9 +114,14 @@ export function folderName(
   key: FolderKey,
   projects: readonly ProjectSummary[],
   flows: readonly DashboardFlow[],
+  sprints: readonly Pick<Sprint, 'id' | 'title'>[] = [],
 ): string | null {
   if (key === ALL_FOLDER) {
     return null;
+  }
+  if (key.startsWith(SPRINT_PREFIX)) {
+    const id: string = key.slice(SPRINT_PREFIX.length);
+    return sprints.find((sprint: Pick<Sprint, 'id' | 'title'>) => sprint.id === id)?.title ?? null;
   }
   if (key.startsWith(IMPL_PREFIX)) {
     const id: string = key.slice(IMPL_PREFIX.length);
@@ -112,8 +135,12 @@ export function folderName(
 }
 
 /** Die Zahl am Ordner: alle seine Karten, auch die, die die Suche ausblendet. */
-export function folderCount(tasks: readonly DashboardTask[], key: FolderKey): number {
-  return tasks.filter(folderTest(key)).length;
+export function folderCount(
+  tasks: readonly DashboardTask[],
+  key: FolderKey,
+  scopes?: SprintScopes,
+): number {
+  return tasks.filter(folderTest(key, scopes)).length;
 }
 
 /** Karten des Ordners, die zur Suche passen (Art, Titel, Herkunft, Vorhaben; Groß- und Kleinschreibung gleich). */
@@ -121,10 +148,11 @@ export function visibleTasks(
   tasks: readonly DashboardTask[],
   folder: FolderKey,
   query: string,
+  scopes?: SprintScopes,
 ): DashboardTask[] {
   const needle: string = query.trim().toLowerCase();
   return tasks
-    .filter(folderTest(folder))
+    .filter(folderTest(folder, scopes))
     .filter(
       (task: DashboardTask) =>
         needle === '' ||
@@ -375,8 +403,13 @@ export function canDismiss(task: DashboardTask): boolean {
   return task.sessionId !== null && DISMISSABLE.has(task.kind);
 }
 
-export function canResume(task: DashboardTask): boolean {
-  return task.kind === 'paused' && task.sessionId !== null;
+/** „Fortsetzen“ gibt es für eine pausierte Session, außer ihre Nachricht wartet auf einen Platz (`isWaiting`): Sie
+ *  startet über die Warteschlange, und „Fortsetzen“ tut bei ihr nichts. */
+export function canResume(
+  task: DashboardTask,
+  isWaiting: (sessionId: string) => boolean = (): boolean => false,
+): boolean {
+  return task.kind === 'paused' && task.sessionId !== null && !isWaiting(task.sessionId);
 }
 
 export function canStart(task: DashboardTask): boolean {
@@ -390,10 +423,13 @@ export interface BulkCounts {
 }
 
 /** Wie viele der gewählten Karten jede Sammelaktion trifft; die Knöpfe nennen die Zahl und ruhen bei 0. */
-export function bulkCounts(tasks: readonly DashboardTask[]): BulkCounts {
+export function bulkCounts(
+  tasks: readonly DashboardTask[],
+  isWaiting: (sessionId: string) => boolean = (): boolean => false,
+): BulkCounts {
   return {
     dismiss: tasks.filter(canDismiss).length,
-    resume: tasks.filter(canResume).length,
+    resume: tasks.filter((task: DashboardTask) => canResume(task, isWaiting)).length,
     start: tasks.filter(canStart).length,
   };
 }

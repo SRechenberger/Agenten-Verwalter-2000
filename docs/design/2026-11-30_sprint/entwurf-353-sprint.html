@@ -1,0 +1,314 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sprint – Entwurf 0.81.0</title>
+<style>
+  :root {
+    --page-bg: #f4f4f2; --page-fg: #2b2b2b; --page-muted: #6e6e6e; --page-card: #ffffff;
+    --page-border: #e2e2df; --page-accent: #c4572f; --page-rec-bg: #fbeee8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --page-bg: #141414; --page-fg: #d4d4d4; --page-muted: #8f8f8f; --page-card: #1f1f1f;
+      --page-border: #333; --page-accent: #e0825c; --page-rec-bg: #3a2a22;
+    }
+  }
+  :root[data-theme="dark"] {
+    --page-bg: #141414; --page-fg: #d4d4d4; --page-muted: #8f8f8f; --page-card: #1f1f1f;
+    --page-border: #333; --page-accent: #e0825c; --page-rec-bg: #3a2a22;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page-bg); color: var(--page-fg);
+    font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 40px 0 4px; padding-top: 16px; border-top: 1px solid var(--page-border); }
+  p { margin: 6px 0; }
+  .lead { color: var(--page-muted); max-width: 820px; }
+  code { font-family: 'Cascadia Code', Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .variant { background: var(--page-card); border: 1px solid var(--page-border); border-radius: 6px;
+    padding: 14px 16px; margin: 14px 0; }
+  .variant--rec { border-color: var(--page-accent); }
+  .variant__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+  .variant__head h3 { font-size: 15px; margin: 0; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 2px; background: var(--page-rec-bg); color: var(--page-accent); font-weight: 600; }
+  .pros { color: var(--page-muted); font-size: 13px; }
+  .pair { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+  .frame { flex: 1 1 340px; min-width: 0; }
+  .caption { font-size: 12px; color: var(--page-muted); margin: 0 0 4px; }
+
+  /* App-Nachbau: Tokens wie in src/styles/theme.css. */
+  .app { --bg-base: #ffffff; --bg-sidebar: #f8f8f8; --bg-popover: #ffffff; --bg-hover: #f0f0f0;
+    --bg-selected: #e4e6f1; --border: #cecece; --border-subtle: #e5e5e5;
+    --fg-primary: #3c3c3c; --fg-secondary: #555555; --fg-muted: #6e6e6e;
+    --accent: #c4572f; --run: #2563eb; --done: #16803c; --warn: #a86a00; --err: #d23b33;
+    font: 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    color: var(--fg-primary); background: var(--bg-base); border: 1px solid var(--border);
+    border-radius: 2px; overflow: hidden; }
+  .app.dark { --bg-base: #1f1f1f; --bg-sidebar: #181818; --bg-popover: #252526; --bg-hover: #2e2e30;
+    --bg-selected: #37373d; --border: #3c3c3c; --border-subtle: #2b2b2b;
+    --fg-primary: #d4d4d4; --fg-secondary: #b0b0b0; --fg-muted: #8f8f8f;
+    --accent: #e0825c; --run: #5b9dff; --done: #4cc38a; --warn: #f2b33d; --err: #f47067; }
+  .muted { color: var(--fg-muted); }
+
+  /* Kopf des Vorhabens */
+  .head { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); }
+  .head__name { font-weight: 600; font-size: 14px; }
+  .prio { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-secondary); font-size: 12px; margin-left: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+  .seg span { padding: 1px 8px; font-size: 12px; color: var(--fg-secondary); }
+  .seg span + span { border-left: 1px solid var(--border); }
+  .seg .on { background: var(--bg-selected); color: var(--fg-primary); font-weight: 600; }
+
+  /* Sidebar */
+  .side { background: var(--bg-sidebar); width: 256px; padding: 6px 0; }
+  .row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; white-space: nowrap; }
+  .row--proj { font-weight: 600; }
+  .row--sess { padding-left: 22px; }
+  .row--stat { padding-left: 34px; color: var(--fg-secondary); font-size: 12px; }
+  .row .name { overflow: hidden; text-overflow: ellipsis; }
+  .mark { font-size: 10px; color: var(--fg-muted); font-weight: 400; }
+  .badge { margin-left: auto; font-size: 11px; color: var(--fg-muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-muted); flex: none; }
+  .dot--run { background: var(--run); }
+
+  /* Warteschlange */
+  .pop { background: var(--bg-popover); width: 100%; max-width: 560px; }
+  .tabs { display: flex; gap: 14px; padding: 8px 12px 0; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+  .tabs span { padding-bottom: 6px; color: var(--fg-secondary); }
+  .tabs .on { color: var(--fg-primary); border-bottom: 2px solid var(--accent); font-weight: 600; }
+  .meter { padding: 8px 12px; font-size: 12px; color: var(--fg-secondary); display: flex; gap: 6px; align-items: center; }
+  .box { width: 10px; height: 10px; border: 1px solid var(--border); display: inline-block; }
+  .box--used { background: var(--run); border-color: var(--run); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th { text-align: left; font-weight: 600; color: var(--fg-muted); padding: 3px 8px; border-bottom: 1px solid var(--border-subtle); }
+  td { padding: 3px 8px; height: 24px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+  .rank { width: 44px; text-align: right; color: var(--fg-secondary); }
+  .grouprow td { color: var(--fg-muted); font-size: 11px; background: var(--bg-hover); height: 20px; }
+  .held td { color: var(--fg-secondary); }
+  .btn { font: inherit; font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid var(--border);
+    border-radius: 2px; background: transparent; color: var(--fg-primary); cursor: default; }
+  .note { padding: 6px 12px 10px; font-size: 11px; color: var(--fg-muted); }
+  .chip { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 2px; }
+
+  /* Kasten (Session-Werkzeug) */
+  .chat { padding: 12px; background: var(--bg-base); }
+  .qb { border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 2px; padding: 10px 12px; max-width: 520px; }
+  .qb__title { font-weight: 600; margin-bottom: 6px; }
+  .qb__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .qb__chip { font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 2px; background: var(--bg-hover); }
+  .qb__chip b { font-weight: 600; }
+  .qb__text { white-space: pre-wrap; background: var(--bg-hover); padding: 6px 8px; font-size: 12px; margin: 6px 0; }
+  .qb__hint { font-size: 11px; color: var(--fg-muted); margin: 6px 0; }
+  .qb__actions { display: flex; gap: 6px; align-items: center; }
+  .qb__actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .switch { margin-left: auto; font-size: 11px; color: var(--fg-secondary); display: inline-flex; gap: 4px; align-items: center; }
+  .switch i { width: 22px; height: 12px; border-radius: 6px; border: 1px solid var(--border); display: inline-block; }
+  .msg { border: 1px dashed var(--border); border-radius: 2px; padding: 8px 10px; max-width: 520px; margin-top: 10px; }
+  .msg__from { font-size: 12px; color: var(--fg-secondary); margin-bottom: 4px; }
+  .mono { font-family: 'Cascadia Code', Consolas, ui-monospace, monospace; font-size: 12px; }
+
+  /* Einstellungen */
+  .set { padding: 12px; }
+  .set__row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+  .set__label { font-weight: 600; font-size: 13px; }
+  .set__info { grid-column: 1 / -1; font-size: 12px; color: var(--fg-muted); max-width: 640px; }
+  .input { width: 90px; border: 1px solid var(--border); border-radius: 2px; padding: 2px 6px; font-size: 12px; background: var(--bg-base); color: var(--fg-primary); }
+
+  /* Eingabeleiste */
+  .composer { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border-subtle); }
+  .composer__field { flex: 1; height: 28px; border: 1px solid var(--border); border-radius: 2px; padding: 4px 8px; color: var(--fg-muted); font-size: 12px; }
+  .mcp { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 2px; color: var(--fg-secondary); }
+  .mcp i { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-muted); display: inline-block; }
+  .mcp--bad i { background: var(--err); }
+  .mcp--bad { color: var(--err); border-color: var(--err); }
+
+  /* Sprint */
+  .row--sprint { font-weight: 600; }
+  .row--sproj { padding-left: 22px; font-weight: 600; }
+  .row--ssess { padding-left: 34px; }
+  .sect { font-size: 11px; color: var(--fg-muted); padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }
+  .late { font-size: 11px; color: var(--warn); margin-left: 4px; font-weight: 400; }
+  .acts { display: flex; gap: 6px; padding: 4px 10px 8px; }
+  .acts .btn { font-size: 12px; padding: 1px 8px; }
+  .form { padding: 14px 16px; max-width: 620px; }
+  .form__row { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; align-items: start; padding: 6px 0; }
+  .form__row label { font-weight: 600; font-size: 12px; padding-top: 3px; }
+  .field { border: 1px solid var(--border); border-radius: 2px; padding: 3px 8px; font-size: 12px; min-height: 24px; color: var(--fg-primary); background: var(--bg-base); }
+  .field--area { min-height: 64px; color: var(--fg-muted); }
+  .hint { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
+  .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .shead { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); }
+  .shead__top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .shead__goal { font-size: 12px; color: var(--fg-secondary); margin-top: 4px; }
+  .crumb { color: var(--fg-muted); font-size: 12px; }
+  .shead .right { margin-left: auto; display: flex; gap: 6px; }
+  .stage { font-size: 11px; color: var(--fg-muted); padding: 8px 12px 2px; }
+  .vrow { display: grid; grid-template-columns: 14px minmax(120px, 1.2fr) minmax(90px, .8fr) 120px minmax(110px, 1fr); gap: 8px; align-items: center; padding: 4px 12px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+  .vrow .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { height: 6px; background: var(--bg-hover); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--run); }
+  .bar--done i { background: var(--done); }
+  .sq { width: 9px; height: 9px; border: 1.5px solid var(--fg-muted); display: inline-block; }
+  .sq--run { border-color: var(--run); background: var(--run); }
+  .sq--rep { border-color: var(--warn); background: var(--warn); }
+  .sq--done { border-color: var(--done); background: var(--done); }
+  .card { border: 1px solid var(--border); border-radius: 2px; padding: 10px 12px; max-width: 460px; background: var(--bg-base); }
+  .card h4 { margin: 0 0 6px; font-size: 13px; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 3px 10px; font-size: 12px; }
+  .kv dt { color: var(--fg-muted); }
+  .kv dd { margin: 0; }
+  .chain { font-size: 12px; color: var(--fg-secondary); margin: 4px 0 6px; }
+  .chain b { color: var(--fg-primary); }
+  .fold { width: 200px; background: var(--bg-sidebar); padding: 6px 0; font-size: 12px; }
+  .fold .row { height: 22px; }
+  .fold .on { background: var(--bg-selected); }
+  .tool { border: 1px solid var(--border); border-left: 3px solid var(--run); border-radius: 2px; padding: 8px 10px; max-width: 520px; margin-top: 8px; font-size: 12px; }
+  .tool__name { font-family: 'Cascadia Code', Consolas, ui-monospace, monospace; font-size: 11px; color: var(--fg-muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>Entwürfe Sprint (#353), Release 0.81.0</h1>
+<p class="lead">Nachbau im Stil der App, je hell und dunkel, keine Screenshots. Grundlage: Story #353 v4 (E1–E10) und die Entscheidungen vom 2026-11-30: Der Sprint gehört zu keinem Vorhaben (S1), sein Master liest die Vorhaben nur (S2). Wo es eine Wahl gibt, steht die Empfehlung mit Rahmen. Die Lanes vergleichen ihre Belege mit diesen Bildern.</p>
+
+<h2>1 · Leiste: Abschnitt „Sprints“ über den Vorhaben (V9)</h2>
+<p class="lead">„Neuer Sprint“ steht neben „Neues Vorhaben“. Ein Sprint zeigt Zeitraum, Verzug (nur Anzeige, E8) und den Fortschritt als angenommene von allen Sprint-Stationen. Seine Master-Session ist eine Zeile wie jede Session.</p>
+<div class="variant variant--rec">
+  <div class="variant__head"><h3>L-A · Vorhaben des Sprints unter dem Sprint</h3><span class="tag">Empfehlung</span><span class="pros">Ein Ort je Vorhaben. Die Vorhaben eines Sprints stehen nur unter ihm, nicht noch einmal in der allgemeinen Liste. Nach dem Abschluss des Sprints rücken sie in die allgemeine Liste.</span></div>
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app side">
+      <div class="acts"><button class="btn">+ Neues Vorhaben</button><button class="btn">+ Neuer Sprint</button></div>
+      <div class="sect">Sprints</div>
+      <div class="row row--sprint"><span class="name" title="Ziel: Endpunkte und Sprint ausgeliefert">◆ Release 0.81.0</span><span class="late">1 Tag Verzug</span><span class="badge">2/5</span></div>
+      <div class="row row--sess"><span class="dot dot--run"></span><span class="name">Sprint-Master</span></div>
+      <div class="row row--sproj"><span class="name">Endpunkte</span><span class="mark">▲</span><span class="badge">12/20</span></div>
+      <div class="row row--ssess"><span class="dot"></span><span class="name">#1 Master Endpunkte</span></div>
+      <div class="row row--sproj"><span class="name">Sprint-Kern</span><span class="badge">7/16</span></div>
+      <div class="row row--sproj"><span class="name">Herkunft #351</span><span class="badge">✓</span></div>
+      <div class="sect">Vorhaben</div>
+      <div class="row row--proj"><span class="name">Doku aufräumen</span><span class="mark">⏸</span></div>
+      <div class="row row--proj"><span class="name">Agda-Server</span><span class="mark">▼</span></div>
+    </div></div>
+  </div>
+</div>
+<div class="variant">
+  <div class="variant__head"><h3>L-B · Sprint als Zeile, Vorhaben bleiben in der Liste</h3><span class="pros">Gewohnte Liste, aber jedes Vorhaben steht zweimal oder trägt eine Marke ◆, und der Abschnitt zeigt nur Sprint und Master.</span></div>
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app side">
+      <div class="sect">Sprints</div>
+      <div class="row row--sprint"><span class="name">◆ Release 0.81.0</span><span class="late">1 Tag Verzug</span><span class="badge">2/5</span></div>
+      <div class="row row--sess"><span class="dot dot--run"></span><span class="name">Sprint-Master</span></div>
+      <div class="sect">Vorhaben</div>
+      <div class="row row--proj"><span class="name">Endpunkte</span><span class="mark">◆</span><span class="mark">▲</span></div>
+      <div class="row row--proj"><span class="name">Sprint-Kern</span><span class="mark">◆</span></div>
+      <div class="row row--proj"><span class="name">Doku aufräumen</span><span class="mark">⏸</span></div>
+    </div></div>
+  </div>
+</div>
+
+<h2>2 · Neuer Sprint (V2, V7, E8)</h2>
+<p class="lead">Die Seite legt den Sprint mit eigenem Workspace an und startet den Sprint-Master mit dem Planungsauftrag, wie „Plane Vorhaben“ (ADR 062). Der Master liest Epic oder Taiga-Sprint mit seinen eigenen Werkzeugen und legt die Sprint-Stationen mit <code>implementation_create</code> an. Gestartet wird erst mit „▶ Sprint starten“.</p>
+<div class="variant">
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app form">
+      <div class="form__row"><label>Name</label><div><div class="field">Release 0.81.0</div></div></div>
+      <div class="form__row"><label>Sprint-Ziel</label><div><div class="field">Endpunkte und Sprint ausgeliefert, Release-PR offen</div><div class="hint">Ein Satz. Ihn bekommen der Sprint-Master und jede erste Nachricht der Vorhaben-Master.</div></div></div>
+      <div class="form__row"><label>Zeitraum</label><div><span class="field" style="display:inline-block">30.11.2026</span> – <span class="field" style="display:inline-block">07.12.2026</span><div class="hint">Nur Anzeige: Der Verwalter zeigt Verzug, startet aber nichts nach Kalender.</div></div></div>
+      <div class="form__row"><label>Parallel max.</label><div><span class="field" style="display:inline-block;width:60px">3</span><div class="hint">Gleichzeitig laufende Vorhaben. Leer = unbegrenzt. Die Grenze der Agenten gilt weiter.</div></div></div>
+      <div class="form__row"><label>Auftrag</label><div><div class="field field--area">Plane Epic #307 (0.81.0) als Sprint: je Story ein Vorhaben …</div><div class="hint">▤ Prompt-Vorlage · Modell <span class="chip">✳ Claude · Opus 5.5</span></div></div></div>
+      <div class="form__row"><label></label><div><button class="btn primary">Sprint planen</button> <button class="btn">Abbrechen</button></div></div>
+    </div></div>
+  </div>
+</div>
+
+<h2>3 · Sprint-Ansicht: Zeitleiste der Vorhaben (V9, V8)</h2>
+<p class="lead">Wie die Umsetzungsansicht, eine Zeile je Sprint-Station. Spalten: Vorhaben, Zustand der Station, Fortschritt seiner Umsetzung (angenommene von allen Stationen), Zustand seines Masters. „Sprint pausieren“ hält alle Vorhaben des Sprints an, ohne ihre eigene Priorität zu überschreiben. „Abbrechen“ startet keine weitere Sprint-Station.</p>
+<div class="variant">
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app">
+      <div class="shead">
+        <div class="shead__top"><span class="crumb">Sprint ›</span><b>Release 0.81.0</b><span class="muted">30.11.–07.12.</span><span class="late">1 Tag Verzug</span>
+          <span class="right"><button class="btn">⏸ Sprint pausieren</button><button class="btn">Abbrechen</button></span></div>
+        <div class="shead__goal">Ziel: Endpunkte und Sprint ausgeliefert, Release-PR offen · Parallel max. 3 · 2 von 5 angenommen</div>
+      </div>
+      <div class="stage">Stufe 1</div>
+      <div class="vrow"><span class="sq sq--done"></span><span class="name">Herkunft #351</span><span>angenommen</span><span class="bar bar--done"><i style="width:100%"></i></span><span class="muted">Master ruht</span></div>
+      <div class="vrow"><span class="sq sq--done"></span><span class="name">Probe-Selbsttests #352</span><span>angenommen</span><span class="bar bar--done"><i style="width:100%"></i></span><span class="muted">Master ruht</span></div>
+      <div class="vrow"><span class="sq sq--run"></span><span class="name">Endpunkte #200</span><span>läuft</span><span class="bar"><i style="width:60%"></i></span><span>Master arbeitet · 12/20</span></div>
+      <div class="vrow"><span class="sq sq--rep"></span><span class="name">Sprint-Kern #353</span><span>gemeldet</span><span class="bar"><i style="width:44%"></i></span><span>Master fragt dich ↗</span></div>
+      <div class="stage">Stufe 2 · nach Sprint-Kern</div>
+      <div class="vrow"><span class="sq"></span><span class="name">Sprint-Oberfläche #353</span><span class="muted">wartet</span><span class="bar"><i style="width:0"></i></span><span class="muted">–</span></div>
+    </div></div>
+  </div>
+</div>
+
+<h2>4 · Karte einer Sprint-Station (V3)</h2>
+<p class="lead">Bis zum Start änderbar wie die Stationskarte heute. Nach dem Start verweist sie auf Vorhaben und Master und zeigt dessen Meldung.</p>
+<div class="variant">
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app chat">
+      <div class="card"><h4>Endpunkte #200 · wartet</h4>
+        <dl class="kv"><dt>Vorhaben</dt><dd>Endpunkte</dd><dt>Repositories</dt><dd>Agenten-Verwalter-2000</dd><dt>Gruppe</dt><dd>Verwalter</dd><dt>Priorität</dt><dd><span class="seg"><span class="on">hoch</span><span>normal</span><span>niedrig</span></span></dd>
+        <dt>Master</dt><dd>Typ – · <span class="chip">✳ Claude · Opus 5.5</span> · Aufwand high</dd><dt>Brief</dt><dd class="muted">Plane und führe #200 nach Plan 0.81.0, Lanes endpunkte, anbieter, grenzen, stationen …</dd></dl>
+      </div>
+      <div class="card" style="margin-top:10px"><h4>Sprint-Kern #353 · gemeldet</h4>
+        <dl class="kv"><dt>Vorhaben</dt><dd><a>Sprint-Kern ↗</a> · 7/16 Stationen</dd><dt>Master</dt><dd><a>#1 Master Sprint-Kern ↗</a></dd><dt>Meldung</dt><dd>Lanes ohne-vorhaben und sprint-stationen gemergt, CI grün.</dd></dl>
+        <div class="qb__actions" style="margin-top:8px"><span class="muted">Annehmen oder zurückgeben entscheidet der Sprint-Master.</span></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<h2>5 · Rückfragen reichen hoch (E3, E7, V6)</h2>
+<p class="lead">Eine Rückfrage einer Station geht als Nachricht an ihren Vorhaben-Master. Er beantwortet sie mit <code>verwalter_answer_question</code> oder reicht sie mit <code>verwalter_forward_question</code> an den Sprint-Master weiter, der ebenso entscheidet. Erst dann kommt sie zu dir, als Karte mit der ganzen Kette. Rechte-Abfragen gehen immer direkt an dich.</p>
+<div class="variant">
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app chat">
+      <div class="msg"><div class="msg__from">Frage von Station endpunkte-2 Review · wartet auf deine Antwort als Master</div>
+        <div>Soll der Ersatz-Server auch <code>/api/v0/models</code> von LM Studio beantworten?</div><div class="muted" style="font-size:12px">Optionen: Ja · Nein · Frage-ID q-41</div></div>
+      <div class="tool"><div class="tool__name">verwalter_forward_question</div>q-41 an den Sprint-Master weitergereicht: „Betrifft den Umfang von #200, entscheidet der Sprint.“</div>
+    </div></div>
+  </div>
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app chat">
+      <div class="qb"><div class="qb__title">Frage aus Sprint „Release 0.81.0“</div>
+        <div class="chain"><b>endpunkte-2 Review</b> → Master „Endpunkte“ → Sprint-Master → <b>dich</b></div>
+        <div>Soll der Ersatz-Server auch <code>/api/v0/models</code> von LM Studio beantworten?</div>
+        <div class="qb__hint">Notizen der Kette: „Betrifft den Umfang von #200, entscheidet der Sprint.“ · „Story sagt nichts dazu, Empfehlung: Ja.“</div>
+        <div class="qb__actions"><button class="btn primary">Ja</button><button class="btn">Nein</button><button class="btn">Andere Antwort …</button></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<h2>6 · Postfach: ein Ordner je Sprint</h2>
+<p class="lead">Im Rand ein Abschnitt „Sprints“ vor „Abläufe“. Der Ordner sammelt die Karten des Sprint-Masters und aller Vorhaben des Sprints.</p>
+<div class="variant">
+  <div class="pair" data-dark>
+    <div class="frame"><div class="app fold">
+      <div class="row"><span class="name">Für dich</span><span class="badge">3</span></div>
+      <div class="row"><span class="name">Alle</span><span class="badge">9</span></div>
+      <div class="sect">Sprints</div>
+      <div class="row on"><span class="name">◆ Release 0.81.0</span><span class="badge">2</span></div>
+      <div class="sect">Abläufe</div>
+      <div class="row"><span class="name">Doku aufräumen</span><span class="badge">1</span></div>
+      <div class="sect">Vorhaben</div>
+      <div class="row"><span class="name">Agda-Server</span></div>
+    </div></div>
+  </div>
+</div>
+
+<h2>7 · Abschluss-Auswertung (V11)</h2>
+<p class="lead">Nach der Annahme der letzten Sprint-Station weckt der Verwalter den Sprint-Master mit „Sprint fertig“. Er schreibt <code>sprint-auswertung.html</code> in den Workspace des Sprints: Ziel erreicht oder nicht, Dauer je Vorhaben, Rückgaben je Vorhaben, Rückfragen, die bis zu dir kamen, und offene Punkte. Kein eigener Entwurf: Das Artefakt gestaltet der Master.</p>
+</main>
+<script>
+  // Jede Hülle mit data-dark bekommt eine dunkle Kopie daneben.
+  for (const pair of document.querySelectorAll('[data-dark]')) {
+    const light = pair.querySelector('.frame');
+    const dark = light.cloneNode(true);
+    dark.querySelectorAll('.app').forEach((app) => app.classList.add('dark'));
+    light.insertAdjacentHTML('afterbegin', '<p class="caption">hell</p>');
+    dark.insertAdjacentHTML('afterbegin', '<p class="caption">dunkel</p>');
+    pair.appendChild(dark);
+  }
+</script>
+</body>
+</html>

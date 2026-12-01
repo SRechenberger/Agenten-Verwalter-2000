@@ -1,3 +1,4 @@
+import { agentSessionId } from '@/features/sprints/projectStation';
 import type { AgentType } from '@/lib/bindings/AgentType';
 import { homeIdOf } from '@/lib/sessionHome';
 import type { AgentValueSource } from '@/lib/bindings/AgentValueSource';
@@ -109,7 +110,7 @@ export function cardAgentFacts(
   session: SessionSummary | null,
   rule: SessionSummary | null,
 ): CardAgentFacts {
-  const isStarted: boolean = station.sessionId !== null;
+  const isStarted: boolean = agentSessionId(station) !== null;
   const claude: boolean = isClaude(mode);
   return {
     isStarted,

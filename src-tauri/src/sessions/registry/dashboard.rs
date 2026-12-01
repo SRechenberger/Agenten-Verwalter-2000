@@ -41,7 +41,18 @@ impl SessionRegistry {
             .database
             .with(|connection| seen_rows::seen_map(connection))?;
         let views: Vec<ImplementationView> = self.implementation_views()?;
-        let projects: Vec<ProjectFacts> = self
+        // Ein Sprint steht für seinen Master wie ein Vorhaben da (Name, Karten): Er ist das „Vorhaben“ der
+        // Karten, die der Sprint-Master selbst trägt (ADR 084). Gelesen vor jeder Session-Sperre.
+        let sprint_projects: Vec<ProjectFacts> = self
+            .sprint_list()?
+            .into_iter()
+            .map(|sprint| ProjectFacts {
+                id: sprint.id,
+                name: sprint.title,
+                group_name: None,
+            })
+            .collect();
+        let mut projects: Vec<ProjectFacts> = self
             .lock_projects()
             .iter()
             .map(|(id, project): (&String, &ProjectState)| ProjectFacts {
@@ -53,21 +64,24 @@ impl SessionRegistry {
                     .and_then(|group_id: &String| groups.get(group_id).cloned()),
             })
             .collect();
-        // Sessions und Umsetzungen eines Sprints stehen in keinem Vorhaben und so nicht im Dashboard
-        // (ADR 084); seine Oberfläche bringt `sprint-ui`.
+        projects.extend(sprint_projects);
+        // Die Sessions eines Sprints (sein Master) tragen die ID des Sprints als Vorhaben; auch seine Umsetzung
+        // steht im Dashboard, im Ordner des Sprints (die Karten „durch dich“ und „bereit zum Start“).
         let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
         Ok(Snapshot {
             projects,
             sessions: sessions
                 .iter()
                 .filter_map(|session: &Arc<Session>| {
-                    let project_id = session.project_id()?;
-                    Some(facts_of(session, project_id, &session.lock()))
+                    let home_id: &str = session.project_id().or_else(|| session.sprint_id())?;
+                    Some(facts_of(session, home_id, &session.lock()))
                 })
                 .collect(),
             flows: views
                 .iter()
-                .filter(|view: &&ImplementationView| view.project_id.is_some())
+                .filter(|view: &&ImplementationView| {
+                    view.project_id.is_some() || view.sprint_id.is_some()
+                })
                 .map(flow_facts)
                 .collect::<Vec<FlowFacts>>(),
             seen,

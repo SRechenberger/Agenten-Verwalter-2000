@@ -1,0 +1,91 @@
+Probelauf sprint-ui (Taiga 353), 2026-12-01, 07:20–07:33 UTC
+================================================================
+
+Aufbau
+- App aus diesem Worktree mit `pnpm tauri dev`, Vite auf Port 1516 mit `--strictPort`, eigenes Xvfb-Display :216.
+- Wegwerf-HOME im Scratchpad: frische Datenbank aus allen Migrationen (001–046), dazu ein Wegwerf-Repository
+  „repo-s“ (git init), eine Gruppe „Gruppe S“ und ein freies „Vorhaben Frei“ mit einer Session. Kein Sprint im Seed.
+- Agent: Attrappe der Claude-Kommandozeile (VERWALTER_CLAUDE_PATH), antwortet „Normale Antwort der Attrappe.“;
+  kein echtes Modell, kein Kontingent.
+- Klicks und Tastendrücke über XTest auf :216; Zustände aus der Wegwerf-DB gelesen (sqlite3 -readonly).
+- Farbschema: hell und dunkel jeweils per Seed-Einstellung und Neustart (Klasse am <html> geprüft: light / dark).
+- Die Sprint-Stationen legt die Attrappe des Sprint-Masters an: implementation_create über den MCP-Zugang des
+  Sprint-Masters (mcp-probe mit dessen Schlüssel).
+
+Abweichung im Weg
+- Das native Datumsfeld von WebKitGTK nimmt XTest-Ziffern unter Xvfb nicht zuverlässig an (springt, zeigt
+  „Ungültiger Wert“). Beginn und Ende sind deshalb über den nativen Setter des Feldes plus input/change gesetzt
+  (Reacts onChange läuft). Name, Ziel, „Parallel max.“ und Auftrag sind getippt, „Sprint planen“ geklickt.
+
+K1 – „Neuer Sprint“ legt den Sprint an, der Chat des Sprint-Masters öffnet sich; der Sprint überlebt einen Neustart
+- Weg: Klick „Neuer Sprint“ (Leiste) → Formular: Name „Sprint Probe“, Ziel „Sprint-UI im Probelauf belegt“,
+  25.11.2026–30.11.2026, Parallel max. 2, Auftrag „Plane drei Vorhaben als Sprint-Stationen“ → „Sprint planen“.
+- Beleg: k1-01-neuer-sprint-hell/-dunkel.png, k1-02-formular-hell.png, k1-03-master-chat-hell.png,
+  k1-04-plan-angelegt-hell.png, k1-05-nach-neustart-hell.png
+- DB nach dem Klick: sprints: Sprint Probe | Sprint-UI im Probelauf belegt | 2026-11-25 | 2026-11-30 | parallel_max 2 |
+  paused 0 | started 0 | master_session_id gesetzt; Session „Plane drei Vorhaben als Sprint-Stationen“ mit sprint_id,
+  ohne project_id.
+- Nach implementation_create des Masters: Umsetzung „Sprint Probe“ mit sprint_id, ohne project_id; Stationen
+  s-1, s-2 (Startstationen), s-3 (after s-1, s-2), alle kind=project. Leiste: „0/3“.
+- Neustart (Gruppe beendet, gleiche Daten): sprint_list liefert Sprint Probe mit Master und Umsetzung; Leiste
+  zeigt Sprint, Master und 0/3 (k1-05).
+- Ergebnis: erfüllt.
+
+K2 – Leiste L-A mit Ziel, Zeitraum, Verzug; Vorhaben unter dem Sprint; nach Abbruch in der allgemeinen Liste
+- Weg: nach dem Start (K3) Leiste ansehen; dann Sprint-Ansicht › „Abbrechen…“ › „Abbrechen“.
+- Beleg: k3-02-nach-start-hell.png, k2-01-leiste-vor-abbruch-dunkel.png, k2-02-abbruch-rueckfrage-dunkel.png,
+  k2-03-nach-abbruch-hell/-dunkel.png
+- Vorher: Abschnitt „Sprints · 1“: „◆ Sprint Probe · 1 Tag Verzug · 0/3“, darunter „25.11.–30.11. · Sprint-UI im …“,
+  der Sprint-Master (#1) und die Vorhaben Alpha (Gruppe S, ▲) und Beta. Unter „Vorhaben“ nur „Vorhaben Frei“,
+  „Gruppe S“ zählt 0.
+- Rückfrage: „Sprint „Sprint Probe“ abbrechen? Es startet keine neue Sprint-Station mehr, laufende Vorhaben laufen
+  weiter und stehen danach in der allgemeinen Liste.“
+- Nachher: DB sprints.cancelled_at = 2026-12-01T07:31:27Z, s-3 nicht gestartet. Leiste: Zeile „Sprint Probe ·
+  abgebrochen · 0/3“ mit Master bleibt, Verzug ausgeblendet; Beta und Frei unter „Vorhaben“, Alpha unter
+  „Gruppe S · 1“.
+- Ergebnis: erfüllt.
+
+K3 – Sprint-Ansicht mit drei Sprint-Stationen (zwei parallel, eine danach); „▶ Sprint starten“ startet die ersten zwei
+- Weg: Klick auf die Sprint-Zeile → Ansicht; Klick „▶ Sprint starten“. Für den Fortschritt legt die Attrappe des
+  Alpha-Masters „Plan Alpha“ an (a-1 by message, a-2 Agent nach a-1), gestartet mit „▶ Umsetzung starten“.
+- Beleg: k3-01-sprint-ansicht-vor-start-hell.png, k3-02-nach-start-hell/-dunkel.png, k3-03-fortschritt-hell.png,
+  k3-04-karte-agent-hell.png
+- Vor dem Start: Kopf „Sprint › Sprint Probe“, „Ziel: …“, „25.11.2026 – 30.11.2026 · 1 Tag Verzug · Parallel max. 2 ·
+  0 von 3 angenommen · in Planung“; Stufe 1 „parallel möglich“ mit s-1 (Vorhaben Alpha), s-2 (Vorhaben Beta), Stufe 2
+  s-3 (Vorhaben Gamma, wartet auf s-1, s-2). Knöpfe: „▶ Sprint starten“, „Abbrechen…“, „Löschen…“; kein Pausieren.
+- Nach dem Start: DB sprints.started 1; s-1, s-2 gestartet, s-3 nicht; Vorhaben Alpha (sprint_id, Gruppe S, high)
+  und Beta (sprint_id, normal) mit je einem Master (haiku, low). Zeilen „Vorhaben Alpha · 1 von 2 · Master ruht“,
+  „Vorhaben Beta · – · Master ruht“. Karte s-1: Vorhaben ↗, Repositories repo-s, Gruppe S, Priorität hoch,
+  Fortschritt 1 von 2, Master „Master ruht“ ↗.
+- Ergebnis: erfüllt.
+
+K4 – Pausieren und Fortsetzen; Abbrechen
+- Weg: „Pausieren“ → „Fortsetzen“ (hell und dunkel); Abbrechen siehe K2.
+- Beleg: k4-01-pausiert-hell/-dunkel.png, k4-02-fortgesetzt-hell/-dunkel.png, k2-0*.png
+- Pausiert: DB paused 1; Kopf rechts „pausiert“, Knopf „Fortsetzen“ (Tooltip „Setzt den Sprint fort: Seine Vorhaben
+  laufen wieder, und was fällig ist, startet.“), Leiste „⏸“. Fortgesetzt: paused 0, „läuft“, „Pausieren“.
+- Abbrechen: cancelled_at gesetzt, s-3 startet nicht, Kopf „abgebrochen“, „Abgebrochen am 01.12., 08:31“,
+  Pausieren/Abbrechen verschwinden.
+- Ergebnis: erfüllt.
+
+K5 – Postfach-Ordner des Sprints mit den Einträgen seiner Vorhaben
+- Weg: Dashboard öffnen, Ordner „Sprints › Sprint Probe“ wählen, Gruppe aufklappen.
+- Beleg: k5-01-postfach-alles-hell.png, k5-02-postfach-sprint-ordner-hell/-dunkel.png,
+  k5-03-postfach-sprint-aufgeklappt-hell.png, k5-04-postfach-nach-abbruch-hell.png
+- Ordner „Sprint Probe · 3“ mit „Antwort liegt vor“ von #1 Plane drei Vorhaben… (Sprint-Master), #1 Vorhaben Beta,
+  #1 Vorhaben Alpha. Abläufe „Plan Alpha“ und „Sprint Probe“ stehen unter „Abläufe“. Nach dem Abbruch: „Sprint
+  beendet · 3“.
+- Ergebnis: erfüllt.
+
+Befunde (kein Kriterium verfehlt)
+1. Kopf der Sprint-Ansicht: Der Zustands-Chip neben dem Namen folgt der Umsetzung und zeigt „läuft“, auch wenn der
+   Sprint pausiert oder abgebrochen ist (rechts steht zugleich „pausiert“ bzw. „abgebrochen“). Im Entwurf 3 gibt es
+   den Chip nicht. Nach dem Abbruch zeigt die Leiste der Umsetzung zudem „0 von 3 fertig · Umsetzung fertig“.
+2. Karte der Sprint-Station, Abschnitt „Agent“: Zusammenfassung „kein Typ · Sonnet · hoch“ und „Die Session läuft
+   mit Sonnet 5.5 · Hoch“, der Kind-Master läuft aber mit Haiku / niedrig (Station und Session in der DB: haiku,
+   low). Entwurf 4 zeigt hier Typ, Modell und Aufwand des Masters.
+3. Entwurf 1 nennt die Master-Zeile im Sprint „Sprint-Master“; die App zeigt den Titel der Session (gleich dem
+   Auftrag, hier „#1 Plane drei Vorhab…“). Entwurf 3: „⏸ Sprint pausieren“, die App „Pausieren“.
+4. Leiste: Die Pausen-Marke „⏸“ der Sprint-Zeile hat weder title noch aria-label.
+5. Im Chat des Sprint-Masters bleibt der Hinweis „Kein Plan im Umsetzungstool“ stehen, auch nachdem
+   implementation_create den Plan angelegt hat (PlanGuard, nicht Code dieser Lane).

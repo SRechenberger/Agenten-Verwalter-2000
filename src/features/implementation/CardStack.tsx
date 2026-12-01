@@ -21,6 +21,7 @@ import {
 import { masterOf } from '@/features/implementation/masterTexts';
 import { PlanChangeCard, type ProposalOverride } from '@/features/implementation/PlanChangeCard';
 import { latestSessionOf } from '@/features/implementation/stationAgent';
+import { agentSessionId } from '@/features/sprints/projectStation';
 import { stationDisplay } from '@/features/implementation/commandStation';
 import { StationCard, type CardSectionKey } from '@/features/implementation/StationCard';
 import { StationDot } from '@/features/implementation/StationDot';
@@ -197,7 +198,7 @@ export function CardStack({
     if (focusedStation === undefined) {
       return null;
     }
-    const stationSessionId: string | null = focusedStation.station.sessionId;
+    const stationSessionId: string | null = agentSessionId(focusedStation.station);
     return (
       <StationCard
         key={focusedStation.station.id}
