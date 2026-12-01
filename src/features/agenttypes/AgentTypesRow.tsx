@@ -1,3 +1,4 @@
+import { useEndpointList } from '@/features/remote/useOperatingMode';
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { AgentTypeDeleteDialog } from '@/features/agenttypes/AgentTypeDeleteDialog';
@@ -38,6 +39,7 @@ export function AgentTypesRow({ operatingMode }: AgentTypesRowProps): ReactEleme
   const { agentTypes, error } = useAgentTypes();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const note: string | null = operatingModeNote(operatingMode);
+  const endpointList = useEndpointList();
 
   function closeDialog(): void {
     setDialog(null);
@@ -59,7 +61,7 @@ export function AgentTypesRow({ operatingMode }: AgentTypesRowProps): ReactEleme
     ));
     facts.push(
       <span key="pair" className="agent-types__chip agent-types__chip--pair">
-        {pairChipText(agentType)}
+        {pairChipText(agentType, endpointList)}
       </span>,
     );
     if (agentType.prompt.trim() !== '') {

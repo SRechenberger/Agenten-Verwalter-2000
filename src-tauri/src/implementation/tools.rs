@@ -24,6 +24,7 @@ use super::{
     return_station, start,
 };
 use crate::agent_types::model::AgentType;
+use crate::endpoints::model::{Endpoint, EndpointChoice};
 use crate::error::CommandError;
 use crate::mcp_access::ProcessKind;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
@@ -321,7 +322,11 @@ impl ToolSet for ImplementationTools {
             GET => get(call, &registry),
             AGENT_TYPES => registry
                 .agent_types()
-                .map(|types: Vec<AgentType>| agent_types_answer(&types))
+                .and_then(|types: Vec<AgentType>| {
+                    registry.endpoint_list().map(|endpoints: Vec<Endpoint>| {
+                        agent_types_answer_with(&types, Some(&endpoints))
+                    })
+                })
                 .map_err(|error: CommandError| error.to_string()),
             DESCRIBE_PHASE => describe_phase(call, &registry),
             COMPLETE_STATION => complete_station(call, &registry),
@@ -341,21 +346,46 @@ pub(super) fn side_may_call(name: &str) -> bool {
 
 /// Was der Planer von den Typen liest, als `structuredContent` und gleich als Text; nie den
 /// Prompt-Text und nie die Dateien (V13). `model` und `effort` sind `null` bei „Standard“.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn agent_types_answer(types: &[AgentType]) -> ToolResult {
+    agent_types_answer_with(types, None)
+}
+
+/// Wie `agent_types_answer`; mit `endpoints` nennt sie zusätzlich `endpointModels`
+/// (`<Endpunktname>/<Modell>`, ADR 083, V6) und bei einem Typ mit Endpunkt-Modell dessen `endpoint`.
+pub(super) fn agent_types_answer_with(
+    types: &[AgentType],
+    endpoints: Option<&[Endpoint]>,
+) -> ToolResult {
     let listed: Vec<Value> = types
         .iter()
         .map(|agent_type: &AgentType| {
-            json!({
+            let mut listed = json!({
                 "name": agent_type.name,
                 "description": agent_type.description,
                 "stages": agent_type.stages,
                 "model": agent_type.model,
                 "effort": agent_type.effort,
                 "skills": agent_type.skills,
-            })
+            });
+            let label = endpoints.zip(agent_type.endpoint.as_ref()).and_then(
+                |(endpoints, choice): (&[Endpoint], &EndpointChoice)| {
+                    crate::endpoints::label_of(endpoints, choice)
+                },
+            );
+            if let (Some(label), Some(object)) = (label, listed.as_object_mut()) {
+                object.insert("endpoint".to_owned(), json!(label));
+            }
+            listed
         })
         .collect();
-    let structured = json!({ "agentTypes": listed });
+    let mut structured = json!({ "agentTypes": listed });
+    if let (Some(endpoints), Some(object)) = (endpoints, structured.as_object_mut()) {
+        object.insert(
+            "endpointModels".to_owned(),
+            json!(super::provider::endpoint_models(endpoints)),
+        );
+    }
     ToolResult::Ok {
         text: structured.to_string(),
         structured: Some(structured),
@@ -437,7 +467,7 @@ fn phases_schema_with_wave() -> Value {
                         "properties": {
                             "stage": { "type": "string", "minLength": 1, "maxLength": 40, "description": "z. B. Test, Umsetzung, Review" },
                             "agent": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Agententyp der Station (implementation_agent_types); ohne das Feld der Typ, der den Stationsnamen führt" },
-                            "model": { "type": "string", "enum": ["fable", "opusplan", "opus", "sonnet", "haiku"], "description": "Modell dieser Station, abweichend vom Typ" },
+                            "model": { "type": "string", "description": "Modell dieser Station, abweichend vom Typ: fable, opusplan, opus, sonnet, haiku oder ein Endpunkt-Modell \"<Endpunktname>/<Modell>\" aus `endpointModels` von implementation_agent_types; bei einem Endpunkt-Modell entfällt `effort`" },
                             "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "Denkaufwand dieser Station, abweichend vom Typ" },
                             "prompt": { "type": "string", "maxLength": MAX_PROMPT_CHARS, "description": "Zusatztext zum Systemprompt dieser Station; steht hinter dem Text des Typs" },
                             "by": { "type": "string", "enum": ["agent", "you", "command", "message"], "description": "\"you\": der Benutzer erledigt die Station selbst; \"command\": der Verwalter führt `command` aus, ohne Modell und ohne Shell; \"message\": der Verwalter stellt `text` (mit `to`) zu und meldet die Station sofort fertig, ohne Agent und ohne Platz" },
@@ -512,7 +542,8 @@ pub(super) fn set_phases_input(arguments: &Value) -> Result<Vec<PhaseInput>, Str
 }
 
 fn set_phases(call: &ToolCall) -> Result<ToolResult, String> {
-    let phases = set_phases_input(call.arguments)?;
+    let mut phases = set_phases_input(call.arguments)?;
+    super::provider::resolve_phases("phases", &mut phases, &endpoints_of(call)?)?;
     refuse_user_options(&stations_in("phases", &phases))?;
     let text = changes::propose(call.app, call.session_id, &phases)?;
     let structured = call
@@ -542,12 +573,13 @@ struct DescribeArguments {
 fn edit_plan(call: &ToolCall) -> Result<ToolResult, String> {
     let arguments: EditArguments = parse(call.arguments)?;
     refuse_max_parallel(arguments.max_parallel.as_ref())?;
-    let edit = PlanEdit {
+    let mut edit = PlanEdit {
         lanes: arguments.lanes,
         add: arguments.add,
         change: arguments.change,
         remove: arguments.remove,
     };
+    super::provider::resolve_edit(&mut edit, &endpoints_of(call)?)?;
     refuse_user_options(&edit.new_stations())?;
     // Im laufenden Sprint wirkt die Änderung des Kind-Masters an seiner Umsetzung sofort (ADR 084, F2); am
     // Plan des Sprints bleibt sie Vorschlag (E6).
@@ -566,9 +598,25 @@ fn edit_plan(call: &ToolCall) -> Result<ToolResult, String> {
     })
 }
 
+/// Die Endpunkte, gegen die `model: "<Endpunktname>/<Modell>"` aufgelöst wird (V6).
+fn endpoints_of(call: &ToolCall) -> Result<Vec<Endpoint>, String> {
+    call.app
+        .try_state::<SessionRegistry>()
+        .ok_or_else(|| NO_REGISTRY.to_owned())?
+        .endpoint_list()
+        .map_err(|error: CommandError| error.to_string())
+}
+
 fn create(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolResult, String> {
-    let arguments: CreateArguments = parse(call.arguments)?;
+    let mut arguments: CreateArguments = parse(call.arguments)?;
     refuse_max_parallel(arguments.max_parallel.as_ref())?;
+    super::provider::resolve_phases(
+        "phases",
+        &mut arguments.phases,
+        &registry
+            .endpoint_list()
+            .map_err(|error: CommandError| error.to_string())?,
+    )?;
     check_length("name", arguments.name.trim(), 1, MAX_NAME_CHARS)?;
     let source = arguments.source.unwrap_or_default();
     check_length("source", source.trim(), 0, MAX_SOURCE_CHARS)?;

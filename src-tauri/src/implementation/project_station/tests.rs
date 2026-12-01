@@ -174,6 +174,8 @@ fn station(plan_id: &str, after: &[&str]) -> StationRow {
         result: None,
         agent: None,
         agent_used: None,
+        endpoint: None,
+        planned: None,
         effort: None,
         prompt: None,
         start_error: None,

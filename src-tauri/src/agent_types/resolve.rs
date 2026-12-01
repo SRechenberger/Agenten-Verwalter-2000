@@ -6,6 +6,7 @@ use std::fmt;
 use super::model::{AgentType, AgentValueSource};
 use super::name_key;
 use crate::agents::event::{Effort, ModelId};
+use crate::endpoints::model::EndpointChoice;
 
 /// Was die Auflösung von einer Station liest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +99,26 @@ pub fn resolve<'a>(
         effort,
         effort_from,
     })
+}
+
+/// Das Endpunkt-Modell einer Station mit Herkunft (ADR 083, V6): Modell und Endpunkt-Modell bilden einen
+/// Platz, die Station vor dem Typ. Nennt die Station ein Claude-Modell, gilt ein Endpunkt-Modell des Typs
+/// nicht; es gilt unabhängig von der Betriebsart (V12 gilt dafür nicht).
+pub fn resolve_endpoint(
+    agent_type: Option<&AgentType>,
+    station_model: Option<ModelId>,
+    station_endpoint: Option<&EndpointChoice>,
+) -> (Option<EndpointChoice>, Option<AgentValueSource>) {
+    if let Some(choice) = station_endpoint {
+        return (Some(choice.clone()), Some(AgentValueSource::Station));
+    }
+    if station_model.is_some() {
+        return (None, None);
+    }
+    match agent_type.and_then(|agent_type: &AgentType| agent_type.endpoint.clone()) {
+        Some(choice) => (Some(choice), Some(AgentValueSource::Type)),
+        None => (None, None),
+    }
 }
 
 /// Der Wert der Station vor dem des Typs, jeweils mit seiner Herkunft.

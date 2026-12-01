@@ -14,6 +14,7 @@ use super::session_tools::{takes_oldest, takes_user_messages};
 use super::{Session, SessionRegistry, now_ms};
 use crate::db::session_inbox;
 use crate::db::sprints as sprint_rows;
+use crate::endpoints::model::EndpointChoice;
 use crate::endpoints::{self, Provider};
 use crate::implementation::model::ImplementationView;
 use crate::implementation::slots::{
@@ -84,6 +85,9 @@ impl SessionRegistry {
         }
         let new_session =
             Provider::of(loaded.operating_mode, loaded.default_endpoint.as_ref()).key();
+        // Eine neue Station mit Endpunkt-Modell (Station oder Typ) belegt einen Platz ihres Endpunkts,
+        // nicht den der Betriebsart (A11); die aufgelöste Wahl steht an `StationView.agent_endpoint`.
+        let mut station_endpoints: Option<HashMap<String, EndpointChoice>> = None;
         for waiter in waiters
             .iter()
             .filter(|waiter: &&Waiter| waiter.start != Start::Session)
@@ -94,7 +98,21 @@ impl SessionRegistry {
                 .as_ref()
                 .and_then(|session_id: &String| gate.providers.get(session_id))
                 .filter(|_| waiter.start == Start::Restart)
-                .cloned();
+                .cloned()
+                .or_else(|| {
+                    let station_id = waiter.entry.station_id.as_ref()?;
+                    let choices = station_endpoints.get_or_insert_with(|| {
+                        self.implementation_views()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .flat_map(|view| view.phases)
+                            .flat_map(|phase| phase.stations)
+                            .filter_map(|station| Some((station.id, station.agent_endpoint?)))
+                            .collect()
+                    });
+                    let choice = choices.get(station_id)?;
+                    Some(Provider::of(loaded.operating_mode, Some(choice)).key())
+                });
             gate.providers.insert(
                 waiter.key.clone(),
                 own.unwrap_or_else(|| new_session.clone()),

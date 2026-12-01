@@ -8,6 +8,7 @@ use crate::agent_types::model::{
 };
 use crate::agent_types::validate;
 use crate::db::{enum_from_text, enum_to_text, implementations};
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 
 fn not_found(id: &str) -> CommandError {
@@ -17,7 +18,8 @@ fn not_found(id: &str) -> CommandError {
 /// In der Reihenfolge der Anlage.
 pub fn list(connection: &Connection) -> Result<Vec<AgentType>, CommandError> {
     let mut statement = connection.prepare(
-        "SELECT id, name, description, stages, model, effort, prompt, files, skills \
+        "SELECT id, name, description, stages, model, effort, prompt, files, skills, \
+                endpoint_id, endpoint_model \
          FROM agent_types ORDER BY position",
     )?;
     let rows = statement
@@ -42,8 +44,9 @@ pub fn insert(
     let lists = Lists::of(&input)?;
     transaction.execute(
         "INSERT INTO agent_types \
-         (id, name, description, stages, model, effort, prompt, files, skills, position) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
+         (id, name, description, stages, model, effort, prompt, files, skills, endpoint_id, \
+          endpoint_model, position) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, \
                  (SELECT COALESCE(MAX(position), 0) + 1 FROM agent_types))",
         params![
             id,
@@ -55,6 +58,8 @@ pub fn insert(
             input.prompt,
             lists.files,
             lists.skills,
+            lists.endpoint_id,
+            lists.endpoint_model,
         ],
     )?;
     transaction.commit()?;
@@ -124,7 +129,8 @@ fn write_update(
     let lists = Lists::of(&input)?;
     transaction.execute(
         "UPDATE agent_types SET name = ?2, description = ?3, stages = ?4, model = ?5, \
-         effort = ?6, prompt = ?7, files = ?8, skills = ?9 WHERE id = ?1",
+         effort = ?6, prompt = ?7, files = ?8, skills = ?9, endpoint_id = ?10, \
+         endpoint_model = ?11 WHERE id = ?1",
         params![
             id,
             input.name,
@@ -135,6 +141,8 @@ fn write_update(
             input.prompt,
             lists.files,
             lists.skills,
+            lists.endpoint_id,
+            lists.endpoint_model,
         ],
     )?;
     if input.name != old_name {
@@ -161,6 +169,7 @@ fn saved(id: &str, input: AgentTypeInput) -> AgentTypeSaved {
             stages: input.stages,
             model: input.model,
             effort: input.effort,
+            endpoint: input.endpoint,
             prompt: input.prompt,
             files: input.files,
             skills: input.skills,
@@ -183,6 +192,8 @@ struct Lists {
     effort: Option<String>,
     files: String,
     skills: String,
+    endpoint_id: Option<String>,
+    endpoint_model: Option<String>,
 }
 
 impl Lists {
@@ -193,6 +204,14 @@ impl Lists {
             effort: input.effort.as_ref().map(enum_to_text).transpose()?,
             files: list_to_text(&input.files)?,
             skills: list_to_text(&input.skills)?,
+            endpoint_id: input
+                .endpoint
+                .as_ref()
+                .map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
+            endpoint_model: input
+                .endpoint
+                .as_ref()
+                .map(|choice: &EndpointChoice| choice.model.clone()),
         })
     }
 }
@@ -207,6 +226,8 @@ struct StoredRow {
     prompt: String,
     files: String,
     skills: String,
+    endpoint_id: Option<String>,
+    endpoint_model: Option<String>,
 }
 
 impl StoredRow {
@@ -221,6 +242,8 @@ impl StoredRow {
             prompt: row.get(6)?,
             files: row.get(7)?,
             skills: row.get(8)?,
+            endpoint_id: row.get(9)?,
+            endpoint_model: row.get(10)?,
         })
     }
 
@@ -229,6 +252,10 @@ impl StoredRow {
             stages: list_from_text(&self.stages)?,
             model: self.model.as_deref().map(enum_from_text).transpose()?,
             effort: self.effort.as_deref().map(enum_from_text).transpose()?,
+            endpoint: match (self.endpoint_id, self.endpoint_model) {
+                (Some(endpoint_id), Some(model)) => Some(EndpointChoice { endpoint_id, model }),
+                _ => None,
+            },
             files: list_from_text(&self.files)?,
             skills: list_from_text(&self.skills)?,
             id: self.id,

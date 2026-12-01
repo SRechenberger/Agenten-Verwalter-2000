@@ -348,6 +348,8 @@ pub fn run() {
             commands::implementation::implementation_start_station,
             commands::implementation::implementation_stop_command,
             commands::implementation::implementation_set_station_agent,
+            commands::implementation::implementation_switch_provider,
+            commands::implementation::implementation_retry_with_claude,
             commands::implementation::implementation_set_station_options,
             commands::implementation::implementation_remove_brief_change,
             commands::implementation::implementation_cancel_countdown,

@@ -328,6 +328,12 @@ fn create_child(
     let types: Vec<AgentType> = registry.agent_types()?;
     let plan: StartPlan = start::start_plan(&types, station, registry.new_session_provider()?)
         .map_err(CommandError::Implementation)?;
+    // Ein Endpunkt-Modell der Station gilt für den Master des Kind-Vorhabens (ADR 083, V6); V8 vor
+    // dem Vorhaben.
+    let endpoint = start::start_endpoint(&types, station);
+    if let Some(choice) = &endpoint {
+        registry.check_endpoint(choice)?;
+    }
     let agent_type: Option<&AgentType> = plan.agent_type.as_deref().and_then(|name: &str| {
         types
             .iter()
@@ -361,6 +367,7 @@ fn create_child(
             first_message: first_message(sprint, view, station, master.as_ref()),
             model: plan.model,
             effort: plan.effort,
+            endpoint,
             agent_prompt,
         },
     )?;

@@ -26,6 +26,7 @@ use crate::db::repositories::{self as repository_rows, RepositoryRow};
 use crate::db::sessions as session_rows;
 use crate::db::sprints as sprint_rows;
 use crate::db::{prompt_templates as template_rows, session_repositories};
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::filesystem::workspace::{data_dir, new_workspace_in};
 use crate::projects::model::{ProjectGroup, ProjectPriority};
@@ -49,6 +50,8 @@ pub struct SprintProject {
     pub first_message: String,
     pub model: Option<ModelId>,
     pub effort: Option<Effort>,
+    /// Das Endpunkt-Modell der Sprint-Station (ADR 083): Der Master läuft dann auf dem Endpunkt.
+    pub endpoint: Option<EndpointChoice>,
     pub agent_prompt: Option<String>,
 }
 
@@ -274,6 +277,7 @@ impl SessionRegistry {
         state.codex_model = codex_model;
         state.ticket_roots = worktrees::ticket_roots(&repositories);
         state.agent_prompt = request.agent_prompt;
+        state.endpoint = request.endpoint;
         state.sprint_station_of = Some(request.sprint_implementation_id.clone());
         // Nie gestartet, aber nicht „neu“: Nur so wartet die erste Nachricht auf einen Platz.
         state.status = SessionStatus::Paused;

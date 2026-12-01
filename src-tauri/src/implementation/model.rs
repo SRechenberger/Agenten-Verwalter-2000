@@ -8,6 +8,7 @@ use crate::agent_types::name_key;
 use crate::agent_types::validate::MAX_NAME_CHARS as MAX_AGENT_CHARS;
 use crate::agents::event::{Attachment, Effort, ModelId};
 use crate::db::enum_from_text;
+use crate::endpoints::model::EndpointChoice;
 use crate::projects::model::ProjectPriority;
 use crate::sessions::model::SessionSummary;
 
@@ -181,6 +182,12 @@ pub struct StationView {
     pub agent_model_from: Option<AgentValueSource>,
     pub agent_effort: Option<Effort>,
     pub agent_effort_from: Option<AgentValueSource>,
+    // Ab hier ADR 083, Station auf einem Endpunkt: das Endpunkt-Modell der Station selbst, vor dem Start das
+    // aufgelöste (Station vor Typ, `None` = Claude oder Codex nach der Regel) mit seiner Herkunft, nach dem
+    // Start das der Session. `model` und `endpoint` schließen sich aus.
+    pub endpoint: Option<EndpointChoice>,
+    pub agent_endpoint: Option<EndpointChoice>,
+    pub agent_endpoint_from: Option<AgentValueSource>,
     pub start_error: Option<String>,
     // Ab hier ADR 061: Plan-Kennung, Vorgänger als Plan-Kennungen, Nachfolger (abgeleitet) als `id`
     // der Stationen dieser Ansicht, Vorrang, Stufe (längste Kette, Wurzeln 1) und Platz in der
@@ -519,6 +526,10 @@ pub struct StationPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "'fable' | 'opusplan' | 'opus' | 'sonnet' | 'haiku'")]
     pub model: Option<String>,
+    // ADR 083, wie bei `StationInput`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endpoint: Option<EndpointChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "'low' | 'medium' | 'high' | 'xhigh' | 'max'")]
     pub effort: Option<String>,
@@ -655,6 +666,11 @@ pub struct StationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "'fable' | 'opusplan' | 'opus' | 'sonnet' | 'haiku'")]
     pub model: Option<String>,
+    /// ADR 083: Endpunkt-Modell. Die Werkzeuge nennen es als `model: "<Endpunktname>/<Modell>"`; der Kern
+    /// löst es vor dem Speichern in diese Wahl auf und leert `model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub endpoint: Option<EndpointChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "'agent' | 'you' | 'command' | 'message'")]
     pub by: Option<String>,
@@ -731,6 +747,9 @@ pub struct StationSettings {
     pub agent: Option<String>,
     /// `None` = vom Typ.
     pub model: Option<ModelId>,
+    /// ADR 083: Endpunkt-Modell der Station; schließt `model` aus. `None` = vom Typ.
+    #[serde(default)]
+    pub endpoint: Option<EndpointChoice>,
     /// `None` = vom Typ.
     pub effort: Option<Effort>,
     /// `None` oder leer = kein Zusatztext; bis 4 000 Zeichen.
@@ -781,6 +800,10 @@ impl StationInput {
             .map(str::trim)
             .filter(|prompt: &&str| !prompt.is_empty())
             .map(str::to_owned)
+    }
+
+    pub fn endpoint_choice(&self) -> Option<EndpointChoice> {
+        self.endpoint.clone()
     }
 
     pub fn is_by_user(&self) -> bool {
@@ -888,6 +911,18 @@ pub fn validate_station(field: &str, station: &StationInput) -> Result<(), Strin
             "{field}.model: unbekanntes Modell „{model}“ (fable, opusplan, opus, sonnet, haiku)"
         ));
     }
+    if station.endpoint.is_some() {
+        if station.model.is_some() {
+            return Err(format!(
+                "{field}.model: Modell und Endpunkt-Modell schließen sich aus"
+            ));
+        }
+        if station.effort.is_some() {
+            return Err(format!(
+                "{field}.effort: bei einem Endpunkt-Modell entfällt der Denkaufwand"
+            ));
+        }
+    }
     if let Some(by) = &station.by
         && by != BY_AGENT
         && by != BY_USER
@@ -947,7 +982,10 @@ fn check_command_fields(field: &str, station: &StationInput) -> Result<(), Strin
     }
     for (name, is_set) in [
         ("agent", station.agent.is_some()),
-        ("model", station.model.is_some()),
+        (
+            "model",
+            station.model.is_some() || station.endpoint.is_some(),
+        ),
         ("effort", station.effort.is_some()),
         ("prompt", station.prompt.is_some()),
         ("skill", station.skill.is_some()),

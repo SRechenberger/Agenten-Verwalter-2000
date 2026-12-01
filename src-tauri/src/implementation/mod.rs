@@ -8,6 +8,7 @@ pub mod message;
 pub mod model;
 pub mod plan;
 pub mod project_station;
+pub mod provider;
 pub mod report;
 pub mod schedule;
 pub mod slots;
@@ -29,6 +30,7 @@ use crate::db::implementations::{
     ChangeRow, CommandRow, ImplementationRow, MessageRow, PhaseRow, ProjectStationRow, StationRow,
     StoredImplementation,
 };
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::sessions::model::{PauseReason, SessionStatus};
 use crate::sessions::registry::SessionRegistry;
@@ -1581,6 +1583,9 @@ pub fn set_station_agent(
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
     let checked = checked_settings(&view, station_id, settings, &registry.agent_types()?)?;
+    if let Some(choice) = &checked.endpoint {
+        registry.check_endpoint_offered(choice)?;
+    }
     check_settings_length(&registry, &view, station_id, &checked)?;
     registry.store_station_settings(station_id, &checked)?;
     announce(app, &registry.implementation_view(implementation_id)?);
@@ -1633,6 +1638,11 @@ pub fn checked_settings(
         agent_types::resolve(types, &values)
             .map_err(|unknown: UnknownAgent| CommandError::Implementation(unknown.to_string()))?;
     }
+    if settings.endpoint.is_some() && (settings.model.is_some() || settings.effort.is_some()) {
+        return Err(CommandError::Implementation(
+            "model: Ein Endpunkt-Modell schließt Claude-Modell und Denkaufwand aus.".to_owned(),
+        ));
+    }
     if let Some(prompt) = &settings.prompt {
         check_length("prompt", prompt, 0, MAX_PROMPT_CHARS)
             .map_err(CommandError::Implementation)?;
@@ -1647,6 +1657,7 @@ pub fn checked_settings(
     Ok(StationSettings {
         agent: agent.map(str::to_owned),
         model: settings.model,
+        endpoint: settings.endpoint.clone(),
         effort: settings.effort,
         prompt: settings
             .prompt
@@ -1896,6 +1907,7 @@ fn fix_rounds(phase: &PhaseView) -> usize {
 #[derive(Default)]
 struct Carried {
     model: Option<ModelId>,
+    endpoint: Option<EndpointChoice>,
     skill: Option<String>,
     agent: Option<String>,
     effort: Option<Effort>,
@@ -1910,6 +1922,7 @@ impl Carried {
     fn of(station: &StationView) -> Carried {
         Carried {
             model: station.model,
+            endpoint: station.endpoint.clone(),
             skill: station.skill.clone(),
             agent: station.agent.clone(),
             effort: station.effort,
@@ -1992,6 +2005,8 @@ fn fix_stations(
         command: None,
         message: None,
         project: None,
+        endpoint: carried.endpoint,
+        planned: None,
     };
     vec![
         row(FIX_STAGE.to_owned(), FIX_BRIEF.to_owned(), fix_carried),
@@ -2195,6 +2210,16 @@ fn station_view(
                 })
                 .ok()
         };
+    // Vor dem Start das Endpunkt-Modell nach V6; es ersetzt Modell und Denkaufwand der Auflösung.
+    let (agent_endpoint, agent_endpoint_from) = match &resolved {
+        Some(resolved) => agent_types::resolve_endpoint(
+            resolved.agent_type,
+            station.model,
+            station.endpoint.as_ref(),
+        ),
+        None => (None, None),
+    };
+    let on_endpoint = agent_endpoint.is_some();
     let session_state = session.map_or(StationState::Pending, |session: &SessionLive| {
         state_of(
             session.status,
@@ -2290,10 +2315,21 @@ fn station_view(
                 .map(|agent_type: &AgentType| agent_type.name.clone()),
             None => station.agent_used.clone(),
         },
-        agent_model: resolved.and_then(|resolved: Resolved<'_>| resolved.model),
-        agent_model_from: resolved.and_then(|resolved: Resolved<'_>| resolved.model_from),
-        agent_effort: resolved.and_then(|resolved: Resolved<'_>| resolved.effort),
-        agent_effort_from: resolved.and_then(|resolved: Resolved<'_>| resolved.effort_from),
+        agent_model: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.model),
+        agent_model_from: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.model_from),
+        agent_effort: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.effort),
+        agent_effort_from: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.effort_from),
+        endpoint: station.endpoint.clone(),
+        agent_endpoint,
+        agent_endpoint_from,
         // Bei einer Befehls-Station steht hier auch der Grund ihres Fehlers (ADR 073).
         // Eine fertige Station zeigt keinen Startfehler (V152); gespeichert bleibt er.
         start_error: station
@@ -2818,5 +2854,7 @@ pub fn station_row(
             }),
         message: message::row_of(station),
         project: project_station::row_of(station),
+        endpoint: station.endpoint_choice(),
+        planned: None,
     }
 }

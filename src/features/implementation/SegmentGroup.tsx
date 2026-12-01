@@ -10,7 +10,8 @@ interface SegmentGroupProps<T> {
   /** Name der Gruppe für Screenreader. */
   label: string;
   options: readonly SegmentOption<T>[];
-  value: T;
+  /** `undefined`: keine Wahl hervorgehoben (etwa solange ein Endpunkt-Modell läuft). */
+  value: T | undefined;
   disabled?: boolean;
   onChange: (value: T) => void;
 }

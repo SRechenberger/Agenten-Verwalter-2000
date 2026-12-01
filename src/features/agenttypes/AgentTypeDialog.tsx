@@ -67,11 +67,15 @@ import type { AgentTypeField } from '@/lib/bindings/AgentTypeField';
 import type { AgentTypeInput } from '@/lib/bindings/AgentTypeInput';
 import type { AgentTypeSaved } from '@/lib/bindings/AgentTypeSaved';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { FieldError } from '@/lib/bindings/FieldError';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { SkillInfo } from '@/lib/bindings/SkillInfo';
 import { commandErrorText } from '@/lib/errors';
 import { effortLabel, MODEL_OPTIONS, modelName } from '@/lib/labels';
+import { offeredEndpoints } from '@/lib/provider';
+import { choiceLabel } from '@/features/implementation/stationProvider';
+import { useEndpointList } from '@/features/remote/useOperatingMode';
 import './AgentTypeDialog.css';
 
 const TITLE_ID = 'agent-type-dialog-title';
@@ -92,6 +96,8 @@ interface Draft {
   hasPair: boolean;
   model: ModelId;
   effort: Effort;
+  /** Ein Endpunkt-Modell statt Claude-Modell und Denkaufwand (ADR 083, V6); nur mit `hasPair`. */
+  endpoint: EndpointChoice | null;
   prompt: string;
   files: string[];
   skills: string[];
@@ -115,6 +121,7 @@ function draftOf(agentType: AgentTypeInput | null): Draft {
       hasPair: false,
       model: DEFAULT_MODEL,
       effort: DEFAULT_EFFORT,
+      endpoint: null,
       prompt: '',
       files: [],
       skills: [],
@@ -124,9 +131,11 @@ function draftOf(agentType: AgentTypeInput | null): Draft {
     name: agentType.name,
     description: agentType.description,
     stages: agentType.stages,
-    hasPair: agentType.model !== null && agentType.effort !== null,
+    hasPair:
+      (agentType.model !== null && agentType.effort !== null) || agentType.endpoint !== undefined,
     model: agentType.model ?? DEFAULT_MODEL,
     effort: agentType.effort ?? DEFAULT_EFFORT,
+    endpoint: agentType.endpoint ?? null,
     prompt: agentType.prompt,
     files: agentType.files,
     skills: agentType.skills,
@@ -139,8 +148,9 @@ function toInput(draft: Draft): AgentTypeInput {
     name: draft.name,
     description: draft.description,
     stages: draft.stages,
-    model: draft.hasPair ? draft.model : null,
-    effort: draft.hasPair ? draft.effort : null,
+    model: draft.hasPair && draft.endpoint === null ? draft.model : null,
+    effort: draft.hasPair && draft.endpoint === null ? draft.effort : null,
+    ...(draft.hasPair && draft.endpoint !== null ? { endpoint: draft.endpoint } : {}),
     prompt: draft.prompt,
     files: draft.files,
     skills: draft.skills,
@@ -271,6 +281,7 @@ export function AgentTypeDialog({
   const descriptionId: string = useId();
   const promptId: string = useId();
   const { skills: knownSkills } = useSkills({ repositoryIds: NO_REPOSITORIES }, true);
+  const endpointList = useEndpointList();
 
   // Nach einem Speichern mit Meldungen rollt der Dialog das erste Feld mit Meldung ins Bild; beim Tippen nicht.
   useEffect(() => {
@@ -488,7 +499,11 @@ export function AgentTypeDialog({
         {draft.hasPair && (
           <SelectButton
             label={PAIR_LABEL}
-            value={`${modelName(draft.model)} · Denkaufwand ${effortLabel(draft.effort)}`}
+            value={
+              draft.endpoint === null
+                ? `${modelName(draft.model)} · Denkaufwand ${effortLabel(draft.effort)}`
+                : choiceLabel(endpointList, draft.endpoint)
+            }
             isOpen={layer === 'model'}
             onToggle={(): void => {
               setLayer(layer === 'model' ? null : 'model');
@@ -498,7 +513,15 @@ export function AgentTypeDialog({
               options={MODEL_OPTIONS}
               value={draft.model}
               onChange={(model: ModelId): void => {
-                change('model', { model });
+                change('model', { model, endpoint: null });
+              }}
+              endpoints={{
+                endpoints: offeredEndpoints(endpointList),
+                value: draft.endpoint,
+                onChange: (endpoint: EndpointChoice): void => {
+                  change('model', { endpoint });
+                },
+                mainProvider: 'claude',
               }}
               onClose={(): void => {
                 setLayer(null);
@@ -506,12 +529,16 @@ export function AgentTypeDialog({
               placement="above"
               title={MODEL_MENU_TITLE}
               note={MODEL_MENU_NOTE}
-              effort={{
-                value: draft.effort,
-                onChange: (effort: Effort): void => {
-                  change('model', { effort });
-                },
-              }}
+              effort={
+                draft.endpoint === null
+                  ? {
+                      value: draft.effort,
+                      onChange: (effort: Effort): void => {
+                        change('model', { effort });
+                      },
+                    }
+                  : undefined
+              }
               detached
               className="agent-type-dialog__menu"
             />

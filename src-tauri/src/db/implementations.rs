@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::agent_types::name_key;
 use crate::agents::event::{Effort, ModelId};
 use crate::db::{enum_from_text, enum_to_text, session_inbox};
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::implementation::edit::EditedPlan;
 use std::collections::BTreeMap;
@@ -114,6 +115,18 @@ pub struct StationRow {
     pub message: Option<MessageRow>,
     /// Das Vorhaben einer Sprint-Station und ihre Bindung (ADR 084); `None` bei einer anderen Art.
     pub project: Option<ProjectStationRow>,
+    /// Endpunkt-Modell der Station (ADR 083); schließt `model` aus.
+    pub endpoint: Option<EndpointChoice>,
+    /// Der geplante Anbieter, den „Anbieter umstellen“ vor der ersten Umstellung merkt (ADR 048, Nachtrag);
+    /// in der Datenbank als JSON.
+    pub planned: Option<PlannedProvider>,
+}
+
+/// Modell oder Endpunkt-Modell, wie der Plan sie nannte, bevor „Anbieter umstellen“ sie ersetzte.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PlannedProvider {
+    pub model: Option<ModelId>,
+    pub endpoint: Option<EndpointChoice>,
 }
 
 /// Was eine Sprint-Station speichert (ADR 084): das Vorhaben, das sie anlegt, und danach die Bindung an
@@ -191,7 +204,7 @@ const STATION_COLUMNS: &str = "s.id, s.phase_id, s.position, s.stage, s.model, s
      s.reported_at, s.report, s.returns, s.released_at, s.command, s.cwd, s.vars, s.step, s.output, \
      s.command_error, s.message_to, s.message_text, s.message_sent, s.message_error, \
      s.project_name, s.project_repositories, s.project_group, s.project_priority, \
-     s.child_project_id, s.child_master_session_id";
+     s.child_project_id, s.child_master_session_id, s.endpoint_id, s.endpoint_model, s.planned_provider";
 
 /// Legt die Umsetzung mit ihren Phasen und Stationen in einem Zug an.
 pub fn insert(
@@ -261,10 +274,10 @@ fn insert_phases(
                  report, returns, released_at, command, cwd, vars, step, output, command_error, \
                  message_to, message_text, message_sent, message_error, project_name, \
                  project_repositories, project_group, project_priority, child_project_id, \
-                 child_master_session_id) \
+                 child_master_session_id, endpoint_id, endpoint_model, planned_provider) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
                  ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, \
-                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47)",
+                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50)",
             params![
                 station.id,
                 station.phase_id,
@@ -313,6 +326,9 @@ fn insert_phases(
                 station.project.as_ref().map(|project: &ProjectStationRow| enum_to_text(&project.priority)).transpose()?,
                 station.project.as_ref().and_then(|project: &ProjectStationRow| project.child_project_id.clone()),
                 station.project.as_ref().and_then(|project: &ProjectStationRow| project.child_master_session_id.clone()),
+                station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
+                station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
+                planned_json(station.planned.as_ref())?,
             ],
         )?;
     }
@@ -560,6 +576,18 @@ struct StoredStation {
     project_priority: Option<String>,
     child_project_id: Option<String>,
     child_master_session_id: Option<String>,
+    endpoint_id: Option<String>,
+    endpoint_model: Option<String>,
+    planned: Option<String>,
+}
+
+fn planned_json(planned: Option<&PlannedProvider>) -> Result<Option<String>, CommandError> {
+    planned
+        .map(|planned: &PlannedProvider| {
+            serde_json::to_string(planned)
+                .map_err(|error| CommandError::Database(error.to_string()))
+        })
+        .transpose()
 }
 
 impl StoredStation {
@@ -601,6 +629,8 @@ impl StoredStation {
                 command: None,
                 message: None,
                 project: None,
+                endpoint: None,
+                planned: None,
             },
             kind: row.get(5)?,
             command: row.get(31)?,
@@ -619,6 +649,9 @@ impl StoredStation {
             project_priority: row.get(44)?,
             child_project_id: row.get(45)?,
             child_master_session_id: row.get(46)?,
+            endpoint_id: row.get(47)?,
+            endpoint_model: row.get(48)?,
+            planned: row.get(49)?,
             model: row.get(4)?,
             effort: row.get(14)?,
             after: row.get(19)?,
@@ -681,6 +714,18 @@ impl StoredStation {
                 }),
                 None => None,
             },
+            endpoint: match (self.endpoint_id, self.endpoint_model) {
+                (Some(endpoint_id), Some(model)) => Some(EndpointChoice { endpoint_id, model }),
+                _ => None,
+            },
+            planned: self
+                .planned
+                .as_deref()
+                .map(|json: &str| {
+                    serde_json::from_str(json)
+                        .map_err(|error| CommandError::Database(error.to_string()))
+                })
+                .transpose()?,
             ..self.row
         })
     }
@@ -749,7 +794,8 @@ pub fn set_station_settings(
 ) -> Result<bool, CommandError> {
     let changed = connection.execute(
         "UPDATE implementation_stations \
-         SET agent = ?2, model = ?3, effort = ?4, prompt = ?5, skill = ?6, edited = 1 \
+         SET agent = ?2, model = ?3, effort = ?4, prompt = ?5, skill = ?6, edited = 1, \
+             endpoint_id = ?7, endpoint_model = ?8 \
          WHERE id = ?1 AND session_id IS NULL AND completed_at IS NULL",
         params![
             station_id,
@@ -758,7 +804,61 @@ pub fn set_station_settings(
             settings.effort.as_ref().map(enum_to_text).transpose()?,
             settings.prompt,
             settings.skill,
+            settings
+                .endpoint
+                .as_ref()
+                .map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
+            settings
+                .endpoint
+                .as_ref()
+                .map(|choice: &EndpointChoice| choice.model.clone()),
         ],
+    )?;
+    Ok(changed == 1)
+}
+
+/// „Anbieter umstellen“ (ADR 048, Nachtrag): Modell oder Endpunkt-Modell und der gemerkte geplante
+/// Wert in einem Schritt, nur solange die Station weder begonnen noch fertig ist. `false`: Sie hat
+/// inzwischen begonnen, nichts ist geschrieben.
+pub fn set_station_provider(
+    connection: &Connection,
+    station_id: &str,
+    model: Option<&ModelId>,
+    endpoint: Option<&EndpointChoice>,
+    planned: Option<&PlannedProvider>,
+) -> Result<bool, CommandError> {
+    let changed = connection.execute(
+        "UPDATE implementation_stations \
+         SET model = ?2, endpoint_id = ?3, endpoint_model = ?4, planned_provider = ?5, edited = 1 \
+         WHERE id = ?1 AND session_id IS NULL AND started_at IS NULL AND completed_at IS NULL",
+        params![
+            station_id,
+            model.map(enum_to_text).transpose()?,
+            endpoint.map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
+            endpoint.map(|choice: &EndpointChoice| choice.model.clone()),
+            planned_json(planned)?,
+        ],
+    )?;
+    Ok(changed == 1)
+}
+
+/// „Mit Claude wiederholen“ (V7a): löst die Station von ihrer Session und ihrem Startfehler und nimmt ihr
+/// Endpunkt-Modell; die Session bleibt. Nur, wenn die Station noch so steht, wie die Prüfung sie sah:
+/// an der Session `seen_session`, ohne sie (`None`) ohne Session und mit Startfehler. `false`: Die Station
+/// ist fertig, gemeldet oder hat sich seit der Prüfung geändert (etwa schon wiederholt).
+pub fn reset_station_for_retry(
+    connection: &Connection,
+    station_id: &str,
+    seen_session: Option<&str>,
+) -> Result<bool, CommandError> {
+    let changed = connection.execute(
+        "UPDATE implementation_stations \
+         SET session_id = NULL, started_at = NULL, start_error = NULL, endpoint_id = NULL, \
+             endpoint_model = NULL, edited = 1 \
+         WHERE id = ?1 AND completed_at IS NULL AND report IS NULL \
+             AND (session_id = ?2 \
+                  OR (?2 IS NULL AND session_id IS NULL AND start_error IS NOT NULL))",
+        params![station_id, seen_session],
     )?;
     Ok(changed == 1)
 }
@@ -915,9 +1015,9 @@ pub fn accept_station_with_followups(
                 "INSERT INTO implementation_stations (id, phase_id, position, stage, model, \
                      kind, skill, brief, agent, agent_used, effort, prompt, start_error, edited, \
                      plan_id, after_ids, priority, auto_start, on_error, predecessors_may, \
-                     auto_resume) \
+                     auto_resume, endpoint_id, endpoint_model) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-                     ?18, ?19, ?20, ?21)",
+                     ?18, ?19, ?20, ?21, ?22, ?23)",
                 params![
                     followup.id,
                     phase_id,
@@ -940,6 +1040,8 @@ pub fn accept_station_with_followups(
                     enum_to_text(&followup.on_error)?,
                     enum_to_text(&followup.predecessors_may)?,
                     followup.auto_resume,
+                    followup.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
+                    followup.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
                 ],
             )?;
         }
@@ -1456,7 +1558,8 @@ pub fn apply_plan_edit(
         let changed = transaction.execute(
             "UPDATE implementation_stations SET stage = ?2, model = ?3, skill = ?4, brief = ?5, \
                  agent = ?6, effort = ?7, prompt = ?8, after_ids = ?9, priority = ?10, \
-                 brief_changes = ?11, command = ?12, cwd = ?13, message_to = ?14, message_text = ?15 \
+                 brief_changes = ?11, command = ?12, cwd = ?13, message_to = ?14, message_text = ?15, \
+                 endpoint_id = ?16, endpoint_model = ?17 \
              WHERE id = ?1 AND session_id IS NULL AND started_at IS NULL AND completed_at IS NULL",
             params![
                 station.id,
@@ -1481,6 +1584,8 @@ pub fn apply_plan_edit(
                     .and_then(|command: &CommandRow| command.cwd.clone()),
                 station.message.as_ref().map(|message: &MessageRow| message.to.clone()),
                 station.message.as_ref().map(|message: &MessageRow| message.text.clone()),
+                station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
+                station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
             ],
         )?;
         if changed != 1 {

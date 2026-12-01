@@ -197,6 +197,33 @@ pub async fn implementation_set_station_agent(
     implementation::set_station_agent(&app, &id, &station_id, &settings)
 }
 
+/// „Anbieter umstellen …“ im Kopf der Umsetzung (ADR 083, A7): stellt alle noch nicht begonnenen, nicht
+/// gesperrten Stationen der Umsetzung oder einer Lane auf Claude, ein Endpunkt-Modell oder „wie geplant“.
+#[tauri::command]
+pub async fn implementation_switch_provider(
+    app: AppHandle,
+    id: String,
+    request: implementation::provider::ProviderSwitch,
+) -> Result<implementation::provider::ProviderSwitched, CommandError> {
+    implementation::provider::switch_provider(&app, &id, &request)
+}
+
+/// „Mit Claude wiederholen“ an einer Endpunkt-Station mit Fehler, Startfehler oder Zugende ohne Meldung
+/// (ADR 083, V7a): startet sie neu als Claude-Session mit der Übergabe in der ersten Nachricht.
+#[tauri::command]
+pub async fn implementation_retry_with_claude(
+    app: AppHandle,
+    id: String,
+    station_id: String,
+) -> Result<(), CommandError> {
+    // Das TL;DR über Haiku braucht bis zu anderthalb Minuten — nicht auf dem Thread der übrigen Befehle.
+    tauri::async_runtime::spawn_blocking(move || {
+        implementation::provider::retry_with_claude(&app, &id, &station_id)
+    })
+    .await
+    .map_err(|error| CommandError::Internal(error.to_string()))?
+}
+
 /// „Automatisch starten“, „Bei Fehler“ und „Vorgänger dürfen“ einer Station (ADR 061); nur der Benutzer
 /// setzt sie. Nach dem Start bleibt nur „Bei Fehler“ änderbar, eine fertige Station ist nur lesbar.
 #[tauri::command]

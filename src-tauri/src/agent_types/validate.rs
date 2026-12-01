@@ -91,7 +91,14 @@ pub fn validate(
         }
     }
 
-    if input.model.is_some() != input.effort.is_some() {
+    if input.endpoint.is_some() {
+        if input.model.is_some() || input.effort.is_some() {
+            fail(
+                AgentTypeField::Model,
+                "Ein Endpunkt-Modell schließt Claude-Modell und Denkaufwand aus.".to_owned(),
+            );
+        }
+    } else if input.model.is_some() != input.effort.is_some() {
         fail(
             AgentTypeField::Model,
             "Modell und Denkaufwand gelten nur zusammen.".to_owned(),
@@ -156,6 +163,7 @@ fn normalized(input: &AgentTypeInput) -> AgentTypeInput {
         stages,
         model: input.model,
         effort: input.effort,
+        endpoint: input.endpoint.clone(),
         prompt: input.prompt.clone(),
         files: trimmed(&input.files),
         skills: trimmed(&input.skills),

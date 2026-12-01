@@ -9,6 +9,7 @@ import {
   VIEW_LABEL,
 } from '@/features/implementation/implementationTexts';
 import { MasterPicker } from '@/features/implementation/MasterPicker';
+import { SwitchProviderDialog } from '@/features/implementation/SwitchProviderDialog';
 import { implementationIcon } from '@/features/implementation/stationLive';
 import { stateLabel } from '@/features/implementation/stationState';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
@@ -157,6 +158,9 @@ export function ImplementationHeader({
             isLocked={isLocked}
             run={run}
           />
+        )}
+        {implementation.finishedAt === null && implementation.cancelledAt === null && (
+          <SwitchProviderDialog implementation={implementation} isLocked={isLocked} />
         )}
         {implementation.projectId !== null && (
           <RemoteHostBadge projectId={implementation.projectId} />
