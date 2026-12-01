@@ -10198,3 +10198,67 @@ fn an_accepted_proposal_that_cannot_be_applied_tells_nobody() {
     });
     assert!(result.is_err());
 }
+
+// Nachprüfung des Sprints (ADR 084, Nachtrag „Befunde der Nachprüfung“).
+
+#[test]
+fn a_stored_change_without_at_once_reads_as_adopted_and_at_once_survives_storing() {
+    let old: model::ChangeSummary = serde_json::from_value(json!({
+        "added": [], "moved": [], "removed": [], "changed": ["a"],
+    }))
+    .expect("alte Zeile ohne das Feld");
+    assert!(!old.at_once);
+    let at_once = model::ChangeSummary {
+        at_once: true,
+        ..model::ChangeSummary::default()
+    };
+    let stored: model::ChangeSummary =
+        serde_json::from_str(&serde_json::to_string(&at_once).expect("JSON")).expect("lesbar");
+    assert!(stored.at_once);
+    assert!(
+        !model::ChangeSummary::default().at_once,
+        "ein Vorschlag ist übernommen"
+    );
+}
+
+#[test]
+fn the_report_of_a_sprint_plan_not_begun_names_the_sprint_start_button() {
+    let mut view = limited_view(vec![node("a", &[])], true, &[]);
+    view.sprint_id = Some("sprint".to_owned());
+    let text = report::text(&view, 0.0, false);
+    assert!(
+        text.contains(
+            "Jetzt: nichts läuft; die Sprint-Stationen startet der Verwalter, sobald der Benutzer \
+             „▶ Sprint starten“ gedrückt hat"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("Umsetzung starten"), "{text}");
+}
+
+#[test]
+fn a_done_sprint_station_lasts_as_long_as_its_project_not_its_child_master_session() {
+    let session = SessionLive {
+        running_ms: 5_000.0,
+        ..session_live(SessionStatus::Waiting)
+    };
+    let row = |kind: model::StationKind| StationRow {
+        kind,
+        started_at: Some(1_000.0),
+        ..station_row("s", 0, "Vorhaben")
+    };
+    let project = live_view(
+        row(model::StationKind::Project),
+        Some(61_000.0),
+        Some(session.clone()),
+    );
+    assert!((project.phases[0].stations[0].running_ms - 60_000.0).abs() < f64::EPSILON);
+    let agent = live_view(
+        row(model::StationKind::Agent),
+        Some(61_000.0),
+        Some(session),
+    );
+    assert!((agent.phases[0].stations[0].running_ms - 5_000.0).abs() < f64::EPSILON);
+    let unfinished = live_view(row(model::StationKind::Project), None, None);
+    assert!(unfinished.phases[0].stations[0].running_ms.abs() < f64::EPSILON);
+}

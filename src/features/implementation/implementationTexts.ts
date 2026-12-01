@@ -32,11 +32,7 @@ export const INQUIRY_LABEL = 'Neue Rückfrage';
 export const INQUIRY_TITLE =
   'Frage zur Umsetzung in einer frischen Session — der Lagebericht hängt dran';
 
-/** „6 von 16 fertig“; ist alles fertig, „· Umsetzung fertig“ dahinter. */
-export function progressLine(implementation: ImplementationView): string {
-  const done: string = `${String(implementation.stationsDone)} von ${String(implementation.stationsTotal)} fertig`;
-  return implementation.finishedAt === null ? done : `${done} · Umsetzung fertig`;
-}
+export { changeMarkerText, progressLine } from '@/features/implementation/progressTexts';
 
 /** „6/16“ in der Sidebar. */
 export function progressShort(implementation: ImplementationView): string {
@@ -283,12 +279,6 @@ export function changeOrigin(sessionNumber: number, at: number): string {
 /** Schlüssel einer Änderungsliste, „nichts“ bei leerer. */
 export function keysText(keys: readonly string[]): string {
   return keys.length === 0 ? 'nichts' : keys.join(', ');
-}
-
-/** Zeile der Marke auf der Linie. */
-export function changeMarkerText(sessionNumber: number): string {
-  const origin: string = sessionNumber === 0 ? '' : ` · aus #${String(sessionNumber)}`;
-  return `Plan geändert${origin} · von dir übernommen`;
 }
 
 const MINUTE_MS = 60_000;

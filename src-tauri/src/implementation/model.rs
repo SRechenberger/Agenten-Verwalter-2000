@@ -422,6 +422,10 @@ pub struct ChangeSummary {
     #[serde(default)]
     #[ts(skip)]
     pub replaced: Vec<String>,
+    // Nachprüfung des Sprints (B2): Die Änderung schrieb `apply_at_once`, ohne dass der Benutzer sie übernahm.
+    // Alte Zeilen ohne das Feld und übernommene Vorschläge lesen sich als `false`.
+    #[serde(default)]
+    pub at_once: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

@@ -231,3 +231,55 @@ fn a_codex_session_without_session_tools_sees_none_of_them() {
     }
     assert!(!listed.is_empty(), "die Werkzeuge der Artefakte bleiben");
 }
+
+/// Ein Satz, der nur einer Session angeboten wird (wie `sprint_` dem Sprint-Master).
+struct OfferedToOne;
+
+impl ToolSet for OfferedToOne {
+    fn prefix(&self) -> &'static str {
+        "only_"
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: "only_one",
+            description: "Nur für eine Session.",
+            input_schema: serde_json::json!({ "type": "object" }),
+        }]
+    }
+
+    fn call(&self, _call: &ToolCall) -> ToolResult {
+        ToolResult::Err("Dieser Satz listet nur.".to_owned())
+    }
+
+    fn offered_to(&self, _app: Option<&tauri::AppHandle>, session_id: &str) -> bool {
+        session_id == SESSION
+    }
+}
+
+#[test]
+fn tools_list_shows_a_set_only_to_the_session_it_is_offered_to() {
+    use super::rpc;
+    let sets: Vec<Box<dyn ToolSet>> = vec![Box::new(OfferedToOne)];
+    let listed = |session_id: &str| -> Vec<String> {
+        let caller = Caller {
+            session_id: session_id.to_owned(),
+            kind: ProcessKind::Main,
+            session_tools: true,
+        };
+        rpc::list(&caller, &sets)["tools"]
+            .as_array()
+            .expect("Liste")
+            .iter()
+            .filter_map(|tool: &serde_json::Value| tool["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(listed(SESSION), vec!["only_one".to_owned()]);
+    assert!(listed("session-2").is_empty());
+}
+
+#[test]
+fn sprint_context_is_not_listed_without_a_running_app_that_knows_the_sprint_master() {
+    let set = crate::sprints::tools::SprintTools;
+    assert!(!set.offered_to(None, SESSION));
+}

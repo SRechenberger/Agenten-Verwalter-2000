@@ -497,7 +497,9 @@ export function Timeline({
             onFocus(focusId);
           }}
         >
-          <span className="timeline__name">{changeMarkerText(change.sessionNumber)}</span>
+          <span className="timeline__name">
+            {changeMarkerText(change.sessionNumber, change.summary.atOnce)}
+          </span>
         </button>
         <span className="timeline__state">{stampText(change.at)}</span>
       </div>
