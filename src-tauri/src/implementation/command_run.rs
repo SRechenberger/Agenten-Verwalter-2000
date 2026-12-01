@@ -128,6 +128,11 @@ pub fn start_due(app: &AppHandle, view: &ImplementationView) {
     if is_held(view).is_some() || view.stop_after_current || view.finished_at.is_some() {
         return;
     }
+    // In einem Vorhaben eines laufenden Sprints startet eine Befehls-Station nur mit ▶ des Nutzers: Push und
+    // Merge bleiben bei ihm (ADR 084, F5, S4).
+    if app.state::<SessionRegistry>().holds_commands(view) {
+        return;
+    }
     for station in due_commands(&view.phases) {
         if let Err(error) = start_command(app, &view.id, &station.id, Trigger::Countdown) {
             eprintln!("Befehls-Station nicht gestartet: {error}");

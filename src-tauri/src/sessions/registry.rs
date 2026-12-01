@@ -53,6 +53,7 @@ use crate::db::project_groups as group_rows;
 use crate::db::projects::{self as project_rows, ProjectRow};
 use crate::db::session_inbox::{self, Reference};
 use crate::db::sessions::{self as session_rows, SessionRow};
+use crate::db::sprints as sprint_rows;
 use crate::db::{
     Database, background as background_rows, chat_entries, repositories as repository_rows,
     session_commits, session_files, session_repositories, session_ticket_worktrees, token_usage,
@@ -81,8 +82,8 @@ use crate::review::{
 use crate::session_tools::model::SelfRelease;
 use crate::sessions::auto_resume::{self, ArmedResume};
 use crate::sessions::model::{
-    AwaitedScript, ChatEntryEvent, ChatPage, CompactPhase, HandoffLine, PauseReason, SendOutcome,
-    SessionOverlap, SessionStatus, SessionSummary, WaitingMessage,
+    AwaitedScript, ChatEntryEvent, ChatPage, CompactPhase, HandoffLine, PauseReason, QuestionRelay,
+    SendOutcome, SessionOverlap, SessionStatus, SessionSummary, WaitingMessage,
 };
 use crate::sessions::{MAX_NAME_CHARS, handoff, name_from_task};
 use crate::settings;
@@ -111,6 +112,8 @@ mod restore;
 mod retro;
 mod session_tools;
 mod sprint;
+mod sprint_freedoms;
+pub use sprint_freedoms::RELEASE_STAYS_WITH_USER;
 mod sprint_station;
 // Rein; die Tests der Agententypen prüfen daran, dass `chat_answer` keinen Vorschlag beantwortet.
 #[cfg(test)]
@@ -187,6 +190,9 @@ pub struct SessionRegistry {
     share_sync: Mutex<()>,
     /// Die Liste der wartenden Nachrichten bei der letzten Meldung von `inbox://changed`.
     inbox_seen: Mutex<Vec<WaitingMessage>>,
+    /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
+    /// Nur im Speicher; ein Neustart der App beginnt bei 0.
+    sprint_user_questions: Mutex<HashMap<String, u32>>,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -523,6 +529,9 @@ struct SessionState {
     /// Ordner, die der Agent nur lesen darf (S2, ADR 084): beim Sprint-Master Workspace und Haupt-Checkouts
     /// der Vorhaben seines Sprints. Wirksam beim nächsten Start des Agenten.
     read_only_dirs: Vec<PathBuf>,
+    /// Die offene Rückfrage reicht im laufenden Sprint hoch (ADR 084, F4): bei welchem Master sie liegt und
+    /// über wen sie ging. Nur im Speicher; gilt nur, solange die Frage offen ist (`pending`).
+    question_relay: Option<QuestionRelay>,
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048); gespeichert.
     inquiry_of: Option<String>,
     /// Systemprompt der Station, festgehalten beim Start der Station (ADR 060); gespeichert. Jeder
@@ -748,6 +757,9 @@ struct Outbox {
     /// Die Session einer Station hat eine Rückfrage gestellt (Umsetzung, Kennung der Rückfrage): nach
     /// dem Freigeben der Sperre weckt die Umsetzung ihren Ersteller (ADR 061).
     station_asks: Option<(String, String)>,
+    /// Die Session hat eine Frage an den Nutzer gestellt (Kennung der Rückfrage): nach dem Freigeben der
+    /// Sperre prüft die Registry, ob sie im laufenden Sprint an einen Master hochreicht (ADR 084, F4).
+    asked_user: Option<String>,
     /// Der Wächter erinnert an `implementation_create`; nach dem Freigeben der Sperre geht die
     /// Erinnerung hinaus (ADR 062).
     plan_reminder: bool,
@@ -786,6 +798,7 @@ impl SessionRegistry {
             remote,
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
+            sprint_user_questions: Mutex::new(HashMap::new()),
         }
     }
 
@@ -3189,6 +3202,7 @@ impl SessionState {
             station_of: None,
             sprint_station_of: None,
             read_only_dirs: Vec::new(),
+            question_relay: None,
             inquiry_of: None,
             agent_prompt: None,
             last_report: None,
@@ -4563,6 +4577,9 @@ impl SessionState {
         // Nur der Wechsel in „fragt“ ist ein Ereignis: Eine zweite Frage bei offener ersten wartet mit.
         let begins_asking = self.status != SessionStatus::Waiting;
         self.set_status(outbox, SessionStatus::Waiting);
+        if question_kind == QuestionKind::AskUser {
+            outbox.asked_user = Some(wake_request_id.clone());
+        }
         if begins_asking && let Some(implementation_id) = &self.station_of {
             outbox.station_asks = Some((implementation_id.clone(), wake_request_id));
         }
@@ -5119,6 +5136,14 @@ fn update<R>(
     if let Some(implementation_id) = outbox.station_disarmed.take() {
         implementation::schedule_station_disarmed(app, implementation_id);
     }
+    // Reicht die Frage im Sprint an einen Master hoch, weckt sie ihn mit der Frage selbst (ADR 084, F4),
+    // nicht mit „fragt den Benutzer“.
+    if let Some(request_id) = outbox.asked_user.take()
+        && let Some(registry) = app.try_state::<SessionRegistry>()
+        && registry.relay_question(app, session, &request_id)
+    {
+        outbox.station_asks = None;
+    }
     if let Some((implementation_id, request_id)) = outbox.station_asks.take() {
         implementation::schedule_station_question(
             app,
@@ -5319,6 +5344,7 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
         pause_reason: state.pause_reason.clone(),
         station_of: state.station_of.clone(),
         inquiry_of: state.inquiry_of.clone(),
+        question_relay: state.open_relay().cloned(),
     }
 }
 
@@ -5792,7 +5818,10 @@ fn start_process(
             effort: state.effort,
             mode: state.mode,
             add_dirs,
-            allowed_rules: allowed_rules(&repositories, &state.read_only_dirs),
+            allowed_rules: with_sprint_denials(
+                session,
+                allowed_rules(&repositories, &state.read_only_dirs),
+            ),
             local: backend.cloned(),
             scratchpad: scratchpad_dir,
             artifacts: artifacts_dir,
@@ -5843,6 +5872,21 @@ fn start_process(
 fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
     let mut rules = worktrees::permission_rules(repositories);
     rules.extend(worktrees::read_only_rules(read_only_dirs));
+    rules
+}
+
+/// Dazu die Verbote einer Session in einem Vorhaben eines laufenden Sprints: `git push` und `gh pr merge`
+/// (S4, ADR 084). Gilt ab dem nächsten Start des Agenten; ein laufender behält seine Argumente.
+fn with_sprint_denials(session: &Session, mut rules: Vec<String>) -> Vec<String> {
+    let in_sprint = session.project_id().is_some_and(|project_id: &str| {
+        session
+            .database
+            .with(|connection| sprint_rows::project_in_running_sprint(connection, project_id))
+            .unwrap_or(false)
+    });
+    if in_sprint {
+        rules.extend(worktrees::deny_rules(&worktrees::SPRINT_DENIED_TOOLS));
+    }
     rules
 }
 

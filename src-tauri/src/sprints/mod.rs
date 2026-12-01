@@ -3,6 +3,7 @@
 //! ist eine Session ohne Vorhaben, sein Plan eine Umsetzung ohne Vorhaben. Hier liegt, was ohne Registry
 //! auskommt: Prüfen der Eingaben, Anlegen des Workspaces, Anwenden einer Änderung. Anlegen und Löschen
 //! samt Master laufen über `SessionRegistry` (`sessions/registry/sprint.rs`).
+pub mod freedoms;
 pub mod model;
 pub mod tools;
 

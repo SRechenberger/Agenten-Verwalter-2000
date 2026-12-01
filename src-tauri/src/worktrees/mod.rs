@@ -329,6 +329,43 @@ pub fn read_only_rules(dirs: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// Werkzeuge, die eine Session in einem Vorhaben eines laufenden Sprints nicht aufrufen darf (S4, ADR 084):
+/// Push und Merge laufen dort als Befehls-Station mit ▶ des Nutzers. `git -C <Ordner> push` braucht eigene
+/// Regeln: In Claude Code ist eine Regel, die auf `:*` endet, ein Präfix, und ein `*` davor gilt darin
+/// wörtlich. Ohne `:*` am Ende trifft jeder `*` beliebigen Text samt Leerzeichen, darum `push` nackt und
+/// `push *` mit Argumenten.
+pub const SPRINT_DENIED_TOOLS: [&str; 4] = [
+    "Bash(git push:*)",
+    "Bash(gh pr merge:*)",
+    "Bash(git -C * push)",
+    "Bash(git -C * push *)",
+];
+/// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `--allowedTools`,
+/// sondern nach `--disallowedTools` (`tool_denials`). Codex und der eigene Agent lesen nur `Read`- und
+/// `Edit`-Regeln und übergehen es.
+const DENY_MARK: &str = "!";
+
+/// Die Verbote als Regeln mit Kennzeichen, zum Anhängen an die Regeln einer Session.
+pub fn deny_rules(tools: &[&str]) -> Vec<String> {
+    tools
+        .iter()
+        .map(|tool: &&str| format!("{DENY_MARK}{tool}"))
+        .collect()
+}
+
+/// Ist die Regel ein Verbot (`deny_rules`)?
+pub fn is_denial(rule: &str) -> bool {
+    rule.starts_with(DENY_MARK)
+}
+
+/// Die Verbote unter den Regeln, ohne Kennzeichen, für `--disallowedTools`.
+pub fn tool_denials(rules: &[String]) -> Vec<String> {
+    rules
+        .iter()
+        .filter_map(|rule: &String| rule.strip_prefix(DENY_MARK).map(str::to_owned))
+        .collect()
+}
+
 /// Die Schreibverbote für `--disallowedTools`: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
 /// `Edit(…)` und `Write(…)`. Ein schreibender Bash-Befehl fällt nicht darunter (ADR 084).
 pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
