@@ -7,7 +7,7 @@ import {
   stepsTitle,
 } from '@/features/implementation/commandStation';
 import { Fragment, useState, type ReactElement } from 'react';
-import { projectRowText } from '@/features/sprints/projectStation';
+import { agentSessionId, projectRowText } from '@/features/sprints/projectStation';
 import {
   changeFocusId,
   flatStations,
@@ -159,10 +159,14 @@ export function Timeline({
       : messageWaitText(position);
   }
 
-  function sessionOf(station: StationView): SessionSummary | null {
-    return station.sessionId === null
+  function sessionById(id: string | null): SessionSummary | null {
+    return id === null
       ? null
-      : (sessions.find((session: SessionSummary) => session.id === station.sessionId) ?? null);
+      : (sessions.find((session: SessionSummary) => session.id === id) ?? null);
+  }
+
+  function sessionOf(station: StationView): SessionSummary | null {
+    return sessionById(station.sessionId);
   }
 
   /** Ein Chip zu einer Station: `after` nennt Plan-Kennungen, `next` die `id` der Stationen (Core, `link_view`). */
@@ -250,7 +254,7 @@ export function Timeline({
     const facts: CardAgentFacts = cardAgentFacts(
       station,
       operatingMode,
-      sessionOf(station),
+      sessionById(agentSessionId(station)),
       ruleSession,
     );
     const text: string = [

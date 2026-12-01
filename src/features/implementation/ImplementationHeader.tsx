@@ -1,3 +1,4 @@
+import { showsStatusChip } from '@/features/sprints/projectStation';
 import type { ReactElement } from 'react';
 import { StatusIcon } from '@/components/StatusIcon';
 import { formatCount } from '@/features/changes/changesScope';
@@ -112,12 +113,15 @@ export function ImplementationHeader({
         <h1 className="session-header__name">
           {sprint === undefined ? implementationTitle(implementation) : sprint.title}
         </h1>
-        <span
-          className={`session-header__status session-header__status--${implementationIcon(implementation).tint ?? implementationIcon(implementation).status}`}
-        >
-          <StatusIcon {...implementationIcon(implementation)} size={10} shape="square" />
-          <span>{stateLabel(implementation.urgency)}</span>
-        </span>
+        {/* Der Zustand des Sprints steht rechts in der Sprint-Ansicht; der Chip der Umsetzung sagt dort „läuft“ auch im Abbruch. */}
+        {showsStatusChip(sprint !== undefined) && (
+          <span
+            className={`session-header__status session-header__status--${implementationIcon(implementation).tint ?? implementationIcon(implementation).status}`}
+          >
+            <StatusIcon {...implementationIcon(implementation)} size={10} shape="square" />
+            <span>{stateLabel(implementation.urgency)}</span>
+          </span>
+        )}
         {activeLanes >= 2 && (
           <span className="implementation-bar__lanes">{lanesActiveText(activeLanes)}</span>
         )}

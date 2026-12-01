@@ -53,7 +53,12 @@ export function SidebarSprint({
         <span className="sidebar-sprint__heading">
           <span className="sidebar-sprint__name">{sprint.title}</span>
           {phase !== 'running' && phase !== 'planning' && (
-            <span className="sidebar-sprint__phase">
+            <span
+              className="sidebar-sprint__phase"
+              {...(phase === 'paused'
+                ? { title: PHASE_LABEL[phase], 'aria-label': PHASE_LABEL[phase] }
+                : {})}
+            >
               {phase === 'paused' ? '⏸' : PHASE_LABEL[phase]}
             </span>
           )}

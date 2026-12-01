@@ -9,6 +9,22 @@ export function isProjectStation(station: Pick<StationView, 'kind'>): boolean {
   return station.kind === 'project';
 }
 
+/** Die Session, deren Modell und Denkaufwand die Karte zeigt: die der Station, bei einer Sprint-Station die des
+ *  Kind-Masters (sie startet keine eigene Session). */
+export function agentSessionId(
+  station: Pick<StationView, 'sessionId'> & {
+    project?: Pick<ProjectStation, 'childMasterSessionId'> | null;
+  },
+): string | null {
+  return station.sessionId ?? station.project?.childMasterSessionId ?? null;
+}
+
+/** Der Chip „läuft/fertig …“ im Kopf gehört der gewöhnlichen Umsetzung; in der Sprint-Ansicht sagt der Text rechts
+ *  den Zustand des Sprints. */
+export function showsStatusChip(isSprintView: boolean): boolean {
+  return !isSprintView;
+}
+
 /** Zustand der Master-Session des Vorhabens, wie ihn der Core als `SessionStatus` meldet; `null` ohne Master
  *  („–“) und eine fremde Kennung roh. */
 export function masterStateText(state: string | null): string {
