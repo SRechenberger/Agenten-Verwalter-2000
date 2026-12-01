@@ -6391,6 +6391,83 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_station_on_an_endpoint_model_takes_a_slot_of_its_endpoint_and_is_not_held_by_the_quota()
+     {
+        use crate::implementation::model::{PhaseInput, StationInput};
+        use crate::implementation::slots::{QueueEntry, QueueKind, Start, Waiter};
+        let registry = registry_with_one_slot();
+        let endpoint_id = stored_endpoint(&registry, "vLLM", Some(1));
+        let phases = [PhaseInput {
+            key: "1".to_owned(),
+            title: "Lane".to_owned(),
+            description: None,
+            wave: None,
+            stations: vec![
+                StationInput {
+                    stage: "Umsetzung".to_owned(),
+                    ..StationInput::default()
+                },
+                StationInput {
+                    stage: "Umsetzung".to_owned(),
+                    ..StationInput::default()
+                },
+            ],
+        }];
+        let (mut row, phase_rows, mut station_rows) =
+            crate::implementation::new_rows("p", "m", "Name", "", &phases, 1.0, false)
+                .expect("angelegt");
+        // Der Plan eines Sprints braucht kein Vorhaben in der Registry.
+        row.project_id = None;
+        row.sprint_id = Some("sprint".to_owned());
+        station_rows[1].endpoint = Some(EndpointChoice {
+            endpoint_id: endpoint_id.clone(),
+            model: "qwen3".to_owned(),
+        });
+        let ids: Vec<String> = station_rows
+            .iter()
+            .map(|station| station.id.clone())
+            .collect();
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch("PRAGMA foreign_keys = OFF")?;
+                crate::db::implementations::insert(connection, &row, &phase_rows, &station_rows)
+            })
+            .expect("Umsetzung");
+        let waiter = |station_id: &str| Waiter {
+            entry: QueueEntry {
+                position: 1,
+                kind: QueueKind::Station,
+                project_id: None,
+                sprint_id: Some("sprint".to_owned()),
+                session_id: None,
+                implementation_id: Some(row.id.clone()),
+                station_id: Some(station_id.to_owned()),
+                title: "Station".to_owned(),
+                priority: crate::projects::model::ProjectPriority::Normal,
+                station_priority: 0,
+                since_ms: 0.0,
+                from_user: false,
+            },
+            key: station_id.to_owned(),
+            start: Start::Countdown,
+            master_message: false,
+        };
+        let gate = registry.provider_gate(&[waiter(&ids[0]), waiter(&ids[1])]);
+        assert_eq!(
+            gate.providers.get(&ids[0]).map(String::as_str),
+            Some("claude"),
+            "ohne Endpunkt-Modell zählt die Betriebsart"
+        );
+        assert_eq!(
+            gate.providers.get(&ids[1]),
+            Some(&endpoint_id),
+            "mit Endpunkt-Modell zählt der Endpunkt"
+        );
+        assert_eq!(gate.scarce.as_deref(), Some("claude"));
+    }
+
+    #[test]
     fn the_provider_rows_of_the_bar_exist_only_with_an_endpoint() {
         let registry = registry_with_one_slot();
         assert!(registry.provider_slots().is_empty());

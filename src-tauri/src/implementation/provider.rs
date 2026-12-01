@@ -275,6 +275,9 @@ pub fn retry_with_claude(
             "Die Station ist gemeldet, fertig oder wird schon wiederholt.".to_owned(),
         ));
     }
+    if let Some(session_id) = seen_session {
+        registry.announce_released(app, session_id)?;
+    }
     announce(app, &registry.implementation_view(implementation_id)?);
     start::start_now_with(
         app,

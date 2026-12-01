@@ -291,9 +291,28 @@ impl SessionRegistry {
         station_id: &str,
         seen_session: Option<&str>,
     ) -> Result<bool, CommandError> {
-        self.database.with(|connection| {
+        let reset = self.database.with(|connection| {
             implementation_rows::reset_station_for_retry(connection, station_id, seen_session)
-        })
+        })?;
+        // Die alte Session gehört nicht mehr zur Station: `stationOf` im Speicher fällt mit der Zeile
+        // (sonst bliebe sie bis zum Neustart verborgen). `announce_released` meldet es der Oberfläche.
+        if reset && let Some(session) = seen_session.and_then(|id: &str| self.get(id).ok()) {
+            session.lock().station_of = None;
+        }
+        Ok(reset)
+    }
+
+    /// Schickt die Zusammenfassung der alten Session nach dem Zurücksetzen (ohne Änderung am Zustand).
+    pub fn announce_released(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
+        let session = self.get(session_id)?;
+        update(
+            app,
+            &session,
+            |_: &mut SessionState, outbox: &mut Outbox| {
+                outbox.summary_dirty = true;
+                Ok(())
+            },
+        )
     }
 
     /// Das TL;DR einer Session für die Übergabe: das vorhandene, sonst ein frisches (Haiku); ein Satz bei

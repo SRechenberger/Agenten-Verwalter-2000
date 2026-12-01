@@ -297,7 +297,7 @@ export function StationAgentSection({
             },
             ...MODEL_CHOICES,
           ]}
-          value={station.model}
+          value={runningEndpoint === null ? station.model : undefined}
           disabled={!isEditable}
           onChange={(model: ModelId | null): void => {
             // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Ein Claude-Modell ersetzt das andere.
@@ -351,7 +351,7 @@ export function StationAgentSection({
             },
             ...EFFORT_CHOICES,
           ]}
-          value={station.effort}
+          value={runningEndpoint === null ? station.effort : undefined}
           disabled={!isEditable || station.endpoint !== null || runningEndpoint !== null}
           onChange={(effort: Effort | null): void => {
             save({ effort });

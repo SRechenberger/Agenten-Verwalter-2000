@@ -88,8 +88,9 @@ export function canRetryWithClaude(station: RetryableStation, onEndpoint: boolea
   return station.state === 'error' || station.state === 'waitsForYou';
 }
 
-/** `onEndpoint` für `canRetryWithClaude`, wie `plan_retry` im Core: mit Session deren Endpunkt, ohne Session
- *  (Startfehler) das Endpunkt-Modell von Station oder Typ oder der Standard-Endpunkt der Einstellungen. */
+/** `onEndpoint` für `canRetryWithClaude`, wie `plan_retry` im Core: mit geladener Session nur deren Endpunkt
+ *  (lief sie auf Claude, nie der von Station oder Typ), ohne Session (Startfehler) das Endpunkt-Modell von
+ *  Station oder Typ oder der Standard-Endpunkt; solange die Session noch nicht geladen ist, das der Station. */
 export function retriesFromEndpoint(
   station: Pick<StationView, 'sessionId' | 'agentEndpoint'>,
   session: Pick<SessionSummary, 'endpoint'> | null,
@@ -98,7 +99,7 @@ export function retriesFromEndpoint(
   if (station.sessionId === null) {
     return station.agentEndpoint !== null || defaultEndpoint !== null;
   }
-  return (session?.endpoint ?? station.agentEndpoint) !== null;
+  return session === null ? station.agentEndpoint !== null : session.endpoint !== null;
 }
 
 /** „✳ Mit Claude wiederholen“, in der Betriebsart Codex „◎ Mit Codex wiederholen“: Der Knopf nennt, was

@@ -114,6 +114,19 @@ const cases: [string, boolean][] = [
     }) && !retriesFromEndpoint({ sessionId: null, agentEndpoint: null }, null, null),
   ],
   [
+    'Typ mit Endpunkt, Claude-Session gescheitert: kein Knopf; Session ungeladen: der Endpunkt der Station zählt',
+    !retriesFromEndpoint(
+      { sessionId: 's1', agentEndpoint: { endpointId: 'e1', model: 'qwen' } },
+      { endpoint: null },
+      null,
+    ) &&
+      retriesFromEndpoint(
+        { sessionId: 's1', agentEndpoint: { endpointId: 'e1', model: 'qwen' } },
+        null,
+        null,
+      ),
+  ],
+  [
     'der Knopf nennt, was startet: Claude, in der Betriebsart Codex Codex',
     retryButtonText('claude') === '✳ Mit Claude wiederholen' &&
       retryButtonText('codex') === '◎ Mit Codex wiederholen',

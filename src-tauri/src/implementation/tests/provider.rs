@@ -813,6 +813,46 @@ fn a_reset_for_a_retry_changes_nothing_when_the_station_is_no_longer_as_the_chec
     );
 }
 
+#[test]
+fn after_a_retry_with_claude_the_old_session_no_longer_belongs_to_the_station_in_memory() {
+    let server = server();
+    let endpoint = endpoint_at(&server);
+    let mut row = station_row("a", 0, "Umsetzung");
+    row.session_id = Some("session".to_owned());
+    row.started_at = Some(1.0);
+    row.endpoint = Some(choice_of(&endpoint));
+    let registry = registry_with_station_session(database_with(&[row]), SessionStatus::Error);
+    let station_of = || {
+        registry
+            .list()
+            .into_iter()
+            .find(|summary| summary.id == "session")
+            .expect("Session")
+            .station_of
+    };
+    assert_eq!(station_of().as_deref(), Some("implementation"));
+    assert!(
+        !registry
+            .reset_station_for_retry("a", Some("andere"))
+            .expect("lesbar")
+    );
+    assert_eq!(
+        station_of().as_deref(),
+        Some("implementation"),
+        "nichts zurückgesetzt"
+    );
+    assert!(
+        registry
+            .reset_station_for_retry("a", Some("session"))
+            .expect("lesbar")
+    );
+    assert_eq!(
+        station_of(),
+        None,
+        "`session_list` liefert sie ohne `stationOf`"
+    );
+}
+
 // ── V7: Zugende ohne Meldung ──────────────────────────────────────────────────────────────────
 
 #[test]
