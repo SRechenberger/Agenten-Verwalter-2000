@@ -445,7 +445,7 @@ pub fn apply_at_once(
     session_id: &str,
     edit: &PlanEdit,
 ) -> Result<String, String> {
-    let (summary, named) = apply(app, implementation_id, edit, Some(session_id))
+    let (summary, named) = apply_marked(app, implementation_id, edit, Some(session_id), true)
         .map_err(|error: CommandError| error.to_string())?;
     let named = if named.is_empty() {
         String::new()
@@ -467,12 +467,24 @@ pub fn apply(
     edit: &PlanEdit,
     proposed_by: Option<&str>,
 ) -> Result<(ChangeSummary, String), CommandError> {
+    apply_marked(app, implementation_id, edit, proposed_by, false)
+}
+
+/// `apply`; `at_once` vermerkt in der Plan-Änderung, dass kein Benutzer sie übernommen hat (B2).
+fn apply_marked(
+    app: &AppHandle,
+    implementation_id: &str,
+    edit: &PlanEdit,
+    proposed_by: Option<&str>,
+    at_once: bool,
+) -> Result<(ChangeSummary, String), CommandError> {
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
     if view.finished_at.is_some() {
         return Err(CommandError::Implementation(IS_FINISHED.to_owned()));
     }
-    let edited = plan_of(&registry, &view, edit)?;
+    let mut edited = plan_of(&registry, &view, edit)?;
+    edited.summary.at_once = at_once;
     for station_id in edited
         .removed
         .iter()

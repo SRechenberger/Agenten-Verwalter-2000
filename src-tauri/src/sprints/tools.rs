@@ -2,7 +2,7 @@
 //! liest, was eine Sprint-Station braucht (bekannte Repositories, Gruppen, Prompt-Vorlagen). Agententypen
 //! liest weiter `implementation_agent_types`. Nur der Sprint-Master darf es aufrufen.
 use serde_json::json;
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::sessions::registry::{SessionRegistry, SprintContext};
@@ -38,6 +38,11 @@ impl ToolSet for SprintTools {
 
     fn is_read_only(&self, _name: &str) -> bool {
         true
+    }
+
+    fn offered_to(&self, app: Option<&AppHandle>, session_id: &str) -> bool {
+        app.and_then(|app: &AppHandle| app.try_state::<SessionRegistry>())
+            .is_some_and(|registry| registry.is_sprint_master(session_id))
     }
 
     fn call(&self, call: &ToolCall) -> ToolResult {

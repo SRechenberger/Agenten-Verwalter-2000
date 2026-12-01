@@ -15,6 +15,12 @@ pub trait ToolSet: Send + Sync {
     fn requires_claude(&self) -> bool {
         false
     }
+    /// Der Satz steht in `tools/list` dieser Session. Standard: jeder Session, die ihn sehen darf; ein Satz,
+    /// der nur einer Rolle dient (Sprint-Master), sagt hier, wem. Der Aufruf prüft die Rolle weiter selbst.
+    /// Ohne `app` (Tests ohne laufende App) kennt der Satz die Rollen nicht.
+    fn offered_to(&self, _app: Option<&AppHandle>, _session_id: &str) -> bool {
+        true
+    }
     /// Ein Aufruf kann lange offen bleiben und antwortet deshalb als Ereignis-Strom.
     fn blocks(&self) -> bool {
         false

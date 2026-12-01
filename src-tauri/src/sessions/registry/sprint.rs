@@ -324,7 +324,7 @@ impl SessionRegistry {
     }
 
     /// Meldet die ganze Liste (`sprints://changed`); eine unlesbare Liste meldet nichts.
-    pub(super) fn emit_sprints_changed(&self, app: &AppHandle) {
+    pub(crate) fn emit_sprints_changed(&self, app: &AppHandle) {
         if let Ok(all) = self.sprint_list() {
             let _ = app.emit(SPRINTS_CHANGED_EVENT, all);
         }

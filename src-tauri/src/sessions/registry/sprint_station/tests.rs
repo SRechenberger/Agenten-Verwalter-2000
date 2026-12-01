@@ -885,3 +885,12 @@ fn a_sprint_station_with_an_endpoint_model_starts_its_child_master_on_the_endpoi
         "der Master des Kind-Vorhabens läuft auf dem Endpunkt der Sprint-Station"
     );
 }
+
+#[test]
+fn the_plan_of_a_sprint_binds_its_implementation_and_the_view_carries_the_sprint() {
+    let scratch = Scratch::new("b1");
+    let registry = registry_with(None);
+    let (sprint, _, view) = sprint_with_plan(&registry, &scratch);
+    assert_eq!(sprint.implementation_id.as_deref(), Some(view.id.as_str()));
+    assert_eq!(view.sprint_id.as_deref(), Some(sprint.id.as_str()));
+}

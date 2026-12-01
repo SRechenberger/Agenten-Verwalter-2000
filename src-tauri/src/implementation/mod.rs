@@ -2174,6 +2174,18 @@ fn link_view(phases: &mut [PhaseView]) {
     }
 }
 
+/// Die Dauer einer fertigen Sprint-Station ist die Zeit ihres Vorhabens, nicht die der Session des
+/// Kind-Masters mit ihren kurzen Zügen; so zählt auch die Auswertung des Sprints (B5).
+fn sprint_station_ms(station: &StationRow) -> Option<f64> {
+    if station.kind != StationKind::Project {
+        return None;
+    }
+    station
+        .started_at
+        .zip(station.completed_at)
+        .map(|(started, completed): (f64, f64)| (completed - started).max(0.0))
+}
+
 fn station_view(
     station: &StationRow,
     implementation: &ImplementationRow,
@@ -2305,7 +2317,8 @@ fn station_view(
         question: session
             .filter(|_| state == StationState::Asking)
             .and_then(|session: &SessionLive| session.question.clone()),
-        running_ms: session.map_or(0.0, |session: &SessionLive| session.running_ms),
+        running_ms: sprint_station_ms(station)
+            .unwrap_or_else(|| session.map_or(0.0, |session: &SessionLive| session.running_ms)),
         agent: station.agent.clone(),
         effort: station.effort,
         prompt: station.prompt.clone(),

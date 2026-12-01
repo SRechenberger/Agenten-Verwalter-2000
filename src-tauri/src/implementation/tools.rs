@@ -55,6 +55,10 @@ const MAX_RESULT_CHARS: usize = super::model::MAX_STATION_RESULT_CHARS;
 const STARTED_IN_SPRINT: &str = " Im laufenden Sprint startet deine Umsetzung sofort, ohne ▶ des \
      Nutzers; ihre Stationen laufen an, sobald ein Platz frei ist.";
 
+/// Die Antwort an den Sprint-Master: sein Plan wartet auf „▶ Sprint starten“ (B3).
+const SPRINT_PLAN_WAITS: &str = " Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint \
+     starten“ drückt. autoStart und startsAutomatically gelten danach für die Folgestationen.";
+
 pub struct ImplementationTools;
 
 impl ToolSet for ImplementationTools {
@@ -405,7 +409,7 @@ const CREATE_DESCRIPTION: &str = "Legt nach der Freigabe eines Plans die Umsetzu
      Benutzer app-weit. Nennt keine Station `after`, gilt das alte Schema: Stationen einer Lane nacheinander, \
      aufeinanderfolgende Lanes mit derselben `wave` gleichzeitig, sonst eine nach der anderen. Zyklen, \
      unbekannte Kennungen und Selbstverweise lehnt der Verwalter mit einem Satz ab, der die Stationen \
-     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Im Plan eines Sprints gibt es nur Sprint-Stationen (`kind: \"project\"` mit `project`; Repositories und Gruppen liest sprint_context) und Stationen `by: \"you\"`; eine Sprint-Station legt ein Vorhaben an und startet darin einen Master, der es plant und an dich meldet. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
+     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Im Plan eines Sprints gibt es nur Sprint-Stationen (`kind: \"project\"` mit `project`; Repositories und Gruppen liest sprint_context) und Stationen `by: \"you\"`; eine Sprint-Station legt ein Vorhaben an und startet darin einen Master, der es plant und an dich meldet. Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint starten“ drückt; autoStart und startsAutomatically gelten danach für die Folgestationen. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
 
 /// `is_delta`: die neuen Lanes von `implementation_edit`. Dort gilt nur das Kanten-Schema (ADR 061): Es gibt
 /// keine `wave`, und eine Station ohne `after` startet sofort, auch neben der Station davor.
@@ -626,6 +630,10 @@ fn create(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolResult, Str
         .create_implementation(call.session_id, &arguments.name, &source, &arguments.phases)
         .map_err(|error| error.to_string())?;
     announce(call, &view);
+    // Der Sprint zeigt die neue Umsetzung erst, wenn die Liste neu gemeldet ist (B1).
+    if view.sprint_id.is_some() {
+        registry.emit_sprints_changed(call.app);
+    }
     // Die Startstationen stehen bereit: wann die Umsetzung beginnt, entscheidet der Benutzer
     // („Umsetzung starten“ oder ▶). Die Automatik, die danach die Folgestationen startet, ist an. Im
     // laufenden Sprint startet die Umsetzung eines Kind-Masters gleich (ADR 084, F1).
@@ -640,7 +648,13 @@ fn create(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolResult, Str
     } else {
         view
     };
-    let started_text = if started { STARTED_IN_SPRINT } else { "" };
+    let started_text = if started {
+        STARTED_IN_SPRINT
+    } else if view.sprint_id.is_some() {
+        SPRINT_PLAN_WAITS
+    } else {
+        ""
+    };
     Ok(ToolResult::Ok {
         text: format!(
             "Kennungen: {}.{started_text}\n{}",

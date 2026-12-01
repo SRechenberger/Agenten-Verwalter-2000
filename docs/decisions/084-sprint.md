@@ -165,6 +165,16 @@ Lane `sprint-ui` (Task 359, keine Migration, kein Protokoll). Der Entwurf liegt 
 - **Postfach.** Je Sprint ein Ordner `sprint:<Sprint-ID>` im Abschnitt „Sprints“ mit den Karten des Sprint-Masters und aller Vorhaben seiner Sprint-Stationen. Das Dashboard des Kerns nimmt den Sprint dafür als „Vorhaben“ des Sprint-Masters (`dashboard_snapshot`: ID und Titel des Sprints, keine Gruppe); ein Gast sieht ihn nie, weil er ihn nicht hält. Auch die Umsetzung des Sprints steht als Ablauf im Ordner (`flow_facts`: Heimat ist das Vorhaben, sonst der Sprint), damit die Karten „bereit zum Start“ und „durch dich“ ihrer Stationen dort stehen.
 - **„Fortsetzen“ und die Warteschlange.** Wartet die eigene Nachricht einer pausierten Session auf einen Platz (`QueueEntry` der Art `message`), zeigen Kopf der Session, Karte „Pausiert“ und Sammelaktion statt „Fortsetzen“ den Zustand „wartet auf einen Platz“: Die Session startet über die Warteschlange, `resume` tut bei ihr nichts. Die Oberfläche nimmt dafür, was die Warteschlange schon liefert; sie kennt `has_agent_history` nicht und zeigt den Zustand auch bei einer pausierten Session mit Verlauf, deren Nachricht wartet.
 
+## Befunde der Nachprüfung
+
+Die Nachprüfung des Sprints (Taiga 353) fand fünf Mängel, die vor 0.81.0 behoben sind; keine Migration, `PROTOCOL` bleibt 6.
+
+- **B1.** Nach `implementation_create` einer Session, deren Umsetzung `sprint_id` trägt, meldet der Verwalter `sprints://changed` (vor der Antwort), damit die Leiste ohne Neuladen die Sprint-Ansicht öffnet.
+- **B2.** Eine Änderung, die `apply_at_once` schrieb, trägt im gespeicherten `ChangeSummary` `atOnce` (`#[serde(default)]`); der Kopf sagt dann „im Sprint sofort übernommen“ statt „von dir übernommen“.
+- **B3.** Die Antwort von `implementation_create` an den Sprint-Master, der Lagebericht einer nicht begonnenen Sprint-Umsetzung und `CREATE_DESCRIPTION` sagen, dass der Plan auf „▶ Sprint starten“ wartet; `autoStart` bleibt unverändert.
+- **B4.** `ToolSet::offered_to` bestimmt, wem `tools/list` einen Satz nennt: `sprint_context` steht nur beim Master eines Sprints in der Liste; der Aufruf prüft weiter.
+- **B5.** Eine abgebrochene Umsetzung heißt in der Fortschrittszeile nicht „fertig“; die Dauer einer fertigen Sprint-Station ist `completed_at - started_at` ihres Vorhabens, so wie die Auswertung sie zählt („läuft seit …“ nimmt schon die Zeit seit dem Start).
+
 ## Verworfen
 
 - **Verborgenes Sprint-Vorhaben** (Empfehlung der Planung): Es hätte jede Stelle mit Vorhaben unverändert gelassen, aber ein Vorhaben vorgetäuscht, das der Nutzer nicht angelegt hat und das Leiste, Gast und Warteschlange hätten ausblenden müssen. Der Nutzer wählte S1.
