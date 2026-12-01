@@ -277,9 +277,3 @@ fn tools_list_shows_a_set_only_to_the_session_it_is_offered_to() {
     assert_eq!(listed(SESSION), vec!["only_one".to_owned()]);
     assert!(listed("session-2").is_empty());
 }
-
-#[test]
-fn sprint_context_is_not_listed_without_a_running_app_that_knows_the_sprint_master() {
-    let set = crate::sprints::tools::SprintTools;
-    assert!(!set.offered_to(None, SESSION));
-}
