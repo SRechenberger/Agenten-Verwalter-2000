@@ -129,6 +129,7 @@ pub(in crate::sessions::registry) fn world(name: &str) -> World {
                     priority: ProjectPriority::Normal,
                     first_message: "Auftrag".to_owned(),
                     model: Some(ModelId::Sonnet),
+                    endpoint: None,
                     effort: None,
                     agent_prompt: None,
                 },
