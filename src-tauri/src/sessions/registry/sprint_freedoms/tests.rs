@@ -561,6 +561,34 @@ fn f4_a_question_of_the_sprint_master_and_one_outside_the_sprint_go_to_the_user(
 }
 
 #[test]
+fn f4_a_question_stays_with_the_user_when_the_next_master_takes_no_message() {
+    let world = world("f4-unerreichbar");
+    let station = station_in_child(&world);
+    let _answers = ask(&station, QuestionKind::AskUser, "ask-8");
+    world.child_a.lock().status = SessionStatus::Error;
+    assert!(
+        world.registry.begin_relay(&station, "ask-8").is_none(),
+        "der Kind-Master im Fehler hält keine Frage"
+    );
+    assert!(
+        !station.lock().is_held_by_master("ask-8"),
+        "die Karte bleibt"
+    );
+
+    world.child_a.lock().status = SessionStatus::Completed;
+    world.registry.begin_relay(&station, "ask-8").expect("hoch");
+    world.sprint_master.lock().status = SessionStatus::Cancelled;
+    let (_, next) = world
+        .registry
+        .forward_relay(&world.child_a.id, "ask-8", None)
+        .expect("weitergereicht");
+    assert!(next.is_none(), "nicht an den abgebrochenen Sprint-Master");
+    let state = station.lock();
+    assert!(!state.is_held_by_master("ask-8"), "die Karte erscheint");
+    assert_eq!(state.open_relay().expect("Kette").holder, None);
+}
+
+#[test]
 fn f5_a_permission_question_of_a_sprint_station_never_goes_to_a_master() {
     let world = world("f5-recht");
     let station = station_in_child(&world);
@@ -659,6 +687,27 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
     assert!(
         with_sprint_denials(&world.child_a, Vec::new()).is_empty(),
         "nach dem Ende des Sprints wie heute"
+    );
+}
+
+#[test]
+fn f5_git_push_with_a_folder_is_denied_bare_and_with_arguments() {
+    // So pushen unsere Sessions (nie `cd`). Ein `:*` nach einem `*` trifft in Claude Code nichts,
+    // darum je eine Regel ohne und mit Argumenten (Beleg im Bericht der Fix-Runde 1).
+    let rules = with_sprint_denials(&world("f5-push-c").child_a, Vec::new());
+    for tool in ["Bash(git -C * push)", "Bash(git -C * push *)"] {
+        assert!(
+            worktrees::tool_denials(&rules)
+                .iter()
+                .any(|rule| rule == tool),
+            "{tool}: {rules:?}"
+        );
+    }
+    assert!(
+        !worktrees::SPRINT_DENIED_TOOLS
+            .iter()
+            .any(|tool| tool.contains("* push:*")),
+        "`:*` nach einem `*` ist kein Platzhalter"
     );
 }
 

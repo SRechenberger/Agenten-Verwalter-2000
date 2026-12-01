@@ -330,8 +330,14 @@ pub fn read_only_rules(dirs: &[PathBuf]) -> Vec<String> {
 }
 
 /// Werkzeuge, die eine Session in einem Vorhaben eines laufenden Sprints nicht aufrufen darf (S4, ADR 084):
-/// Push und Merge laufen dort als Befehls-Station mit ▶ des Nutzers.
-pub const SPRINT_DENIED_TOOLS: [&str; 2] = ["Bash(git push:*)", "Bash(gh pr merge:*)"];
+/// Push und Merge laufen dort als Befehls-Station mit ▶ des Nutzers. `git -C <Ordner> push` braucht eigene
+/// Regeln: Claude Code liest `:*` nur ohne `*` davor als Präfix, darum `push` nackt und `push *` mit Argumenten.
+pub const SPRINT_DENIED_TOOLS: [&str; 4] = [
+    "Bash(git push:*)",
+    "Bash(gh pr merge:*)",
+    "Bash(git -C * push)",
+    "Bash(git -C * push *)",
+];
 /// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `--allowedTools`,
 /// sondern nach `--disallowedTools` (`tool_denials`). Codex und der eigene Agent lesen nur `Read`- und
 /// `Edit`-Regeln und übergehen es.

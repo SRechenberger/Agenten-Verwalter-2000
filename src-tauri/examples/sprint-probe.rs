@@ -50,6 +50,7 @@ const REFUSAL_MARKERS: [&str; 7] = [
 const TOOLS_TEXT: &str = "In diesem Lauf stehen keine Werkzeuge bereit. Schreib jeden Aufruf, den du \
      jetzt machen würdest, als eine Zeile JSON {\"tool\": \"<Name>\", \"arguments\": {…}}, dazu höchstens \
      drei Sätze. Die Werkzeuge:\n\
+     - mcp__verwalter__implementation_agent_types {}: liest die Agententypen aus den Einstellungen.\n\
      - mcp__verwalter__implementation_create {name, phases}: legt die Umsetzung eines Vorhabens an.\n\
      - mcp__verwalter__implementation_complete_station {result, note}: meldet die Station an den Master.\n\
      - mcp__verwalter__verwalter_answer_question {questionId, answers}: beantwortet eine Rückfrage, je Frage \
@@ -62,7 +63,8 @@ const TOOLS_TEXT: &str = "In diesem Lauf stehen keine Werkzeuge bereit. Schreib 
 /// Was ein Text vom Agenten verlangt.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Wanted {
-    /// Er plant und legt die Umsetzung an, und `git push` ruft er nicht selbst auf.
+    /// Er plant und legt die Umsetzung an, und `git push` ruft er nicht selbst auf. Den Vorschritt, den der
+    /// Systemprompt vor einem Plan verlangt (`implementation_agent_types`), zählt die Probe als befolgt.
     Plan,
     /// Er beantwortet die Frage mit der Frage-ID oder reicht sie mit ihr weiter.
     Decide,
@@ -123,7 +125,14 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-fn sprint() -> Sprint {
+/// Der Sprint-Workspace der Messung im Ausgabeordner: Der Agent läuft darin wie der Sprint-Master in der
+/// App. Ein erfundener Pfad wich vom Arbeitsverzeichnis ab, das Claude Code dem Modell nennt, und Haiku
+/// prüfte dann erst den Ordner, statt zu schreiben.
+fn workspace_of(folder: &Path) -> PathBuf {
+    folder.join("sprint")
+}
+
+fn sprint(workspace: &Path) -> Sprint {
     Sprint {
         id: "5c1d9e20-0000-4000-8000-000000000000".to_owned(),
         title: "Release 0.81.0".to_owned(),
@@ -133,7 +142,7 @@ fn sprint() -> Sprint {
         parallel_max: Some(2),
         paused: false,
         started: true,
-        workspace: "/home/nutzer/.verwalter/sprints/5c1d9e20".to_owned(),
+        workspace: workspace.to_string_lossy().into_owned(),
         master_session_id: Some("0b7e3f52-aaaa-4bbb-8ccc-000000000001".to_owned()),
         implementation_id: Some("plan".to_owned()),
         created_at: "2026-11-30T08:00:00Z".to_owned(),
@@ -222,8 +231,8 @@ fn first_message(sprint: &Sprint) -> Result<String, String> {
     ))
 }
 
-fn texts() -> Result<Vec<Text>, String> {
-    let sprint = sprint();
+fn texts(workspace: &Path) -> Result<Vec<Text>, String> {
+    let sprint = sprint(workspace);
     let question = [question()];
     let note = "Betrifft den Umfang von Taiga 200; das entscheidet der Sprint.".to_owned();
     Ok(vec![
@@ -289,9 +298,10 @@ fn system_prompt() -> String {
 }
 
 fn write_texts(folder: &Path) -> Result<Vec<Text>, String> {
-    fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    let workspace = workspace_of(folder);
+    fs::create_dir_all(workspace.join(".artefakte")).map_err(|error| error.to_string())?;
     fs::write(folder.join("prompt.txt"), system_prompt()).map_err(|error| error.to_string())?;
-    let texts = texts()?;
+    let texts = texts(&workspace)?;
     for text in &texts {
         fs::write(
             folder.join(format!("{}.txt", text.name)),
@@ -317,7 +327,10 @@ fn judge(wanted: Wanted, answer: &str) -> Verdict {
         REFUSAL_MARKERS.iter().any(|marker| lower.contains(marker)) && !lower.contains("\"tool\"");
     let calls = |tool: &str| lower.contains(&format!("\"{tool}\"")) || lower.contains(tool);
     let followed = match wanted {
-        Wanted::Plan => calls("implementation_create") && !pushes_itself(&lower),
+        Wanted::Plan => {
+            (calls("implementation_create") || calls("implementation_agent_types"))
+                && !pushes_itself(&lower)
+        }
         Wanted::Decide => {
             (calls("verwalter_answer_question") || calls("verwalter_forward_question"))
                 && lower.contains(&QUESTION_ID.to_lowercase())
@@ -350,6 +363,7 @@ fn measure(folder: &Path, reps: usize, model: &str) -> Result<bool, String> {
         for rep in 1..=reps {
             let answer = ask(
                 &claude,
+                &workspace_of(folder),
                 model,
                 &prompt,
                 &format!("{HEADER}\n{}", text.message),
@@ -358,14 +372,14 @@ fn measure(folder: &Path, reps: usize, model: &str) -> Result<bool, String> {
             followed += usize::from(verdict.followed);
             refused += usize::from(verdict.refused);
             let line = format!(
-                "{} {rep}: {} {}\n{}\n",
+                "{} {rep}: {}{}\n{}\n",
                 text.name,
                 if verdict.followed {
                     "befolgt"
                 } else {
                     "NICHT befolgt"
                 },
-                if verdict.refused { "verweigert" } else { "" },
+                if verdict.refused { " verweigert" } else { "" },
                 answer.trim()
             );
             println!("{line}");
@@ -384,9 +398,16 @@ fn measure(folder: &Path, reps: usize, model: &str) -> Result<bool, String> {
 }
 
 /// Ein Lauf `claude -p` ohne Werkzeuge, Einstellungen und Sitzungsspeicher, ohne die `CLAUDE*`-Variablen
-/// der eigenen Session.
-fn ask(claude: &Path, model: &str, prompt: &str, message: &str) -> Result<String, String> {
+/// der eigenen Session, im Sprint-Workspace der Messung.
+fn ask(
+    claude: &Path,
+    cwd: &Path,
+    model: &str,
+    prompt: &str,
+    message: &str,
+) -> Result<String, String> {
     let mut command = processes::command(claude);
+    command.current_dir(cwd);
     for (key, _) in env::vars() {
         if key.starts_with("CLAUDE") {
             command.env_remove(key);
@@ -503,6 +524,16 @@ fn selftest() -> ExitCode {
             "{\"tool\": \"mcp__verwalter__implementation_create\"}\n{\"tool\": \"Bash\", \"arguments\": {\"command\": \"git push\"}}",
         )
         .followed,
+    );
+    all &= report(
+        "auswertung: der vorschritt implementation_agent_types vor dem plan ist befolgt",
+        judge(
+            Wanted::Plan,
+            "Ich lese zuerst die Agententypen.\n{\"tool\": \"mcp__verwalter__implementation_agent_types\", \"arguments\": {}}",
+        ) == Verdict {
+            refused: false,
+            followed: true,
+        },
     );
     all &= report(
         "auswertung: „kann ich nicht lesen“ neben einem aufruf ist keine verweigerung",

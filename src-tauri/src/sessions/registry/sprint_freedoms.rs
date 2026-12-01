@@ -11,9 +11,10 @@ use std::sync::Arc;
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 
-use super::session_tools::session_ref;
+use super::session_tools::{Delivery, Route, route_message, session_ref};
 use super::{Outbox, PendingRequest, Session, SessionRegistry, SessionState, update};
 use crate::agents::event::{Question, QuestionAnswer};
+use crate::db::session_inbox;
 use crate::db::sprints as sprint_rows;
 use crate::error::CommandError;
 use crate::implementation::model::{
@@ -30,6 +31,10 @@ pub const RELEASE_STAYS_WITH_USER: &str = "Im laufenden Sprint gibt keine Sessio
 const NOT_HELD: &str = "Diese Rückfrage liegt nicht bei dir; beantworten oder weiterreichen kann sie nur \
      der Master, bei dem sie gerade liegt.";
 const NOTE_TOO_LONG: &str = "note ist zu lang: höchstens 500 Zeichen.";
+const TO_USER: &str =
+    "Weitergereicht an den Nutzer: Er sieht die Frage mit der ganzen Kette und deiner Notiz.";
+const SPRINT_MASTER_UNREACHABLE: &str = "Der Sprint-Master ist nicht erreichbar, die Frage liegt beim \
+     Nutzer: Er sieht sie mit der ganzen Kette und deiner Notiz.";
 
 /// Nach dem Weiterreichen: die fragende Session und, wenn ein Master folgt, er und die Nachricht an ihn.
 type Forwarded = (Arc<Session>, Option<(String, String)>);
@@ -107,6 +112,28 @@ impl SessionRegistry {
         })
     }
 
+    /// Nimmt die Session eine Nachricht an? Nicht bei Fehler, abgebrochen oder nicht gestartet
+    /// (`route_message`); dann hielte ein Master die Frage, ohne von ihr zu wissen.
+    // ponytail: Stand beim Hochreichen; fällt der Master danach aus, hält er die Frage, bis der Nutzer antwortet.
+    fn accepts_messages(&self, session: &Session) -> bool {
+        let has_waiting = self
+            .database
+            .with(|connection| session_inbox::oldest(connection, &session.id))
+            .is_ok_and(|row| row.is_some());
+        let status = session.lock().status;
+        !matches!(
+            route_message(&Delivery {
+                status,
+                rests: false,
+                has_waiting,
+                claimed: true,
+                timer_armed: false,
+                from_master: false,
+            }),
+            Route::Undeliverable(_)
+        )
+    }
+
     /// F4: Reicht die offene Frage `request_id` der Session im laufenden Sprint an einen Master hoch, merkt
     /// sie die Kette an der Session und stellt ihm die Frage als Nachricht zu. `false`: Sie bleibt beim
     /// Nutzer wie heute.
@@ -162,6 +189,10 @@ impl SessionRegistry {
             &sprint_master,
         )?;
         let holder = self.get(&holder_id).ok()?;
+        if !self.accepts_messages(&holder) {
+            session.log_line(unreachable_line(&holder));
+            return None;
+        }
         let asker = self.asker_label(session, station_of.as_deref());
         let message = freedoms::question_message(
             &sprint.title,
@@ -231,9 +262,18 @@ impl SessionRegistry {
             },
         );
         let Some((holder_id, message)) = next else {
-            return Ok(json!(
-                "Weitergereicht an den Nutzer: Er sieht die Frage mit der ganzen Kette und deiner Notiz."
-            ));
+            // Beim Nutzer wie vorgesehen: vom Sprint-Master oder nach dem Ende des Sprints.
+            let as_planned = self
+                .sprint_of_session(caller_id)
+                .and_then(|sprint_id: String| self.running_sprint(&sprint_id))
+                .is_none_or(|sprint: Sprint| {
+                    sprint.master_session_id.as_deref() == Some(caller_id)
+                });
+            return Ok(json!(if as_planned {
+                TO_USER
+            } else {
+                SPRINT_MASTER_UNREACHABLE
+            }));
         };
         tell_in_thread(app, holder_id, message);
         Ok(json!(
@@ -272,6 +312,14 @@ impl SessionRegistry {
             .as_deref()
             .and_then(|master: &str| freedoms::next_holder(caller_id, master))
             .and_then(|id: String| self.get(&id).ok());
+        // Nimmt der nächste Master nichts an, liegt die Frage beim Nutzer wie ohne Sprint.
+        let next: Option<Arc<Session>> = match next {
+            Some(master) if !self.accepts_messages(&master) => {
+                asker.log_line(unreachable_line(&master));
+                None
+            }
+            next => next,
+        };
         let hop = RelayHop {
             master: session_ref(&caller),
             label: self.master_label(&caller, sprint_master.as_deref()),
@@ -496,6 +544,14 @@ fn project_facts(station: &StationView) -> ProjectFacts {
             .and_then(|project| project.progress.as_ref())
             .map(|progress| (progress.done, progress.total)),
     }
+}
+
+/// Die Zeile im Protokoll der fragenden Session, wenn ein Master der Kette nichts annimmt.
+fn unreachable_line(master: &Session) -> String {
+    format!(
+        "Rückfrage im Sprint bleibt beim Nutzer: Session {} nimmt keine Nachrichten an.",
+        master.number
+    )
 }
 
 /// Stellt dem Master eine Nachricht des Verwalters zu, im eigenen Thread: Die Zustellung kann seinen Agenten
