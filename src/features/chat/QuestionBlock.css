@@ -9,6 +9,30 @@
     border-left-color: var(--color-border);
   }
 
+  &__relay {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    padding-bottom: var(--space-md);
+    border-bottom: 1px solid var(--color-border-subtle);
+    font-size: var(--font-size-sm);
+    color: var(--color-fg-secondary);
+  }
+
+  &__relay-head {
+    color: var(--color-fg-primary);
+    font-weight: 600;
+  }
+
+  &__relay-chain,
+  &__relay-notes {
+    overflow-wrap: anywhere;
+  }
+
+  &__relay-hint {
+    font-size: var(--font-size-xs);
+  }
+
   &__head {
     display: flex;
     align-items: center;

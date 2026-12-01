@@ -426,7 +426,12 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     // `--session-id`) beendet die Liste.
     // Die Werkzeuge des Verwalters lesen nur, wählen in der eigenen Oberfläche aus oder fragen im
     // eigenen Kasten: keine Rückfrage je Aufruf.
-    let mut allowed_rules: Vec<&str> = opts.allowed_rules.iter().map(String::as_str).collect();
+    let mut allowed_rules: Vec<&str> = opts
+        .allowed_rules
+        .iter()
+        .map(String::as_str)
+        .filter(|rule: &&str| !worktrees::is_denial(rule))
+        .collect();
     if opts.verwalter_mcp.is_some() {
         allowed_rules.push(VERWALTER_MCP_RULE);
     }
@@ -435,6 +440,8 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     }
     // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084).
     let mut disallowed: Vec<String> = worktrees::write_denials(&opts.allowed_rules);
+    // Und die Verbote der Session, etwa Push und Merge in einem Vorhaben eines laufenden Sprints (S4).
+    disallowed.extend(worktrees::tool_denials(&opts.allowed_rules));
     if session_tools_token.is_some() {
         disallowed.extend(BLOCKED_TOOLS.iter().map(|tool: &&str| (*tool).to_owned()));
     }

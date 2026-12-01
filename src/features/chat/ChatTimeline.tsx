@@ -492,6 +492,7 @@ export function ChatTimeline({
           <QuestionBlock
             entry={entry}
             agentName={agent}
+            relay={session.questionRelay ?? null}
             draft={answering.draftFor(entry)}
             lockNote={lock === null ? null : lockNote(lock)}
             isSending={answering.isSending(entry.requestId)}

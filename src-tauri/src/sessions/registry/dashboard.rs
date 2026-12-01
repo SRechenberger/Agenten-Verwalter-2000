@@ -157,9 +157,13 @@ fn facts_of(session: &Session, project_id: &str, state: &SessionState) -> Sessio
         answer_kind: state.answer_kind.as_deref().and_then(AnswerKind::from_text),
         answer_line: state.answer_line.clone(),
         dismissed_at: state.card_dismissed_at,
+        // Eine Rückfrage, die im Sprint bei einem Master liegt, ist (noch) keine Karte des Nutzers (ADR 084, F4).
         requests: state
             .pending
             .iter()
+            .filter(|(request_id, _): &&(String, PendingRequest)| {
+                !state.is_held_by_master(request_id)
+            })
             .map(|(request_id, request): &(String, PendingRequest)| {
                 let entry: Option<ChatEntry> = state.entries.get(request.seq as usize).cloned();
                 RequestFacts {
@@ -171,7 +175,11 @@ fn facts_of(session: &Session, project_id: &str, state: &SessionState) -> Sessio
                         .unwrap_or(state.last_activity_at),
                     title: request.questions.first().map_or_else(
                         || REQUEST_TITLE.to_owned(),
-                        |question| question.question.clone(),
+                        |question| {
+                            state
+                                .relay_title(request_id, &question.question)
+                                .unwrap_or_else(|| question.question.clone())
+                        },
                     ),
                     entry,
                 }

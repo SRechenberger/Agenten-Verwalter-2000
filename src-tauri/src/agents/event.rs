@@ -163,7 +163,7 @@ pub enum QuestionKind {
 }
 
 /// Eine Session als Absender oder Ziel eines Session-Werkzeugs.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRef {
     pub id: String,

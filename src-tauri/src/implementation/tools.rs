@@ -28,7 +28,7 @@ use crate::error::CommandError;
 use crate::mcp_access::ProcessKind;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::session_tools::tools::{MAX_SUBJECT_CHARS, check_subject};
-use crate::sessions::registry::SessionRegistry;
+use crate::sessions::registry::{RELEASE_STAYS_WITH_USER, SessionRegistry};
 
 /// Legt die Umsetzung an; `plan::plan_prompt` nennt es beim Namen.
 pub const CREATE: &str = "implementation_create";
@@ -50,6 +50,9 @@ const NO_REGISTRY: &str = "Der Verwalter startet noch";
 const NOT_A_STATION: &str = "Diese Session ist keine Station.";
 const SIDE_FORBIDDEN: &str = "Eine Nebenfrage darf die Umsetzung nur lesen.";
 const MAX_RESULT_CHARS: usize = super::model::MAX_STATION_RESULT_CHARS;
+/// Im laufenden Sprint startet die Umsetzung eines Kind-Masters ohne ▶ (ADR 084, F1).
+const STARTED_IN_SPRINT: &str = " Im laufenden Sprint startet deine Umsetzung sofort, ohne ▶ des \
+     Nutzers; ihre Stationen laufen an, sobald ein Platz frei ist.";
 
 pub struct ImplementationTools;
 
@@ -546,7 +549,17 @@ fn edit_plan(call: &ToolCall) -> Result<ToolResult, String> {
         remove: arguments.remove,
     };
     refuse_user_options(&edit.new_stations())?;
-    let text = edit::propose(call.app, call.session_id, &edit)?;
+    // Im laufenden Sprint wirkt die Änderung des Kind-Masters an seiner Umsetzung sofort (ADR 084, F2); am
+    // Plan des Sprints bleibt sie Vorschlag (E6).
+    let registry = call.app.state::<SessionRegistry>();
+    let own = registry
+        .require_implementation_of_session(call.session_id)
+        .ok()
+        .filter(|view: &ImplementationView| registry.applies_edit_at_once(call.session_id, view));
+    let text = match own {
+        Some(view) => edit::apply_at_once(call.app, &view.id, call.session_id, &edit)?,
+        None => edit::propose(call.app, call.session_id, &edit)?,
+    };
     Ok(ToolResult::Ok {
         text,
         structured: None,
@@ -566,10 +579,23 @@ fn create(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolResult, Str
         .map_err(|error| error.to_string())?;
     announce(call, &view);
     // Die Startstationen stehen bereit: wann die Umsetzung beginnt, entscheidet der Benutzer
-    // („Umsetzung starten“ oder ▶). Die Automatik, die danach die Folgestationen startet, ist an.
+    // („Umsetzung starten“ oder ▶). Die Automatik, die danach die Folgestationen startet, ist an. Im
+    // laufenden Sprint startet die Umsetzung eines Kind-Masters gleich (ADR 084, F1).
+    let started = registry.frees_own_plan(call.session_id);
+    if started {
+        start::start_implementation(call.app, &view.id).map_err(|error| error.to_string())?;
+    }
+    let view = if started {
+        registry
+            .implementation_view(&view.id)
+            .map_err(|error| error.to_string())?
+    } else {
+        view
+    };
+    let started_text = if started { STARTED_IN_SPRINT } else { "" };
     Ok(ToolResult::Ok {
         text: format!(
-            "Kennungen: {}.\n{}",
+            "Kennungen: {}.{started_text}\n{}",
             created_names(&arguments.phases, &view),
             registry.report_text(&view, false, super::now_ms())
         ),
@@ -797,6 +823,10 @@ fn review_station(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolRes
             )
         }
         "release" => {
+            // „Durch dich“ bleibt im laufenden Sprint beim Nutzer (ADR 084, F5).
+            if registry.refuses_release_in_sprint(call.session_id) {
+                return Err(RELEASE_STAYS_WITH_USER.to_owned());
+            }
             release_station(call.app, &view.id, station_id).map_err(|error| error.to_string())?;
             format!(
                 "Freigegeben: {label} erledigt der Benutzer; die Freigabe steht an der Station."
