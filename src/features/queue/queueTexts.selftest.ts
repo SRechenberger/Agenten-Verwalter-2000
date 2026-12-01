@@ -2,6 +2,10 @@
 // (`pnpm selftest`). Je Fall `PASS`/`FAIL`, Exit 1 bei einem Fehlschlag. Node streicht die Typen; die geprüfte
 // Datei importiert nur Typen.
 import {
+  isProviderFull,
+  PROVIDER_SLOTS_TITLE,
+  providerSlotsLabel,
+  providerSlotsText,
   discardedAttachmentsText,
   foreignWaitingNoticeText,
   foreignWaitingOf,
@@ -48,6 +52,7 @@ function entry(fields: Partial<QueueEntry>): QueueEntry {
     position: 1,
     kind: 'station',
     projectId: 'p',
+    sprintId: null,
     sessionId: null,
     implementationId: 'i',
     stationId: 's',
@@ -554,6 +559,39 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
         'held',
       ),
     expected: null,
+  },
+  {
+    name: 'provider_row_shows_used_over_limit_with_infinity_for_no_limit',
+    actual: () =>
+      [
+        providerSlotsText({ id: 'claude', label: 'Claude', kind: 'claude', limit: 4, used: 2 }),
+        providerSlotsText({ id: 'codex', label: 'Codex', kind: 'codex', limit: null, used: 0 }),
+      ].join(' | '),
+    expected: 'Claude 2/4 | Codex 0/∞',
+  },
+  {
+    name: 'provider_is_full_at_its_limit_and_never_without_one',
+    actual: () =>
+      [
+        isProviderFull({ id: 'e', label: 'vLLM', kind: 'endpoint', limit: 1, used: 1 }),
+        isProviderFull({ id: 'e', label: 'vLLM', kind: 'endpoint', limit: 2, used: 1 }),
+        isProviderFull({ id: 'e', label: 'vLLM', kind: 'endpoint', limit: null, used: 9 }),
+      ].join(','),
+    expected: 'true,false,false',
+  },
+  {
+    name: 'provider_label_marks_only_the_full_provider',
+    actual: () =>
+      providerSlotsLabel([
+        { id: 'claude', label: 'Claude', kind: 'claude', limit: 4, used: 2 },
+        { id: 'e', label: 'vLLM', kind: 'endpoint', limit: 1, used: 1 },
+      ]),
+    expected: 'Claude 2/4 · vLLM 1/1 (voll)',
+  },
+  {
+    name: 'provider_title_says_a_full_provider_holds_no_other_provider_back',
+    actual: () => PROVIDER_SLOTS_TITLE.includes('hält keine eines anderen auf'),
+    expected: true,
   },
 ];
 

@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 
 use super::model::{SkillInfo, SkillKind, SkillOrigin};
 use crate::db::{self, Database};
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::settings;
-use crate::settings::model::OperatingMode;
 
 const SETTINGS_KEY: &str = "claude_slash_commands";
 
@@ -104,11 +105,11 @@ pub fn remember_claude_commands(database: &Database, names: &[String]) -> Result
     database.with(|connection| db::settings::write(connection, SETTINGS_KEY, &json))
 }
 
-/// Die mitgelieferten Befehle der Betriebsart; ohne gespeicherte Liste (Claude) und in Autark und
-/// Codex eine leere.
-fn names_for(database: &Database, mode: OperatingMode) -> Vec<String> {
-    match mode {
-        OperatingMode::Claude | OperatingMode::ClaudeCodeLocal => {
+/// Die mitgelieferten Befehle des Anbieters; ohne gespeicherte Liste (Claude) und für Codex und den
+/// eigenen Agenten eines Endpunkts eine leere.
+fn names_for(database: &Database, provider: &Provider) -> Vec<String> {
+    match provider {
+        Provider::Claude => {
             let stored = database
                 .with(|connection| db::settings::read_all(connection))
                 .unwrap_or_default();
@@ -123,20 +124,21 @@ fn names_for(database: &Database, mode: OperatingMode) -> Vec<String> {
                 })
                 .collect()
         }
-        OperatingMode::Standalone | OperatingMode::Codex => Vec::new(),
+        Provider::Codex | Provider::Endpoint(_) => Vec::new(),
     }
 }
 
-/// Die Einträge des `/`-Menüs: erst die Dateien, dann die mitgelieferten Befehle der Betriebsart
-/// aus den Einstellungen, nach Name sortiert.
+/// Die Einträge des `/`-Menüs: erst die Dateien, dann die mitgelieferten Befehle des Anbieters (Betriebsart
+/// aus den Einstellungen, Endpunkt der Session, ADR 083), nach Name sortiert.
 pub fn menu_entries(
     database: &Database,
     home: &Path,
     roots: &[(String, PathBuf)],
+    endpoint: Option<&EndpointChoice>,
 ) -> Result<Vec<SkillInfo>, CommandError> {
-    let mode: OperatingMode = settings::load(database)?.operating_mode;
+    let provider = Provider::of(settings::load(database)?.operating_mode, endpoint);
     let mut files: Vec<SkillInfo> = super::collect(home, roots);
-    let mut builtins: Vec<String> = names_for(database, mode);
+    let mut builtins: Vec<String> = names_for(database, &provider);
     // Die Kommandozeile kennt die Datei-Einträge selbst: sie behalten Beschreibung und Herkunft.
     builtins.retain(|name: &String| !files.iter().any(|file: &SkillInfo| &file.name == name));
     builtins.sort_by_key(|name: &String| name.to_lowercase());
@@ -160,6 +162,7 @@ fn describe(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::model::OperatingMode;
 
     /// Eine Datenbank im Speicher mit Betriebsart und der Befehlsliste der Kommandozeile.
     fn database_with(mode: OperatingMode, commands: &[&str]) -> Database {
@@ -178,7 +181,15 @@ mod tests {
     }
 
     fn builtin_names(database: &Database, home: &Path) -> Vec<String> {
-        menu_entries(database, home, &[])
+        builtin_names_on(database, home, None)
+    }
+
+    fn builtin_names_on(
+        database: &Database,
+        home: &Path,
+        endpoint: Option<&EndpointChoice>,
+    ) -> Vec<String> {
+        menu_entries(database, home, &[], endpoint)
             .expect("Einträge")
             .into_iter()
             .filter(|skill: &SkillInfo| skill.origin == SkillOrigin::Builtin)
@@ -193,16 +204,22 @@ mod tests {
     }
 
     #[test]
-    fn standalone_and_codex_list_no_builtin_commands() {
-        for mode in [OperatingMode::Standalone, OperatingMode::Codex] {
-            let database = database_with(mode, &["compact", "context"]);
-            assert!(builtin_names(&database, &unique_home()).is_empty());
-        }
+    fn endpoint_sessions_and_codex_list_no_builtin_commands() {
+        let database = database_with(OperatingMode::Codex, &["compact", "context"]);
+        assert!(builtin_names(&database, &unique_home()).is_empty());
+        // Eine Session auf einem Endpunkt in der Betriebsart Claude (ADR 083).
+        let database = database_with(OperatingMode::Claude, &["compact", "context"]);
+        let endpoint = EndpointChoice {
+            endpoint_id: "e1".to_owned(),
+            model: "qwen3".to_owned(),
+        };
+        assert!(builtin_names_on(&database, &unique_home(), Some(&endpoint)).is_empty());
     }
 
     #[test]
     fn claude_modes_list_builtin_commands_sorted_by_name() {
-        for mode in [OperatingMode::Claude, OperatingMode::ClaudeCodeLocal] {
+        {
+            let mode = OperatingMode::Claude;
             let database = database_with(mode, &["usage", "Compact", "context"]);
             assert_eq!(
                 builtin_names(&database, &unique_home()),
@@ -227,7 +244,7 @@ mod tests {
         std::fs::create_dir_all(&commands).expect("Ordner");
         std::fs::write(commands.join("context.md"), "Eigene Fassung\n").expect("Datei");
         let database = database_with(OperatingMode::Claude, &["context", "usage"]);
-        let entries = menu_entries(&database, &home, &[]).expect("Einträge");
+        let entries = menu_entries(&database, &home, &[], None).expect("Einträge");
         let _ = std::fs::remove_dir_all(&home);
         let context: Vec<&SkillInfo> = entries
             .iter()

@@ -2,7 +2,9 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::agents::event::{ChatEntry, Effort, Mode, ModelId};
+use crate::endpoints::model::EndpointChoice;
+
+use crate::agents::event::{ChatEntry, Effort, Mode, ModelId, SessionRef};
 use crate::prompt_cache::model::PromptCache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -49,8 +51,10 @@ pub struct SessionSummary {
     /// `fallback_model` als bekanntes Modell; `None`, wenn die Kennung dem Verwalter fremd ist.
     pub fallback_model_id: Option<ModelId>,
     pub repository_count: u32,
-    pub project_id: String,
-    /// Laufende Nummer im Vorhaben, ab 1; angezeigt als `#N`.
+    /// Genau eines von `project_id` und `sprint_id` ist gesetzt (ADR 084).
+    pub project_id: Option<String>,
+    pub sprint_id: Option<String>,
+    /// Laufende Nummer im Vorhaben oder Sprint, ab 1; angezeigt als `#N`.
     pub number: u32,
     /// Server mit Status `Failed` oder `NeedsAuth`; 0 ohne Liste.
     pub mcp_problems: u32,
@@ -72,6 +76,39 @@ pub struct SessionSummary {
     #[serde(default)]
     #[ts(optional)]
     pub compact_phase: Option<CompactPhase>,
+    /// Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
+    /// Betriebsart.
+    pub endpoint: Option<EndpointChoice>,
+    /// Die offene Rückfrage dieser Session reicht im Sprint hoch (ADR 084, F4); nur im Speicher, `None`
+    /// ohne eine solche.
+    #[serde(default)]
+    #[ts(optional)]
+    pub question_relay: Option<QuestionRelay>,
+}
+
+// Eine Rückfrage, die im laufenden Sprint hochreicht (ADR 084, F4): wer fragt, über welche Master sie ging
+// und bei wem sie liegt. `holder` `null`: Sie liegt beim Nutzer, die Karte heißt „Frage aus Sprint …“.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionRelay {
+    // Die Kennung der Rückfrage (`requestId` der Frage im Chat), zugleich die Frage-ID der Werkzeuge.
+    pub question_id: String,
+    // Titel des Sprints.
+    pub sprint: String,
+    // Wer fragt, etwa „Station 2 · Review“ oder „Master „Vorhaben a““.
+    pub asker: String,
+    // Die Master, die sie weitergereicht haben, der Reihe nach, mit ihrer Notiz.
+    pub hops: Vec<RelayHop>,
+    pub holder: Option<SessionRef>,
+}
+
+// Ein Master der Kette: wer, in welcher Rolle („Master „Vorhaben a““, „Sprint-Master“) und seine Notiz.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayHop {
+    pub master: SessionRef,
+    pub label: String,
+    pub note: Option<String>,
 }
 
 /// Begründung des Status `Paused` (ADR 051). Gelöscht bei jeder neuen Nachricht, jedem Status außer
@@ -109,6 +146,8 @@ pub struct HandoffLine {
     pub text: String,
     /// `Modell <name>` aus der Zeile; `None` ohne Angabe.
     pub model: Option<ModelId>,
+    /// `Modell <Endpunktname>/<Modell>` aus der Zeile, wie geschrieben (ADR 083, A6); `None` ohne.
+    pub endpoint_model: Option<String>,
 }
 
 /// Eine laufende Session, die im selben Schreib-Ordner arbeitet wie eine andere (ADR 037).
@@ -213,7 +252,8 @@ pub struct WaitingMessage {
     pub session_id: String,
     pub recipient_number: u32,
     pub recipient_title: String,
-    pub project_id: String,
+    /// `None` bei einer Empfängerin eines Sprints (ADR 084).
+    pub project_id: Option<String>,
     pub sender_id: String,
     pub sender_number: u32,
     pub sender_title: String,

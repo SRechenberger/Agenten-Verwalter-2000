@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::Database;
 use crate::db::projects::MoveTarget;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::projects::model::{ProjectCreated, ProjectGroup, ProjectPriority, ProjectSummary};
 use crate::remote::client::RemoteClients;
@@ -37,6 +38,7 @@ pub async fn project_create(
     repository_ids: Vec<String>,
     model: ModelId,
     codex_model: Option<String>,
+    endpoint: Option<EndpointChoice>,
     effort: Effort,
     mode: Mode,
     group_id: Option<String>,
@@ -54,6 +56,7 @@ pub async fn project_create(
             group_id,
         },
         name.as_deref(),
+        endpoint,
     )
 }
 

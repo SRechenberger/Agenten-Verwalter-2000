@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { Mode } from '@/lib/bindings/Mode';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { SessionOverlap } from '@/lib/bindings/SessionOverlap';
@@ -99,6 +100,17 @@ export async function setSessionModel(sessionId: string, model: ModelId): Promis
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `agentStopped` */
 export async function setSessionCodexModel(sessionId: string, model: string | null): Promise<void> {
   await invoke('session_set_codex_model', { sessionId, model });
+}
+
+/** Das Endpunkt-Modell der Session (ADR 083, V4); `null` = Claude oder Codex nach der Betriebsart. Vor
+ *  dem ersten Start ist jeder Wechsel erlaubt, danach nur zwischen Modellen desselben Endpunkts.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `endpoint` (ein Satz zur
+ *    verletzten Regel: anderer Anbieter nach dem Start, Endpunkt fehlt, Modell ohne Werkzeuge) */
+export async function setSessionEndpoint(
+  sessionId: string,
+  endpoint: EndpointChoice | null,
+): Promise<void> {
+  await invoke('session_set_endpoint', { sessionId, endpoint });
 }
 
 /** Wirkt sofort.

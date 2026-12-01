@@ -15,7 +15,9 @@ import {
   groupProjects,
   implementationFolder,
   projectFolder,
+  sprintFolder,
   type Folder,
+  type SprintScopes,
   type ProjectGroupNode,
   type FolderKey,
 } from '@/features/dashboard/postfach';
@@ -29,6 +31,8 @@ import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
+import type { Sprint } from '@/lib/bindings/Sprint';
+import { isSprintOpen } from '@/features/sprints/sprintStatus';
 
 /** Marke „entfernt“ (Issue 198, Variante D): ⇄ in Akzentfarbe wie in der Leiste, der Host in `title` und
  *  `aria-label`. */
@@ -54,6 +58,9 @@ interface DashboardFoldersProps {
   groups: readonly ProjectGroup[];
   implementations: readonly ImplementationView[];
   sessions: readonly SessionSummary[];
+  sprints: readonly Sprint[];
+  /** Welche Karten in den Ordner eines Sprints gehören. */
+  scopes: SprintScopes;
   folder: FolderKey;
   collapsed: Readonly<Record<string, true>>;
   onFolder: (folder: FolderKey) => void;
@@ -90,6 +97,8 @@ export function DashboardFolders({
   groups,
   implementations,
   sessions,
+  sprints,
+  scopes,
   folder,
   collapsed,
   onFolder,
@@ -139,6 +148,22 @@ export function DashboardFolders({
     );
   }
 
+  function renderSprint(sprint: Sprint): ReactElement {
+    return renderFolder(
+      sprintFolder(sprint.id),
+      <>
+        {sprint.title}
+        <span className="postfach__folder-master">
+          {isSprintOpen(sprint) ? (sprint.paused ? 'pausiert' : 'Sprint') : 'Sprint beendet'}
+        </span>
+      </>,
+      folderCount(tasks, sprintFolder(sprint.id), scopes),
+      <span className="postfach__glyph" aria-hidden="true">
+        ◆
+      </span>,
+    );
+  }
+
   function renderFlow(flow: DashboardFlow): ReactElement {
     const implementation: ImplementationView | undefined = implementations.find(
       (candidate: ImplementationView) => candidate.id === flow.implementationId,
@@ -164,12 +189,23 @@ export function DashboardFolders({
     );
   }
 
+  // Ein Sprint ohne Karten und nach seinem Ende hat keinen Ordner mehr.
+  const shownSprints: Sprint[] = sprints.filter(
+    (sprint: Sprint) =>
+      isSprintOpen(sprint) || folderCount(tasks, sprintFolder(sprint.id), scopes) > 0,
+  );
   return (
     <nav className="postfach__folders" aria-label="Ordner" style={{ width }}>
       {FOLDERS.map((entry: Folder) =>
         renderFolder(entry.key, entry.label, folderCount(tasks, entry.key), null, {
           warns: entry.warns,
         }),
+      )}
+      {shownSprints.length > 0 && (
+        <>
+          <p className="postfach__section">Sprints</p>
+          {shownSprints.map(renderSprint)}
+        </>
       )}
       {flows.length > 0 && (
         <>

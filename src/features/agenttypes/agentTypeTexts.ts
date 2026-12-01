@@ -1,5 +1,7 @@
 import type { AgentType } from '@/lib/bindings/AgentType';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
+import { choiceLabel } from '@/features/implementation/stationProvider';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
 import { effortLabel, modelName, operatingModeLabel } from '@/lib/labels';
 
 // Texte der Oberfläche für Agententypen (Entwurf: docs/design/2026-11-07_agententypen/). Die Meldungen
@@ -24,7 +26,7 @@ export function operatingModeNote(mode: OperatingMode): string | null {
   if (mode === 'claude') {
     return null;
   }
-  return `In der Betriebsart ${operatingModeLabel(mode)} gelten Modell und Denkaufwand der Typen nicht. Systemprompt, Dateien und Skills wirken auch hier.`;
+  return `In der Betriebsart ${operatingModeLabel(mode)} gelten Modell und Denkaufwand der Typen nicht. Systemprompt, Dateien und Skills wirken auch hier, ebenso ein Endpunkt-Modell des Typs.`;
 }
 
 export function editAriaLabel(agentType: AgentType): string {
@@ -40,7 +42,10 @@ export function stageChipTitle(agentType: AgentType): string {
 }
 
 /** „Opus 5.5 · Hoch“, oder „Standard“, wenn der Typ Modell und Denkaufwand offenlässt. */
-export function pairChipText(agentType: AgentType): string {
+export function pairChipText(agentType: AgentType, endpoints: readonly Endpoint[] = []): string {
+  if (agentType.endpoint !== undefined) {
+    return choiceLabel(endpoints, agentType.endpoint);
+  }
   if (agentType.model === null || agentType.effort === null) {
     return DEFAULT_PAIR_CHIP;
   }

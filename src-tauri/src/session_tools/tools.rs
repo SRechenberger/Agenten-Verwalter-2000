@@ -6,6 +6,7 @@ use tauri::{AppHandle, Manager};
 use crate::mcp_access::ProcessKind;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::sessions::registry::SessionRegistry;
+use crate::sprints::freedoms;
 
 pub const SEND_MESSAGE: &str = "verwalter_send_message_to";
 pub const GET_SESSIONS: &str = "verwalter_get_sessions";
@@ -13,6 +14,8 @@ pub const GET_TLDR: &str = "verwalter_get_session_tldr";
 pub const READ_MESSAGE: &str = "verwalter_read_message";
 pub const NOTIFY_USER: &str = "verwalter_notify_user";
 pub const COMPACT_READY: &str = "verwalter_compact_ready";
+pub const ANSWER_QUESTION: &str = freedoms::ANSWER_QUESTION;
+pub const FORWARD_QUESTION: &str = freedoms::FORWARD_QUESTION;
 /// Längster Betreff einer Nachricht (ADR 072).
 pub const MAX_SUBJECT_CHARS: usize = 120;
 
@@ -161,6 +164,43 @@ impl ToolSet for SessionTools {
                     kein Compact ansteht.",
                 input_schema: json!({ "type": "object", "properties": {} }),
             },
+            ToolSpec {
+                name: ANSWER_QUESTION,
+                description: "Nur im laufenden Sprint: Beantwortet eine Rückfrage, die der Verwalter dir \
+                    als Master mit ihrer Frage-ID gebracht hat. Die Antwort geht an die fragende Session, \
+                    als hätte der Nutzer geantwortet. Nur der Master, bei dem die Frage gerade liegt.",
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "questionId": { "type": "string", "description": "Die Frage-ID aus der Nachricht." },
+                        "answers": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "minItems": 1,
+                            "description": "Je Frage genau eine Antwort, in ihrer Reihenfolge: eine der Optionen oder eigener Text.",
+                        },
+                    },
+                    "required": ["questionId", "answers"],
+                }),
+            },
+            ToolSpec {
+                name: FORWARD_QUESTION,
+                description: "Nur im laufenden Sprint: Reicht eine Rückfrage, die bei dir liegt, weiter, \
+                    wenn du sie nicht entscheiden kannst: als Master eines Vorhabens an den Sprint-Master, \
+                    als Sprint-Master an den Nutzer. Die fragende Session wartet weiter.",
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "questionId": { "type": "string", "description": "Die Frage-ID aus der Nachricht." },
+                        "note": {
+                            "type": "string",
+                            "maxLength": freedoms::MAX_RELAY_NOTE_CHARS,
+                            "description": "Warum du weiterreichst oder was du empfiehlst; der Nächste sieht es.",
+                        },
+                    },
+                    "required": ["questionId"],
+                }),
+            },
         ]
     }
 
@@ -225,6 +265,21 @@ fn handle(call: &ToolCall) -> ToolReply {
         COMPACT_READY => registry
             .tool_compact_ready(app, call.session_id)
             .map(Value::String),
+        ANSWER_QUESTION => registry.tool_answer_question(
+            app,
+            call.session_id,
+            &text(arguments, "questionId")?,
+            text_list(arguments, "answers")?,
+        ),
+        FORWARD_QUESTION => registry.tool_forward_question(
+            app,
+            call.session_id,
+            &text(arguments, "questionId")?,
+            arguments
+                .get("note")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        ),
         other => Err(format!("Unbekanntes Werkzeug: {other}")),
     }
 }

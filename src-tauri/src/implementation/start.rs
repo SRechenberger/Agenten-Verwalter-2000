@@ -16,12 +16,13 @@ use crate::agent_types::model::{AgentType, AgentValueSource};
 use crate::agent_types::prompt::{Folders, PromptError};
 use crate::agent_types::{self, StationValues, UnknownAgent};
 use crate::agents::event::{Effort, ModelId};
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::filesystem::workspace::home_dir;
 use crate::session_tools::tools::MAX_SUBJECT_CHARS;
 use crate::sessions::model::SessionSummary;
 use crate::sessions::registry::SessionRegistry;
-use crate::settings::model::OperatingMode;
 
 const HELD_BY_CANCEL: &str =
     "Eine Anfrage zum Abbrechen liegt vor; erst bestätigen oder verwerfen.";
@@ -48,6 +49,19 @@ pub fn first_message(
     station: &StationView,
     type_skills: &[String],
     master: Option<&MasterRef>,
+) -> String {
+    first_message_with(view, phase, station, type_skills, master, &[])
+}
+
+/// Wie `first_message`, mit Zeilen nach den Vorgängern und vor dem Hinweis zum Melden: die Übergabe von
+/// „Mit Claude wiederholen“ (V7a).
+pub fn first_message_with(
+    view: &ImplementationView,
+    phase: &PhaseView,
+    station: &StationView,
+    type_skills: &[String],
+    master: Option<&MasterRef>,
+    extra: &[String],
 ) -> String {
     let mut lines: Vec<String> = Vec::new();
     let first_skill: Option<&str> = station
@@ -148,6 +162,10 @@ pub fn first_message(
         lines.push("Vorgänger:".to_owned());
         lines.extend(predecessors);
     }
+    if !extra.is_empty() {
+        lines.push(String::new());
+        lines.extend(extra.iter().cloned());
+    }
     lines.push(String::new());
     lines.push(FIRST_MESSAGE_FOOTER.to_owned());
     lines.join("\n")
@@ -167,6 +185,12 @@ fn first_message_subject(view: &ImplementationView, station: &StationView) -> St
     format!("{cut}…")
 }
 
+/// „Mit Claude wiederholen“ (V7a): die Übergabe der alten Session in Zeilen für die erste Nachricht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeRetry {
+    pub handoff: Vec<String>,
+}
+
 /// Was der Start einer Station setzt (ADR 060): Typ, Modell und Denkaufwand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartPlan {
@@ -179,12 +203,25 @@ pub struct StartPlan {
 }
 
 /// Entscheidet den Start einer schon geprüften Station ohne Seiteneffekte: welcher Typ, welches
-/// Modell, welcher Denkaufwand in dieser Betriebsart. Der Fehler ist der Text für `start_error`.
+/// Modell, welcher Denkaufwand für den Anbieter ihrer Session (ADR 083). Der Fehler ist der Text für
+/// `start_error`.
 pub fn start_plan(
     types: &[AgentType],
     station: &StationView,
-    mode: OperatingMode,
+    provider: impl Into<Provider>,
 ) -> Result<StartPlan, String> {
+    start_plan_in(types, station, provider, false)
+}
+
+/// „Mit Claude wiederholen“ (V7a): Ein Endpunkt-Modell der Station oder ihres Typs gilt nicht; Modell
+/// und Denkaufwand folgen der allgemeinen Regel (`claude_only`).
+pub(super) fn start_plan_in(
+    types: &[AgentType],
+    station: &StationView,
+    provider: impl Into<Provider>,
+    claude_only: bool,
+) -> Result<StartPlan, String> {
+    let provider: Provider = provider.into();
     let values = StationValues {
         stage: &station.stage,
         agent: station.agent.as_deref(),
@@ -194,9 +231,20 @@ pub fn start_plan(
     let resolved = agent_types::resolve(types, &values).map_err(|unknown: UnknownAgent| {
         format!("Den Typ „{}“ gibt es nicht mehr.", unknown.name)
     })?;
-    // Werte der Station gelten in jeder Betriebsart, die des Typs nur in Claude (V12).
+    // Ein Endpunkt-Modell aus Station oder Typ gilt unabhängig von der Betriebsart und ersetzt Modell
+    // und Denkaufwand (V6, V5: bei einem Endpunkt-Modell entfällt der Denkaufwand).
+    let on_endpoint = !claude_only
+        && agent_types::resolve_endpoint(
+            resolved.agent_type,
+            station.model,
+            station.endpoint.as_ref(),
+        )
+        .0
+        .is_some();
+    // Werte der Station gelten für jeden Anbieter, die des Typs nur auf Claude (V12): nicht in Codex
+    // und nicht auf einem Endpunkt.
     let applies = |from: Option<AgentValueSource>| {
-        from == Some(AgentValueSource::Station) || mode == OperatingMode::Claude
+        !on_endpoint && (from == Some(AgentValueSource::Station) || provider == Provider::Claude)
     };
     Ok(StartPlan {
         agent_type: resolved
@@ -205,6 +253,37 @@ pub fn start_plan(
         model: resolved.model.filter(|_| applies(resolved.model_from)),
         effort: resolved.effort.filter(|_| applies(resolved.effort_from)),
     })
+}
+
+/// Das Endpunkt-Modell, auf dem die Station startet: das der Station, sonst das ihres Typs (V6). Nennt die
+/// Station einen unbekannten Typ, nur ihr eigenes; `start_plan` meldet den Typ.
+pub fn start_endpoint(types: &[AgentType], station: &StationView) -> Option<EndpointChoice> {
+    let values = StationValues {
+        stage: &station.stage,
+        agent: station.agent.as_deref(),
+        model: station.model,
+        effort: station.effort,
+    };
+    let agent_type = agent_types::resolve(types, &values)
+        .ok()
+        .and_then(|resolved: agent_types::Resolved<'_>| resolved.agent_type);
+    agent_types::resolve_endpoint(agent_type, station.model, station.endpoint.as_ref()).0
+}
+
+/// V8: Endpunkt gelöscht, nicht erreichbar, Schlüssel abgelehnt oder Modell nicht mehr im Angebot — vor
+/// jeder Session. Geprüft wird der Endpunkt der Station, sonst der Standard-Endpunkt der neuen Session.
+fn check_start_endpoint(
+    registry: &SessionRegistry,
+    station_endpoint: Option<&EndpointChoice>,
+    provider: &Provider,
+) -> Result<(), String> {
+    let choice = match (station_endpoint, provider) {
+        (Some(choice), _) | (None, Provider::Endpoint(choice)) => choice,
+        _ => return Ok(()),
+    };
+    registry
+        .check_endpoint(choice)
+        .map_err(|error: CommandError| error.to_string())
 }
 
 /// Nimmt die bereiten Stationen der Umsetzung in die globale Warteschlange (ADR 068) und lässt einen
@@ -292,6 +371,7 @@ fn fire(app: &AppHandle, implementation_id: &str, station_id: &str, token: u64) 
             implementation_id,
             station_id,
             Trigger::Countdown,
+            None,
         )
         .is_ok();
     registry.release_start(station_id);
@@ -457,6 +537,17 @@ pub fn start_now(
     implementation_id: &str,
     station_id: &str,
 ) -> Result<(), CommandError> {
+    start_now_with(app, implementation_id, station_id, None)
+}
+
+/// Wie `start_now`; mit `retry` startet die Station als Claude-Session mit der Übergabe in der ersten
+/// Nachricht („Mit Claude wiederholen“, V7a).
+pub(super) fn start_now_with(
+    app: &AppHandle,
+    implementation_id: &str,
+    station_id: &str,
+    retry: Option<&ClaudeRetry>,
+) -> Result<(), CommandError> {
     // Eine Befehls-Station läuft ohne Session und ohne Platz am Tor (ADR 073).
     if super::command_run::is_command_station(
         &app.state::<SessionRegistry>(),
@@ -478,6 +569,20 @@ pub fn start_now(
     ) {
         return super::message::start_message(app, implementation_id, station_id, Trigger::User);
     }
+    // Eine Sprint-Station legt ihr Vorhaben ohne Platz am Tor an; ▶ geht über „Parallel max.“ hinaus
+    // (ADR 084).
+    if super::project_station::is_project_station(
+        &app.state::<SessionRegistry>(),
+        implementation_id,
+        station_id,
+    ) {
+        return super::project_station::start_project(
+            app,
+            implementation_id,
+            station_id,
+            Trigger::User,
+        );
+    }
     // Ein wartender Neustart nach „Bei Fehler“ (Taiga 288, „Jetzt einspielen“): dieselbe Session startet
     // neu, ohne Tor.
     let registry = app.state::<SessionRegistry>();
@@ -487,7 +592,7 @@ pub fn start_now(
         restart_station(app, implementation_id, station_id);
         return Ok(());
     }
-    if let Err(error) = start(app, implementation_id, station_id, Trigger::User) {
+    if let Err(error) = start(app, implementation_id, station_id, Trigger::User, retry) {
         // Ein beendeter Countdown gibt seinen Platz frei (ADR 068).
         refill(app);
         return Err(error);
@@ -503,10 +608,18 @@ fn start(
     implementation_id: &str,
     station_id: &str,
     trigger: Trigger,
+    retry: Option<&ClaudeRetry>,
 ) -> Result<(), CommandError> {
     let registry = app.state::<SessionRegistry>();
     registry.claim_start(implementation_id, station_id)?;
-    let result = start_claimed(app, &registry, implementation_id, station_id, trigger);
+    let result = start_claimed(
+        app,
+        &registry,
+        implementation_id,
+        station_id,
+        trigger,
+        retry,
+    );
     registry.release_start(station_id);
     result
 }
@@ -519,6 +632,7 @@ fn start_claimed(
     implementation_id: &str,
     station_id: &str,
     trigger: Trigger,
+    retry: Option<&ClaudeRetry>,
 ) -> Result<(), CommandError> {
     let _ = registry.cancel_countdown(station_id);
     let view = registry.implementation_view(implementation_id)?;
@@ -547,6 +661,11 @@ fn start_claimed(
             "Eine Station „Nachricht“ stellt der Verwalter selbst zu.".to_owned(),
         ));
     }
+    if station.kind == StationKind::Project {
+        return Err(CommandError::Implementation(
+            "Eine Sprint-Station legt der Verwalter selbst als Vorhaben an.".to_owned(),
+        ));
+    }
     if !is_allowed(trigger, &view.phases, station_id) {
         return Err(CommandError::Implementation(
             "Die Vorgänger dieser Station sind noch nicht fertig.".to_owned(),
@@ -554,13 +673,21 @@ fn start_claimed(
     }
     let types: Vec<AgentType> = registry.agent_types()?;
     let home = home_dir(app)?;
-    let repositories = registry.repository_dirs_of_project(&view.project_id);
+    let repositories = registry.repository_dirs_of_project(view.home());
     let folders = Folders {
         home: &home,
         repositories: &repositories,
     };
-    let prepared =
-        start_plan(&types, station, registry.operating_mode()?).and_then(|plan: StartPlan| {
+    let provider = match retry {
+        Some(_) => registry.claude_provider()?,
+        None => registry.new_session_provider()?,
+    };
+    let station_endpoint = match retry {
+        Some(_) => None,
+        None => start_endpoint(&types, station),
+    };
+    let prepared = start_plan_in(&types, station, provider.clone(), retry.is_some()).and_then(
+        |plan: StartPlan| {
             let agent_type: Option<&AgentType> =
                 plan.agent_type.as_deref().and_then(|name: &str| {
                     types
@@ -574,8 +701,10 @@ fn start_claimed(
                 agent_types::prompt::read_bounded,
             )
             .map_err(|error: PromptError| error.to_string())?;
+            check_start_endpoint(registry, station_endpoint.as_ref(), &provider)?;
             Ok((plan, agent_type, agent_prompt))
-        });
+        },
+    );
     let (plan, agent_type, agent_prompt) = match prepared {
         Ok(prepared) => prepared,
         Err(reason) => {
@@ -585,7 +714,14 @@ fn start_claimed(
             return Err(CommandError::Implementation(reason));
         }
     };
-    let created: SessionSummary = registry.create_fresh_in_project(&view.project_id)?;
+    // Im Vorhaben der Umsetzung, bei einem Sprint in dessen Workspace (ADR 084).
+    let created: SessionSummary = registry.create_fresh_in(view.home())?;
+    if let Some(choice) = station_endpoint {
+        registry.set_endpoint(app, &created.id, Some(choice))?;
+    } else if retry.is_some() && created.endpoint.is_some() {
+        // Auch ein Standard-Endpunkt nicht: Die Wiederholung läuft nach der Betriebsart.
+        registry.set_endpoint(app, &created.id, None)?;
+    }
     registry.bind_station(app, implementation_id, station_id, &created.id)?;
     // Ab jetzt zählt der Start, nicht die Session (ADR 068).
     registry.note_station_session(station_id, &created.id);
@@ -617,7 +753,9 @@ fn start_claimed(
         .map(|agent_type: &AgentType| agent_type.skills.as_slice())
         .unwrap_or_default();
     let master = registry.master_ref(view.master_session_id.as_deref());
-    let message: String = first_message(&view, phase, station, type_skills, master.as_ref());
+    let handoff: &[String] = retry.map_or(&[], |retry: &ClaudeRetry| retry.handoff.as_slice());
+    let message: String =
+        first_message_with(&view, phase, station, type_skills, master.as_ref(), handoff);
     stop_if_cancelled(app, registry, implementation_id, &created.id)?;
     // Der Chat zeigt den ganzen Text; an den Agenten geht `/<skill>` und die Referenz (ADR 072).
     let subject = first_message_subject(&view, station);

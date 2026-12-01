@@ -11,20 +11,23 @@ use std::thread;
 use tauri::AppHandle;
 
 use super::{
-    Outbox, PendingRequest, ProjectState, Session, SessionRegistry, SessionState, now_ms,
+    Home, Outbox, PendingRequest, ProjectState, Session, SessionRegistry, SessionState, now_ms,
     summarize, update,
 };
 use crate::agent_types::length::{self, Waiting};
 use crate::agent_types::model::{AgentType, AgentTypeInput, FieldError};
 use crate::agent_types::prompt::{Folders, read_bounded};
-use crate::agents::event::{Attachment, ChatEntry, Question, SessionRef};
+use crate::agents::event::{Attachment, ChatEntry, ModelId, Question, SessionRef};
 use crate::attachments;
 use crate::changes::{self, model::ChangesReach};
 use crate::db::agent_types as agent_type_rows;
 use crate::db::implementations::{
-    self as implementation_rows, ChangeRow, PhaseRow, StationRow, StoredImplementation,
+    self as implementation_rows, ChangeRow, PhaseRow, PlannedProvider, StationRow,
+    StoredImplementation,
 };
 use crate::db::session_inbox::Reference;
+use crate::endpoints::Provider;
+use crate::endpoints::model::{Endpoint, EndpointChoice};
 use crate::error::CommandError;
 use crate::file_links;
 use crate::implementation::changes as implementation_changes;
@@ -32,9 +35,9 @@ use crate::implementation::command;
 use crate::implementation::edit::EditedPlan;
 use crate::implementation::master::{self, MasterRef};
 use crate::implementation::model::{
-    BriefChange, ImplementationView, InquiryCreated, PendingCancel, PendingChange, PhaseInput,
-    PhaseView, StationInput, StationOptions, StationPatch, StationSettings, StoredReport,
-    check_agents, station_label, stations_in,
+    self as model, BriefChange, ImplementationView, InquiryCreated, PendingCancel, PendingChange,
+    PhaseInput, PhaseView, ProjectProgress, StationInput, StationOptions, StationPatch,
+    StationSettings, StoredReport, check_agents, station_label, stations_in,
 };
 use crate::implementation::report::{self, Extras};
 use crate::implementation::wake::{self, WakeEvent, WakeFacts};
@@ -43,7 +46,8 @@ use crate::implementation::{
     station_in,
 };
 use crate::sessions::model::{PauseReason, SessionStatus};
-use crate::settings::{self, model::OperatingMode};
+use crate::settings;
+use crate::tldr::model::SessionTldr;
 use crate::worktrees::SessionRepository;
 
 const NO_IMPLEMENTATION: &str = "Du führst keine Umsetzung. Leg eine mit implementation_create an.";
@@ -98,7 +102,7 @@ fn is_waiting_agent(row: &StationRow) -> bool {
 }
 
 impl SessionRegistry {
-    /// Alle Umsetzungen nicht archivierter Vorhaben, neueste zuerst.
+    /// Alle Umsetzungen nicht archivierter Vorhaben und aller Sprints, neueste zuerst.
     pub fn implementation_views(&self) -> Result<Vec<ImplementationView>, CommandError> {
         let stored = self
             .database
@@ -106,9 +110,13 @@ impl SessionRegistry {
         let types = self.agent_types()?;
         let active: Vec<StoredImplementation> = {
             let projects = self.lock_projects();
+            // Eine Umsetzung ohne Vorhaben ist der Plan eines Sprints; `sprint_delete` löscht sie mit.
             stored
                 .into_iter()
-                .filter(|item: &StoredImplementation| projects.contains_key(&item.row.project_id))
+                .filter(|item: &StoredImplementation| match &item.row.project_id {
+                    Some(project_id) => projects.contains_key(project_id),
+                    None => item.row.sprint_id.is_some(),
+                })
                 .collect()
         };
         Ok(active
@@ -140,16 +148,16 @@ impl SessionRegistry {
     /// Zeile in `stored` steht (eine Planänderung vergibt die Kennungen neu), ist nicht neu zu prüfen:
     /// Wuchs ihre Datei seither, meldet das der Start (S4), und Auftrag, Kanten oder Modell bleiben
     /// änderbar. Gestartete und fertige Zeilen zählen dafür nicht.
-    pub fn check_row_lengths(
+    pub fn check_row_lengths<'a>(
         &self,
-        project_id: &str,
+        home: impl Into<Home<'a>>,
         stored: &[StationRow],
         rows: &[StationRow],
     ) -> Result<(), String> {
         let types = self
             .agent_types()
             .map_err(|error: CommandError| error.to_string())?;
-        let repositories = self.repository_dirs_of_project(project_id);
+        let repositories = self.repository_dirs_of_project(home);
         let home = crate::standalone::home_dir().unwrap_or_default();
         let folders = Folders {
             home: &home,
@@ -186,7 +194,7 @@ impl SessionRegistry {
             .iter()
             .filter(|view: &&ImplementationView| view.finished_at.is_none())
         {
-            let repositories = self.repository_dirs_of_project(&view.project_id);
+            let repositories = self.repository_dirs_of_project(view);
             for station in view
                 .phases
                 .iter()
@@ -230,9 +238,97 @@ impl SessionRegistry {
         ))
     }
 
-    /// Die Betriebsart, in der der nächste Agent startet.
-    pub fn operating_mode(&self) -> Result<OperatingMode, CommandError> {
-        Ok(settings::load(&self.database)?.operating_mode)
+    /// Der Anbieter, auf dem eine neue Session startet: der Standard-Endpunkt, sonst die Betriebsart
+    /// (ADR 083, A1; `create_fresh_in`).
+    pub fn new_session_provider(&self) -> Result<Provider, CommandError> {
+        let loaded = settings::load(&self.database)?;
+        Ok(Provider::of(
+            loaded.operating_mode,
+            loaded.default_endpoint.as_ref(),
+        ))
+    }
+
+    /// Die Session einer Wiederholung nach der Betriebsart, nie auf einem Endpunkt (V7a).
+    pub fn claude_provider(&self) -> Result<Provider, CommandError> {
+        Ok(Provider::of(
+            settings::load(&self.database)?.operating_mode,
+            None,
+        ))
+    }
+
+    /// Alle Endpunkte, für die Auflösung von `<Endpunktname>/<Modell>` in den Werkzeugen.
+    pub fn endpoint_list(&self) -> Result<Vec<Endpoint>, CommandError> {
+        crate::endpoints::list(&self.database)
+    }
+
+    /// Der Endpunkt gibt es und das Modell ist ausgewählt und ruft Werkzeuge auf; fragt den Server nicht.
+    pub fn check_endpoint_offered(&self, choice: &EndpointChoice) -> Result<(), CommandError> {
+        crate::endpoints::check_choice(&self.endpoint_list()?, choice)
+    }
+
+    /// „Anbieter umstellen“: schreibt Modell oder Endpunkt-Modell der wartenden Station.
+    pub fn store_station_provider(
+        &self,
+        station_id: &str,
+        model: Option<&ModelId>,
+        endpoint: Option<&EndpointChoice>,
+        planned: Option<&PlannedProvider>,
+    ) -> Result<bool, CommandError> {
+        if self.is_starting(station_id) {
+            return Ok(false);
+        }
+        self.database.with(|connection| {
+            implementation_rows::set_station_provider(
+                connection, station_id, model, endpoint, planned,
+            )
+        })
+    }
+
+    /// „Mit Claude wiederholen“: bindet die Station von ihrer Session los, wenn sie noch an `seen_session`
+    /// hängt (`None`: ohne Session, mit Startfehler).
+    pub fn reset_station_for_retry(
+        &self,
+        station_id: &str,
+        seen_session: Option<&str>,
+    ) -> Result<bool, CommandError> {
+        let reset = self.database.with(|connection| {
+            implementation_rows::reset_station_for_retry(connection, station_id, seen_session)
+        })?;
+        // Die alte Session gehört nicht mehr zur Station: `stationOf` im Speicher fällt mit der Zeile
+        // (sonst bliebe sie bis zum Neustart verborgen). `announce_released` meldet es der Oberfläche.
+        if reset && let Some(session) = seen_session.and_then(|id: &str| self.get(id).ok()) {
+            session.lock().station_of = None;
+        }
+        Ok(reset)
+    }
+
+    /// Schickt die Zusammenfassung der alten Session nach dem Zurücksetzen (ohne Änderung am Zustand).
+    pub fn announce_released(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
+        let session = self.get(session_id)?;
+        update(
+            app,
+            &session,
+            |_: &mut SessionState, outbox: &mut Outbox| {
+                outbox.summary_dirty = true;
+                Ok(())
+            },
+        )
+    }
+
+    /// Das TL;DR einer Session für die Übergabe: das vorhandene, sonst ein frisches (Haiku); ein Satz bei
+    /// einem Fehler. Blockiert; nie unter einer Sperre aufrufen.
+    pub fn handoff_tldr(&self, app: &AppHandle, session_id: &str) -> Result<String, String> {
+        let session = self
+            .get(session_id)
+            .map_err(|error: CommandError| error.to_string())?;
+        self.session_tldr_now(app, &session, ModelId::Haiku)
+            .map(|(tldr, _): (SessionTldr, bool)| tldr.short)
+    }
+
+    /// V8 für eine Station: Der Endpunkt gibt es, antwortet, nimmt den Schlüssel und bietet das Modell
+    /// an; sonst ein Satz mit dem Grund. Fragt den Server, also nie unter einer Sperre aufrufen.
+    pub fn check_endpoint(&self, choice: &EndpointChoice) -> Result<(), CommandError> {
+        self.agent_backend(Some(choice)).map(|_| ())
     }
 
     /// Die Umsetzung der Session (ADR 076, S7), der Reihe nach: die unfertige, die sie als Master führt;
@@ -281,9 +377,9 @@ impl SessionRegistry {
         phases: &[PhaseInput],
     ) -> Result<ImplementationView, CommandError> {
         let session = self.get(session_id)?;
-        let project_id = session.project_id.clone();
+        let home = Home::of(session.project_id(), session.sprint_id());
         let default_auto_resume = settings::load(&self.database)?.default_auto_resume;
-        self.check_commands(&project_id, &stations_in("phases", phases), &[])
+        self.check_new_stations(home, &stations_in("phases", phases), &[])
             .map_err(CommandError::Implementation)?;
         // Nach den Befehlen: ein Plan mit einem Fehler nennt zuerst den Fehler im Plan.
         if session.lock().station_of.is_some() {
@@ -291,8 +387,8 @@ impl SessionRegistry {
                 master::STATION_CREATES_NONE.to_owned(),
             ));
         }
-        let (row, phase_rows, station_rows) = new_rows(
-            &project_id,
+        let (mut row, phase_rows, station_rows) = new_rows(
+            session.project_id().unwrap_or_default(),
             session_id,
             name,
             source,
@@ -301,7 +397,11 @@ impl SessionRegistry {
             default_auto_resume,
         )
         .map_err(CommandError::Implementation)?;
-        self.check_row_lengths(&project_id, &[], &station_rows)
+        // Die Umsetzung gehört, wem ihr Master gehört: einem Vorhaben oder einem Sprint (ADR 084). Die
+        // Umsetzung eines Sprint-Masters ist der Plan des Sprints.
+        row.project_id = session.project_id.clone();
+        row.sprint_id = session.sprint_id.clone();
+        self.check_row_lengths(home, &[], &station_rows)
             .map_err(CommandError::Implementation)?;
         self.database.with(|connection| {
             check_agents(phases, &agent_type_rows::list(connection)?)
@@ -313,7 +413,11 @@ impl SessionRegistry {
                     &running,
                 )));
             }
-            implementation_rows::insert(connection, &row, &phase_rows, &station_rows)
+            implementation_rows::insert(connection, &row, &phase_rows, &station_rows)?;
+            if let Some(sprint_id) = &row.sprint_id {
+                crate::db::sprints::set_implementation(connection, sprint_id, &row.id)?;
+            }
+            Ok(())
         })?;
         self.implementation_view(&row.id)
     }
@@ -430,8 +534,8 @@ impl SessionRegistry {
     /// Die Arbeitsordner der Repositories, die eine neue Session des Vorhabens bekommt (die der Session
     /// mit der höchsten Nummer), in ihrer Reihenfolge; gegen sie gilt ein relativer Pfad eines
     /// Agententyps.
-    pub fn repository_dirs_of_project(&self, project_id: &str) -> Vec<PathBuf> {
-        self.project_members(project_id)
+    pub fn repository_dirs_of_project<'a>(&self, home: impl Into<Home<'a>>) -> Vec<PathBuf> {
+        self.members_of(home.into())
             .last()
             .map(|latest: &Arc<Session>| {
                 latest
@@ -559,14 +663,39 @@ impl SessionRegistry {
         })
     }
 
-    /// Freigabeliste und Bereich von `cwd` für neue und geänderte Befehls-Stationen (ADR 073).
-    pub fn check_commands(
+    /// Prüft neue und geänderte Stationen gegen ihr Zuhause: die Befehle (`check_commands`), die Arten
+    /// (im Sprint nur Sprint-Stationen und „durch dich“, im Vorhaben keine Sprint-Station) und die
+    /// Repositories und Gruppen jeder Sprint-Station (ADR 084). Der Satz nennt Feld und Grund.
+    pub fn check_new_stations<'a>(
         &self,
-        project_id: &str,
+        home: impl Into<Home<'a>>,
         stations: &[(String, &StationInput)],
         patches: &[StationPatch],
     ) -> Result<(), String> {
-        let (folder, repositories) = self.command_roots(project_id);
+        let home: Home<'a> = home.into();
+        self.check_commands(home, stations, patches)?;
+        model::check_kinds_at_home(matches!(home, Home::Sprint(_)), stations)?;
+        for (field, station) in stations {
+            if let Some(project) = &station.project {
+                self.resolve_sprint_project(
+                    &project.repositories,
+                    project.group.as_deref(),
+                    &format!("{field}.project"),
+                )
+                .map_err(|error: CommandError| error.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Freigabeliste und Bereich von `cwd` für neue und geänderte Befehls-Stationen (ADR 073).
+    pub fn check_commands<'a>(
+        &self,
+        home: impl Into<Home<'a>>,
+        stations: &[(String, &StationInput)],
+        patches: &[StationPatch],
+    ) -> Result<(), String> {
+        let (folder, repositories) = self.command_roots(home);
         command::check_inputs(
             stations,
             patches,
@@ -584,13 +713,15 @@ impl SessionRegistry {
         )
     }
 
-    /// Ordner des Vorhabens und seine Repositories, soweit der Verwalter sie kennt (ADR 073, `cwd`).
-    pub fn command_roots(&self, project_id: &str) -> (Option<PathBuf>, Vec<PathBuf>) {
+    /// Ordner des Vorhabens (oder Sprints) und seine Repositories, soweit der Verwalter sie kennt (ADR 073,
+    /// `cwd`).
+    pub fn command_roots<'a>(&self, home: impl Into<Home<'a>>) -> (Option<PathBuf>, Vec<PathBuf>) {
+        let home = home.into();
         let folder = self
-            .project_members(project_id)
+            .members_of(home)
             .first()
             .map(|session: &Arc<Session>| session.workspace.clone());
-        (folder, self.repository_dirs_of_project(project_id))
+        (folder, self.repository_dirs_of_project(home))
     }
 
     /// Beginnt den Lauf einer Befehls-Station; `false`: Sie läuft schon oder ist fertig.
@@ -706,20 +837,21 @@ impl SessionRegistry {
 
     /// Setzt den Master der Umsetzung (ADR 070, D11): die Session gehört zum selben Vorhaben und ist keine
     /// Station. Die Session-Sperre kurz, die Datenbank danach ohne sie.
-    pub fn store_master(
+    pub fn store_master<'a>(
         &self,
         implementation_id: &str,
-        implementation_project_id: &str,
+        implementation_home: impl Into<Home<'a>>,
         session_id: &str,
     ) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
         let is_station = session.lock().station_of.is_some();
-        if let Some(refusal) =
-            master::set_master_refusal(&session.project_id, implementation_project_id, is_station)
-        {
+        // Ein Master gehört zum selben Vorhaben oder zum selben Sprint wie die Umsetzung (ADR 084).
+        let is_same_home =
+            Home::of(session.project_id(), session.sprint_id()) == implementation_home.into();
+        if let Some(refusal) = master::set_master_refusal_at_home(is_same_home, is_station) {
             return Err(CommandError::Implementation(refusal.to_owned()));
         }
-        self.database.with(|connection| {
+        let handed = self.database.with(|connection| {
             // Dieselbe Sperre wie das Setzen, damit der Index nie als Datenbankfehler ankommt (ADR 076, S4).
             if let Some((_, leads)) = implementation_rows::unfinished_led_by(
                 connection,
@@ -728,8 +860,19 @@ impl SessionRegistry {
             )? {
                 return Err(CommandError::Implementation(master::already_led_by(&leads)));
             }
-            implementation_rows::set_master(connection, implementation_id, session_id)
-        })
+            // Führt der bisherige Master ein Kind-Vorhaben eines Sprints, folgt die Bindung (ADR 084).
+            let handed = implementation_rows::hand_over_child_master(
+                connection,
+                implementation_id,
+                session_id,
+            )?;
+            implementation_rows::set_master(connection, implementation_id, session_id)?;
+            Ok(handed)
+        })?;
+        if let Some((from, sprint_implementation)) = handed {
+            self.move_sprint_station_mark(Some(&from), session_id, &sprint_implementation);
+        }
+        Ok(())
     }
 
     /// `true`, wenn der Zug der Session beendet ist (`master::turn_ended`); eine unbekannte Session gilt als
@@ -839,6 +982,11 @@ impl SessionRegistry {
         }
     }
 
+    /// Die Session, die einen Plan-Vorschlag machte, solange es sie gibt (gelöscht oder archiviert: `None`).
+    pub fn session_of_proposal(&self, session_id: &str) -> Option<Arc<Session>> {
+        self.get(session_id).ok()
+    }
+
     /// Eine Nachricht des Verwalters an den neuen Master (ADR 070, D11); scheitert die Zustellung, steht
     /// der Grund in seinem Protokoll.
     pub fn tell_master(&self, app: &AppHandle, session_id: &str, text: &str) {
@@ -943,6 +1091,18 @@ impl SessionRegistry {
             return Err(CommandError::Implementation(ALREADY_FINISHED.to_owned()));
         }
         self.cancel_countdowns_of(&view);
+        // Abbrechen der Sprint-Umsetzung bricht den Sprint ab (V8): keine neue Sprint-Station, die Vorhaben
+        // laufen weiter.
+        if let Some(sprint_id) = &view.sprint_id {
+            self.database.with(|connection| {
+                crate::db::sprints::mark_cancelled(
+                    connection,
+                    sprint_id,
+                    &crate::sprints::now_text(),
+                )
+            })?;
+            self.emit_sprints_changed(app);
+        }
         let written = self.implementation_view(id)?;
         for session_id in implementation_changes::sessions_to_stop(&written, |station_id: &str| {
             self.is_busy(&written, station_id)
@@ -980,7 +1140,7 @@ impl SessionRegistry {
         self.cancel_countdowns_of(&view);
         self.database
             .with(|connection| implementation_rows::delete(connection, id))?;
-        for member in self.project_members(&view.project_id) {
+        for member in self.members_of(view.home()) {
             let is_linked: bool = {
                 let state = member.lock();
                 state.station_of.as_deref() == Some(id) || state.inquiry_of.as_deref() == Some(id)
@@ -1108,7 +1268,8 @@ impl SessionRegistry {
         state.station_of = Some(implementation_id.to_owned());
         let session = Arc::new(Session {
             id: session_id.to_owned(),
-            project_id: project_id.to_owned(),
+            project_id: Some(project_id.to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: std::sync::RwLock::new(Vec::new()),
@@ -1117,6 +1278,25 @@ impl SessionRegistry {
             deleted: std::sync::atomic::AtomicBool::new(false),
         });
         self.lock_sessions().insert(session_id.to_owned(), session);
+    }
+
+    /// Nur für Tests ohne `AppHandle`: der Endpunkt, auf dem die Session lief.
+    #[cfg(test)]
+    pub(crate) fn set_session_endpoint_for_test(
+        &self,
+        session_id: &str,
+        endpoint: Option<EndpointChoice>,
+    ) {
+        self.get(session_id)
+            .expect("Session vorhanden")
+            .lock()
+            .endpoint = endpoint;
+    }
+
+    /// Nur für Tests ohne `AppHandle`: wie viele Sessions die Registry hält.
+    #[cfg(test)]
+    pub(crate) fn session_count_for_test(&self) -> usize {
+        self.lock_sessions().len()
     }
 
     /// Nur für Tests ohne `AppHandle`: eine Session, die keine Station ist.
@@ -1352,22 +1532,7 @@ impl SessionRegistry {
         event: &WakeEvent,
         facts: &WakeFacts,
     ) {
-        let master: Option<Arc<Session>> = self
-            .database
-            .with(|connection| implementation_rows::load(connection, implementation_id))
-            .ok()
-            .flatten()
-            // Eine abgebrochene Umsetzung weckt niemanden mehr (ADR 066).
-            .filter(|stored: &StoredImplementation| stored.row.cancelled_at.is_none())
-            .and_then(|stored: StoredImplementation| stored.row.master_session_id)
-            .and_then(|id: String| self.get(&id).ok());
-        let text = wake::decide(
-            event,
-            facts,
-            master.is_some(),
-            &mut self.lock_countdowns().woken,
-        );
-        let (Some(master), Some(text)) = (master, text) else {
+        let Some((master, text)) = self.wake_text(implementation_id, event, facts) else {
             return;
         };
         // „Gemeldet“: nur die Notiz geht über eine Referenz, ihr Betreff ist das Ergebnis (ADR 072).
@@ -1386,6 +1551,32 @@ impl SessionRegistry {
         }
     }
 
+    /// Der Teil von `wake_master` ohne `AppHandle`: der Master und der Text der Nachricht, oder nichts.
+    /// Beansprucht das Ereignis (`wake::decide`).
+    pub fn wake_text(
+        &self,
+        implementation_id: &str,
+        event: &WakeEvent,
+        facts: &WakeFacts,
+    ) -> Option<(Arc<Session>, String)> {
+        let master: Option<Arc<Session>> = self
+            .database
+            .with(|connection| implementation_rows::load(connection, implementation_id))
+            .ok()
+            .flatten()
+            // Eine abgebrochene Umsetzung weckt niemanden mehr (ADR 066).
+            .filter(|stored: &StoredImplementation| stored.row.cancelled_at.is_none())
+            .and_then(|stored: StoredImplementation| stored.row.master_session_id)
+            .and_then(|id: String| self.get(&id).ok());
+        let text = wake::decide(
+            event,
+            facts,
+            master.is_some(),
+            &mut self.lock_countdowns().woken,
+        );
+        master.zip(text)
+    }
+
     pub(super) fn lock_countdowns(&self) -> MutexGuard<'_, Countdowns> {
         self.implementation_countdowns
             .lock()
@@ -1400,7 +1591,7 @@ impl SessionRegistry {
     }
 
     fn report_extras(&self, view: &ImplementationView) -> Extras {
-        let Some(anchor) = self.project_members(&view.project_id).pop() else {
+        let Some(anchor) = self.members_of(view.home()).pop() else {
             return Extras::default();
         };
         let Ok(input) = self.changes_input(&anchor.id, ChangesReach::Project) else {
@@ -1434,7 +1625,7 @@ impl SessionRegistry {
         implementation_id: &str,
     ) -> Result<InquiryCreated, CommandError> {
         let view = self.implementation_view(implementation_id)?;
-        let created = self.create_fresh_in_project(&view.project_id)?;
+        let created = self.create_fresh_in(view.home())?;
         let now = now_ms();
         let text = self.report_text(&view, true, now);
         let attachment = attachments::add_text(app, &report::file_name(now), &text)?;
@@ -1494,7 +1685,10 @@ impl SessionRegistry {
     }
 
     fn view_of(&self, stored: &StoredImplementation, types: &[AgentType]) -> ImplementationView {
-        let members = self.project_members(&stored.row.project_id);
+        let members = self.members_of(Home::of(
+            stored.row.project_id.as_deref(),
+            stored.row.sprint_id.as_deref(),
+        ));
         let numbers: HashMap<String, u32> = members
             .iter()
             .map(|member: &Arc<Session>| (member.id.clone(), member.number))
@@ -1524,7 +1718,40 @@ impl SessionRegistry {
                 .map(|member: &Arc<Session>| member.lock().status),
         );
         self.apply_agent_queue(&mut view);
+        self.apply_project_stations(&mut view);
         view
+    }
+
+    /// Fortschritt und Zustand des Masters jeder gestarteten Sprint-Station (ADR 084): angenommene von allen
+    /// Stationen der Umsetzungen des Kind-Vorhabens, Status der Kind-Master-Session.
+    fn apply_project_stations(&self, view: &mut ImplementationView) {
+        for station in view
+            .phases
+            .iter_mut()
+            .flat_map(|phase: &mut PhaseView| phase.stations.iter_mut())
+        {
+            let Some(project) = station.project.as_mut() else {
+                continue;
+            };
+            if let Some(project_id) = &project.child_project_id {
+                project.progress = self
+                    .database
+                    .with(|connection| {
+                        implementation_rows::project_progress(connection, project_id)
+                    })
+                    .ok()
+                    .flatten()
+                    .map(|(done, total): (u32, u32)| ProjectProgress { done, total });
+            }
+            if let Some(master) = project
+                .child_master_session_id
+                .as_deref()
+                .and_then(|id: &str| self.get(id).ok())
+            {
+                let status = master.lock().status;
+                project.master_state = crate::db::enum_to_text(&status).ok();
+            }
+        }
     }
 }
 

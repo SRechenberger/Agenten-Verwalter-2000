@@ -5,7 +5,12 @@ import type { PendingChange } from "./PendingChange";
 import type { PhaseView } from "./PhaseView";
 import type { StationState } from "./StationState";
 
-export type ImplementationView = { id: string, projectId: string, name: string, source: string, createdAt: number, finishedAt: number | null, autoStart: boolean, stopAfterCurrent: boolean, phases: Array<PhaseView>, changes: Array<ChangeView>, pendingChange: PendingChange | null, stationsDone: number, stationsTotal: number, 
+export type ImplementationView = { id: string, 
+/**
+ * Genau eines von `project_id` und `sprint_id` ist gesetzt; die Umsetzung eines Sprints ist sein
+ * Plan (ADR 084).
+ */
+projectId: string | null, sprintId: string | null, name: string, source: string, createdAt: number, finishedAt: number | null, autoStart: boolean, stopAfterCurrent: boolean, phases: Array<PhaseView>, changes: Array<ChangeView>, pendingChange: PendingChange | null, stationsDone: number, stationsTotal: number, 
 /**
  * Phase der ersten nicht fertigen Station (1-basiert in Plan-Reihenfolge); `phases.len()`,
  * wenn alles fertig ist.

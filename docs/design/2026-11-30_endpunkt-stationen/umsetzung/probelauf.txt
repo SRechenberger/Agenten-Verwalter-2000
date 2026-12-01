@@ -1,0 +1,142 @@
+Probelauf ep-stationen-3 (Taiga 200, ADR 083 „Stationen“), Di 1. Dez 07:35:53 UTC 2026
+====================================================================================
+
+Aufbau
+------
+App aus dem Worktree mit pnpm tauri dev, Vite auf Port 1515 mit --strictPort, eigenes Xvfb-Display :215 (fest in
+Skript und Klickhilfe, :0 abgelehnt). Wegwerf-HOME mit frisch migrierter Datenbank (47 Migrationen), Betriebsart
+Claude, kein Standard-Endpunkt. Claude-Sessions laufen gegen eine Attrappe (VERWALTER_CLAUDE_PATH); sie beantwortet
+auch den Einmal-Aufruf -p für das TL;DR mit fester Kurzfassung, kein echtes Modell, kein Kontingent.
+Ersatz-Server vLLM als eigener Prozess auf 127.0.0.1:18715: GET /v1/models (probe-coder mit, probe-mini ohne
+Werkzeuge, max_model_len 65536), POST /v1/chat/completions als Server-Sent Events. Das „Modell“ ruft beim Auftrag mit
+„notiz.md“ das Werkzeug Write (legt notiz.md im Wegwerf-Repository an) und beendet danach den Zug mit Text, ohne
+Meldung. Klicks und Tasten echt per XTEST auf :215; Texte aus dem DOM über einen Treiber, den Vite einspielt.
+Seed: Endpunkt „Probe-GPU“; Vorhaben „Vorhaben ES“ mit Wegwerf-Repository; Umsetzung „Endpunkt-Stationen“ mit
+  Lane a: a-1 Umsetzung, a-2 Review        Lane b: b-1 Umsetzung, b-2 Review
+  Lane c: c-1 Befehl (gesperrt), c-2 Umsetzung begonnen (Session #2)
+  Lane d: d-1 Umsetzung, im Plan auf Probe-GPU/probe-coder
+Erst hell (K1, K3, K4, K2), dann dunkel per Klick in Einstellungen › Allgemein (K3, K1, K4, K2 an b-1), am Ende ein
+Neustart mit derselben Datenbank. Bilder: *-hell.png, *-dunkel.png in diesem Ordner.
+
+K1 Endpunkt-Modell in der Stationskarte wählen, Station läuft auf dem Endpunkt, Karte zeigt Endpunkt und Modell
+-------------------------------------------------------------------------------------------------------------
+Weg: a-1 öffnen, Abschnitt Agent, Menü „Endpunkt“ (k1-menue-offen-*), probe-coder wählen, ▶ Jetzt starten.
+Menü bietet nur probe-coder an; probe-mini (ohne Werkzeuge) fehlt (A8).
+DB nach der Wahl: a-1 | model NULL | effort NULL | endpoint Probe-GPU | probe-coder. Karte: „Läuft auf
+Probe-GPU/probe-coder (Endpunkt-Modell: Station)“, Denkaufwand gesperrt mit „Bei einem Endpunkt-Modell entfällt der
+Denkaufwand.“ (k1-gewaehlt-*).
+Ersatz-Server: 07:25:34Z GET /v1/models (V8-Prüfung), POST /v1/chat/completions model="probe-coder", Auftrag
+„Station: a-1 · Umsetzung …“, Aufruf Write, zweite Anfrage mit Werkzeugergebnis. Session #3: endpoint_model probe-coder.
+Kopf der Karte nach dem Start (DOM): „a-1 · Umsetzung #3 ◯ Probe-GPU · probe-coder“, Klasse provider-mark--endpoint,
+title „Endpunkt: Probe-GPU · probe-coder“ (k1-nach-start-*). Dunkel an b-1: „b-1 · Umsetzung #6 ◯ Probe-GPU · probe-coder“.
+V7 nebenbei: Zugende ohne Meldung der Endpunkt-Station erreicht den Master (#1) als „Meldung des Verwalters: … hat
+a-1 · Umsetzung … ihren Zug beendet, ohne sich zu melden. Schluss ihrer Antwort: „notiz.md liegt im Repository. …““.
+Urteil: belegt.
+
+K2 „Anbieter umstellen …“: ganze Umsetzung und eine Lane; begonnene und gesperrte bleiben
+------------------------------------------------------------------------------------------
+Weg: Knopf „⇄ Anbieter umstellen …“ im Kopf, Umfang und Ziel wählen, umstellen. Stand vorher: a-1 (#4), c-2 (#2),
+d-1 (#5) begonnen, c-1 Befehl.
+1. Ganze Umsetzung → Opus 5.5. Vorschau: „3 Stationen werden umgestellt: a-2, b-1, b-2 / bleiben (begonnen, fertig
+   oder gesperrt): a-1, c-1, c-2, d-1“. DB: a-2, b-1, b-2 model 'opus', planned {"model":null,"endpoint":null};
+   a-1, c-1, c-2, d-1 unverändert.
+2. Eine Lane b → Probe-GPU/probe-coder. Vorschau: „2 Stationen werden umgestellt: b-1, b-2“. DB: b-1, b-2 model NULL,
+   endpoint probe-coder, planned unverändert; a-2 bleibt 'opus'.
+3. Ganze Umsetzung → „wie geplant“. DB: a-2, b-1, b-2 model NULL, endpoint NULL, planned NULL (Stand vor 1.).
+Dunkel: Dialog mit beiden Umfängen (k2-dialog-*-dunkel), nicht ausgeführt.
+Urteil: belegt.
+
+K3 Endpunkt gestoppt → Station startet nicht, Grund an der Karte, keine Session
+------------------------------------------------------------------------------
+Weg: Ersatz-Server über seine PGID beendet (curl: Verbindung abgelehnt), d-1 (Endpunkt aus dem Plan) ▶ Jetzt starten.
+Sessions vorher 3, nachher 3; d-1 session_id NULL, started_at NULL, start_error „Endpunkt „Probe-GPU“:
+http://127.0.0.1:18715/v1/models nicht erreichbar: io: Verbindungsaufbau abgelehnt (os error 111)“.
+Karte: „Startet nicht. Endpunkt „Probe-GPU“: … Es ist keine Session entstanden. Behebe die Ursache; danach startet ▶
+die Station.“, Zustand „startet nicht“, Leiste „Start fehlgeschlagen: …“ im Kopf (k3-startfehler-hell).
+Dunkel an b-1 (Endpunkt in der Karte gewählt, ▶ in der Zeile): Sessions 5 → 5, derselbe Satz (k3-startfehler-dunkel).
+Nur der manuelle Start geprüft; der automatische Start (Countdown) lief nicht.
+Urteil: belegt (manueller Start).
+
+K4 „Mit Claude wiederholen“ an der gescheiterten Station
+--------------------------------------------------------
+Weg: a-1 (Session #3 auf dem Endpunkt, Zugende ohne Meldung) „✳ Mit Claude wiederholen“ (k4-vor-wiederholen-hell).
+Attrappe: 07:26:28Z Einmal-Aufruf -p model=claude-haiku-5-5 (TL;DR von #3), dann neue Session (Claude-Attrappe).
+DB: a-1 zeigt auf Session #4 (endpoint NULL), Endpunkt-Modell der Station gelöscht; #3 bleibt (endpoint probe-coder).
+Erste Nachricht von #4 (session_messages, msg-1):
+  Station: a-1 · Umsetzung in Lane a „Lane a · Karte“ / Umsetzung / Master / Auftrag: Auftrag a-1: lege notiz.md …
+  ---
+  Diese Station lief zuerst auf dem Endpunkt „Probe-GPU“ mit dem Modell „probe-coder“ (Session #3) und endete ohne Meldung.
+  Changes von #3 (vom Verwalter ermittelt): 0 Commits, 1 Dateien, 1 nicht committet
+  Kurzfassung von #3: Kurzfassung der Attrappe: notiz.md angelegt, Zug ohne Meldung beendet.
+  Prüfe den Stand, bevor du weitermachst; #3 liest du mit den Session-Werkzeugen nach, etwa mit verwalter_get_session_tldr.
+  (danach der übliche Absatz zum Melden; kein Verlauf)
+Karte danach: „a-1 · Umsetzung #4 ✳ Claude · Sonnet 5.5“, kein Wiederholen-Knopf mehr.
+Alte Session lesbar: #3 mit Verlauf und TL;DR geöffnet (k4-alte-session-3-hell); als #4 über den MCP-Zugang der
+Wegwerf-App verwalter_get_session_tldr für #3 gerufen, nach Bestätigung im Kasten (Selbstfreigabe TL;DR aus):
+isError=False, decision allowed, short „Kurzfassung der Attrappe: …“.
+Startfehler: d-1 „✳ Mit Claude wiederholen“ → Session #5 (Claude), erste Nachricht ohne Übergabe (nur Auftrag und
+Meldeabsatz).
+Dunkel an b-1: #6 (Endpunkt) → #7 (Claude), erste Nachricht mit Session #6, „0 Commits, 0 Dateien, 0 nicht committet“.
+Urteil: belegt.
+
+Abgleich mit dem Entwurf (entwurf-200-endpunkte.html, Abschnitt 4) und dem flachen Stil
+---------------------------------------------------------------------------------------
+B1 Zeitleiste: Die Zeilen nennen immer das Claude-Modell der Station („Sonnet · hoch“), auch für d-1 (im Plan auf
+   Probe-GPU), für a-1/b-1 nach dem Start auf dem Endpunkt und für b-1/b-2 nach dem Umstellen auf probe-coder
+   (k1-nach-start-hell, k2-nach-lane-b-hell, k3-startfehler-hell). Der Entwurf zeigt in der Zeile „⬡ GPU-Server ·
+   Qwen3-Coder“. Timeline.tsx ist in dieser Lane nicht geändert.
+B2 Alte Session nach dem Wiederholen: #3 behält im laufenden Betrieb stationOf (session_list: #3 stationOf = Umsetzung)
+   und steht deshalb weder in der Leiste noch unter der Umsetzung; die Karte von a-1 zeigt nur #4. Erst nach einem
+   Neustart der App steht #3 als eigene Session im Vorhaben („3 Sessions“, stationOf None; leiste-nach-neustart-dunkel).
+B3 Karte: Nach der Wahl eines Endpunkt-Modells bleibt in der Gruppe „Modell“ „Standard: Sonnet“ hervorgehoben und im
+   Denkaufwand „Standard: hoch“ (gesperrt); der Entwurf hat ein Menü „Läuft auf ⬡ … ▾“ statt einer eigenen Zeile
+   (Review-Befund 7). Sichtbar: zwei scheinbar gewählte Anbieter in einer Karte (k1-gewaehlt-*).
+B4 Flacher Stil: Die Knöpfe „Abbrechen“ und „n Stationen umstellen“ im Dialog haben border-radius 6px
+   (settings-view__button), nicht --radius-flat (2px); Felder 0px. Die Knöpfe der Stationskarte haben ebenfalls 6px
+   (bestehend).
+B5 Kopf der Karte: Mit der Marke bricht der Titel um („a-1 ·“ / „Umsetzung“, k1-nach-start-hell).
+Sonst wie im Entwurf: Dialog mit Umfang (ganze Umsetzung, eine Lane mit Auswahl), Ziel (wie geplant, Claude-Modelle,
+Endpunkt-Modelle), Vorschau „werden umgestellt“ / „bleiben“; Knopf „✳ Mit Claude wiederholen“ neben „Chat öffnen“ und
+„Changes“, beim Startfehler neben „Als fertig markieren …“; Marke ◯ für den Endpunkt (A14), ✳ für Claude.
+
+Nebenwirkung des Probelaufs: Der MCP-Aufruf als #4 legte einen Bestätigungskasten an; ein erster, abgebrochener Aufruf
+hinterließ einen zweiten, den ich abgelehnt habe. #4 galt danach als „läuft“ und nach dem Neustart als „Unterbrochen“.
+
+Protokolle
+----------
+Ersatz-Server (Zeiten UTC, „---“ = Schritt des Probelaufs):
+07:23:00Z GET /v1/models | 200
+--- 07:25:33Z K1 ▶ a-1
+07:25:34Z GET /v1/models | 200
+07:25:34Z GET /v1/models | 200
+07:25:34Z POST /v1/chat/completions | 200 | model="probe-coder" messages=2 tools=12 tool_results=0 ohne Authorization | Auftrag: "Station: a-1 · Umsetzung in Lane a „Lane a · Karte“\nUmsetzung: Endpunkt-Stationen\nMaster: "
+07:25:34Z   Aufruf Write mit Feldern ['content', 'file_path'] → file_path=…/repo-es/notiz.md
+07:25:34Z POST /v1/chat/completions | 200 | model="probe-coder" messages=4 tools=24 tool_results=1 ohne Authorization | Auftrag: "Station: a-1 · Umsetzung in Lane a „Lane a · Karte“\nUmsetzung: Endpunkt-Stationen\nMaster: "
+07:25:34Z   Werkzeugergebnis: Datei geschrieben: <E>/home/repo-es/notiz.md
+--- 07:26:05Z K3 Ersatz-Server gestoppt, ▶ d-1
+--- 07:26:25Z Ersatz-Server wieder an; K4 Mit Claude wiederholen an a-1
+--- 07:32:59Z dunkel: Ersatz-Server gestoppt, b-1 Endpunkt wählen, ▶
+--- 07:33:50Z dunkel: Ersatz-Server an, ▶ b-1
+07:33:50Z GET /v1/models | 200
+07:33:50Z GET /v1/models | 200
+07:33:50Z POST /v1/chat/completions | 200 | model="probe-coder" messages=2 tools=12 tool_results=0 ohne Authorization | Auftrag: "Station: b-1 · Umsetzung in Lane b „Lane b · Umstellen“\nUmsetzung: Endpunkt-Stationen\nMast"
+
+Claude-Attrappe (Prozessstarts, Nachrichtenanfänge, Einmal-Aufrufe):
+07:25:34Z start Master #1; Nachricht „Meldung des Verwalters: In der Umsetzung „Endpu…“ (Zugende a-1 ohne Meldung)
+07:26:28Z print model=claude-haiku-5-5 keys=title,short,goal,done,ongoing,open,openNeedsUser (TL;DR von #3)
+07:26:28Z start #4; Nachricht „Betreff: Auftrag: a-1 · Umsetzung in „Endpunkt-S…“
+07:31:10Z start #5; Nachricht „Betreff: Auftrag: d-1 · Umsetzung in „Endpunkt-S…“
+07:34:04Z print model=claude-haiku-5-5 (TL;DR von #6)
+07:34:04Z start #7; Nachricht „Betreff: Auftrag: b-1 · Umsetzung in „Endpunkt-S…“
+07:34:33Z alle Attrappen mit dem Ende der App beendet (code=0)
+
+Stationen in der Datenbank zu K2 (sqlite3 -readonly):
+-- vorher
+a-1 agent NULL NULL NULL #4 | a-2 agent NULL NULL NULL | b-1 agent NULL NULL NULL | b-2 agent NULL NULL NULL
+c-1 command NULL NULL NULL | c-2 agent NULL NULL NULL #2 | d-1 agent NULL NULL NULL #5
+-- nach „ganze Umsetzung → Opus 5.5“
+a-2, b-1, b-2: model 'opus', endpoint NULL, planned {"model":null,"endpoint":null}; übrige unverändert
+-- nach „Lane b → Probe-GPU/probe-coder“
+b-1, b-2: model NULL, endpoint 'probe-coder', planned {"model":null,"endpoint":null}; a-2 'opus'; übrige unverändert
+-- nach „ganze Umsetzung → wie geplant“
+alle: model NULL, endpoint NULL, planned NULL

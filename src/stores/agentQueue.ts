@@ -1,6 +1,8 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { quotaHeldUntil, sessionWaitPosition } from '@/features/queue/queueTexts';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
+import type { ProviderSlots } from '@/lib/bindings/ProviderSlots';
 
 interface AgentQueueState {
   /** `null`, bis die erste Abfrage zurück ist. */
@@ -8,7 +10,10 @@ interface AgentQueueState {
   /** Am Gast: Host-ID → Warteschlange des Hosts mit den Wartenden der Vorhaben, die dieses Gerät dort hält.
    *  Ein Host ohne Eintrag ist nicht verbunden, noch nicht gelesen oder beantwortet `agent_queue` nicht. */
   hostQueues: Readonly<Record<string, AgentQueue>>;
+  /** Belegung je Anbieter dieses Geräts; leer, solange es keinen Endpunkt gibt (A13). */
+  providerSlots: readonly ProviderSlots[];
   setQueue: (queue: AgentQueue) => void;
+  setProviderSlots: (slots: ProviderSlots[]) => void;
   /** `null` entfernt den Host. */
   setHostQueue: (hostId: string, queue: AgentQueue | null) => void;
   /** Behält nur die Hosts aus `hostIds`. */
@@ -20,8 +25,12 @@ interface AgentQueueState {
 export const useAgentQueueStore = create<AgentQueueState>((set) => ({
   queue: null,
   hostQueues: {},
+  providerSlots: [],
   setQueue: (queue: AgentQueue): void => {
     set({ queue });
+  },
+  setProviderSlots: (providerSlots: ProviderSlots[]): void => {
+    set({ providerSlots });
   },
   setHostQueue: (hostId: string, queue: AgentQueue | null): void => {
     set((state) => {
@@ -65,5 +74,23 @@ export function useQuotaHeldUntil(stationId: string): string | null {
 export function useMessageWait(sessionId: string | null): number | null {
   return useAgentQueueStore((state) =>
     sessionId === null ? null : sessionWaitPosition(waitQueuesOf(state), sessionId),
+  );
+}
+
+/** Die Sessions, deren eigene Nachricht auf einen Platz wartet, in der eigenen Warteschlange und denen der Hosts.
+ *  Eine pausierte darunter hat noch keinen Zug: „Fortsetzen“ tut bei ihr nichts, sie startet über die Warteschlange. */
+export function useWaitingSessionIds(): ReadonlySet<string> {
+  const queue: AgentQueue | null = useAgentQueueStore((state) => state.queue);
+  const hostQueues = useAgentQueueStore((state) => state.hostQueues);
+  return useMemo(
+    () =>
+      new Set<string>(
+        waitQueuesOf({ queue, hostQueues }).flatMap((waiting: AgentQueue | null): string[] =>
+          (waiting?.entries ?? []).flatMap((entry): string[] =>
+            entry.kind === 'message' && entry.sessionId !== null ? [entry.sessionId] : [],
+          ),
+        ),
+      ),
+    [queue, hostQueues],
   );
 }

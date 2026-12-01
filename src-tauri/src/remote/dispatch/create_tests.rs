@@ -119,7 +119,7 @@ impl Host for Creating {
                 json!({ "project": { "id": NEW_PROJECT }, "session": { "id": "s" } })
             }
             "settings_load" => {
-                json!({ "settings": { "operatingMode": "claudeCodeLocal" } })
+                json!({ "settings": { "operatingMode": "codex" } })
             }
             _ => Value::Null,
         })
@@ -251,8 +251,8 @@ fn the_host_profile_tells_the_guest_whether_it_may_create() {
     assert!(!profile(&allowed, "b"));
     // Ein älterer Host schickt das Feld nicht; der Gast liest „nein“.
     let old: Result<HostProfile, _> = serde_json::from_value(json!({
-        "operatingMode": "claudeCodeLocal",
-        "localModels": { "baseUrl": "x", "models": [], "error": null },
+        "operatingMode": "codex",
+        "endpointModels": [],
         "codexModels": { "models": [], "error": null },
         "skillUses": []
     }));

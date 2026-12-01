@@ -8,13 +8,16 @@ import { compactPhaseLabel, compactPhaseOf } from '@/features/chat/compactTexts'
 import { GitBranchPill } from '@/features/git/GitBranchPill';
 import { useNow } from '@/features/background/useNow';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
+import { RESUME_WAITS_LABEL, RESUME_WAITS_TITLE } from '@/features/queue/queueTexts';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
+import { SessionProviderMark } from '@/features/sessions/SessionProviderMark';
 import { headerStatus, headerStatusLabel } from '@/features/sessions/sessionStatus';
 import type { GitSessionStatus } from '@/lib/bindings/GitSessionStatus';
 import type { SessionChanges } from '@/lib/bindings/SessionChanges';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { commandErrorText } from '@/lib/errors';
 import { cancelSession, pauseSession, resumeSession } from '@/lib/sessions';
+import { useMessageWait } from '@/stores/agentQueue';
 import { useReviewStore } from '@/stores/review';
 import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import { SESSION_VIEWS, type SessionView } from '@/stores/sessions';
@@ -87,6 +90,7 @@ export function SessionHeader({
   const reportSessionError = useSessionErrorsStore((state) => state.report);
   const clearSessionError = useSessionErrorsStore((state) => state.clear);
   const isLocked: boolean = useProjectLocked(session.projectId);
+  const messageWait: number | null = useMessageWait(session.id);
   const reviewCount: number = useReviewStore((state) => state.collected[session.id]?.length ?? 0);
   const scriptNow: number = useNow(session.awaitedScript !== null);
   const isTicking: boolean = session.runningSince !== null;
@@ -217,6 +221,14 @@ export function SessionHeader({
           </div>
         );
       case 'paused':
+        // Wartet die erste Nachricht der Session auf einen Platz, startet sie über die Warteschlange.
+        if (messageWait !== null) {
+          return (
+            <span className="session-header__waits" role="status" title={RESUME_WAITS_TITLE}>
+              {RESUME_WAITS_LABEL}
+            </span>
+          );
+        }
         return (
           <button
             type="button"
@@ -274,6 +286,7 @@ export function SessionHeader({
           <StatusIcon status={headerStatus(session)} size={10} />
           <span className="session-header__status-label">{statusLabel}</span>
         </span>
+        <SessionProviderMark session={session} />
         {compactPhase !== null && (
           <span
             className="session-header__compact"
@@ -319,7 +332,7 @@ export function SessionHeader({
         ))}
       </div>
       <div className="session-header__tools">
-        <RemoteHostBadge projectId={session.projectId} />
+        {session.projectId !== null && <RemoteHostBadge projectId={session.projectId} />}
         <button
           type="button"
           className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
@@ -384,7 +397,7 @@ export function SessionHeader({
           variant="head"
         />
         {renderControls()}
-        <RemoteGiveBack projectId={session.projectId} />
+        {session.projectId !== null && <RemoteGiveBack projectId={session.projectId} />}
       </div>
     </header>
   );

@@ -63,7 +63,7 @@ impl ToolSet for AgentTypeTools {
         }
     }
 
-    /// Ein Vorschlag wartet auf den Kasten; den gibt es nur im Claude-Betrieb (D5).
+    /// Ein Vorschlag wartet auf den Kasten; den gibt es bei Claude und auf Endpunkten, nicht in Codex (D5, A10).
     fn requires_claude(&self) -> bool {
         true
     }
@@ -273,6 +273,7 @@ pub(crate) fn create_input(arguments: &Value) -> Result<AgentTypeInput, String> 
         stages: fields.stages.unwrap_or_default(),
         model: fields.model.flatten(),
         effort: fields.effort.flatten(),
+        endpoint: None,
         prompt: fields.prompt.unwrap_or_default(),
         files: fields.files.unwrap_or_default(),
         skills: fields.skills.unwrap_or_default(),
@@ -298,6 +299,11 @@ pub(crate) fn update_input(
         stages: fields.stages.unwrap_or(stored.stages),
         model: fields.model.unwrap_or(stored.model),
         effort: fields.effort.unwrap_or(stored.effort),
+        // Ein Vorschlag nennt kein Endpunkt-Modell; setzt er ein Claude-Modell, fällt es weg.
+        endpoint: match fields.model {
+            Some(Some(_)) => None,
+            _ => stored.endpoint,
+        },
         prompt: fields.prompt.unwrap_or(stored.prompt),
         files: fields.files.unwrap_or(stored.files),
         skills: fields.skills.unwrap_or(stored.skills),

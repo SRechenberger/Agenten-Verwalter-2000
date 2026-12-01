@@ -5,6 +5,8 @@ import type { ImplementationRemovedEvent } from '@/lib/bindings/ImplementationRe
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { InquiryCreated } from '@/lib/bindings/InquiryCreated';
 import type { PlanEdit } from '@/lib/bindings/PlanEdit';
+import type { ProviderSwitch } from '@/lib/bindings/ProviderSwitch';
+import type { ProviderSwitched } from '@/lib/bindings/ProviderSwitched';
 import type { StationOptions } from '@/lib/bindings/StationOptions';
 import type { StationSettings } from '@/lib/bindings/StationSettings';
 
@@ -111,6 +113,20 @@ export async function setStationAgent(
   settings: StationSettings,
 ): Promise<void> {
   await invoke('implementation_set_station_agent', { id, stationId, settings });
+}
+
+/** „Anbieter umstellen …“ (ADR 083, A7): stellt alle noch nicht begonnenen, nicht gesperrten Stationen der
+ *  Umsetzung oder einer Lane auf ein Claude-Modell, ein Endpunkt-Modell oder „wie geplant“; die übrigen bleiben.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `implementation` (unbekannte Lane), `endpoint` (Modell nicht angeboten), `database` */
+export function switchProvider(id: string, request: ProviderSwitch): Promise<ProviderSwitched> {
+  return invoke<ProviderSwitched>('implementation_switch_provider', { id, request });
+}
+
+/** „Mit Claude wiederholen“ (ADR 083, V7a): startet eine Endpunkt-Station mit Fehler, Startfehler oder Zugende
+ *  ohne Meldung neu als Claude-Session, mit der Übergabe der alten in der ersten Nachricht.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `implementation` (nicht wiederholbar, Start gescheitert), `database` */
+export async function retryWithClaude(id: string, stationId: string): Promise<void> {
+  await invoke('implementation_retry_with_claude', { id, stationId });
 }
 
 /** Beendet den Countdown; die Station bleibt bereit.

@@ -3,8 +3,6 @@ import type { Mode } from '@/lib/bindings/Mode';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 
-const NO_LOCAL_MODEL_LABEL = 'Kein Modell gewählt';
-
 export interface OperatingModeOption {
   readonly id: OperatingMode;
   readonly label: string;
@@ -30,19 +28,12 @@ export interface EffortOption {
 
 export const OPERATING_MODE_OPTIONS: readonly OperatingModeOption[] = [
   { id: 'claude', label: 'Claude' },
-  { id: 'claudeCodeLocal', label: 'Claude Code + LM Studio' },
-  { id: 'standalone', label: 'Autark' },
   { id: 'codex', label: 'Codex' },
 ] as const;
 
 /** Text zu `CommandError` `codexNotFound` — die Variante trägt keine eigene Meldung. */
 export const CODEX_NOT_FOUND_MESSAGE =
   'Codex nicht gefunden — installiere die Codex-Erweiterung für VS Code oder setze VERWALTER_CODEX_PATH.';
-
-/** Betriebsarten, deren Modell in LM Studio läuft — dort gelten „Lokales Modell“ und dessen Wege. */
-export function isLocalOperatingMode(mode: OperatingMode): boolean {
-  return mode === 'claudeCodeLocal' || mode === 'standalone';
-}
 
 export const MODEL_OPTIONS: readonly ModelOption[] = [
   { id: 'fable', name: 'Fable 5.1', hint: 'Am stärksten, für Planung und Architektur' },
@@ -97,14 +88,6 @@ export function modelName(id: ModelId): string {
 /** Anzeigename eines Modells, das die Kommandozeile gemeldet hat; eine fremde Kennung bleibt roh. */
 export function reportedModelName(id: ModelId | null, rawId: string): string {
   return id === null ? rawId : modelName(id);
-}
-
-/** Der Teil der LM-Studio-Kennung nach dem letzten `/`; `null` heißt: kein Modell gewählt. */
-export function localModelLabel(id: string | null): string {
-  if (id === null) {
-    return NO_LOCAL_MODEL_LABEL;
-  }
-  return id.slice(id.lastIndexOf('/') + 1);
 }
 
 export function effortLabel(id: Effort): string {

@@ -16,7 +16,6 @@ import { ErrorBlock } from '@/features/chat/ErrorBlock';
 import { HandoffAnswer } from '@/features/chat/HandoffAnswer';
 import { PinnedUserMessage } from '@/features/chat/PinnedUserMessage';
 import { lastAnswerSeq } from '@/features/chat/handoff';
-import { agentName } from '@/features/chat/agentName';
 import { QuestionBlock } from '@/features/chat/QuestionBlock';
 import { SessionMessage } from '@/features/chat/SessionMessage';
 import { SessionToolBlock } from '@/features/chat/SessionToolBlock';
@@ -45,7 +44,6 @@ import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
 import type { ChatEntry } from '@/lib/bindings/ChatEntry';
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { QuestionAnswer } from '@/lib/bindings/QuestionAnswer';
 import type { SelfRelease } from '@/lib/bindings/SelfRelease';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
@@ -53,7 +51,8 @@ import type { SessionStatus } from '@/lib/bindings/SessionStatus';
 import type { TodoItem } from '@/lib/bindings/TodoItem';
 import { useArtifactsStore } from '@/stores/artifacts';
 import { lockNote } from '@/features/remote/projectAccess';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useSessionAgentName, useSessionProvider } from '@/features/remote/useOperatingMode';
+import type { Provider } from '@/lib/provider';
 import { useProjectIsRemote } from '@/features/remote/useProjectAccess';
 import { useForeignWaiting } from '@/stores/inbox';
 import { useProjectAccessStore } from '@/stores/projectAccess';
@@ -61,6 +60,7 @@ import { useSessionsStore } from '@/stores/sessions';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
 import { ForeignWaiting } from '@/features/chat/ForeignWaiting';
 import './ChatTimeline.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 const ESTIMATED_BLOCK_HEIGHT = 40;
 const OVERSCAN = 8;
@@ -146,9 +146,9 @@ export function ChatTimeline({
   // Auf-/Zugeklappt und halbe Antworten leben hier, nicht im Block: ein Block verlässt beim Scrollen das DOM.
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [selectionMenu, setSelectionMenu] = useState<SelectionMenuState | null>(null);
-  const operatingMode: OperatingMode = useOperatingMode(session.projectId);
-  const isClaude: boolean = operatingMode === 'claude';
-  const agent: string = agentName(operatingMode);
+  const provider: Provider = useSessionProvider(session);
+  const isClaude: boolean = provider === 'claude';
+  const agent: string = useSessionAgentName(session);
   // Entwürfe und Senden der Antworten teilt der Chat mit dem Popup des Dashboards.
   const answering: QuestionAnswering = useQuestionAnswering(session.id, session.projectId);
   const { lock } = answering;
@@ -159,11 +159,11 @@ export function ChatTimeline({
   const sessionRefs: SessionRefs = useMemo(
     () => ({
       sessions,
-      projectId: session.projectId,
+      projectId: homeIdOf(session),
       projectName: (projectId: string): string | null =>
         projects.find((project) => project.id === projectId)?.name ?? null,
     }),
-    [sessions, session.projectId, projects],
+    [sessions, session, projects],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef<boolean>(true);
@@ -459,7 +459,7 @@ export function ChatTimeline({
               if (item === undefined) {
                 return;
               }
-              useArtifactsStore.getState().select(session.projectId, item.file);
+              useArtifactsStore.getState().select(homeIdOf(session), item.file);
               useSessionsStore.getState().showView('artifacts');
             }}
           />
@@ -492,6 +492,7 @@ export function ChatTimeline({
           <QuestionBlock
             entry={entry}
             agentName={agent}
+            relay={session.questionRelay ?? null}
             draft={answering.draftFor(entry)}
             lockNote={lock === null ? null : lockNote(lock)}
             isSending={answering.isSending(entry.requestId)}
@@ -649,7 +650,7 @@ export function ChatTimeline({
       {selectionMenu !== null && (
         <SelectionMenu
           sessionId={session.id}
-          operatingMode={operatingMode}
+          provider={provider}
           text={selectionMenu.text}
           x={selectionMenu.x}
           y={selectionMenu.y}

@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::agents::claude::local::{self, LocalBackend, LocalProgram};
+use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::claude::locate::{self, find_claude};
 use crate::agents::claude::process::{ClaudeProcess, ProcessOutput, SpawnOptions, spawn};
 use crate::agents::claude::protocol::{
@@ -53,11 +53,14 @@ use crate::db::project_groups as group_rows;
 use crate::db::projects::{self as project_rows, ProjectRow};
 use crate::db::session_inbox::{self, Reference};
 use crate::db::sessions::{self as session_rows, SessionRow};
+use crate::db::sprints as sprint_rows;
 use crate::db::{
     Database, background as background_rows, chat_entries, repositories as repository_rows,
     session_commits, session_files, session_repositories, session_ticket_worktrees, token_usage,
     tool_details as tool_detail_rows,
 };
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::filesystem::workspace::{home_dir, new_session_workspace, stored_session_workspace};
 use crate::git::model::GitBusySession;
@@ -79,11 +82,12 @@ use crate::review::{
 use crate::session_tools::model::SelfRelease;
 use crate::sessions::auto_resume::{self, ArmedResume};
 use crate::sessions::model::{
-    AwaitedScript, ChatEntryEvent, ChatPage, CompactPhase, HandoffLine, PauseReason, SendOutcome,
-    SessionOverlap, SessionStatus, SessionSummary, WaitingMessage,
+    AwaitedScript, ChatEntryEvent, ChatPage, CompactPhase, HandoffLine, PauseReason, QuestionRelay,
+    SendOutcome, SessionOverlap, SessionStatus, SessionSummary, WaitingMessage,
 };
 use crate::sessions::{MAX_NAME_CHARS, handoff, name_from_task};
 use crate::settings;
+#[cfg(test)]
 use crate::settings::model::OperatingMode;
 use crate::side::model::SideQuestion;
 use crate::skills::{self, model::SkillRef};
@@ -107,6 +111,10 @@ mod remote;
 mod restore;
 mod retro;
 mod session_tools;
+mod sprint;
+mod sprint_freedoms;
+pub use sprint_freedoms::RELEASE_STAYS_WITH_USER;
+mod sprint_station;
 // Rein; die Tests der Agententypen prüfen daran, dass `chat_answer` keinen Vorschlag beantwortet.
 #[cfg(test)]
 pub(crate) use session_tools::tool_answer_label;
@@ -120,6 +128,7 @@ pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
 use self::implementation::ReportUpdate;
 pub use self::inbox::INBOX_CHANGED_EVENT;
 pub use self::queue::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
+pub use self::sprint_station::{SprintContext, SprintProject};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -144,8 +153,8 @@ const RESUME_MESSAGE: &str = "Mach weiter.";
 
 const EMPTY_MESSAGE: &str = "Leere Nachricht: Text, Anhang oder Kommentar fehlt.";
 const PLAN_NEEDS_TASK: &str = "„Plane Vorhaben“ braucht einen Auftrag.";
-const PLAN_NEEDS_CLAUDE: &str = "„Plane Vorhaben“ gibt es nur in der Betriebsart „Claude“: Nur dort \
-     hat die Session die Werkzeuge des Verwalters.";
+const PLAN_NEEDS_CLAUDE: &str = "„Plane Vorhaben“ gibt es nicht in einer Codex-Session: Nur Claude- und \
+     Endpunkt-Sessions haben die Werkzeuge des Verwalters.";
 const PLAN_ANSWER_FIRST: &str = "Beantworte zuerst die Rückfrage des Agenten; „Plane Vorhaben“ \
      beginnt einen neuen Zug.";
 const PLAN_NOTICE_GONE: &str = "Dieser Hinweis „Kein Plan im Umsetzungstool“ ist nicht mehr da.";
@@ -181,6 +190,9 @@ pub struct SessionRegistry {
     share_sync: Mutex<()>,
     /// Die Liste der wartenden Nachrichten bei der letzten Meldung von `inbox://changed`.
     inbox_seen: Mutex<Vec<WaitingMessage>>,
+    /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
+    /// Nur im Speicher; ein Neustart der App beginnt bei 0.
+    sprint_user_questions: Mutex<HashMap<String, u32>>,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -251,6 +263,57 @@ impl ProjectState {
     }
 }
 
+/// Wem Sessions und Umsetzungen gehören (ADR 084): einem Vorhaben oder einem Sprint. Die Sessions eines
+/// Zuhauses teilen Workspace und Repositories. `None`: weder noch, etwa eine Ansicht ohne beides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Home<'a> {
+    Project(&'a str),
+    Sprint(&'a str),
+    None,
+}
+
+impl<'a> Home<'a> {
+    pub fn of(project_id: Option<&'a str>, sprint_id: Option<&'a str>) -> Self {
+        match (project_id, sprint_id) {
+            (Some(project_id), _) => Home::Project(project_id),
+            (None, Some(sprint_id)) => Home::Sprint(sprint_id),
+            (None, None) => Home::None,
+        }
+    }
+}
+
+impl<'a> From<&'a str> for Home<'a> {
+    fn from(project_id: &'a str) -> Self {
+        Home::Project(project_id)
+    }
+}
+
+impl<'a> From<&'a String> for Home<'a> {
+    fn from(project_id: &'a String) -> Self {
+        Home::Project(project_id)
+    }
+}
+
+/// Das Vorhaben einer Ansicht; ohne Vorhaben ist sie kein Zuhause, das sich so finden ließe.
+impl<'a> From<&'a Option<String>> for Home<'a> {
+    fn from(project_id: &'a Option<String>) -> Self {
+        Home::of(project_id.as_deref(), None)
+    }
+}
+
+impl<'a> From<&'a crate::implementation::model::ImplementationView> for Home<'a> {
+    fn from(view: &'a crate::implementation::model::ImplementationView) -> Self {
+        view.home()
+    }
+}
+
+impl crate::implementation::model::ImplementationView {
+    /// Das Vorhaben oder der Sprint, dem die Umsetzung gehört (ADR 084).
+    pub fn home(&self) -> Home<'_> {
+        Home::of(self.project_id.as_deref(), self.sprint_id.as_deref())
+    }
+}
+
 /// Die Ticket-Worktrees der Sessions ohne Doppelte. Eine Session nach der anderen gesperrt — nie zwei
 /// zugleich und nie unter der Map-Sperre.
 fn ticket_worktrees_of(members: &[Arc<Session>]) -> Vec<(u32, String)> {
@@ -274,8 +337,11 @@ fn ticket_worktrees_of(members: &[Arc<Session>]) -> Vec<(u32, String)> {
 
 pub struct Session {
     pub id: String,
-    /// Nach dem Anlegen unveränderlich, wie `number`.
-    project_id: String,
+    /// Nach dem Anlegen unveränderlich, wie `number`. Genau eines von `project_id` und `sprint_id` ist
+    /// gesetzt (ADR 084): Der Sprint-Master und die Stationen der Sprint-Umsetzung gehören zu keinem
+    /// Vorhaben.
+    project_id: Option<String>,
+    sprint_id: Option<String>,
     number: u32,
     workspace: PathBuf,
     /// Wächst nur durch `add_repository`; die Sperre ist ein Blatt — nie zusammen mit der
@@ -316,11 +382,14 @@ struct SessionState {
     process_chrome: bool,
     /// Browser-Zugriff (Claude in Chrome) gewünscht; wirkt ab dem nächsten Start des Agenten.
     chrome: bool,
-    /// Modell-Backend, mit dem der laufende Prozess gestartet wurde; `None` = Claude.
+    /// Endpunkt und Modell der Session (ADR 083); `None` = Claude oder Codex nach der Betriebsart.
+    /// Gespeichert. Zwischen Claude und Endpunkt wechselt eine gestartete Session nicht (V4).
+    endpoint: Option<EndpointChoice>,
+    /// Backend des Endpunkts, mit dem der laufende Prozess gestartet wurde; `None` ohne Endpunkt.
     process_backend: Option<LocalBackend>,
-    /// Betriebsart, in der der laufende Prozess gestartet wurde — Claude und Codex haben beide kein
-    /// lokales Backend, ein Wechsel zwischen ihnen zeigt sich nur hier.
-    process_mode: OperatingMode,
+    /// Anbieter, mit dem der laufende Prozess gestartet wurde — Claude und Codex haben beide kein
+    /// Backend, ein Wechsel zwischen ihnen zeigt sich nur hier.
+    process_provider: Provider,
     /// Anzahl Repositories, mit denen der laufende Prozess gestartet wurde — `--add-dir` gibt es
     /// nur beim Start, ein angehängtes Repository braucht einen neuen Prozess.
     process_repository_count: usize,
@@ -453,6 +522,16 @@ struct SessionState {
     /// Umsetzung, deren Station diese Session ist (ADR 048); beim App-Start aus der Datenbank,
     /// sonst beim Start der Station gesetzt.
     station_of: Option<String>,
+    /// Umsetzung des Sprints, deren Sprint-Station diese Session als Master ihres Kind-Vorhabens meldet
+    /// (ADR 084); keine Station (`station_of` bleibt leer, S6 und D9 greifen nicht). Ihr Zugende weckt den
+    /// Sprint-Master, wenn eine Meldung liegt. Beim App-Start aus der Datenbank.
+    sprint_station_of: Option<String>,
+    /// Ordner, die der Agent nur lesen darf (S2, ADR 084): beim Sprint-Master Workspace und Haupt-Checkouts
+    /// der Vorhaben seines Sprints. Wirksam beim nächsten Start des Agenten.
+    read_only_dirs: Vec<PathBuf>,
+    /// Die offene Rückfrage reicht im laufenden Sprint hoch (ADR 084, F4): bei welchem Master sie liegt und
+    /// über wen sie ging. Nur im Speicher; gilt nur, solange die Frage offen ist (`pending`).
+    question_relay: Option<QuestionRelay>,
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048); gespeichert.
     inquiry_of: Option<String>,
     /// Systemprompt der Station, festgehalten beim Start der Station (ADR 060); gespeichert. Jeder
@@ -514,8 +593,8 @@ impl NewSession<'_> {
 
 /// Was `start_turn` vor der Session-Sperre braucht (`prepare_turn`).
 struct TurnInput {
-    /// Als Text, weil eine offene Rückfrage sich auch ohne LM Studio beantworten lässt.
-    backend: Result<(OperatingMode, Option<LocalBackend>), String>,
+    /// Als Text, weil eine offene Rückfrage sich auch ohne erreichbaren Endpunkt beantworten lässt.
+    backend: Result<(Provider, Option<LocalBackend>), String>,
     /// Die Nachricht mit dem Stand des Vorhabens.
     carried: Option<String>,
     overlap: Option<SessionOverlap>,
@@ -546,6 +625,9 @@ enum TurnOrigin<'a> {
     Queued {
         seq: u32,
         folders: &'a [Option<PathBuf>],
+        /// Der erste Zug eines Sprint-Masters ist sein Planungszug (ADR 084): `plan_prompt` und Wächter
+        /// wie bei „Plane Vorhaben“.
+        planning: PlanTurn,
     },
     Session {
         sender: &'a SessionRef,
@@ -569,26 +651,44 @@ fn session_entry_subject<'a>(
         .or(chat_subject)
 }
 
-/// Nur die Betriebsart Claude hat `verwalter_read_message`; sonst geht der ganze Text (ADR 072). Die
-/// einzige Stelle, die das für Nachrichten, Rückgaben und erste Nachrichten entscheidet.
-fn readable<T>(by_reference: Option<T>, mode: OperatingMode) -> Option<T> {
-    by_reference.filter(|_| mode == OperatingMode::Claude)
+/// Claude- und Endpunkt-Sessions haben `verwalter_read_message`; Codex bekommt den ganzen Text (ADR 072,
+/// ADR 083). Die einzige Stelle, die das für Nachrichten, Rückgaben und erste Nachrichten entscheidet.
+fn readable<T>(by_reference: Option<T>, provider: impl Into<Provider>) -> Option<T> {
+    let provider: Provider = provider.into();
+    by_reference.filter(|_| has_session_tools(&provider))
 }
 
-/// Der Text der ersten Nachricht einer Station an den Agenten: mit Betreff und Betriebsart Claude über
+/// Die Session-Werkzeuge hat jeder Anbieter mit MCP-Zugang: Claude und die Endpunkte, nicht Codex
+/// (ADR 046, 083).
+fn has_session_tools(provider: &Provider) -> bool {
+    *provider != Provider::Codex
+}
+
+/// Der Text der ersten Nachricht einer Station an den Agenten: mit Betreff in einer Claude-Session über
 /// eine Referenz, sonst der Text selbst.
 fn station_agent_text<'t>(
     session: &Session,
     text: &'t str,
     station: Option<(&str, &SessionRef)>,
-    mode: OperatingMode,
+    provider: impl Into<Provider>,
 ) -> Result<Cow<'t, str>, CommandError> {
-    Ok(match readable(station, mode) {
+    Ok(match readable(station, provider) {
         Some((subject, sender)) => Cow::Owned(session_tools::station_message(
             session, sender, text, subject,
         )?),
         None => Cow::Borrowed(text),
     })
+}
+
+/// V4: Vor dem ersten Start ist jeder Wechsel erlaubt, danach nur einer zwischen Modellen desselben
+/// Endpunkts.
+fn endpoint_change_allowed(
+    status: SessionStatus,
+    old: Option<&EndpointChoice>,
+    new: Option<&EndpointChoice>,
+) -> bool {
+    status == SessionStatus::New
+        || matches!((old, new), (Some(old), Some(new)) if old.endpoint_id == new.endpoint_id)
 }
 
 /// Wie ein Zug zum Wächter steht (ADR 062).
@@ -657,6 +757,9 @@ struct Outbox {
     /// Die Session einer Station hat eine Rückfrage gestellt (Umsetzung, Kennung der Rückfrage): nach
     /// dem Freigeben der Sperre weckt die Umsetzung ihren Ersteller (ADR 061).
     station_asks: Option<(String, String)>,
+    /// Die Session hat eine Frage an den Nutzer gestellt (Kennung der Rückfrage): nach dem Freigeben der
+    /// Sperre prüft die Registry, ob sie im laufenden Sprint an einen Master hochreicht (ADR 084, F4).
+    asked_user: Option<String>,
     /// Der Wächter erinnert an `implementation_create`; nach dem Freigeben der Sperre geht die
     /// Erinnerung hinaus (ADR 062).
     plan_reminder: bool,
@@ -695,6 +798,7 @@ impl SessionRegistry {
             remote,
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
+            sprint_user_questions: Mutex::new(HashMap::new()),
         }
     }
 
@@ -734,15 +838,8 @@ impl SessionRegistry {
             for project in project_list {
                 projects.insert(project.id.clone(), ProjectState::restored(&project));
             }
-            // Eine Session, deren Vorhaben fehlt, bekommt eins im Speicher — sonst verschwände sie
-            // aus der Liste, obwohl ihre Zeile noch aktiv ist.
-            for stored in &loaded {
-                projects
-                    .entry(stored.row.project_id.clone())
-                    .or_insert_with(|| {
-                        ProjectState::new(stored.row.name.clone(), stored.row.created_at)
-                    });
-            }
+            // Kein Vorhaben wird erfunden (ADR 084): Eine Session ohne Vorhaben gehört zu einem Sprint,
+            // und `load_active` lässt Zeilen ohne beides weg.
         }
         let mut interrupted: Vec<SessionRow> = Vec::new();
         let mut built: Vec<Arc<Session>> = Vec::with_capacity(loaded.len());
@@ -758,14 +855,38 @@ impl SessionRegistry {
             }
         }
         write_paused(&database, &interrupted)?;
+        registry.restore_sprint_stations();
         Ok(registry)
     }
 
-    /// Fragt in der lokalen Betriebsart LM Studio — nie unter einer Session- oder Vorhaben-Sperre
-    /// aufrufen.
-    fn agent_backend(&self) -> Result<(OperatingMode, Option<LocalBackend>), CommandError> {
-        let settings = settings::load(&self.database)?;
-        Ok((settings.operating_mode, local::resolve(&settings)?))
+    /// Anbieter einer Session (ADR 083, Vertrag V-E): die eine Abfrage im Kern. Claude nur ohne
+    /// Endpunkt und bei Betriebsart Claude. Sperrt die Session kurz; nie unter ihrer Sperre aufrufen.
+    pub fn provider_of(&self, session: &Session) -> Result<Provider, CommandError> {
+        let endpoint = session.lock().endpoint.clone();
+        Ok(Provider::of(
+            settings::load(&self.database)?.operating_mode,
+            endpoint.as_ref(),
+        ))
+    }
+
+    /// Endpunkt und Modell der Session; `None` = Claude oder Codex nach der Betriebsart.
+    pub fn endpoint_of(&self, session_id: &str) -> Result<Option<EndpointChoice>, CommandError> {
+        Ok(self.get(session_id)?.lock().endpoint.clone())
+    }
+
+    /// Anbieter und, für einen Endpunkt, das geprüfte Backend (V8: Endpunkt gelöscht, nicht
+    /// erreichbar, Schlüssel abgelehnt oder Modell nicht mehr im Angebot ist ein Satz). Fragt den
+    /// Server — nie unter einer Session- oder Vorhaben-Sperre aufrufen.
+    fn agent_backend(
+        &self,
+        endpoint: Option<&EndpointChoice>,
+    ) -> Result<(Provider, Option<LocalBackend>), CommandError> {
+        let provider = Provider::of(settings::load(&self.database)?.operating_mode, endpoint);
+        let backend = match &provider {
+            Provider::Endpoint(choice) => Some(local::resolve(&self.database, choice)?),
+            Provider::Claude | Provider::Codex => None,
+        };
+        Ok((provider, backend))
     }
 
     /// Legt ein Vorhaben mit seiner Session `#1` an: Workspace, Basis jedes Repositorys, beide
@@ -773,12 +894,14 @@ impl SessionRegistry {
     /// bleibt weder der Workspace-Ordner noch eine Datenbankzeile zurück. Worktrees und Branches
     /// legt die App nicht an (ADR 010).
     /// `name`: der Name des Vorhabens aus der Namensvorlage (ADR 075, A1); leer oder `None` wie
-    /// bisher der erste Satz des Auftrags. Session 1 heißt immer nach dem ersten Satz.
+    /// bisher der erste Satz des Auftrags. Session 1 heißt immer nach dem ersten Satz. `endpoint`: das
+    /// Endpunkt-Modell der Session (ADR 083); `None` = Claude oder Codex nach der Betriebsart.
     pub fn create_project(
         &self,
         app: &AppHandle,
         request: NewSession<'_>,
         name: Option<&str>,
+        endpoint: Option<EndpointChoice>,
     ) -> Result<ProjectCreated, CommandError> {
         // Vor allem anderen: ein leerer Auftrag und eine unbekannte Gruppe lassen nichts zurück.
         request.refuse_empty_task()?;
@@ -796,13 +919,17 @@ impl SessionRegistry {
             self.database
                 .with(|connection| group_rows::require(connection, group_id))?;
         }
-        // Vor dem Workspace: ein Fehler (LM Studio aus) lässt nichts zurück.
-        let (operating_mode, backend) = self.agent_backend()?;
+        // Vor dem Workspace: ein Fehler (Endpunkt nicht erreichbar, V8) lässt nichts zurück.
+        let (provider, backend) = self.agent_backend(endpoint.as_ref())?;
         let default_self_release = settings::load(&self.database)?.default_self_release;
-        if operating_mode == OperatingMode::Codex {
-            find_codex().ok_or(CommandError::CodexNotFound)?;
-        } else if !is_standalone(backend.as_ref()) {
-            find_claude().ok_or(CommandError::ClaudeNotFound)?;
+        match provider {
+            Provider::Codex => {
+                find_codex().ok_or(CommandError::CodexNotFound)?;
+            }
+            Provider::Claude => {
+                find_claude().ok_or(CommandError::ClaudeNotFound)?;
+            }
+            Provider::Endpoint(_) => {}
         }
         let rows = self
             .database
@@ -834,6 +961,7 @@ impl SessionRegistry {
         let mut state = SessionState::new(name, model, effort, mode);
         state.name_auto = true;
         state.codex_model = codex_model;
+        state.endpoint = endpoint;
         state.ticket_roots = worktrees::ticket_roots(&repositories);
         let mut project = ProjectState::new(project_name, state.created_at);
         project.name_auto = project_name_auto;
@@ -844,7 +972,8 @@ impl SessionRegistry {
             .with(|connection| project_rows::next_top_position(connection))?;
         let session = Arc::new(Session {
             id: id.clone(),
-            project_id: project_id.clone(),
+            project_id: Some(project_id.clone()),
+            sprint_id: None,
             number: 1,
             workspace,
             repositories: RwLock::new(repositories),
@@ -888,14 +1017,7 @@ impl SessionRegistry {
             |state: &mut SessionState, outbox: &mut Outbox| {
                 // Ohne diese Zeile bekäme die neue Session nie ihre Datenbankzeile.
                 outbox.summary_dirty = true;
-                start_process(
-                    app,
-                    &session,
-                    state,
-                    outbox,
-                    operating_mode,
-                    backend.as_ref(),
-                )?;
+                start_process(app, &session, state, outbox, &provider, backend.as_ref())?;
                 let line = message_line(task, &task_attachments)?;
                 state.push_user(outbox, task, task_attachments, task_skill, Vec::new(), None);
                 outbox.write(state, line)?;
@@ -938,19 +1060,28 @@ impl SessionRegistry {
         &self,
         project_id: &str,
     ) -> Result<SessionSummary, CommandError> {
+        self.create_fresh_in(Home::Project(project_id))
+    }
+
+    /// Wie `create_fresh_in_project`, im Vorhaben oder im Sprint (ADR 084): Eine Station der Umsetzung
+    /// eines Sprints gehört zum Sprint und arbeitet in seinem Workspace.
+    pub fn create_fresh_in(&self, home: Home<'_>) -> Result<SessionSummary, CommandError> {
         let Some(latest) = self
-            .project_members(project_id)
+            .members_of(home)
             .into_iter()
             .max_by_key(|session: &Arc<Session>| session.number)
         else {
-            return Err(project_not_found(project_id));
+            return Err(home_not_found(home));
         };
         let mode = latest.lock().mode;
-        let (model, codex_model, effort) =
-            new_session_defaults(&settings::load(&self.database)?, None);
-        let session = self.insert_new_session(project_id, |number: u32| {
+        let settings = settings::load(&self.database)?;
+        let (model, codex_model, effort) = new_session_defaults(&settings, None);
+        // Eine neue Session übernimmt den Standard-Endpunkt (ADR 083, A1).
+        let endpoint = settings.default_endpoint;
+        let session = self.insert_new_session(home, |number: u32| {
             let mut state = SessionState::new(format!("Session {number}"), model, effort, mode);
             state.codex_model = codex_model;
+            state.endpoint = endpoint;
             state.status = SessionStatus::New;
             state
         })?;
@@ -962,7 +1093,7 @@ impl SessionRegistry {
     /// Nummer; `build` bekommt ihre Nummer. Zwei gleichzeitige Aufrufe bekommen verschiedene Nummern.
     fn insert_new_session(
         &self,
-        project_id: &str,
+        home: Home<'_>,
         build: impl FnOnce(u32) -> SessionState,
     ) -> Result<Arc<Session>, CommandError> {
         // Die Vorhaben-Sperre hält ein gleichzeitiges `add_repository` an, bis die neue Session in
@@ -970,9 +1101,9 @@ impl SessionRegistry {
         // Session (`row_of`) darunter kann sich nicht verklemmen: solange sie in keiner Map steht,
         // kennt sie niemand sonst.
         let projects = self.lock_projects();
-        let members = self.project_members(project_id);
+        let members = self.members_of(home);
         let Some(latest) = members.last() else {
-            return Err(project_not_found(project_id));
+            return Err(home_not_found(home));
         };
         let number = latest.number + 1;
         let id = uuid::Uuid::new_v4().to_string();
@@ -981,7 +1112,8 @@ impl SessionRegistry {
         state.ticket_roots = worktrees::ticket_roots(&repositories);
         let session = Arc::new(Session {
             id: id.clone(),
-            project_id: project_id.to_owned(),
+            project_id: latest.project_id.clone(),
+            sprint_id: latest.sprint_id.clone(),
             number,
             workspace: latest.workspace.clone(),
             repositories: RwLock::new(repositories.clone()),
@@ -1014,7 +1146,10 @@ impl SessionRegistry {
         // `session_repositories`), dann das Vorhaben, auf das sie verweist.
         let _ = self.database.with(|connection| {
             session_rows::delete(connection, &session.id)?;
-            project_rows::delete(connection, &session.project_id)
+            match session.project_id() {
+                Some(project_id) => project_rows::delete(connection, project_id),
+                None => Ok(()),
+            }
         });
         let _ = fs::remove_dir_all(&session.workspace);
     }
@@ -1113,7 +1248,7 @@ impl SessionRegistry {
         let first: Option<Arc<Session>> = self
             .lock_sessions()
             .values()
-            .filter(|session: &&Arc<Session>| session.project_id == project_id)
+            .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
             .min_by_key(|session: &&Arc<Session>| session.number)
             .cloned();
         first
@@ -1350,7 +1485,7 @@ impl SessionRegistry {
         let mut members: Vec<Arc<Session>> = self
             .lock_sessions()
             .values()
-            .filter(|session: &&Arc<Session>| session.project_id == project_id)
+            .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
             .cloned()
             .collect();
         let is_known = self.lock_projects().contains_key(project_id);
@@ -1412,7 +1547,7 @@ impl SessionRegistry {
             let mut members: Vec<Arc<Session>> = self
                 .lock_sessions()
                 .values()
-                .filter(|session: &&Arc<Session>| session.project_id == project_id)
+                .filter(|session: &&Arc<Session>| session.project_id() == Some(project_id))
                 .cloned()
                 .collect();
             members.sort_by_key(|session: &Arc<Session>| session.number);
@@ -1610,7 +1745,9 @@ impl SessionRegistry {
         if task.is_empty() {
             return Err(CommandError::Implementation(PLAN_NEEDS_TASK.to_owned()));
         }
-        if settings::load(&self.database)?.operating_mode != OperatingMode::Claude {
+        // Jede Session mit MCP-Zugang plant: Claude oder Endpunkt, nicht Codex (ADR 083).
+        let session = self.get(session_id)?;
+        if self.provider_of(&session)? == Provider::Codex {
             return Err(CommandError::Implementation(PLAN_NEEDS_CLAUDE.to_owned()));
         }
         self.send_turn(
@@ -1851,13 +1988,18 @@ impl SessionRegistry {
     /// (Vorhaben- und Session-Sperre nie zugleich) das TL;DR des Vorhabens und die Überschneidung, die
     /// Sessions und Datenbank liest.
     fn prepare_turn(&self, session: &Session, text: &str) -> TurnInput {
+        let endpoint = session.lock().endpoint.clone();
         let backend = self
-            .agent_backend()
+            .agent_backend(endpoint.as_ref())
             .map_err(|error: CommandError| error.to_string());
-        let carried: Option<String> = self
-            .lock_projects()
-            .get(&session.project_id)
-            .and_then(|project: &ProjectState| project.tldr.as_ref())
+        // Ein Sprint hat kein TL;DR eines Vorhabens.
+        let tldr: Option<ProjectTldr> = session.project_id().and_then(|project_id: &str| {
+            self.lock_projects()
+                .get(project_id)
+                .and_then(|project: &ProjectState| project.tldr.clone())
+        });
+        let carried: Option<String> = tldr
+            .as_ref()
             .map(|tldr: &ProjectTldr| with_project_tldr(text, tldr));
         let overlap: Option<SessionOverlap> = self.overlap_of(&session.id);
         TurnInput {
@@ -1906,12 +2048,29 @@ impl SessionRegistry {
     }
 
     pub fn resume(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
+        self.resume_with(session_id, |id| self.send_resume(app, id, RESUME_MESSAGE))
+    }
+
+    /// „Fortsetzen“ ruft `send` nur bei einer pausierten Session. Das gilt für jede Session: Hatte sie
+    /// noch nie einen Zug und wartet ihre eigene Nachricht, startet sie nur über die Warteschlange, und
+    /// „Fortsetzen“ tut nichts, weil „Mach weiter.“ sonst am Tor vorbeiginge (beim Sprint-Master auch
+    /// ohne `plan_prompt` und Wächter, ADR 084). Der Verlauf wird dafür geladen, auch nach einem Neustart.
+    pub(super) fn resume_with(
+        &self,
+        session_id: &str,
+        send: impl FnOnce(&str) -> Result<(), CommandError>,
+    ) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
-        let status = session.lock().status;
-        if status != SessionStatus::Paused {
-            return Ok(());
-        }
-        self.send_resume(app, session_id, RESUME_MESSAGE)
+        let resumes = {
+            let state = session.lock_loaded()?;
+            let waits_for_first_turn = !state.has_agent_history
+                && state
+                    .entries
+                    .iter()
+                    .any(|entry| matches!(entry, ChatEntry::User { queued: true, .. }));
+            state.status == SessionStatus::Paused && !waits_for_first_turn
+        };
+        if resumes { send(session_id) } else { Ok(()) }
     }
 
     /// Fortsetzen einer pausierten Session, von Hand oder mit dem Zeitgeber. Pausierte der Compact in der
@@ -2016,28 +2175,34 @@ impl SessionRegistry {
         // Bis zum Entfernen gehalten: ein gleichzeitiges `create_in_project` wartet darauf.
         let mut projects = self.lock_projects();
         // Atomar, und „letzte“ nach der Datenbank, nicht nach der Map im Speicher.
+        // Eine Session eines Sprints ist nie die letzte eines Vorhabens; der Sprint bleibt (ADR 084).
         let is_last = self.database.with(|connection| {
             let transaction = connection.transaction()?;
             session_rows::delete(&transaction, &session.id)?;
-            let remaining: i64 = transaction.query_row(
-                "SELECT COUNT(*) FROM sessions WHERE project_id = ?1",
-                [&session.project_id],
-                |row| row.get(0),
-            )?;
-            let is_last = remaining == 0;
-            if is_last {
-                project_rows::delete(&transaction, &session.project_id)?;
+            let is_last = match session.project_id() {
+                Some(project_id) => {
+                    let remaining: i64 = transaction.query_row(
+                        "SELECT COUNT(*) FROM sessions WHERE project_id = ?1",
+                        [project_id],
+                        |row| row.get(0),
+                    )?;
+                    remaining == 0
+                }
+                None => false,
+            };
+            if let (true, Some(project_id)) = (is_last, session.project_id()) {
+                project_rows::delete(&transaction, project_id)?;
             }
             transaction.commit()?;
             Ok(is_last)
         })?;
         self.lock_sessions().remove(&session.id);
         let mut was_shared = false;
-        if is_last {
-            projects.remove(&session.project_id);
+        if let (true, Some(project_id)) = (is_last, session.project_id()) {
+            projects.remove(project_id);
             was_shared = self.remote.with(|control| {
-                let was_shared = control.is_shared(&session.project_id);
-                control.forget(&session.project_id);
+                let was_shared = control.is_shared(project_id);
+                control.forget(project_id);
                 was_shared
             });
         }
@@ -2045,8 +2210,8 @@ impl SessionRegistry {
             access.forget(&session.id);
         }
         drop(projects);
-        if was_shared {
-            remote::announce_unshared(app, &session.project_id);
+        if let (true, Some(project_id)) = (was_shared, session.project_id()) {
+            remote::announce_unshared(app, project_id);
         }
         {
             let mut viewed = self.viewed.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2106,7 +2271,8 @@ impl SessionRegistry {
 
     pub fn restart(&self, app: &AppHandle, session_id: &str) -> Result<(), CommandError> {
         let session = self.get(session_id)?;
-        let (operating_mode, backend) = self.agent_backend()?;
+        let endpoint = session.lock().endpoint.clone();
+        let (provider, backend) = self.agent_backend(endpoint.as_ref())?;
         update(
             app,
             &session,
@@ -2114,14 +2280,7 @@ impl SessionRegistry {
                 if state.status != SessionStatus::Error {
                     return Ok(());
                 }
-                start_process(
-                    app,
-                    &session,
-                    state,
-                    outbox,
-                    operating_mode,
-                    backend.as_ref(),
-                )?;
+                start_process(app, &session, state, outbox, &provider, backend.as_ref())?;
                 state.pause_requested = false;
                 state.set_status(outbox, SessionStatus::Paused);
                 Ok(())
@@ -2145,8 +2304,8 @@ impl SessionRegistry {
                 state.fallback_model = None;
                 outbox.summary_dirty = true;
                 // Das Claude-Modell gilt in „Codex“ erst nach dem Zurückschalten; der Übersetzer
-                // kennt die Kennung nicht.
-                if state.process_mode == OperatingMode::Codex {
+                // kennt die Kennung nicht, der eigene Agent eines Endpunkts ebenso wenig.
+                if state.process_provider != Provider::Claude {
                     return Ok(());
                 }
                 let recache_tokens: Option<u32> = state
@@ -2176,6 +2335,45 @@ impl SessionRegistry {
         )
     }
 
+    /// Endpunkt-Modell einer Session (ADR 083, V4): vor dem ersten Start frei zwischen Claude oder Codex
+    /// und jedem angebotenen Endpunkt-Modell, danach nur zwischen Modellen desselben Endpunkts, weil
+    /// Programm und Verlauf andere sind. Der laufende Agent startet beim nächsten Zug mit dem neuen
+    /// Modell neu (`start_turn`, wie ein neues Repository).
+    pub fn set_endpoint(
+        &self,
+        app: &AppHandle,
+        session_id: &str,
+        endpoint: Option<EndpointChoice>,
+    ) -> Result<(), CommandError> {
+        if let Some(choice) = &endpoint {
+            crate::endpoints::check_choice(&crate::endpoints::list(&self.database)?, choice)?;
+        }
+        let session = self.get(session_id)?;
+        update(
+            app,
+            &session,
+            |state: &mut SessionState, outbox: &mut Outbox| {
+                if state.endpoint == endpoint {
+                    return Ok(());
+                }
+                if !endpoint_change_allowed(
+                    state.status,
+                    state.endpoint.as_ref(),
+                    endpoint.as_ref(),
+                ) {
+                    return Err(CommandError::Endpoint(
+                        "Eine gestartete Session wechselt nicht zwischen Claude, Codex und einem \
+                         Endpunkt, nur zwischen Modellen desselben Endpunkts."
+                            .to_owned(),
+                    ));
+                }
+                state.endpoint = endpoint.clone();
+                outbox.summary_dirty = true;
+                Ok(())
+            },
+        )
+    }
+
     /// `None` wählt das Standardmodell von Codex. Ein laufender Übersetzer bekommt die Wahl für den
     /// nächsten Turn; ein Prozess einer anderen Betriebsart kennt die Kennung nicht.
     pub fn set_codex_model(
@@ -2191,7 +2389,7 @@ impl SessionRegistry {
             |state: &mut SessionState, outbox: &mut Outbox| {
                 state.codex_model = codex_model.clone();
                 outbox.summary_dirty = true;
-                if state.process_mode != OperatingMode::Codex {
+                if state.process_provider != Provider::Codex {
                     return Ok(());
                 }
                 state.send_control(
@@ -2241,7 +2439,7 @@ impl SessionRegistry {
             |state: &mut SessionState, outbox: &mut Outbox| {
                 state.effort = effort;
                 outbox.summary_dirty = true;
-                if state.process_mode != OperatingMode::Codex {
+                if state.process_provider != Provider::Codex {
                     return Ok(());
                 }
                 // Kein Neustart nötig: der Übersetzer hat den neuen Wert.
@@ -2311,8 +2509,8 @@ impl SessionRegistry {
         &self,
         session_id: &str,
     ) -> Result<Vec<(u32, String)>, CommandError> {
-        let project_id = self.get(session_id)?.project_id.clone();
-        Ok(ticket_worktrees_of(&self.project_members(&project_id)))
+        let session = self.get(session_id)?;
+        Ok(ticket_worktrees_of(&self.home_members(&session)))
     }
 
     /// Der Ordner zu jedem Kommentar, in dessen Reihenfolge. Der Schlüssel aus der Oberfläche wird
@@ -2374,8 +2572,8 @@ impl SessionRegistry {
     /// Oberfläche den Status zeigt) — sie halten die Sperre der Git-Werkzeuge (ADR 025), weil alle
     /// Sessions eines Vorhabens dieselben Ordner teilen.
     pub fn busy_in_project(&self, session_id: &str) -> Result<Vec<GitBusySession>, CommandError> {
-        let project_id = self.get(session_id)?.project_id.clone();
-        let mut members = self.project_members(&project_id);
+        let session = self.get(session_id)?;
+        let mut members = self.home_members(&session);
         members.sort_by_key(|member: &Arc<Session>| member.number);
         // Eine Session nach der anderen sperren — nie zwei zugleich und nie unter der Map-Sperre.
         let busy = members
@@ -2447,10 +2645,12 @@ impl SessionRegistry {
         reach: ChangesReach,
     ) -> Result<ChangesInput, CommandError> {
         let session = self.get(session_id)?;
-        let project_created = self
-            .lock_projects()
-            .get(&session.project_id)
-            .map(|project: &ProjectState| project.created_at);
+        // Ein Sprint ist kein Vorhaben: ohne dessen Anlegezeit gilt die der Session.
+        let project_created = session.project_id().and_then(|project_id: &str| {
+            self.lock_projects()
+                .get(project_id)
+                .map(|project: &ProjectState| project.created_at)
+        });
         let (ids, remembered, ticket_roots, since_ms) = match reach {
             ChangesReach::Session => {
                 let (remembered, ticket_roots, created_at) = {
@@ -2484,7 +2684,7 @@ impl SessionRegistry {
                 })?;
                 // Stationen und Rückfragen derselben Umsetzung; eine Session ohne Umsetzung zählt nicht.
                 let members: Vec<Arc<Session>> = self
-                    .project_members(&session.project_id)
+                    .home_members(&session)
                     .into_iter()
                     .filter(|member: &Arc<Session>| {
                         let state = member.lock();
@@ -2508,7 +2708,7 @@ impl SessionRegistry {
             }
             ChangesReach::Project => {
                 let ids: Vec<String> = self
-                    .project_members(&session.project_id)
+                    .home_members(&session)
                     .iter()
                     .map(|member: &Arc<Session>| member.id.clone())
                     .collect();
@@ -2806,6 +3006,16 @@ fn project_not_found(project_id: &str) -> CommandError {
     CommandError::Internal(format!("Vorhaben nicht gefunden: {project_id}"))
 }
 
+fn home_not_found(home: Home<'_>) -> CommandError {
+    match home {
+        Home::Project(project_id) => project_not_found(project_id),
+        Home::Sprint(sprint_id) => {
+            CommandError::Internal(format!("Sprint nicht gefunden: {sprint_id}"))
+        }
+        Home::None => CommandError::Internal("Weder Vorhaben noch Sprint angegeben.".to_owned()),
+    }
+}
+
 /// Baut eine Session aus ihrer gespeicherten Zeile, ohne Verlauf und ohne Agenten; steht in noch
 /// keiner Map. Die zweite Hälfte ist die Zeile als „pausiert“, wenn die Session beim Beenden aktiv
 /// war — der Aufrufer schreibt sie mit `write_paused` zurück, nachdem er die Session eingefügt hat.
@@ -2840,6 +3050,7 @@ fn build_session(
     let session = Arc::new(Session {
         id: row.id,
         project_id: row.project_id,
+        sprint_id: row.sprint_id,
         number: row.number,
         workspace,
         repositories: RwLock::new(repositories),
@@ -2863,6 +3074,16 @@ fn write_paused(database: &Database, rows: &[SessionRow]) -> Result<(), CommandE
 }
 
 impl Session {
+    /// Das Vorhaben der Session; `None` bei einer Session eines Sprints (ADR 084).
+    pub(crate) fn project_id(&self) -> Option<&str> {
+        self.project_id.as_deref()
+    }
+
+    /// Der Sprint der Session; `None` bei einer Session eines Vorhabens.
+    pub(crate) fn sprint_id(&self) -> Option<&str> {
+        self.sprint_id.as_deref()
+    }
+
     fn lock(&self) -> MutexGuard<'_, SessionState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -2910,8 +3131,9 @@ impl SessionState {
             process_effort: effort,
             process_chrome: false,
             chrome: false,
+            endpoint: None,
             process_backend: None,
-            process_mode: OperatingMode::Claude,
+            process_provider: Provider::Claude,
             process_repository_count: 0,
             has_agent_history: false,
             mode,
@@ -2978,6 +3200,9 @@ impl SessionState {
             carries_project_tldr: true,
             side: Vec::new(),
             station_of: None,
+            sprint_station_of: None,
+            read_only_dirs: Vec::new(),
+            question_relay: None,
             inquiry_of: None,
             agent_prompt: None,
             last_report: None,
@@ -3017,6 +3242,7 @@ impl SessionState {
         state.has_agent_history = row.has_agent_history;
         state.chrome = row.chrome;
         state.codex_model = row.codex_model.clone();
+        state.endpoint = row.endpoint.clone();
         state.process_chrome = row.chrome;
         state.scratchpad_dir = row.scratchpad_dir.clone();
         state.inquiry_of = row.inquiry_of.clone();
@@ -3128,7 +3354,7 @@ impl SessionState {
     /// Der laufende Prozess ist die Claude-Kommandozeile mit dem Claude-Abo. Prompt-Cache, Kosten,
     /// Kontingent live und Modell-Ausweichen gibt es nur hier (ADR 033).
     fn is_claude_process(&self) -> bool {
-        self.process_mode == OperatingMode::Claude && self.process_backend.is_none()
+        self.process_provider == Provider::Claude
     }
 
     /// Hält fest, wann der Cache zuletzt beschrieben oder gelesen wurde. Eine Antwort kommt in
@@ -3350,6 +3576,14 @@ impl SessionState {
 
     /// Belegt einen Platz der globalen Warteschlange (ADR 068, Regel a; `slots::holds_slot`). Eine
     /// pausierte Session nie, auch nicht die einer Station mit scharfem Zeitgeber (Taiga #227).
+    /// Die Umsetzung, an deren Master das Zugende dieser Session geht: die ihrer Station, sonst die der
+    /// Sprint-Station, deren Kind-Vorhaben sie führt (ADR 084).
+    fn reporting_for(&self) -> Option<String> {
+        self.station_of
+            .clone()
+            .or_else(|| self.sprint_station_of.clone())
+    }
+
     pub(crate) fn holds_slot(&self) -> bool {
         slots::holds_slot(
             self.status,
@@ -3538,7 +3772,7 @@ impl SessionState {
                 | SessionStatus::Error
                 | SessionStatus::Cancelled
         ) {
-            outbox.station_idle.clone_from(&self.station_of);
+            outbox.station_idle = self.reporting_for();
         }
         outbox.summary_dirty = true;
         if matches!(
@@ -4343,6 +4577,9 @@ impl SessionState {
         // Nur der Wechsel in „fragt“ ist ein Ereignis: Eine zweite Frage bei offener ersten wartet mit.
         let begins_asking = self.status != SessionStatus::Waiting;
         self.set_status(outbox, SessionStatus::Waiting);
+        if question_kind == QuestionKind::AskUser {
+            outbox.asked_user = Some(wake_request_id.clone());
+        }
         if begins_asking && let Some(implementation_id) = &self.station_of {
             outbox.station_asks = Some((implementation_id.clone(), wake_request_id));
         }
@@ -4851,12 +5088,12 @@ fn update<R>(
         if outbox.station_idle.is_none()
             && crate::implementation::master::turn_just_ended(
                 held_slot,
-                state.station_of.is_some(),
+                state.reporting_for().is_some(),
                 state.status,
                 state.awaits_background() || state.continues_by_itself,
             )
         {
-            outbox.station_idle.clone_from(&state.station_of);
+            outbox.station_idle = state.reporting_for();
         }
         // Auch bei einem Fehler: die Closure kann den Zustand schon verändert haben.
         persist(session, &mut state, &outbox);
@@ -4898,6 +5135,14 @@ fn update<R>(
     }
     if let Some(implementation_id) = outbox.station_disarmed.take() {
         implementation::schedule_station_disarmed(app, implementation_id);
+    }
+    // Reicht die Frage im Sprint an einen Master hoch, weckt sie ihn mit der Frage selbst (ADR 084, F4),
+    // nicht mit „fragt den Benutzer“.
+    if let Some(request_id) = outbox.asked_user.take()
+        && let Some(registry) = app.try_state::<SessionRegistry>()
+        && registry.relay_question(app, session, &request_id)
+    {
+        outbox.station_asks = None;
     }
     if let Some((implementation_id, request_id)) = outbox.station_asks.take() {
         implementation::schedule_station_question(
@@ -4993,6 +5238,7 @@ fn row_of(session: &Session, state: &SessionState) -> SessionRow {
         workspace_dir: Some(session.workspace.to_string_lossy().into_owned()),
         scratchpad_dir: state.scratchpad_dir.clone(),
         project_id: session.project_id.clone(),
+        sprint_id: session.sprint_id.clone(),
         number: session.number,
         // `upsert` schreibt die TL;DR-Spalten nicht; das tut `db::tldr`.
         tldr: None,
@@ -5005,6 +5251,7 @@ fn row_of(session: &Session, state: &SessionState) -> SessionRow {
         answer_kind: state.answer_kind.clone(),
         answer_line: state.answer_line.clone(),
         card_dismissed_at: state.card_dismissed_at,
+        endpoint: state.endpoint.clone(),
     }
 }
 
@@ -5067,6 +5314,7 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
             state.status
         },
         compact_phase: state.compact_phase,
+        endpoint: state.endpoint.clone(),
         awaiting_subagent,
         model: state.model,
         codex_model: state.codex_model.clone(),
@@ -5086,6 +5334,7 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
             .and_then(ModelId::from_cli_id),
         repository_count: u32::try_from(session.repositories().len()).unwrap_or(u32::MAX),
         project_id: session.project_id.clone(),
+        sprint_id: session.sprint_id.clone(),
         number: session.number,
         mcp_problems: state.mcp_problem_count(),
         last_activity_at: state.last_activity_at,
@@ -5095,11 +5344,8 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
         pause_reason: state.pause_reason.clone(),
         station_of: state.station_of.clone(),
         inquiry_of: state.inquiry_of.clone(),
+        question_relay: state.open_relay().cloned(),
     }
-}
-
-fn is_standalone(backend: Option<&LocalBackend>) -> bool {
-    backend.is_some_and(|local: &LocalBackend| local.program == LocalProgram::Standalone)
 }
 
 pub(crate) fn now_ms() -> f64 {
@@ -5121,27 +5367,20 @@ fn start_turn(
     origin: TurnOrigin<'_>,
 ) -> Result<bool, CommandError> {
     // Erst hier, nach dem Zweig für Rückfragen in `send`: eine offene Rückfrage lässt sich auch dann
-    // beantworten, wenn LM Studio gerade aus ist.
-    let (operating_mode, backend) = input.backend.map_err(CommandError::LocalModelUnavailable)?;
+    // beantworten, wenn der Endpunkt gerade nicht erreichbar ist.
+    let (provider, backend) = input.backend.map_err(CommandError::Endpoint)?;
     // Ohne Prozess (wiederhergestellte oder neue Session) startet der Agent hier, mit dem
     // bisherigen Verlauf. Ein angehängtes Repository, ein Wechsel der Betriebsart oder
     // ein umgelegter Browser-Zugriff startet ihn nur neu, wenn er ruht — ein arbeitender
     // Agent wird nie unterbrochen.
     let has_new_repository = session.repositories().len() != state.process_repository_count;
-    let has_new_backend = state.process_backend != backend || state.process_mode != operating_mode;
+    let has_new_backend = state.process_backend != backend || state.process_provider != provider;
     let has_new_chrome = state.chrome != state.process_chrome;
     if state.process.is_none()
         || state.effort != state.process_effort
         || ((has_new_repository || has_new_backend || has_new_chrome) && state.is_resting())
     {
-        start_process(
-            app,
-            session,
-            state,
-            outbox,
-            operating_mode,
-            backend.as_ref(),
-        )?;
+        start_process(app, session, state, outbox, &provider, backend.as_ref())?;
     }
     // Der Chat zeigt die Nachricht so, wie sie an den Agenten geht.
     let sent_text: &str = match &input.carried {
@@ -5152,7 +5391,8 @@ fn start_turn(
     };
     let plan_turn: PlanTurn = match origin {
         TurnOrigin::User { planning, .. } => planning,
-        TurnOrigin::Session { .. } | TurnOrigin::Queued { .. } => PlanTurn::No,
+        TurnOrigin::Queued { planning, .. } => planning,
+        TurnOrigin::Session { .. } => PlanTurn::No,
         // Ein Wächter bleibt, wie er ist.
         TurnOrigin::Compact => PlanTurn::Reminder,
     };
@@ -5182,7 +5422,7 @@ fn start_turn(
             let for_agent: Cow<str> = if planning == PlanTurn::Start {
                 Cow::Owned(plan_prompt(sent_text))
             } else {
-                station_agent_text(session, sent_text, station_subject, operating_mode)?
+                station_agent_text(session, sent_text, station_subject, provider.clone())?
             };
             let agent_text = with_overlap_hint(
                 review::agent_text(&for_agent, &comments, folders),
@@ -5211,8 +5451,8 @@ fn start_turn(
             reference,
             chat_subject,
         } => {
-            // Ohne die Werkzeuge der Betriebsart Claude geht der ganze Text wie bisher.
-            let readable = readable(reference, operating_mode);
+            // Ohne die Werkzeuge einer Claude-Session geht der ganze Text wie bisher.
+            let readable = readable(reference, provider.clone());
             let agent_text = with_overlap_hint(
                 session_tools::agent_message(session, sender, sent_text, readable)?,
                 state,
@@ -5226,9 +5466,20 @@ fn start_turn(
             (titled, line)
         }
         TurnOrigin::Compact => (false, user_message(text)),
-        TurnOrigin::Queued { seq, folders } => {
-            let released =
-                release_queued(session, state, outbox, seq, folders, input.overlap.as_ref())?;
+        TurnOrigin::Queued {
+            seq,
+            folders,
+            planning,
+        } => {
+            let released = release_queued_as(
+                session,
+                state,
+                outbox,
+                seq,
+                folders,
+                input.overlap.as_ref(),
+                planning,
+            )?;
             by_hand = released.by_hand;
             (released.titled, released.line)
         }
@@ -5259,6 +5510,7 @@ struct QueuedTurn {
 /// Der Zug einer eingereihten eigenen Nachricht (Taiga-Story 190), ohne Prozess und Pipe: Text, Anhänge,
 /// Kommentare und Skill kommen aus dem Eintrag `seq`, ein zweiter Eintrag entsteht nicht, und der Eintrag
 /// verliert `queued`. Ein Eintrag, der nicht mehr wartet, ist ein Fehler.
+#[cfg(test)]
 fn release_queued(
     session: &Session,
     state: &mut SessionState,
@@ -5266,6 +5518,20 @@ fn release_queued(
     seq: u32,
     folders: &[Option<PathBuf>],
     overlap: Option<&SessionOverlap>,
+) -> Result<QueuedTurn, CommandError> {
+    release_queued_as(session, state, outbox, seq, folders, overlap, PlanTurn::No)
+}
+
+/// Wie `release_queued`; mit `PlanTurn::Start` geht der Text in `plan_prompt` an den Agenten, der Chat
+/// zeigt ihn wie eingereiht (der erste Zug eines Sprint-Masters, ADR 084).
+fn release_queued_as(
+    session: &Session,
+    state: &mut SessionState,
+    outbox: &mut Outbox,
+    seq: u32,
+    folders: &[Option<PathBuf>],
+    overlap: Option<&SessionOverlap>,
+    planning: PlanTurn,
 ) -> Result<QueuedTurn, CommandError> {
     let Some(ChatEntry::User {
         text,
@@ -5283,8 +5549,13 @@ fn release_queued(
         &sent_attachments,
         &mut comments,
     )?);
+    let for_agent: Cow<str> = if planning == PlanTurn::Start {
+        Cow::Owned(plan_prompt(&text))
+    } else {
+        Cow::Borrowed(&text)
+    };
     let agent_text = with_overlap_hint(
-        review::agent_text(&text, &comments, folders),
+        review::agent_text(&for_agent, &comments, folders),
         state,
         overlap,
     );
@@ -5458,10 +5729,10 @@ fn start_process(
     session: &Arc<Session>,
     state: &mut SessionState,
     outbox: &mut Outbox,
-    operating_mode: OperatingMode,
+    provider: &Provider,
     backend: Option<&LocalBackend>,
 ) -> Result<(), CommandError> {
-    let codex_exe: Option<PathBuf> = if operating_mode == OperatingMode::Codex {
+    let codex_exe: Option<PathBuf> = if *provider == Provider::Codex {
         Some(find_codex().ok_or(CommandError::CodexNotFound)?)
     } else {
         None
@@ -5473,7 +5744,7 @@ fn start_process(
             false,
             Some(codex::has_thread(&session.id)),
         )
-    } else if is_standalone(backend) {
+    } else if backend.is_some() {
         let has_transcript = crate::standalone::transcript_path(&session.id)
             .is_some_and(|path: PathBuf| path.exists());
         (
@@ -5495,7 +5766,7 @@ fn start_process(
         state.push_entry(outbox, |seq: u32| ChatEntry::Error {
             seq,
             title: "Verlauf nicht übernommen".to_owned(),
-            text: "Diese Session lief bisher in einer anderen Betriebsart. Der Agent kennt den 
+            text: "Diese Session lief bisher auf einem anderen Anbieter. Der Agent kennt den 
                    bisherigen Verlauf nicht — schreib ihm kurz, worum es geht."
                 .to_owned(),
             at: None,
@@ -5527,7 +5798,7 @@ fn start_process(
     state.forget_mcp(outbox);
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
-    let session_tools = backend.is_none() && codex_exe.is_none();
+    let session_tools = has_session_tools(provider);
     let verwalter_mcp = app
         .try_state::<Arc<McpAccess>>()
         .and_then(|access| access.config_for(&session.id, ProcessKind::Main, session_tools));
@@ -5547,7 +5818,10 @@ fn start_process(
             effort: state.effort,
             mode: state.mode,
             add_dirs,
-            allowed_rules: worktrees::permission_rules(&repositories),
+            allowed_rules: with_sprint_denials(
+                session,
+                allowed_rules(&repositories, &state.read_only_dirs),
+            ),
             local: backend.cloned(),
             scratchpad: scratchpad_dir,
             artifacts: artifacts_dir,
@@ -5577,7 +5851,7 @@ fn start_process(
         outbox.summary_dirty = true;
     }
     state.process_backend = backend.cloned();
-    state.process_mode = operating_mode;
+    state.process_provider = provider.clone();
     state.process_repository_count = repositories.len();
     state.translator = Translator::default();
     // Die erste Zeile des neuen Prozesses setzt den Anker neu, auch bei gleicher `message.id`.
@@ -5591,6 +5865,29 @@ fn start_process(
     }
     state.last_total_cost = 0.0;
     Ok(())
+}
+
+/// `--allowedTools` einer Session: die Ticket-Worktrees ihrer Repositories und die Ordner, die sie nur lesen
+/// darf (S2, ADR 084).
+fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
+    let mut rules = worktrees::permission_rules(repositories);
+    rules.extend(worktrees::read_only_rules(read_only_dirs));
+    rules
+}
+
+/// Dazu die Verbote einer Session in einem Vorhaben eines laufenden Sprints: `git push` und `gh pr merge`
+/// (S4, ADR 084). Gilt ab dem nächsten Start des Agenten; ein laufender behält seine Argumente.
+fn with_sprint_denials(session: &Session, mut rules: Vec<String>) -> Vec<String> {
+    let in_sprint = session.project_id().is_some_and(|project_id: &str| {
+        session
+            .database
+            .with(|connection| sprint_rows::project_in_running_sprint(connection, project_id))
+            .unwrap_or(false)
+    });
+    if in_sprint {
+        rules.extend(worktrees::deny_rules(&worktrees::SPRINT_DENIED_TOOLS));
+    }
+    rules
 }
 
 /// Wie ein Start die Session übernimmt (`start_choice`).
@@ -6020,7 +6317,227 @@ mod tests {
         assert_eq!(row_of_state(&state).answer_at, state.answer_at);
     }
 
+    // ----- Anbieter je Session (ADR 083) -----
+
+    #[test]
+    fn provider_of_follows_the_session_endpoint_in_both_operating_modes() {
+        use crate::settings::model::SettingsChange;
+        let registry = registry_with_one_slot();
+        registry.add_session_for_test("e", "p", SessionStatus::Completed);
+        registry.get("e").expect("Session").lock().endpoint = Some(an_endpoint_choice());
+        for (mode, plain) in [
+            (OperatingMode::Claude, Provider::Claude),
+            (OperatingMode::Codex, Provider::Codex),
+        ] {
+            settings::update(
+                &registry.database,
+                SettingsChange::OperatingMode { value: mode },
+            )
+            .expect("Betriebsart");
+            let provider = |id: &str| {
+                registry
+                    .provider_of(&registry.get(id).expect("Session"))
+                    .expect("Anbieter")
+            };
+            assert_eq!(provider("m"), plain, "{mode:?}");
+            assert_eq!(
+                provider("e"),
+                Provider::Endpoint(an_endpoint_choice()),
+                "{mode:?}"
+            );
+        }
+    }
+
+    fn stored_endpoint(registry: &SessionRegistry, name: &str, max_agents: Option<u32>) -> String {
+        use crate::endpoints::model::{EndpointInput, EndpointKind};
+        crate::endpoints::create(
+            &registry.database,
+            &EndpointInput {
+                name: name.to_owned(),
+                kind: EndpointKind::Vllm,
+                base_url: "http://gpu:8000".to_owned(),
+                key_variable: None,
+                max_agents,
+                models: Vec::new(),
+            },
+        )
+        .expect("Endpunkt")
+        .id
+    }
+
+    #[test]
+    fn the_provider_gate_maps_each_session_to_its_provider_and_carries_every_limit() {
+        use crate::settings::model::SettingsChange;
+        let registry = registry_with_one_slot();
+        let endpoint_id = stored_endpoint(&registry, "vLLM", Some(1));
+        registry.add_session_for_test("e", "p", SessionStatus::Completed);
+        registry.get("e").expect("Session").lock().endpoint = Some(EndpointChoice {
+            endpoint_id: endpoint_id.clone(),
+            model: "qwen3".to_owned(),
+        });
+        settings::update(
+            &registry.database,
+            SettingsChange::MaxAgentsClaude { value: Some(2) },
+        )
+        .expect("Grenze");
+        let gate = registry.provider_gate(&[]);
+        assert_eq!(gate.providers.get("m").map(String::as_str), Some("claude"));
+        assert_eq!(gate.providers.get("e"), Some(&endpoint_id));
+        assert_eq!(gate.limits.get("claude"), Some(&2));
+        assert_eq!(gate.limits.get(&endpoint_id), Some(&1));
+        assert_eq!(gate.limits.get("codex"), None);
+        // Der Halt bei knappem Kontingent gilt dem Anbieter, dessen Kontingent es ist.
+        assert_eq!(gate.scarce.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn a_waiting_station_on_an_endpoint_model_takes_a_slot_of_its_endpoint_and_is_not_held_by_the_quota()
+     {
+        use crate::implementation::model::{PhaseInput, StationInput};
+        use crate::implementation::slots::{QueueEntry, QueueKind, Start, Waiter};
+        let registry = registry_with_one_slot();
+        let endpoint_id = stored_endpoint(&registry, "vLLM", Some(1));
+        let phases = [PhaseInput {
+            key: "1".to_owned(),
+            title: "Lane".to_owned(),
+            description: None,
+            wave: None,
+            stations: vec![
+                StationInput {
+                    stage: "Umsetzung".to_owned(),
+                    ..StationInput::default()
+                },
+                StationInput {
+                    stage: "Umsetzung".to_owned(),
+                    ..StationInput::default()
+                },
+            ],
+        }];
+        let (mut row, phase_rows, mut station_rows) =
+            crate::implementation::new_rows("p", "m", "Name", "", &phases, 1.0, false)
+                .expect("angelegt");
+        // Der Plan eines Sprints braucht kein Vorhaben in der Registry.
+        row.project_id = None;
+        row.sprint_id = Some("sprint".to_owned());
+        station_rows[1].endpoint = Some(EndpointChoice {
+            endpoint_id: endpoint_id.clone(),
+            model: "qwen3".to_owned(),
+        });
+        let ids: Vec<String> = station_rows
+            .iter()
+            .map(|station| station.id.clone())
+            .collect();
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch("PRAGMA foreign_keys = OFF")?;
+                crate::db::implementations::insert(connection, &row, &phase_rows, &station_rows)
+            })
+            .expect("Umsetzung");
+        let waiter = |station_id: &str| Waiter {
+            entry: QueueEntry {
+                position: 1,
+                kind: QueueKind::Station,
+                project_id: None,
+                sprint_id: Some("sprint".to_owned()),
+                session_id: None,
+                implementation_id: Some(row.id.clone()),
+                station_id: Some(station_id.to_owned()),
+                title: "Station".to_owned(),
+                priority: crate::projects::model::ProjectPriority::Normal,
+                station_priority: 0,
+                since_ms: 0.0,
+                from_user: false,
+            },
+            key: station_id.to_owned(),
+            start: Start::Countdown,
+            master_message: false,
+        };
+        let gate = registry.provider_gate(&[waiter(&ids[0]), waiter(&ids[1])]);
+        assert_eq!(
+            gate.providers.get(&ids[0]).map(String::as_str),
+            Some("claude"),
+            "ohne Endpunkt-Modell zählt die Betriebsart"
+        );
+        assert_eq!(
+            gate.providers.get(&ids[1]),
+            Some(&endpoint_id),
+            "mit Endpunkt-Modell zählt der Endpunkt"
+        );
+        assert_eq!(gate.scarce.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn the_provider_rows_of_the_bar_exist_only_with_an_endpoint() {
+        let registry = registry_with_one_slot();
+        assert!(registry.provider_slots().is_empty());
+        let endpoint_id = stored_endpoint(&registry, "vLLM", Some(3));
+        let rows = registry.provider_slots();
+        let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["claude", endpoint_id.as_str()]);
+        assert_eq!(rows[1].limit, Some(3));
+        assert_eq!(rows[1].label, "vLLM");
+    }
+
+    #[test]
+    fn a_deleted_endpoint_stops_the_start_before_any_process_or_workspace() {
+        let registry = registry_with_one_slot();
+        let refused = registry.agent_backend(Some(&an_endpoint_choice()));
+        assert!(
+            matches!(&refused, Err(CommandError::Endpoint(sentence)) if sentence.contains("gelöscht")),
+            "{refused:?}"
+        );
+        let claude = registry.agent_backend(None).expect("ohne Endpunkt");
+        assert_eq!(claude, (Provider::Claude, None));
+    }
+
+    #[test]
+    fn a_started_session_switches_only_between_models_of_its_endpoint() {
+        let first = an_endpoint_choice();
+        let sibling = EndpointChoice {
+            model: "qwen3-mini".to_owned(),
+            ..an_endpoint_choice()
+        };
+        let other = EndpointChoice {
+            endpoint_id: "e2".to_owned(),
+            ..an_endpoint_choice()
+        };
+        assert!(endpoint_change_allowed(
+            SessionStatus::New,
+            None,
+            Some(&other)
+        ));
+        assert!(endpoint_change_allowed(
+            SessionStatus::New,
+            Some(&first),
+            None
+        ));
+        for status in [SessionStatus::Completed, SessionStatus::Paused] {
+            assert!(endpoint_change_allowed(
+                status,
+                Some(&first),
+                Some(&sibling)
+            ));
+            assert!(!endpoint_change_allowed(status, Some(&first), Some(&other)));
+            assert!(
+                !endpoint_change_allowed(status, None, Some(&first)),
+                "Claude → Endpunkt"
+            );
+            assert!(
+                !endpoint_change_allowed(status, Some(&first), None),
+                "Endpunkt → Claude"
+            );
+        }
+    }
+
     // ----- Compact der ruhenden Master-Session (ADR 070) -----
+
+    fn an_endpoint_choice() -> EndpointChoice {
+        EndpointChoice {
+            endpoint_id: "e1".to_owned(),
+            model: "qwen3".to_owned(),
+        }
+    }
 
     fn compact_facts() -> compact::Facts {
         compact::Facts {
@@ -6032,16 +6549,13 @@ mod tests {
             context_used: 150_001,
             limit: Some(150_000),
             mode: OperatingMode::Claude,
+            endpoint: None,
         }
     }
 
     #[test]
     fn a_resting_master_over_the_limit_is_compacted_once() {
         assert!(compact::wanted(&compact_facts()));
-        assert!(compact::wanted(&compact::Facts {
-            mode: OperatingMode::ClaudeCodeLocal,
-            ..compact_facts()
-        }));
         // Ein Zugende gibt genau einen Anstoß; der Compact-Zug selbst gibt keinen.
         let mut state = state();
         let mut outbox = Outbox::default();
@@ -6079,7 +6593,8 @@ mod tests {
     fn implementation_row(master: Option<&str>) -> crate::db::implementations::ImplementationRow {
         crate::db::implementations::ImplementationRow {
             id: "i".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             name: "U".to_owned(),
             source: String::new(),
             created_by_session_id: None,
@@ -6143,12 +6658,15 @@ mod tests {
 
     #[test]
     fn no_compact_outside_the_claude_command_line() {
-        for mode in [OperatingMode::Standalone, OperatingMode::Codex] {
-            assert!(!compact::wanted(&compact::Facts {
-                mode,
-                ..compact_facts()
-            }));
-        }
+        assert!(!compact::wanted(&compact::Facts {
+            mode: OperatingMode::Codex,
+            ..compact_facts()
+        }));
+        // Der eigene Agent eines Endpunkts fasst selbst zusammen (ADR 083).
+        assert!(!compact::wanted(&compact::Facts {
+            endpoint: Some(an_endpoint_choice()),
+            ..compact_facts()
+        }));
     }
 
     fn registry_with_one_slot() -> SessionRegistry {
@@ -6180,18 +6698,18 @@ mod tests {
     fn no_compact_work_before_the_cheap_checks_pass() {
         let registry = registry_with_one_slot();
         let prepared = std::cell::Cell::new(0);
-        let admit = |master, limit, mode| {
-            registry.admit_compact("m", master, limit, mode, || {
+        let admit = |master, limit, provider: Provider| {
+            registry.admit_compact("m", master, limit, provider, || {
                 prepared.set(prepared.get() + 1)
             })
         };
-        // Kein Master, Grenze „Aus“, Autark und Codex: `prepare_turn` (LM Studio, Datenbank) läuft nie.
-        assert!(admit(false, Some(1), OperatingMode::Claude).is_none());
-        assert!(admit(true, None, OperatingMode::Claude).is_none());
-        assert!(admit(true, Some(1), OperatingMode::Standalone).is_none());
-        assert!(admit(true, Some(1), OperatingMode::Codex).is_none());
+        // Kein Master, Grenze „Aus“, Endpunkt und Codex: `prepare_turn` (Endpunkt, Datenbank) läuft nie.
+        assert!(admit(false, Some(1), Provider::Claude).is_none());
+        assert!(admit(true, None, Provider::Claude).is_none());
+        assert!(admit(true, Some(1), Provider::Endpoint(an_endpoint_choice())).is_none());
+        assert!(admit(true, Some(1), Provider::Codex).is_none());
         assert_eq!(prepared.get(), 0);
-        assert!(admit(true, Some(1), OperatingMode::ClaudeCodeLocal).is_some());
+        assert!(admit(true, Some(1), Provider::Claude).is_some());
         assert_eq!(prepared.get(), 1);
         registry.release_session_slot("m");
     }
@@ -6574,7 +7092,8 @@ mod tests {
     fn row_of_state(current: &SessionState) -> SessionRow {
         let session = Session {
             id: "s".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -7117,7 +7636,8 @@ mod tests {
                 connection.execute_batch("PRAGMA foreign_keys = OFF")?;
                 let row = implementations::ImplementationRow {
                     id: "i".to_owned(),
-                    project_id: "p".to_owned(),
+                    project_id: Some("p".to_owned()),
+                    sprint_id: None,
                     name: "Umsetzung".to_owned(),
                     source: String::new(),
                     created_by_session_id: None,
@@ -7204,7 +7724,8 @@ mod tests {
                 connection.execute_batch("PRAGMA foreign_keys = OFF")?;
                 let row = implementations::ImplementationRow {
                     id: "i".to_owned(),
-                    project_id: "p".to_owned(),
+                    project_id: Some("p".to_owned()),
+                    sprint_id: None,
                     name: "Umsetzung".to_owned(),
                     source: String::new(),
                     created_by_session_id: None,
@@ -7383,7 +7904,8 @@ mod tests {
             .expect("schreibbar");
         Session {
             id: id.to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -7432,13 +7954,7 @@ mod tests {
             subject: "Prüfe den Plan",
             note: None,
         };
-        for mode in [
-            OperatingMode::ClaudeCodeLocal,
-            OperatingMode::Standalone,
-            OperatingMode::Codex,
-        ] {
-            assert_eq!(readable(Some(reference), mode), None, "{mode:?}");
-        }
+        assert_eq!(readable(Some(reference), Provider::Codex), None);
         let session = recipient("s");
         let text = session_tools::agent_message(&session, &sender(), "Der lange Inhalt", None)
             .expect("zugestellt");
@@ -7491,15 +8007,9 @@ mod tests {
         let session = recipient("s");
         let sender = wake::sender();
         let text = "/role-rust-developer\nStation: Phase 1";
-        for mode in [
-            OperatingMode::ClaudeCodeLocal,
-            OperatingMode::Standalone,
-            OperatingMode::Codex,
-        ] {
-            let sent = station_agent_text(&session, text, Some(("Auftrag", &sender)), mode)
-                .expect("gebaut");
-            assert_eq!(sent, text, "{mode:?}");
-        }
+        let sent = station_agent_text(&session, text, Some(("Auftrag", &sender)), Provider::Codex)
+            .expect("gebaut");
+        assert_eq!(sent, text);
         assert_eq!(
             read(&session, "s", "msg-1"),
             Err("Unbekannte Referenz.".to_owned()),
@@ -7513,6 +8023,45 @@ mod tests {
         )
         .expect("gebaut");
         assert!(by_claude.starts_with("/role-rust-developer\n[Nachricht von Session 0"));
+    }
+
+    #[test]
+    fn claude_and_endpoint_sessions_get_the_session_tools_and_codex_does_not() {
+        assert!(has_session_tools(&Provider::Claude));
+        assert!(has_session_tools(&Provider::Endpoint(an_endpoint_choice())));
+        assert!(!has_session_tools(&Provider::Codex));
+    }
+
+    #[test]
+    fn a_message_to_an_endpoint_session_goes_by_reference_like_one_to_claude() {
+        let session = recipient("s");
+        let reference = Reference {
+            subject: "Prüfe den Plan",
+            note: None,
+        };
+        let by_endpoint = readable(Some(reference), Provider::Endpoint(an_endpoint_choice()));
+        assert!(by_endpoint.is_some());
+        let text =
+            session_tools::agent_message(&session, &sender(), "Der lange Inhalt", by_endpoint)
+                .expect("zugestellt");
+        assert_eq!(text, THREE_LINES);
+        let read = read(&session, "s", "msg-1").expect("Empfänger liest");
+        assert_eq!(read["text"], "Der lange Inhalt");
+    }
+
+    #[test]
+    fn the_first_message_of_a_station_on_an_endpoint_goes_by_reference_like_on_claude() {
+        let session = recipient("s");
+        let sender = wake::sender();
+        let text = "/role-rust-developer\nStation: Phase 1";
+        let by_endpoint = station_agent_text(
+            &session,
+            text,
+            Some(("Auftrag", &sender)),
+            Provider::Endpoint(an_endpoint_choice()),
+        )
+        .expect("gebaut");
+        assert!(by_endpoint.starts_with("/role-rust-developer\n[Nachricht von Session 0"));
     }
 
     #[test]
@@ -7862,7 +8411,8 @@ mod tests {
     fn recipient_like(session: &Session) -> Session {
         Session {
             id: String::new(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -8133,7 +8683,8 @@ mod tests {
     fn a_deleted_session_sends_no_changed_summary() {
         let session = Session {
             id: "s".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 1,
             workspace: PathBuf::new(),
             repositories: RwLock::new(Vec::new()),
@@ -8490,7 +9041,8 @@ mod tests {
         state.status = SessionStatus::Completed;
         let session = Arc::new(Session {
             id: "q".to_owned(),
-            project_id: "p".to_owned(),
+            project_id: Some("p".to_owned()),
+            sprint_id: None,
             number: 2,
             workspace,
             repositories: RwLock::new(Vec::new()),

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { ModelId } from '@/lib/bindings/ModelId';
 
 export const SESSION_VIEWS = ['chat', 'changes', 'artifacts'] as const;
@@ -21,6 +22,8 @@ export interface RenameTarget {
 export interface NewSessionPrefill {
   task: string;
   model: ModelId | null;
+  /** Das Endpunkt-Modell aus der Zeile (ADR 083, A6), wenn es ein angebotenes ist; sonst `null`. */
+  endpoint: EndpointChoice | null;
   repositoryIds: string[];
 }
 
@@ -31,6 +34,8 @@ interface SessionsState {
   /** Session-ID → zuletzt gewählter Reiter; fehlt ein Eintrag, öffnet die Session im Chat. */
   viewBySession: Record<string, SessionView>;
   showNewSession: boolean;
+  /** `true`: die Seite „Neuer Sprint“ (ADR 084) statt Session, Übersicht, Umsetzung oder Einstellungen. */
+  showNewSprint: boolean;
   /** Vorbelegung des Dialogs „Neues Vorhaben“; `null` = leerer Dialog. */
   newSessionPrefill: NewSessionPrefill | null;
   /** `true`: die Einstellungsseite statt Session, Übersicht oder „Neues Vorhaben“. */
@@ -60,6 +65,8 @@ interface SessionsState {
   selectImplementation: (implementationId: string) => void;
   showImplementationView: (view: ImplementationViewKind) => void;
   openNewSession: () => void;
+  openNewSprint: () => void;
+  closeNewSprint: () => void;
   openNewSessionWith: (prefill: NewSessionPrefill) => void;
   closeNewSession: () => void;
   openSettings: () => void;
@@ -76,6 +83,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
   activeView: 'chat',
   viewBySession: {},
   showNewSession: false,
+  showNewSprint: false,
   newSessionPrefill: null,
   showSettings: false,
   showDashboard: true,
@@ -93,6 +101,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
       activeSessionId: sessionId,
       activeView: state.viewBySession[sessionId] ?? 'chat',
       showNewSession: false,
+      showNewSprint: false,
       showSettings: false,
       showDashboard: false,
       showProjectOverview: false,
@@ -109,6 +118,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
       showImplementation: false,
       projectView: 'overview',
       showNewSession: false,
+      showNewSprint: false,
       showSettings: false,
       showDashboard: false,
     });
@@ -134,6 +144,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
       showSettings: false,
       showDashboard: false,
       showNewSession: false,
+      showNewSprint: false,
     });
   },
   showImplementationView: (view: ImplementationViewKind): void => {
@@ -142,6 +153,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
   openNewSession: (): void => {
     set({
       showNewSession: true,
+      showNewSprint: false,
       newSessionPrefill: null,
       showSettings: false,
       showDashboard: false,
@@ -149,9 +161,23 @@ export const useSessionsStore = create<SessionsState>((set) => ({
       showImplementation: false,
     });
   },
+  openNewSprint: (): void => {
+    set({
+      showNewSprint: true,
+      showNewSession: false,
+      showSettings: false,
+      showDashboard: false,
+      showProjectOverview: false,
+      showImplementation: false,
+    });
+  },
+  closeNewSprint: (): void => {
+    set({ showNewSprint: false });
+  },
   openNewSessionWith: (prefill: NewSessionPrefill): void => {
     set({
       showNewSession: true,
+      showNewSprint: false,
       newSessionPrefill: prefill,
       showSettings: false,
       showDashboard: false,
@@ -167,6 +193,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
       showSettings: true,
       showDashboard: false,
       showNewSession: false,
+      showNewSprint: false,
       showProjectOverview: false,
       showImplementation: false,
     });
@@ -176,6 +203,7 @@ export const useSessionsStore = create<SessionsState>((set) => ({
       showDashboard: true,
       showSettings: false,
       showNewSession: false,
+      showNewSprint: false,
       showProjectOverview: false,
       showImplementation: false,
     });

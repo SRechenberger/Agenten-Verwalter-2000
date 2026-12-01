@@ -38,3 +38,7 @@ Ist das Kontingent des Claude-Abos aufgebraucht, hängen alle Sessions. Der Benu
 - **Das Modell liest die Anweisungen des Benutzers** und hängt dadurch unaufgefordert Persona-Zeilen an die Antwort.
 - claude.ai-Connectoren sind abgeschaltet, sobald eine andere Anmeldung gesetzt ist.
 - Die dritte Betriebsart, Autark, baut der Plan „Autarker Agent“ auf dieser auf: dieselbe Prüfung bei LM Studio und dieselbe Einstellung „Lokales Modell“, aber statt der Claude-Kommandozeile der eigene Agent des Verwalters — siehe [ADR 017](017-autarker-agent.md).
+
+## Nachtrag 2026-11-30: abgelöst durch ADR 083 (Taiga 200)
+
+Die Betriebsart Claude Code + LM Studio entfällt. Eine Installation, die sie nutzte, zieht beim ersten Start von Version 0.81.0 auf den Endpunkt „LM Studio“ um und läuft danach auf dem eigenen Agenten des Verwalters statt auf der Claude-Kommandozeile ([ADR 083](083-openai-endpunkte.md), „Anbieter je Session“, A2). Die Betriebsart kennt nur noch Claude und Codex; das Modul `lmstudio` und `Settings.localModel` sind entfernt.

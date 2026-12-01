@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::endpoints::model::EndpointChoice;
 use crate::session_tools::model::SelfRelease;
 
 /// `System` folgt der Windows-Einstellung für hell oder dunkel.
@@ -69,16 +70,14 @@ pub enum ReaderPlacement {
     Bottom,
 }
 
-/// Woher die Modellanfragen der Agenten kommen (ADR 016). `ClaudeCodeLocal` startet dieselbe
-/// Claude-Kommandozeile, schickt die Anfragen aber an LM Studio. `Standalone` („Autark“, ADR 017)
-/// startet statt der Claude-Kommandozeile den eigenen Agenten des Verwalters. `Codex` (ADR 031)
-/// startet den Übersetzer des Verwalters vor `codex app-server`.
+/// Woher die Modellanfragen der Sessions ohne Endpunkt kommen, dazu Hilfsaufrufe und Kontingent
+/// (ADR 083, A1 und A3). `Claude` startet die Claude-Kommandozeile, `Codex` (ADR 031) den Übersetzer des
+/// Verwalters vor `codex app-server`. Eine Session mit Endpunkt läuft in beiden auf dem eigenen Agenten;
+/// die früheren Betriebsarten Autark und Claude Code + LM Studio gehen im Endpunkt „LM Studio“ auf.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum OperatingMode {
     Claude,
-    ClaudeCodeLocal,
-    Standalone,
     Codex,
 }
 
@@ -92,8 +91,9 @@ pub struct Settings {
     pub default_effort: Effort,
     pub default_mode: Mode,
     pub operating_mode: OperatingMode,
-    /// Kennung des Modells in LM Studio, z. B. `google/gemma-4-12b-qat`; `None`, solange keins gewählt ist.
-    pub local_model: Option<String>,
+    /// Endpunkt-Modell, das eine neue Session übernimmt (ADR 083, A1); `None` = Claude oder Codex nach
+    /// der Betriebsart.
+    pub default_endpoint: Option<EndpointChoice>,
     /// Modell für neue Sessions in der Betriebsart Codex; `None` = Standardmodell von Codex.
     pub default_codex_model: Option<String>,
     /// Ordner mit den Originalen von Skills, Befehlen, Ausgabestilen und `CLAUDE.md`, mit dem die
@@ -109,6 +109,11 @@ pub struct Settings {
     // „Gleichzeitige Agenten max.“ (ADR 068): so viele Agenten startet der Verwalter höchstens von
     // selbst; `None` = unbegrenzt, sonst mindestens 1.
     pub max_agents: Option<u32>,
+    // Grenzen je Anbieter neben `max_agents` (ADR 083, Taiga 200): so viele Agenten startet der Verwalter
+    // höchstens von selbst auf Claude oder auf Codex; `None` = unbegrenzt, sonst mindestens 1. Die
+    // Grenze eines Endpunkts steht an `Endpoint.max_agents`.
+    pub max_agents_claude: Option<u32>,
+    pub max_agents_codex: Option<u32>,
     // „Stationen anhalten ab … %“ (ADR 068, Taiga-Story 130): erreicht das 5-Stunden- oder das
     // Wochenfenster diesen Anteil, startet der Verwalter keine Station von selbst; `None` = aus, sonst
     // 1 bis 100. Gilt nur in der Betriebsart Claude.
@@ -173,8 +178,9 @@ pub enum SettingsChange {
     OperatingMode {
         value: OperatingMode,
     },
-    LocalModel {
-        value: String,
+    /// `None` = neue Sessions folgen der Betriebsart; sonst ein ausgewähltes Modell mit Werkzeugen.
+    DefaultEndpoint {
+        value: Option<EndpointChoice>,
     },
     /// `None` setzt zurück auf das Standardmodell von Codex.
     DefaultCodexModel {
@@ -203,6 +209,14 @@ pub enum SettingsChange {
     },
     // `None` = unbegrenzt (ADR 068).
     MaxAgents {
+        value: Option<u32>,
+    },
+    // `None` = unbegrenzt (ADR 083).
+    MaxAgentsClaude {
+        value: Option<u32>,
+    },
+    // `None` = unbegrenzt (ADR 083).
+    MaxAgentsCodex {
         value: Option<u32>,
     },
     // `None` = aus; sonst 1 bis 100 (ADR 068).

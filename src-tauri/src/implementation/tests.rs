@@ -11,6 +11,8 @@ use crate::artifacts::tools::ArtifactTools;
 use crate::db::implementations::{self as implementation_rows, ImplementationRow, PhaseRow};
 use crate::db::sessions::{self as session_rows, SessionRow};
 use crate::db::{Database, agent_types as agent_type_rows, session_inbox};
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::mcp_access::{Caller, ProcessKind, rpc};
@@ -32,6 +34,9 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         skill: Some(skill.to_owned()),
         brief: format!("Auftrag der Stufe {stage}"),
         session_id: None,
+        endpoint: None,
+        agent_endpoint: None,
+        agent_endpoint_from: None,
         session_number: None,
         state: StationState::Done,
         starts_at: None,
@@ -76,6 +81,7 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         output: None,
         step: None,
         message: None,
+        project: None,
     }
 }
 
@@ -101,7 +107,8 @@ fn phase_with(mut stations: Vec<StationView>, reporting: usize) -> PhaseView {
 fn view_of(phase: PhaseView) -> ImplementationView {
     ImplementationView {
         id: "implementation".to_owned(),
-        project_id: "project".to_owned(),
+        project_id: Some("project".to_owned()),
+        sprint_id: None,
         name: "Umsetzung".to_owned(),
         source: "Test".to_owned(),
         created_at: 0.0,
@@ -303,6 +310,7 @@ fn agent_type(name: &str, stages: &[&str], pair: Option<(ModelId, Effort)>) -> A
             .collect(),
         model: pair.map(|(model, _): (ModelId, Effort)| model),
         effort: pair.map(|(_, effort): (ModelId, Effort)| effort),
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -326,11 +334,19 @@ fn types() -> Vec<AgentType> {
     ]
 }
 
-const OTHER_MODES: [OperatingMode; 3] = [
-    OperatingMode::ClaudeCodeLocal,
-    OperatingMode::Standalone,
-    OperatingMode::Codex,
-];
+/// Codex und eine Session auf einem Endpunkt in der Betriebsart Claude (ADR 083).
+fn other_modes() -> [Provider; 2] {
+    [
+        Provider::Codex,
+        Provider::of(
+            OperatingMode::Claude,
+            Some(&EndpointChoice {
+                endpoint_id: "e1".to_owned(),
+                model: "qwen3".to_owned(),
+            }),
+        ),
+    ]
+}
 
 /// Eine noch nicht gestartete Station ohne eigene Werte.
 fn waiting(stage: &str) -> StationView {
@@ -380,9 +396,9 @@ fn start_plan_in_claude_mode_sets_model_and_effort_from_the_type() {
 
 #[test]
 fn start_plan_in_other_modes_sets_neither_model_nor_effort() {
-    for mode in OTHER_MODES {
+    for mode in other_modes() {
         assert_eq!(
-            start_plan(&types(), &waiting("Umsetzung"), mode),
+            start_plan(&types(), &waiting("Umsetzung"), mode.clone()),
             Ok(plan(Some("developer"), None, None)),
             "{mode:?}"
         );
@@ -430,9 +446,9 @@ fn start_plan_in_other_modes_still_calls_set_effort_for_a_station_value() {
     critical.effort = Some(Effort::Max);
     let mut untyped = waiting("Test");
     untyped.effort = Some(Effort::Low);
-    for mode in OTHER_MODES {
+    for mode in other_modes() {
         assert_eq!(
-            start_plan(&types(), &critical, mode),
+            start_plan(&types(), &critical, mode.clone()),
             Ok(plan(
                 Some("reviewer"),
                 Some(ModelId::Haiku),
@@ -441,7 +457,7 @@ fn start_plan_in_other_modes_still_calls_set_effort_for_a_station_value() {
             "{mode:?}"
         );
         assert_eq!(
-            start_plan(&[], &untyped, mode),
+            start_plan(&[], &untyped, mode.clone()),
             Ok(plan(None, None, Some(Effort::Low))),
             "{mode:?} ohne Typ"
         );
@@ -605,7 +621,8 @@ fn fix_round_without_types_is_unchanged() {
 fn implementation_row() -> ImplementationRow {
     ImplementationRow {
         id: "implementation".to_owned(),
-        project_id: "project".to_owned(),
+        project_id: Some("project".to_owned()),
+        sprint_id: None,
         name: "Umsetzung".to_owned(),
         source: String::new(),
         created_by_session_id: None,
@@ -650,6 +667,8 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         result: None,
         agent: None,
         agent_used: None,
+        endpoint: None,
+        planned: None,
         effort: None,
         prompt: None,
         start_error: None,
@@ -670,6 +689,7 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         vars: Default::default(),
         command: None,
         message: None,
+        project: None,
     }
 }
 
@@ -930,6 +950,7 @@ fn renaming_a_type_renames_the_agent_of_unstarted_stations_only() {
         stages: vec!["Review".to_owned()],
         model: None,
         effort: None,
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -1187,6 +1208,7 @@ fn set_station_agent_replaces_all_five_values() {
         agent: Some(" Reviewer ".to_owned()),
         model: Some(ModelId::Haiku),
         effort: Some(Effort::Low),
+        endpoint: None,
         prompt: Some("  Prüfe nur die Tests.  ".to_owned()),
         skill: Some("/review".to_owned()),
     };
@@ -4979,7 +5001,8 @@ fn session_waiter(
         entry: slots::QueueEntry {
             position: 0,
             kind,
-            project_id: format!("project-{key}"),
+            project_id: Some(format!("project-{key}")),
+            sprint_id: None,
             session_id: Some(key.to_owned()),
             implementation_id: None,
             station_id: None,
@@ -5106,14 +5129,14 @@ fn waiter_in(
     master_message: bool,
 ) -> slots::Waiter {
     let mut waiter = session_waiter(key, kind, priority, since_ms);
-    waiter.entry.project_id = project.to_owned();
+    waiter.entry.project_id = Some(project.to_owned());
     waiter.master_message = master_message;
     waiter
 }
 
 fn station_in(project: &str, key: &str, priority: ProjectPriority, since_ms: f64) -> slots::Waiter {
     let mut waiter = station_waiter(key, priority, 0);
-    waiter.entry.project_id = project.to_owned();
+    waiter.entry.project_id = Some(project.to_owned());
     waiter.entry.since_ms = since_ms;
     waiter
 }
@@ -5257,7 +5280,7 @@ fn with_three_projects_the_projects_keep_their_order_by_their_best_waiter() {
     );
     let projects: Vec<&str> = waiters
         .iter()
-        .map(|waiter: &slots::Waiter| waiter.entry.project_id.as_str())
+        .map(|waiter: &slots::Waiter| waiter.entry.project_id.as_deref().unwrap_or_default())
         .collect();
     assert_eq!(
         projects,
@@ -5321,7 +5344,7 @@ fn a_due_resume_without_other_waiters_starts_in_the_next_pass() {
 #[test]
 fn waiting_sources_are_merged_into_one_order() {
     let mut view = limited_view(vec![node("a", &[]), node("b", &[])], true, &[]);
-    view.project_id = "project-stations".to_owned();
+    view.project_id = Some("project-stations".to_owned());
     let mut waiters = slots::station_waiters(&view, true, ProjectPriority::Low);
     waiters.push(session_waiter(
         "message",
@@ -8764,11 +8787,8 @@ fn a_quota_notice_holds_stations_until_the_latest_future_due_time() {
         None,
         "ohne Schwelle hält nichts"
     );
-    for mode in [
-        OperatingMode::ClaudeCodeLocal,
-        OperatingMode::Standalone,
-        OperatingMode::Codex,
-    ] {
+    {
+        let mode = OperatingMode::Codex;
         assert_eq!(
             crate::usage::pause_hold_until(mode, Some(90), &[late], now),
             None,
@@ -8897,11 +8917,8 @@ fn hold_until_is_none_outside_the_claude_mode_even_with_an_old_stand() {
         usage_limit("session", 100, Some(SESSION_RESET)),
         usage_limit("weekly_all", 100, Some(WEEKLY_RESET)),
     ];
-    for mode in [
-        OperatingMode::Standalone,
-        OperatingMode::Codex,
-        OperatingMode::ClaudeCodeLocal,
-    ] {
+    {
+        let mode = OperatingMode::Codex;
         assert_eq!(
             crate::usage::hold_until(mode, &full, Some(90), epoch_ms(HOLD_NOW)),
             None,
@@ -9129,11 +9146,8 @@ fn refresh_is_not_due_without_threshold_outside_claude_or_without_a_station() {
         threshold: None,
         ..refresh_input()
     }));
-    for mode in [
-        OperatingMode::Standalone,
-        OperatingMode::Codex,
-        OperatingMode::ClaudeCodeLocal,
-    ] {
+    {
+        let mode = OperatingMode::Codex;
         assert!(
             !refresh_due(crate::usage::RefreshInput {
                 operating_mode: mode,
@@ -9854,6 +9868,7 @@ fn add_long_type(database: &Database, prompt_units: usize) -> AgentTypeInput {
         stages: vec!["Umsetzung".to_owned()],
         model: None,
         effort: None,
+        endpoint: None,
         prompt: "x".repeat(prompt_units),
         files: Vec::new(),
         skills: Vec::new(),
@@ -10098,3 +10113,152 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
 
 mod message_station;
 mod paused;
+mod provider;
+mod providers;
+
+/// Eine Umsetzung „Eins“ unter Master `a` mit einem offenen Vorschlag der Session `proposer`.
+fn registry_with_proposal(proposer: &str) -> (crate::sessions::registry::SessionRegistry, String) {
+    let (registry, _) = registry_with_two_masters();
+    let view = registry
+        .create_implementation("a", "Eins", "", &one_phase())
+        .expect("a legt an");
+    let pending = PendingChange {
+        session_id: proposer.to_owned(),
+        session_number: 1,
+        at: 1.0,
+        summary: ChangeSummary::default(),
+        phases: Vec::new(),
+        edit: None,
+    };
+    registry
+        .store_pending_change(&view.id, Some(&pending))
+        .expect("Vorschlag");
+    (registry, view.id)
+}
+
+fn applied_with_new_station() -> Result<changes::Applied, CommandError> {
+    Ok(changes::Applied {
+        summary: ChangeSummary {
+            added: vec!["2".to_owned()],
+            ..ChangeSummary::default()
+        },
+        named: "Eins-2 · Umsetzung".to_owned(),
+    })
+}
+
+#[test]
+fn an_accepted_proposal_tells_its_session_once_with_the_new_station() {
+    let (registry, id) = registry_with_proposal("b");
+    let (session, text) =
+        changes::decide_with(&registry, &id, true, |_, _| applied_with_new_station())
+            .expect("übernommen")
+            .expect("Meldung");
+    assert_eq!(session.id, "b");
+    assert!(text.starts_with("Meldung des Verwalters:"), "{text}");
+    assert!(
+        text.contains("übernommen") && text.contains("Eins-2 · Umsetzung"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_discarded_proposal_tells_its_session_once_that_it_is_discarded() {
+    let (registry, id) = registry_with_proposal("b");
+    let (session, text) = changes::decide_with(&registry, &id, false, |_, _| {
+        panic!("Verwerfen wendet nichts an")
+    })
+    .expect("verworfen")
+    .expect("Meldung");
+    assert_eq!(session.id, "b");
+    assert!(text.contains("verworfen"), "{text}");
+    assert!(
+        registry
+            .implementation_view(&id)
+            .expect("Ansicht")
+            .pending_change
+            .is_none()
+    );
+}
+
+#[test]
+fn a_proposal_whose_session_is_gone_tells_nobody() {
+    let (registry, id) = registry_with_proposal("gone");
+    let told = changes::decide_with(&registry, &id, true, |_, _| applied_with_new_station())
+        .expect("übernommen");
+    assert!(told.is_none());
+}
+
+#[test]
+fn an_accepted_proposal_that_cannot_be_applied_tells_nobody() {
+    let (registry, id) = registry_with_proposal("b");
+    let result = changes::decide_with(&registry, &id, true, |_, _| {
+        Err(CommandError::Implementation(
+            edit::BEGUN_MEANWHILE.to_owned(),
+        ))
+    });
+    assert!(result.is_err());
+}
+
+// Nachprüfung des Sprints (ADR 084, Nachtrag „Befunde der Nachprüfung“).
+
+#[test]
+fn a_stored_change_without_at_once_reads_as_adopted_and_at_once_survives_storing() {
+    let old: model::ChangeSummary = serde_json::from_value(json!({
+        "added": [], "moved": [], "removed": [], "changed": ["a"],
+    }))
+    .expect("alte Zeile ohne das Feld");
+    assert!(!old.at_once);
+    let at_once = model::ChangeSummary {
+        at_once: true,
+        ..model::ChangeSummary::default()
+    };
+    let stored: model::ChangeSummary =
+        serde_json::from_str(&serde_json::to_string(&at_once).expect("JSON")).expect("lesbar");
+    assert!(stored.at_once);
+    assert!(
+        !model::ChangeSummary::default().at_once,
+        "ein Vorschlag ist übernommen"
+    );
+}
+
+#[test]
+fn the_report_of_a_sprint_plan_not_begun_names_the_sprint_start_button() {
+    let mut view = limited_view(vec![node("a", &[])], true, &[]);
+    view.sprint_id = Some("sprint".to_owned());
+    let text = report::text(&view, 0.0, false);
+    assert!(
+        text.contains(
+            "Jetzt: nichts läuft; die Sprint-Stationen startet der Verwalter, sobald der Benutzer \
+             „▶ Sprint starten“ gedrückt hat"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("Umsetzung starten"), "{text}");
+}
+
+#[test]
+fn a_done_sprint_station_lasts_as_long_as_its_project_not_its_child_master_session() {
+    let session = SessionLive {
+        running_ms: 5_000.0,
+        ..session_live(SessionStatus::Waiting)
+    };
+    let row = |kind: model::StationKind| StationRow {
+        kind,
+        started_at: Some(1_000.0),
+        ..station_row("s", 0, "Vorhaben")
+    };
+    let project = live_view(
+        row(model::StationKind::Project),
+        Some(61_000.0),
+        Some(session.clone()),
+    );
+    assert!((project.phases[0].stations[0].running_ms - 60_000.0).abs() < f64::EPSILON);
+    let agent = live_view(
+        row(model::StationKind::Agent),
+        Some(61_000.0),
+        Some(session),
+    );
+    assert!((agent.phases[0].stations[0].running_ms - 5_000.0).abs() < f64::EPSILON);
+    let unfinished = live_view(row(model::StationKind::Project), None, None);
+    assert!(unfinished.phases[0].stations[0].running_ms.abs() < f64::EPSILON);
+}

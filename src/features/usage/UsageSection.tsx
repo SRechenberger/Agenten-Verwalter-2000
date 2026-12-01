@@ -4,18 +4,14 @@ import type { RemoteHostStatus } from '@/lib/bindings/RemoteHostStatus';
 import { useRemoteStore } from '@/stores/remote';
 import './UsageButton.css';
 
-interface UsageSectionProps {
-  /** Ob das eigene Abo ein Kontingent hat (Claude oder Codex, nicht im lokalen Betrieb). */
-  hasOwn: boolean;
-}
-
 /** Das Kontingent im Fuß der Seitenleiste: ohne verbundenen Host die eine Zeile wie bisher, mit Hosts
  *  unter der Überschrift „Kontingent“ das eigene („selbst“) und je Host eine Zeile mit dessen Abo
- *  (ADR 059). */
-export function UsageSection({ hasOwn }: UsageSectionProps): ReactElement | null {
+ *  (ADR 059). Das eigene Kontingent ist das der Betriebsart (Claude oder Codex), auch wenn Sessions auf
+ *  Endpunkten laufen. */
+export function UsageSection(): ReactElement {
   const hosts: readonly RemoteHostStatus[] = useRemoteStore((state) => state.hosts);
   if (hosts.length === 0) {
-    return hasOwn ? <UsageButton /> : null;
+    return <UsageButton />;
   }
   return (
     <div className="usage-section" role="group" aria-label="Kontingent">
@@ -23,7 +19,7 @@ export function UsageSection({ hasOwn }: UsageSectionProps): ReactElement | null
         <GaugeIcon />
         <span>Kontingent</span>
       </div>
-      {hasOwn && <UsageButton label="selbst" isSub />}
+      <UsageButton label="selbst" isSub />
       {hosts.map((host: RemoteHostStatus) => (
         <UsageButton key={host.hostId} host={host} label={host.hostName} isSub />
       ))}

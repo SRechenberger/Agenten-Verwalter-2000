@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { DashboardFolders } from '@/features/dashboard/DashboardFolders';
+import { sprintScopes } from '@/features/sprints/sprintStatus';
+import type { Sprint } from '@/lib/bindings/Sprint';
 import { DashboardList, type BulkKind } from '@/features/dashboard/DashboardList';
 import { TaskPanel, TaskReader } from '@/features/dashboard/TaskPanel';
 import { badgeCount } from '@/features/dashboard/dashboardTexts';
 import {
   canDismiss,
+  canResume,
   entriesOf,
   folderName,
   isThreadId,
@@ -19,6 +22,7 @@ import {
   visibleTasks,
   type Entry,
   type KeyAction,
+  type SprintScopes,
 } from '@/features/dashboard/postfach';
 import { isTextTarget } from '@/features/chat/useQuestionAnswering';
 import { useNow } from '@/features/background/useNow';
@@ -36,6 +40,7 @@ import { resumeSession } from '@/lib/sessions';
 import { useActionError } from '@/lib/useActionError';
 import { usePanelCollapsed } from '@/lib/usePanelCollapsed';
 import { usePanelWidth } from '@/lib/usePanelWidth';
+import { useWaitingSessionIds } from '@/stores/agentQueue';
 import { useSettingsStore } from '@/stores/settings';
 import { useDashboardStore } from '@/stores/dashboard';
 import './DashboardView.css';
@@ -48,6 +53,8 @@ interface DashboardViewProps {
   implementations: readonly ImplementationView[];
   projects: readonly ProjectSummary[];
   groups: readonly ProjectGroup[];
+  /** Alle Sprints: Je Sprint steht im Rand ein Ordner (ADR 084, Entwurf 6). */
+  sprints: readonly Sprint[];
   onOpenSession: (sessionId: string) => void;
   onOpenImplementation: (implementationId: string) => void;
 }
@@ -68,6 +75,7 @@ export function DashboardView({
   implementations,
   projects,
   groups,
+  sprints,
   onOpenSession,
   onOpenImplementation,
 }: DashboardViewProps): ReactElement {
@@ -85,6 +93,7 @@ export function DashboardView({
   const openThreads = useDashboardStore((state) => state.openThreads);
   const collapsed = useDashboardStore((state) => state.collapsed);
   const now: number = useNow(true);
+  const waiting: ReadonlySet<string> = useWaitingSessionIds();
   const { error, run } = useActionError('postfach');
   const [toast, setToast] = useState<Toast | null>(null);
   const foldersWidth = usePanelWidth('dashboardFolders');
@@ -99,9 +108,13 @@ export function DashboardView({
   const searchRef = useRef<HTMLInputElement>(null);
 
   const tasks: readonly DashboardTask[] = useMemo(() => view?.tasks ?? [], [view]);
+  const scopes: SprintScopes = useMemo(
+    () => sprintScopes(sprints, implementations),
+    [sprints, implementations],
+  );
   const visible: DashboardTask[] = useMemo(
-    () => visibleTasks(tasks, folder, query),
-    [tasks, folder, query],
+    () => visibleTasks(tasks, folder, query, scopes),
+    [tasks, folder, query, scopes],
   );
   const entries: Entry[] = useMemo(
     () => entriesOf(visible, { order, merge: isMerging, openThreads }),
@@ -268,7 +281,7 @@ export function DashboardView({
     }
     if (kind === 'resume') {
       const sessionIds: string[] = sessionsOf(
-        cards.filter((task: DashboardTask) => task.kind === 'paused'),
+        cards.filter((task: DashboardTask) => canResume(task, (id: string) => waiting.has(id))),
       );
       run(async () => {
         for (const sessionId of sessionIds) {
@@ -415,7 +428,7 @@ export function DashboardView({
   };
   // Bei eingeklappter Ordnerspalte bleibt der Filter aktiv; die Kopfzeile nennt ihn (P3).
   const folderHint: string | null = foldersPanel.isCollapsed
-    ? folderName(folder, projects, view?.flows ?? [])
+    ? folderName(folder, projects, view?.flows ?? [], sprints)
     : null;
   function panelToggle(label: string, panelState: typeof foldersPanel): ReactElement {
     const hint: string = `${label} ${panelState.isCollapsed ? 'aufklappen' : 'einklappen'}`;
@@ -523,6 +536,8 @@ export function DashboardView({
               groups={groups}
               implementations={implementations}
               sessions={sessions}
+              sprints={sprints}
+              scopes={scopes}
               folder={folder}
               collapsed={collapsed}
               onFolder={(next: string): void => {

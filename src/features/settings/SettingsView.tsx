@@ -7,6 +7,7 @@ import { ResizeHandle } from '@/components/ResizeHandle';
 import { Switch } from '@/components/Switch';
 import { AccountRow } from '@/features/account/AccountRow';
 import { AgentTypesRow } from '@/features/agenttypes/AgentTypesRow';
+import { EndpointsRow } from '@/features/endpoints/EndpointsRow';
 import { PromptTemplatesRow } from '@/features/prompttemplates/PromptTemplatesRow';
 import { runningSessionCount } from '@/features/appupdate/appUpdateTexts';
 import { AppVersionRow } from '@/features/appupdate/AppVersionRow';
@@ -33,7 +34,6 @@ import { useKnownRepositories } from '@/features/repositories/useKnownRepositori
 import { ColorSchemeSegment } from '@/features/settings/ColorSchemeSegment';
 import { ReaderPlacementSegment } from '@/features/settings/ReaderPlacementSegment';
 import { TerminalPlacementSegment } from '@/features/settings/TerminalPlacementSegment';
-import { LocalModelMenu } from '@/features/settings/LocalModelMenu';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
 import { MasterCompactRow } from '@/features/settings/MasterCompactRow';
@@ -62,10 +62,11 @@ import type {
   ShownFacts,
 } from '@/features/settings/settingsCatalog';
 import { useCategoryAttention } from '@/features/settings/useCategoryAttention';
-import { useLocalModels } from '@/features/settings/useLocalModels';
 import { useSettingsUpdate } from '@/features/settings/useSettingsUpdate';
 import type { CodexModel } from '@/lib/bindings/CodexModel';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { KnownRepository } from '@/lib/bindings/KnownRepository';
 import type { Mode } from '@/lib/bindings/Mode';
 import type { ModelId } from '@/lib/bindings/ModelId';
@@ -76,14 +77,8 @@ import type { Settings } from '@/lib/bindings/Settings';
 import type { SettingsOverview } from '@/lib/bindings/SettingsOverview';
 import { commandErrorText } from '@/lib/errors';
 import { usePanelWidth } from '@/lib/usePanelWidth';
-import {
-  effortLabel,
-  isLocalOperatingMode,
-  localModelLabel,
-  MODEL_OPTIONS,
-  modeOption,
-  modelName,
-} from '@/lib/labels';
+import { effortLabel, MODEL_OPTIONS, modeOption, modelName } from '@/lib/labels';
+import { endpointModelLabel, endpointOf, offeredEndpoints } from '@/lib/provider';
 import { useRemoteStore } from '@/stores/remote';
 import { useSettingsStore } from '@/stores/settings';
 import { useSettingsNavStore } from '@/stores/settingsNav';
@@ -91,7 +86,10 @@ import './SettingsView.css';
 
 const NO_CODEX_MODELS: readonly CodexModel[] = [];
 
-type OpenMenu = 'model' | 'mode' | 'localModel' | 'selfReleaseModel' | null;
+type OpenMenu = 'model' | 'mode' | 'defaultEndpoint' | 'selfReleaseModel' | null;
+
+const NO_DEFAULT_ENDPOINT_LABEL = 'keiner — Betriebsart';
+const NO_DEFAULT_ENDPOINT_ID = 'none';
 
 interface SettingsViewProps {
   /** Alle Sessions; ein Update des Verwalters unterbricht die laufenden. */
@@ -127,16 +125,16 @@ export function SettingsView({
   const remoteError: string | null = useRemoteStore((state) => state.syncError);
   const remoteServer = useRemoteStore((state) => state.server);
   const hasRemoteHosts: boolean = useRemoteStore((state) => state.hosts.length > 0);
+  const endpointList: Endpoint[] = useSettingsStore((state) => state.endpoints);
+  const menuEndpoints: Endpoint[] = offeredEndpoints(endpointList);
   const facts: ShownFacts = {
     remoteEnabled: remoteServer?.enabled === true,
     remoteListening: remoteServer?.listening === true,
     hasRemoteHosts,
+    hasEndpointModels: menuEndpoints.length > 0,
   };
 
   const settings: Settings | null = storedSettings ?? overview?.settings ?? null;
-  const isLocalOperation: boolean =
-    settings !== null && isLocalOperatingMode(settings.operatingMode);
-  const localModels = useLocalModels(isLocalOperation);
   const codexModels = useCodexModels(settings?.operatingMode === 'codex');
   const terms: string[] = useMemo(() => searchTerms(query), [query]);
   const isSearching: boolean = terms.length > 0;
@@ -184,9 +182,18 @@ export function SettingsView({
     save({ kind: 'operatingMode', value: operatingMode }).catch(() => undefined);
   }
 
-  function saveLocalModel(id: string): void {
+  function saveDefaultEndpoint(value: EndpointChoice | null): void {
     closeMenu();
-    save({ kind: 'localModel', value: id }).catch(() => undefined);
+    save({ kind: 'defaultEndpoint', value }).catch(() => undefined);
+  }
+
+  /** „Name/Modell“ der Wahl; ein unbekannter Endpunkt zeigt nur das Modell. */
+  function defaultEndpointLabel(choice: EndpointChoice | null): string {
+    if (choice === null) {
+      return NO_DEFAULT_ENDPOINT_LABEL;
+    }
+    const endpoint: Endpoint | null = endpointOf(endpointList, choice);
+    return endpoint === null ? choice.model : endpointModelLabel(endpoint.name, choice.model);
   }
 
   function saveDefaultModel(model: ModelId): void {
@@ -347,28 +354,6 @@ export function SettingsView({
             <OperatingModeSegment value={current.operatingMode} onChange={saveOperatingMode} />
           </SettingRow>
         );
-      case 'localModel':
-        return (
-          <SettingRow id={id}>
-            <SelectButton
-              label="Lokales Modell"
-              value={localModelLabel(current.localModel)}
-              isOpen={openMenu === 'localModel'}
-              onToggle={(): void => {
-                toggleMenu('localModel');
-              }}
-            >
-              <LocalModelMenu
-                value={current.localModel}
-                models={localModels.models}
-                isLoading={localModels.isLoading}
-                onChange={saveLocalModel}
-                onReload={localModels.reload}
-                onClose={closeMenu}
-              />
-            </SelectButton>
-          </SettingRow>
-        );
       case 'defaultModel':
         return (
           <SettingRow id={id}>
@@ -406,6 +391,42 @@ export function SettingsView({
                   note="Gilt ab der nächsten neuen Session."
                 />
               )}
+            </SelectButton>
+          </SettingRow>
+        );
+      case 'defaultEndpoint':
+        return (
+          <SettingRow id={id}>
+            <SelectButton
+              label="Standard-Endpunkt"
+              value={defaultEndpointLabel(current.defaultEndpoint)}
+              isOpen={openMenu === 'defaultEndpoint'}
+              onToggle={(): void => {
+                toggleMenu('defaultEndpoint');
+              }}
+            >
+              <ModelMenu
+                options={[
+                  {
+                    id: NO_DEFAULT_ENDPOINT_ID,
+                    name: NO_DEFAULT_ENDPOINT_LABEL,
+                    hint: 'Neue Sessions laufen mit Claude oder Codex nach der Betriebsart.',
+                  },
+                ]}
+                value={NO_DEFAULT_ENDPOINT_ID}
+                onChange={(): void => {
+                  saveDefaultEndpoint(null);
+                }}
+                onClose={closeMenu}
+                placement="below"
+                title="Endpunkt-Modell für neue Sessions"
+                note="Gilt ab der nächsten neuen Session; nur Modelle mit Werkzeugen."
+                endpoints={{
+                  endpoints: menuEndpoints,
+                  value: current.defaultEndpoint,
+                  onChange: saveDefaultEndpoint,
+                }}
+              />
             </SelectButton>
           </SettingRow>
         );
@@ -471,10 +492,16 @@ export function SettingsView({
         return <CommandProgramsRow value={current.commandPrograms} save={save} />;
       case 'maxAgents':
         return <MaxAgentsRow value={current.maxAgents} save={save} />;
+      case 'maxAgentsClaude':
+        return <MaxAgentsRow field="maxAgentsClaude" value={current.maxAgentsClaude} save={save} />;
+      case 'maxAgentsCodex':
+        return <MaxAgentsRow field="maxAgentsCodex" value={current.maxAgentsCodex} save={save} />;
       case 'quotaHoldPercent':
         return (
           <MaxAgentsRow field="quotaHoldPercent" value={current.quotaHoldPercent} save={save} />
         );
+      case 'endpoints':
+        return <EndpointsRow />;
       case 'agentTypes':
         return <AgentTypesRow operatingMode={current.operatingMode} />;
       case 'promptTemplates':

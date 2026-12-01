@@ -15,7 +15,7 @@ use super::model::{
 };
 use super::prompt::{Folders, PromptError, compose, read_bounded};
 use super::{StationValues, UnknownAgent, resolve, tools, validate};
-use crate::agents::claude::local::{LocalBackend, LocalProgram};
+use crate::agents::claude::local::LocalBackend;
 use crate::agents::claude::process::{SpawnOptions, common_args};
 use crate::agents::event::{Effort, Mode, ModelId, QuestionAnswer, ToolRequest};
 use crate::db::Database;
@@ -40,6 +40,7 @@ fn agent_type(
             .collect(),
         model,
         effort,
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -89,6 +90,7 @@ fn input(name: &str) -> AgentTypeInput {
         stages: Vec::new(),
         model: None,
         effort: None,
+        endpoint: None,
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
@@ -609,6 +611,7 @@ fn valid_input_comes_back_trimmed_with_the_prompt_untouched() {
         stages: texts(&[" Umsetzung "]),
         model: Some(ModelId::Opus),
         effort: Some(Effort::High),
+        endpoint: None,
         prompt: "  Du bist Entwickler.\n".to_owned(),
         files: texts(&[" ~/rollen/developer.md "]),
         skills: texts(&[" vault:role-rust-developer "]),
@@ -622,6 +625,7 @@ fn valid_input_comes_back_trimmed_with_the_prompt_untouched() {
             stages: texts(&["Umsetzung"]),
             model: Some(ModelId::Opus),
             effort: Some(Effort::High),
+            endpoint: None,
             prompt: "  Du bist Entwickler.\n".to_owned(),
             files: texts(&["~/rollen/developer.md"]),
             skills: texts(&["vault:role-rust-developer"]),
@@ -1049,28 +1053,21 @@ fn spawn_options(local: Option<LocalBackend>, codex_exe: Option<PathBuf>) -> Spa
     }
 }
 
-fn backend(program: LocalProgram) -> LocalBackend {
+fn backend() -> LocalBackend {
     LocalBackend {
         base_url: "http://localhost:1234".to_owned(),
         model: "lokal".to_owned(),
         context_window: 32_768,
-        program,
         has_vision: false,
+        key_variable: None,
     }
 }
 
 #[test]
-fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_four_modes() {
+fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_modes() {
     let modes = [
         ("Claude", spawn_options(None, None)),
-        (
-            "Claude Code + LM Studio",
-            spawn_options(Some(backend(LocalProgram::ClaudeCode)), None),
-        ),
-        (
-            "Autark",
-            spawn_options(Some(backend(LocalProgram::Standalone)), None),
-        ),
+        ("Endpunkt", spawn_options(Some(backend()), None)),
         ("Codex", spawn_options(None, Some(PathBuf::from("codex")))),
     ];
     for (name, options) in modes {
@@ -1106,7 +1103,8 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_four_mod
                 "{name}: Session-Werkzeuge davor"
             );
         }
-        // Autark liest genau dieses Argument, Codex macht daraus `developerInstructions`.
+        // Der eigene Agent eines Endpunkts liest genau dieses Argument, Codex macht daraus
+        // `developerInstructions`.
         args.extend(["--session-id".to_owned(), "session".to_owned()]);
         let parsed = standalone::args::parse(&args).expect("Argumente lesbar");
         assert_eq!(

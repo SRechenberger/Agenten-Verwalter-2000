@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::codex::models::CodexModels;
-use crate::lmstudio::model::LocalModels;
 use crate::settings::model::OperatingMode;
 use crate::skills::model::SkillUse;
 
@@ -106,7 +105,9 @@ pub struct RemoteInvitation {
 #[serde(rename_all = "camelCase")]
 pub struct HostProfile {
     pub operating_mode: OperatingMode,
-    pub local_models: LocalModels,
+    /// Die angebotenen Endpunkt-Modelle als `<Endpunktname>/<Modell>` (ADR 083), ohne Adressen und
+    /// ohne Namen von Schlüsselvariablen.
+    pub endpoint_models: Vec<String>,
     pub codex_models: CodexModels,
     pub skill_uses: Vec<SkillUse>,
     /// Darf dieses Gerät beim Host Vorhaben anlegen? Ein älterer Host schickt das Feld nicht.

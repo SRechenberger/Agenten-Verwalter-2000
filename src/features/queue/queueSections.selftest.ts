@@ -17,6 +17,7 @@ function entry(fields: Partial<QueueEntry>): QueueEntry {
     position: 1,
     kind: 'station',
     projectId: 'p',
+    sprintId: null,
     sessionId: null,
     implementationId: 'i',
     stationId: 's',

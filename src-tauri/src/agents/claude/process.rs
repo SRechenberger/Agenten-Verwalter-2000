@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::agents::claude::local::{self, LocalBackend, LocalProgram};
+use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::implementation::tools::AGENT_TYPES;
 use crate::mcp_access::{AGENT_TOOL_PREFIX, TOKEN_VARIABLE, VerwalterMcp};
@@ -14,7 +14,7 @@ use crate::processes::{self, hide_console};
 use crate::session_tools::tools::{
     COMPACT_READY, GET_SESSIONS, GET_TLDR, NOTIFY_USER, READ_MESSAGE, SEND_MESSAGE,
 };
-use crate::{codex, standalone};
+use crate::{codex, standalone, worktrees};
 
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Erlaubt alle Werkzeuge des MCP-Zugangs (`mcp__verwalter__…`).
@@ -373,11 +373,9 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
         .env("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1");
     if let Some(backend) = &opts.local {
         local::apply(command, backend);
-        // Der autarke Agent braucht den Ordner für die Ausgaben seiner Hintergrundprozesse, und den
+        // Der eigene Agent braucht den Ordner für die Ausgaben seiner Hintergrundprozesse, und den
         // Pfad aus dem Prompt-Text zu fischen wäre brüchig.
-        if backend.program == LocalProgram::Standalone
-            && let Some(dir) = &opts.scratchpad
-        {
+        if let Some(dir) = &opts.scratchpad {
             command.env(standalone::SCRATCHPAD_VARIABLE, dir);
         }
     }
@@ -404,7 +402,8 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
             prompts.push(sentence);
         }
     }
-    // Den Schlüssel gibt es hier nur im Claude-Betrieb. Er steht nur in der Umgebung: So bleiben die
+    // Den Schlüssel gibt es nur mit Session-Werkzeugen, bei Claude und auf Endpunkten, nicht bei Codex
+    // (ADR 083). Er steht nur in der Umgebung: So bleiben die
     // Argumente für Hauptprozess und Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste
     // auf.
     let session_tools_token: Option<&str> = opts
@@ -427,15 +426,27 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     // `--session-id`) beendet die Liste.
     // Die Werkzeuge des Verwalters lesen nur, wählen in der eigenen Oberfläche aus oder fragen im
     // eigenen Kasten: keine Rückfrage je Aufruf.
-    let mut allowed_rules: Vec<&str> = opts.allowed_rules.iter().map(String::as_str).collect();
+    let mut allowed_rules: Vec<&str> = opts
+        .allowed_rules
+        .iter()
+        .map(String::as_str)
+        .filter(|rule: &&str| !worktrees::is_denial(rule))
+        .collect();
     if opts.verwalter_mcp.is_some() {
         allowed_rules.push(VERWALTER_MCP_RULE);
     }
     if !allowed_rules.is_empty() {
         command.arg("--allowedTools").args(&allowed_rules);
     }
+    // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084).
+    let mut disallowed: Vec<String> = worktrees::write_denials(&opts.allowed_rules);
+    // Und die Verbote der Session, etwa Push und Merge in einem Vorhaben eines laufenden Sprints (S4).
+    disallowed.extend(worktrees::tool_denials(&opts.allowed_rules));
     if session_tools_token.is_some() {
-        command.arg("--disallowedTools").args(BLOCKED_TOOLS);
+        disallowed.extend(BLOCKED_TOOLS.iter().map(|tool: &&str| (*tool).to_owned()));
+    }
+    if !disallowed.is_empty() {
+        command.arg("--disallowedTools").args(&disallowed);
     }
     for dir in &opts.add_dirs {
         command.arg("--add-dir").arg(dir);

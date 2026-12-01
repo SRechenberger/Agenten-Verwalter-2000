@@ -14,13 +14,13 @@ pub mod commands;
 pub mod context;
 pub mod dashboard;
 pub mod db;
+pub mod endpoints;
 pub mod environment;
 pub mod error;
 pub mod file_links;
 pub mod filesystem;
 pub mod git;
 pub mod implementation;
-pub mod lmstudio;
 pub mod mcp;
 pub mod mcp_access;
 pub mod notices;
@@ -38,6 +38,7 @@ pub mod settings;
 pub mod side;
 pub mod skills;
 pub mod sourcing;
+pub mod sprints;
 pub mod standalone;
 pub mod tempo;
 pub mod terminal;
@@ -130,6 +131,20 @@ pub fn run() {
             let database = Arc::new(Database::open(
                 &data_dir(app.handle())?.join(DATABASE_FILE),
             )?);
+            // Vor dem Laden der Sessions: Autark und Claude Code + LM Studio ziehen auf den Endpunkt
+            // „LM Studio“ um (ADR 083, A2).
+            match endpoints::migrate::run(&database, |name: &str| std::env::var(name).ok()) {
+                Ok(Some(endpoints::migrate::Migrated {
+                    warning: Some(warning),
+                    ..
+                })) => eprintln!("{warning}"),
+                Ok(_) => {}
+                Err(error) => eprintln!("Umzug auf den Endpunkt „LM Studio“ gescheitert: {error}"),
+            }
+            // Die bisherige Grenze „Gleichzeitige Agenten max.“ wird die Grenze von Claude (ADR 083).
+            if let Err(error) = settings::migrate_provider_limits(&database) {
+                eprintln!("Umzug der Grenze je Anbieter gescheitert: {error}");
+            }
             attachments::clear_staging(app.handle());
             let remote = Arc::new(RemoteControl::restore(&database)?);
             let registry =
@@ -238,6 +253,7 @@ pub fn run() {
             commands::sessions::session_set_effort,
             commands::sessions::session_set_chrome,
             commands::sessions::session_set_codex_model,
+            commands::sessions::session_set_endpoint,
             commands::sessions::session_log,
             commands::chat::chat_history,
             commands::chat::chat_send,
@@ -328,9 +344,12 @@ pub fn run() {
             commands::implementation::implementation_set_auto_resume,
             commands::implementation::implementation_set_station_auto_resume,
             commands::implementation::agent_queue,
+            commands::implementation::agent_provider_slots,
             commands::implementation::implementation_start_station,
             commands::implementation::implementation_stop_command,
             commands::implementation::implementation_set_station_agent,
+            commands::implementation::implementation_switch_provider,
+            commands::implementation::implementation_retry_with_claude,
             commands::implementation::implementation_set_station_options,
             commands::implementation::implementation_remove_brief_change,
             commands::implementation::implementation_cancel_countdown,
@@ -354,17 +373,26 @@ pub fn run() {
             commands::terminal::terminal_close,
             commands::settings::settings_load,
             commands::settings::settings_update,
-            commands::settings::settings_local_models,
             commands::agent_types::agent_types_list,
             commands::agent_types::agent_type_create,
             commands::agent_types::agent_type_update,
             commands::agent_types::agent_type_delete,
             commands::agent_types::agent_type_proposal_answer,
+            commands::endpoints::endpoint_list,
+            commands::endpoints::endpoint_create,
+            commands::endpoints::endpoint_update,
+            commands::endpoints::endpoint_delete,
+            commands::endpoints::endpoint_query_models,
             commands::prompt_templates::prompt_templates_list,
             commands::prompt_templates::prompt_template_create,
             commands::prompt_templates::prompt_template_update,
             commands::prompt_templates::prompt_template_delete,
             commands::prompt_templates::prompt_template_proposal_answer,
+            commands::sprints::sprint_list,
+            commands::sprints::sprint_create,
+            commands::sprints::sprint_update,
+            commands::sprints::sprint_delete,
+            commands::sprints::sprint_set_paused,
             commands::environment::environment_status,
             commands::environment::environment_mirror,
             commands::codex::codex_models,

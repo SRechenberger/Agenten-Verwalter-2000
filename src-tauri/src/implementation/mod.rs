@@ -7,6 +7,8 @@ pub mod master;
 pub mod message;
 pub mod model;
 pub mod plan;
+pub mod project_station;
+pub mod provider;
 pub mod report;
 pub mod schedule;
 pub mod slots;
@@ -25,9 +27,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::agent_types::{self, Resolved, StationValues, UnknownAgent, model::AgentType};
 use crate::agents::event::{Effort, ModelId};
 use crate::db::implementations::{
-    ChangeRow, CommandRow, ImplementationRow, MessageRow, PhaseRow, StationRow,
+    ChangeRow, CommandRow, ImplementationRow, MessageRow, PhaseRow, ProjectStationRow, StationRow,
     StoredImplementation,
 };
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::sessions::model::{PauseReason, SessionStatus};
 use crate::sessions::registry::SessionRegistry;
@@ -120,6 +123,9 @@ pub struct Countdowns {
     waiting_since: HashMap<String, f64>,
     /// Die Warteschlange des letzten Durchgangs.
     queue: slots::AgentQueue,
+    /// Anbieter der beanspruchten Plätze (Station oder Session), gemerkt beim Beanspruchen: Eine Station
+    /// hat vor ihrer Session keine eigene, die das Tor fragen könnte (`slots::ProviderGate`).
+    slot_providers: HashMap<String, String>,
     /// Halt bei knappem Kontingent, gesetzt von `run_pass` vor jedem Durchgang (Taiga-Story 130).
     quota_hold: Option<crate::usage::QuotaHold>,
 }
@@ -287,12 +293,12 @@ pub fn announce(app: &AppHandle, view: &ImplementationView) {
 }
 
 /// Meldet der Oberfläche, dass die Umsetzung gelöscht ist.
-pub fn announce_removed(app: &AppHandle, id: &str, project_id: &str) {
+pub fn announce_removed(app: &AppHandle, id: &str, project_id: Option<&str>) {
     let _ = app.emit(
         IMPLEMENTATION_REMOVED_EVENT,
         ImplementationRemovedEvent {
             id: id.to_owned(),
-            project_id: project_id.to_owned(),
+            project_id: project_id.map(str::to_owned),
         },
     );
 }
@@ -465,9 +471,7 @@ pub fn accept_station(
     let rows = registry.station_rows(implementation_id)?;
     let row = stored_row(&rows, station_id)?;
     let report = stored_report(row);
-    let has_turn_ended = station
-        .session_id
-        .as_deref()
+    let has_turn_ended = reporting_session(station)
         .is_none_or(|session_id: &str| registry.station_turn_ended(session_id));
     if row.completed_at.is_some() {
         return Err(CommandError::Implementation(
@@ -520,10 +524,22 @@ pub fn complete_station_with_handoff(
     finish_station(app, implementation_id, station_id, &finish)
 }
 
-/// Braucht der Abschluss die gespeicherte Meldung? Eine Station des Agenten schon, „Erledigt“ einer
-/// Station des Benutzers, eine Befehls-Station und „Als fertig markieren“ (`by_hand`) nicht.
+/// Braucht der Abschluss die gespeicherte Meldung? Eine Station des Agenten und eine Sprint-Station schon,
+/// „Erledigt“ einer Station des Benutzers, eine Befehls-Station und „Als fertig markieren“ (`by_hand`)
+/// nicht.
 fn needs_report(by_hand: bool, not_agent: bool) -> bool {
     !by_hand && !not_agent
+}
+
+/// Die Session, die für die Station meldet und eine Rückgabe bekommt: ihre eigene, bei einer Sprint-Station
+/// der Master ihres Kind-Vorhabens (ADR 084).
+pub fn reporting_session(station: &StationView) -> Option<&str> {
+    station.session_id.as_deref().or_else(|| {
+        station
+            .project
+            .as_ref()
+            .and_then(|project: &model::ProjectStation| project.child_master_session_id.as_deref())
+    })
 }
 
 /// Eine Änderung des Auftrags eines Nachfolgers: (Station, Plan-Kennung, Änderung).
@@ -547,8 +563,9 @@ pub fn store_finish(
         .map_err(CommandError::Implementation)?;
     let needs_report = needs_report(
         finish.by_hand,
-        find_station(view, station_id)
-            .is_some_and(|(_, station): (_, &StationView)| station.kind != StationKind::Agent),
+        find_station(view, station_id).is_some_and(|(_, station): (_, &StationView)| {
+            !matches!(station.kind, StationKind::Agent | StationKind::Project)
+        }),
     );
     if !registry.store_station_completion(station_id, &finish.result, &followups, needs_report)? {
         return Err(CommandError::Implementation(ALREADY_DECIDED.to_owned()));
@@ -629,6 +646,41 @@ pub fn return_station(
     decider: Decider,
 ) -> Result<u32, CommandError> {
     let registry = app.state::<SessionRegistry>();
+    let returned = store_return_of(&registry, implementation_id, station_id, message, decider)?;
+    let sent = registry.send_to_station(
+        app,
+        &returned.session_id,
+        returned.master_session_id.as_deref(),
+        subject,
+        &returned.text,
+    );
+    announce(app, &registry.implementation_view(implementation_id)?);
+    sent.map_err(|error: CommandError| {
+        CommandError::Implementation(format!(
+            "Die Rückgabe zählt, aber die Nachricht kam nicht an: {error}"
+        ))
+    })?;
+    Ok(returned.returns)
+}
+
+/// Eine gezählte Rückgabe: an wen sie geht (bei einer Sprint-Station der Kind-Master), von welchem Master,
+/// mit welchem Text, die wievielte.
+#[derive(Debug)]
+pub struct Returned {
+    pub session_id: String,
+    pub master_session_id: Option<String>,
+    pub text: String,
+    pub returns: u32,
+}
+
+/// Der Teil von `return_station` ohne `AppHandle`: prüft, löscht die Meldung und zählt die Rückgabe.
+pub fn store_return_of(
+    registry: &SessionRegistry,
+    implementation_id: &str,
+    station_id: &str,
+    message: &str,
+    decider: Decider,
+) -> Result<Returned, CommandError> {
     let view = registry.implementation_view(implementation_id)?;
     if view.cancelled_at.is_some() {
         return Err(CommandError::Implementation(format!(
@@ -650,7 +702,7 @@ pub fn return_station(
     }
     check_length("message", message.trim(), 1, MAX_RETURN_CHARS)
         .map_err(CommandError::Implementation)?;
-    let Some(session_id) = station.session_id.clone() else {
+    let Some(session_id) = reporting_session(station).map(str::to_owned) else {
         return Err(CommandError::Implementation(
             master::NOT_REPORTED.to_owned(),
         ));
@@ -658,21 +710,12 @@ pub fn return_station(
     if !registry.store_return(station_id, row.returns)? {
         return Err(CommandError::Implementation(ALREADY_DECIDED.to_owned()));
     }
-    let text = return_text(decider, message);
-    let sent = registry.send_to_station(
-        app,
-        &session_id,
-        view.master_session_id.as_deref(),
-        subject,
-        &text,
-    );
-    announce(app, &registry.implementation_view(implementation_id)?);
-    sent.map_err(|error: CommandError| {
-        CommandError::Implementation(format!(
-            "Die Rückgabe zählt, aber die Nachricht kam nicht an: {error}"
-        ))
-    })?;
-    Ok(row.returns + 1)
+    Ok(Returned {
+        session_id,
+        master_session_id: view.master_session_id.clone(),
+        text: return_text(decider, message),
+        returns: row.returns + 1,
+    })
 }
 
 /// Der Text, den die Station zur Rückgabe liest.
@@ -719,7 +762,7 @@ pub fn set_master(
 ) -> Result<ImplementationView, CommandError> {
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
-    registry.store_master(implementation_id, &view.project_id, session_id)?;
+    registry.store_master(implementation_id, view.home(), session_id)?;
     let view = registry.implementation_view(implementation_id)?;
     announce(app, &view);
     let text = wake::new_master_message(&view.name, &open_reports(&view));
@@ -857,7 +900,9 @@ pub fn plan_completion_with_types(
     if station.state == StationState::Done {
         return Err("Diese Station ist schon angenommen.".to_owned());
     }
-    if !fix_needed {
+    // Eine Sprint-Station bekommt keine Fix-Runde (ADR 084): Im Sprint gibt es nur Vorhaben und Stationen
+    // „durch dich“; der Sprint-Master gibt stattdessen zurück.
+    if !fix_needed || station.kind == StationKind::Project {
         return Ok((Vec::new(), None));
     }
     if fix_rounds(phase) < MAX_FIX_ROUNDS {
@@ -912,6 +957,8 @@ fn after_completion(
         outcome.is_finished = true;
         // Steht der Master im Compact, braucht er ihn nicht mehr (ADR 070, Nachtrag).
         registry.end_compact_of_implementation(app, implementation_id);
+        // Der Plan eines Sprints ist fertig: „Sprint fertig“ an seinen Master (ADR 084, F6).
+        registry.finish_sprint_of(app, &registry.implementation_view(implementation_id)?);
     } else if view.stop_after_current {
         consume_halt(registry, &view, None)?;
         outcome.waits_for_user = true;
@@ -940,7 +987,11 @@ fn wake_master_after_acceptance(
     finish: &Finish,
     outcome: &CompleteOutcome,
 ) {
-    let events = finish.wake_events(station_id, outcome.is_finished);
+    let mut events = finish.wake_events(station_id, outcome.is_finished);
+    // Am Ende des Plans eines Sprints weckt allein „Sprint fertig“ (ADR 084, F6), nicht noch „Umsetzung fertig“.
+    if view.sprint_id.is_some() {
+        events.retain(|event: &wake::WakeEvent| !matches!(event, wake::WakeEvent::Finished { .. }));
+    }
     let Some((_, station)) = find_station(view, station_id) else {
         return;
     };
@@ -1030,16 +1081,31 @@ fn wake_master_after_turn(
     at_start: bool,
 ) -> Result<(), CommandError> {
     let registry = app.state::<SessionRegistry>();
+    if let Some((event, facts)) = turn_end_wake(&registry, implementation_id, session_id, at_start)?
+    {
+        registry.wake_master(app, implementation_id, &event, &facts);
+    }
+    Ok(())
+}
+
+/// Der Teil von `wake_master_after_turn` ohne `AppHandle`: das Ereignis dieses Zugendes samt Fakten, oder
+/// keines.
+pub fn turn_end_wake(
+    registry: &SessionRegistry,
+    implementation_id: &str,
+    session_id: &str,
+    at_start: bool,
+) -> Result<Option<(wake::WakeEvent, wake::WakeFacts)>, CommandError> {
     let view = registry.implementation_view(implementation_id)?;
     let found = view
         .phases
         .iter()
         .flat_map(|phase: &PhaseView| phase.stations.iter().map(move |station| (phase, station)))
         .find(|(_, station): &(&PhaseView, &StationView)| {
-            station.session_id.as_deref() == Some(session_id)
+            reporting_session(station) == Some(session_id)
         });
     let (Some((_, station)), Some(turn)) = (found, registry.station_turn(session_id)) else {
-        return Ok(());
+        return Ok(None);
     };
     let outcome = match (&station.report, turn.status) {
         (Some(report), _) => wake::Outcome::Reported {
@@ -1049,6 +1115,9 @@ fn wake_master_after_turn(
         (None, SessionStatus::Cancelled) => wake::Outcome::Failed { stopped: true },
         (None, _) => wake::Outcome::Silent,
     };
+    if !project_station::wakes_after_turn(station.kind, outcome) {
+        return Ok(None);
+    }
     let session = format!(
         "Session #{}, ID {session_id}",
         registry.session_number(session_id)
@@ -1061,7 +1130,7 @@ fn wake_master_after_turn(
         is_accepted: station.completed_at.is_some(),
         outcome,
         returns: station.returns,
-        turn: turn.marker,
+        turn: project_station::wake_marker(station, turn.marker),
     };
     let event = if at_start {
         wake::event_on_start(
@@ -1073,7 +1142,7 @@ fn wake_master_after_turn(
         wake::event_after_turn(&facts)
     };
     let Some(event) = event else {
-        return Ok(());
+        return Ok(None);
     };
     let text = match (&station.report, outcome) {
         (Some(report), _) => report.result.clone(),
@@ -1091,8 +1160,7 @@ fn wake_master_after_turn(
             .map(|report: &StationReport| report.note.clone())
             .unwrap_or_default(),
     };
-    registry.wake_master(app, implementation_id, &event, &facts);
-    Ok(())
+    Ok(Some((event, facts)))
 }
 
 /// Sessions der gemeldeten, noch nicht angenommenen Stationen laufender Umsetzungen (ADR 070).
@@ -1110,10 +1178,8 @@ pub fn reported_sessions(views: &[ImplementationView]) -> Vec<(String, String)> 
                     station.report.is_some() && station.completed_at.is_none()
                 })
                 .filter_map(|station: &StationView| {
-                    station
-                        .session_id
-                        .clone()
-                        .map(|session_id: String| (view.id.clone(), session_id))
+                    reporting_session(station)
+                        .map(|session_id: &str| (view.id.clone(), session_id.to_owned()))
                 })
         })
         .collect()
@@ -1517,6 +1583,9 @@ pub fn set_station_agent(
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
     let checked = checked_settings(&view, station_id, settings, &registry.agent_types()?)?;
+    if let Some(choice) = &checked.endpoint {
+        registry.check_endpoint_offered(choice)?;
+    }
     check_settings_length(&registry, &view, station_id, &checked)?;
     registry.store_station_settings(station_id, &checked)?;
     announce(app, &registry.implementation_view(implementation_id)?);
@@ -1539,7 +1608,7 @@ pub fn check_settings_length(
         row.prompt.clone_from(&checked.prompt);
     }
     registry
-        .check_row_lengths(&view.project_id, &stored, &rows)
+        .check_row_lengths(view.home(), &stored, &rows)
         .map_err(CommandError::Implementation)
 }
 
@@ -1569,6 +1638,11 @@ pub fn checked_settings(
         agent_types::resolve(types, &values)
             .map_err(|unknown: UnknownAgent| CommandError::Implementation(unknown.to_string()))?;
     }
+    if settings.endpoint.is_some() && (settings.model.is_some() || settings.effort.is_some()) {
+        return Err(CommandError::Implementation(
+            "model: Ein Endpunkt-Modell schließt Claude-Modell und Denkaufwand aus.".to_owned(),
+        ));
+    }
     if let Some(prompt) = &settings.prompt {
         check_length("prompt", prompt, 0, MAX_PROMPT_CHARS)
             .map_err(CommandError::Implementation)?;
@@ -1583,6 +1657,7 @@ pub fn checked_settings(
     Ok(StationSettings {
         agent: agent.map(str::to_owned),
         model: settings.model,
+        endpoint: settings.endpoint.clone(),
         effort: settings.effort,
         prompt: settings
             .prompt
@@ -1832,6 +1907,7 @@ fn fix_rounds(phase: &PhaseView) -> usize {
 #[derive(Default)]
 struct Carried {
     model: Option<ModelId>,
+    endpoint: Option<EndpointChoice>,
     skill: Option<String>,
     agent: Option<String>,
     effort: Option<Effort>,
@@ -1846,6 +1922,7 @@ impl Carried {
     fn of(station: &StationView) -> Carried {
         Carried {
             model: station.model,
+            endpoint: station.endpoint.clone(),
             skill: station.skill.clone(),
             agent: station.agent.clone(),
             effort: station.effort,
@@ -1927,6 +2004,9 @@ fn fix_stations(
         vars: BTreeMap::new(),
         command: None,
         message: None,
+        project: None,
+        endpoint: carried.endpoint,
+        planned: None,
     };
     vec![
         row(FIX_STAGE.to_owned(), FIX_BRIEF.to_owned(), fix_carried),
@@ -2036,6 +2116,7 @@ pub fn build_view(
     ImplementationView {
         id: row.id.clone(),
         project_id: row.project_id.clone(),
+        sprint_id: row.sprint_id.clone(),
         name: row.name.clone(),
         source: row.source.clone(),
         created_at: row.created_at,
@@ -2093,6 +2174,18 @@ fn link_view(phases: &mut [PhaseView]) {
     }
 }
 
+/// Die Dauer einer fertigen Sprint-Station ist die Zeit ihres Vorhabens, nicht die der Session des
+/// Kind-Masters mit ihren kurzen Zügen; so zählt auch die Auswertung des Sprints (B5).
+fn sprint_station_ms(station: &StationRow) -> Option<f64> {
+    if station.kind != StationKind::Project {
+        return None;
+    }
+    station
+        .started_at
+        .zip(station.completed_at)
+        .map(|(started, completed): (f64, f64)| (completed - started).max(0.0))
+}
+
 fn station_view(
     station: &StationRow,
     implementation: &ImplementationRow,
@@ -2129,6 +2222,16 @@ fn station_view(
                 })
                 .ok()
         };
+    // Vor dem Start das Endpunkt-Modell nach V6; es ersetzt Modell und Denkaufwand der Auflösung.
+    let (agent_endpoint, agent_endpoint_from) = match &resolved {
+        Some(resolved) => agent_types::resolve_endpoint(
+            resolved.agent_type,
+            station.model,
+            station.endpoint.as_ref(),
+        ),
+        None => (None, None),
+    };
+    let on_endpoint = agent_endpoint.is_some();
     let session_state = session.map_or(StationState::Pending, |session: &SessionLive| {
         state_of(
             session.status,
@@ -2164,6 +2267,15 @@ fn station_view(
             (Some(_), _) => StationState::Error,
             (None, Some(_)) => StationState::Running,
             (None, None) => StationState::Pending,
+        }
+    } else if let Some(project) = &station.project {
+        // Sprint-Station (ADR 084): ohne eigene Session; gemeldet hat der Master des Kind-Vorhabens.
+        match (&report, &project.child_project_id, station.started_at) {
+            (Some(_), _, _) if returns_left == 0 => StationState::WaitsForYou,
+            (Some(_), _, _) => StationState::Reported,
+            (None, Some(_), _) => StationState::Running,
+            (None, None, Some(_)) => StationState::Starting,
+            (None, None, None) => StationState::Pending,
         }
     } else if report.is_some() && session_state != StationState::Asking {
         if returns_left == 0 {
@@ -2205,7 +2317,8 @@ fn station_view(
         question: session
             .filter(|_| state == StationState::Asking)
             .and_then(|session: &SessionLive| session.question.clone()),
-        running_ms: session.map_or(0.0, |session: &SessionLive| session.running_ms),
+        running_ms: sprint_station_ms(station)
+            .unwrap_or_else(|| session.map_or(0.0, |session: &SessionLive| session.running_ms)),
         agent: station.agent.clone(),
         effort: station.effort,
         prompt: station.prompt.clone(),
@@ -2215,10 +2328,21 @@ fn station_view(
                 .map(|agent_type: &AgentType| agent_type.name.clone()),
             None => station.agent_used.clone(),
         },
-        agent_model: resolved.and_then(|resolved: Resolved<'_>| resolved.model),
-        agent_model_from: resolved.and_then(|resolved: Resolved<'_>| resolved.model_from),
-        agent_effort: resolved.and_then(|resolved: Resolved<'_>| resolved.effort),
-        agent_effort_from: resolved.and_then(|resolved: Resolved<'_>| resolved.effort_from),
+        agent_model: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.model),
+        agent_model_from: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.model_from),
+        agent_effort: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.effort),
+        agent_effort_from: resolved
+            .filter(|_| !on_endpoint)
+            .and_then(|resolved: Resolved<'_>| resolved.effort_from),
+        endpoint: station.endpoint.clone(),
+        agent_endpoint,
+        agent_endpoint_from,
         // Bei einer Befehls-Station steht hier auch der Grund ihres Fehlers (ADR 073).
         // Eine fertige Station zeigt keinen Startfehler (V152); gespeichert bleibt er.
         start_error: station
@@ -2285,6 +2409,19 @@ fn station_view(
                 text: message.text.clone(),
                 sent: message.sent.clone(),
             }),
+        // Fortschritt und Zustand des Masters trägt die Registry ein (`view_of`).
+        project: station.project.as_ref().map(|project: &ProjectStationRow| {
+            model::ProjectStation {
+                name: project.name.clone(),
+                repositories: project.repositories.clone(),
+                group: project.group.clone(),
+                priority: project.priority,
+                child_project_id: project.child_project_id.clone(),
+                child_master_session_id: project.child_master_session_id.clone(),
+                progress: None,
+                master_state: None,
+            }
+        }),
     }
 }
 
@@ -2429,7 +2566,8 @@ pub fn new_rows(
     let id = uuid::Uuid::new_v4().to_string();
     let row = ImplementationRow {
         id: id.clone(),
-        project_id: project_id.to_owned(),
+        project_id: Some(project_id.to_owned()),
+        sprint_id: None,
         name: name.trim().to_owned(),
         source: source.trim().to_owned(),
         created_by_session_id: Some(created_by_session_id.to_owned()),
@@ -2728,5 +2866,8 @@ pub fn station_row(
                 ..CommandRow::default()
             }),
         message: message::row_of(station),
+        project: project_station::row_of(station),
+        endpoint: station.endpoint_choice(),
+        planned: None,
     }
 }

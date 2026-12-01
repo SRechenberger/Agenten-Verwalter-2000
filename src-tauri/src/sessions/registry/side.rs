@@ -14,11 +14,11 @@ use crate::agents::claude::side::{SideAnswer, SideRequest, run_side};
 use crate::agents::event::Effort;
 use crate::background::scratchpad;
 use crate::db::token_usage::{self, TokenRow};
+use crate::endpoints::Provider;
 use crate::error::CommandError;
 use crate::mcp_access::{McpAccess, ProcessKind, VerwalterMcp};
-use crate::settings::model::OperatingMode;
 use crate::side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage};
-use crate::side::{MAX_QUESTIONS, MAX_RUNNING, TIMEOUT_CLAUDE, TIMEOUT_LOCAL, clip_quote, prompt};
+use crate::side::{MAX_QUESTIONS, MAX_RUNNING, TIMEOUT_CLAUDE, clip_quote, prompt};
 use crate::tempo;
 use crate::worktrees::{self, SessionRepository};
 
@@ -41,20 +41,17 @@ impl SessionRegistry {
         if question.is_empty() {
             return Err(CommandError::Internal(EMPTY_QUESTION.to_owned()));
         }
-        // Vor jeder Sperre: fragt LM Studio bis zu 3 s.
-        let (operating_mode, backend) = self.agent_backend()?;
-        if matches!(
-            operating_mode,
-            OperatingMode::Standalone | OperatingMode::Codex
-        ) {
+        let session = self.get(session_id)?;
+        // Nur Claude-Sessions: Codex und der eigene Agent eines Endpunkts kennen keine Nebenfrage
+        // (ADR 044, ADR 083 A4).
+        if self.provider_of(&session)? != Provider::Claude {
             return Err(CommandError::Internal(UNSUPPORTED_MODE.to_owned()));
         }
         let exe = find_claude().ok_or(CommandError::ClaudeNotFound)?;
-        let session = self.get(session_id)?;
         if !locate::has_transcript(&session.id) {
             return Err(CommandError::Internal(NO_HISTORY.to_owned()));
         }
-        let parts = self.side_parts(app, &session, exe, backend.is_none());
+        let parts = self.side_parts(app, &session, exe, true);
         let quote = quote
             .filter(|quote: &&str| !quote.trim().is_empty())
             .map(clip_quote);
@@ -69,11 +66,7 @@ impl SessionRegistry {
             if running >= MAX_RUNNING {
                 return Err(CommandError::Internal(TOO_MANY_RUNNING.to_owned()));
             }
-            let timeout = if backend.is_some() {
-                TIMEOUT_LOCAL
-            } else {
-                TIMEOUT_CLAUDE
-            };
+            let timeout = TIMEOUT_CLAUDE;
             state.side.push(SideQuestion {
                 id: id.clone(),
                 session_id: session.id.clone(),
@@ -90,7 +83,7 @@ impl SessionRegistry {
                 state.side.remove(0);
             }
             SideRequest {
-                options: parts.into_options(&session, &state, backend),
+                options: parts.into_options(&session, &state, None),
                 prompt: prompt(question, quote.as_deref()),
                 timeout,
             }
@@ -163,7 +156,15 @@ impl SideParts {
             effort,
             mode: state.mode,
             add_dirs: self.add_dirs,
-            allowed_rules: self.allowed_rules,
+            // Wie beim Hauptprozess (ADR 044): dazu die Ordner, die die Session nur lesen darf, und die
+            // Verbote im laufenden Sprint (ADR 084).
+            allowed_rules: super::with_sprint_denials(
+                session,
+                self.allowed_rules
+                    .into_iter()
+                    .chain(crate::worktrees::read_only_rules(&state.read_only_dirs))
+                    .collect(),
+            ),
             local,
             scratchpad: self.scratchpad,
             artifacts: self.artifacts,

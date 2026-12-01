@@ -17,6 +17,14 @@ static MODEL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("MODEL ist ein gültiger regulärer Ausdruck")
 });
 
+/// „Modell <Endpunktname>/<Modell>“ (ADR 083, A6): der Name ohne „/“, Komma und Semikolon (Leerzeichen
+/// erlaubt, etwa „LM Studio“) und höchstens 40 Zeichen, das Modell bis zum nächsten Leerraum, Komma,
+/// Semikolon oder zur schließenden Klammer.
+static ENDPOINT_MODEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bModell\s+([^/\n,;]{1,40}/[^\s,;)]+)")
+        .expect("ENDPOINT_MODEL ist ein gültiger regulärer Ausdruck")
+});
+
 /// Die Einstiegszeilen einer Antwort in Antwort-Reihenfolge: die Zeilen des Fensters am Ende (letzte
 /// fünf nicht leere Zeilen, auch in Code-Blöcken) und alle weiteren weiter oben außerhalb von
 /// Code-Blöcken.
@@ -77,6 +85,7 @@ pub fn parse_line(cleaned: &str) -> Option<HandoffLine> {
         kind: HandoffKind::Project,
         text: cleaned.to_owned(),
         model: model_of(cleaned),
+        endpoint_model: endpoint_model_of(cleaned),
     })
 }
 
@@ -108,6 +117,14 @@ fn is_project_line(cleaned: &str) -> bool {
         return false;
     };
     rest[..colon].chars().count() <= PROJECT_LABEL_MAX && !rest[colon + 1..].trim().is_empty()
+}
+
+/// `<Endpunktname>/<Modell>` aus der Zeile, wie geschrieben; welcher Endpunkt gemeint ist, entscheidet
+/// die Oberfläche mit der Liste der angebotenen Modelle (Name ohne Beachtung der Schreibweise).
+fn endpoint_model_of(line: &str) -> Option<String> {
+    let label: &str = ENDPOINT_MODEL.captures(line)?.get(1)?.as_str();
+    // Ein Punkt am Satzende gehört nicht zur Kennung.
+    Some(label.trim().trim_end_matches('.').to_owned())
 }
 
 fn model_of(line: &str) -> Option<ModelId> {

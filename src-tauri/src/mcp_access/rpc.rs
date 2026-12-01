@@ -114,7 +114,7 @@ pub fn handle<'a>(
             is_initialize: true,
         },
         "ping" => success(id, json!({})),
-        "tools/list" => success(id, list(caller, tool_sets)),
+        "tools/list" => success(id, list_with(Some(app), caller, tool_sets)),
         "tools/call" => call(app, caller, id, params, tool_sets),
         other => error(
             id,
@@ -162,8 +162,20 @@ fn initialize(app: &AppHandle, params: &Value) -> Value {
     })
 }
 
+/// `list_with` ohne App: für Tests.
+#[cfg(test)]
 pub(crate) fn list(caller: &Caller, tool_sets: &[Box<dyn ToolSet>]) -> Value {
+    list_with(None, caller, tool_sets)
+}
+
+/// `tools/list`: die sichtbaren Sätze, davon nur die, die der Session angeboten werden (B4).
+pub(crate) fn list_with(
+    app: Option<&AppHandle>,
+    caller: &Caller,
+    tool_sets: &[Box<dyn ToolSet>],
+) -> Value {
     let tools: Vec<Value> = visible(caller, tool_sets)
+        .filter(|set: &&dyn ToolSet| set.offered_to(app, &caller.session_id))
         .flat_map(|set: &dyn ToolSet| {
             set.tools().into_iter().map(move |spec| {
                 let mut tool = json!({

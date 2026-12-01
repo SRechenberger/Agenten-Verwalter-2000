@@ -37,6 +37,8 @@ pub enum Verdict {
     Ask { resets: bool, carried: u32 },
     /// Ohne Kasten. Im eigenen Vorhaben zählt `gate` die Bremse unter der Sperre der Session neu.
     Pass,
+    /// Zwischen Mastern desselben laufenden Sprints (S3, ADR 084): ohne Kasten und ohne Kettenbremse.
+    Free,
 }
 
 /// Was der Kern aus den Urteilen aller Empfänger einer Nachricht nimmt (M2, M3).
@@ -85,6 +87,30 @@ pub fn judge(tool: Tool, parties: Parties, release: bool, chain: u32) -> Verdict
             carried: 0,
         },
     }
+}
+
+/// `judge` im Sprint (F3, S3): Gehören Absender und Empfänger zu `sprint_masters` desselben laufenden
+/// Sprints (`same_sprint`), gibt es weder Kasten noch Kettenbremse, für beide Werkzeuge; sonst gilt `judge`.
+pub fn judge_in_sprint(
+    tool: Tool,
+    parties: Parties,
+    same_sprint: bool,
+    release: bool,
+    chain: u32,
+) -> Verdict {
+    if same_sprint {
+        return Verdict::Free;
+    }
+    judge(tool, parties, release, chain)
+}
+
+/// Gehen alle Empfänger einer Nachricht ohne Kasten und Bremse (`Verdict::Free`)? Dann fragt `gate` nicht und
+/// zählt nicht; ein einziger anderer Empfänger nimmt die Regel von `combine`.
+pub fn all_free(verdicts: &[Verdict]) -> bool {
+    !verdicts.is_empty()
+        && verdicts
+            .iter()
+            .all(|verdict: &Verdict| *verdict == Verdict::Free)
 }
 
 /// Fasst die Urteile aller Empfänger einer Nachricht zusammen. Ist einer aus einem anderen Vorhaben, gilt
@@ -325,6 +351,60 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn masters_of_the_same_running_sprint_reach_each_other_without_box_or_brake() {
+        for tool in [Tool::Send, Tool::Tldr] {
+            for parties in [
+                MASTER,
+                abroad(false, false, false),
+                abroad(false, true, true),
+            ] {
+                for release in [false, true] {
+                    for chain in [0, CHAIN_LIMIT, u32::MAX] {
+                        assert_eq!(
+                            judge_in_sprint(tool, parties, true, release, chain),
+                            Verdict::Free,
+                            "{tool:?} {parties:?} release={release} chain={chain}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn outside_the_sprint_judge_in_sprint_is_judge_so_a_master_abroad_still_needs_the_box() {
+        for release in [false, true] {
+            assert_eq!(
+                judge_in_sprint(Tool::Send, MASTER, false, release, 2),
+                judge(Tool::Send, MASTER, release, 2)
+            );
+        }
+        assert_eq!(
+            judge_in_sprint(Tool::Send, MASTER, false, true, 2),
+            Verdict::Ask {
+                resets: false,
+                carried: 3
+            }
+        );
+    }
+
+    #[test]
+    fn a_message_is_free_only_when_every_recipient_is_a_master_of_the_same_sprint() {
+        assert!(all_free(&[Verdict::Free, Verdict::Free]));
+        assert!(!all_free(&[]));
+        assert!(!all_free(&[Verdict::Free, Verdict::Pass]));
+        assert!(!all_free(&[Verdict::Free, ABROAD]));
+        assert_eq!(
+            combine(&[Verdict::Free, ABROAD], true),
+            Outcome {
+                release: false,
+                carried: Some(3)
+            },
+            "ein Empfänger außerhalb des Sprints bringt den Kasten für alle"
+        );
     }
 
     #[test]

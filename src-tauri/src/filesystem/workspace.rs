@@ -3,7 +3,7 @@
 //! Der Arbeitsordner einer Session ändert sich nie: Claude legt den Verlauf unter dem
 //! Arbeitsordner ab, und `--resume` fände ihn nach einem Wechsel nicht mehr.
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
@@ -30,7 +30,12 @@ pub fn new_session_workspace(
     app: &tauri::AppHandle,
     session_id: &str,
 ) -> Result<PathBuf, CommandError> {
-    let root = data_dir(app)?.join(WORKSPACES_DIR);
+    new_workspace_in(&data_dir(app)?, session_id)
+}
+
+/// Wie `new_session_workspace` unter dem Datenordner `data_dir`.
+pub fn new_workspace_in(data_dir: &Path, session_id: &str) -> Result<PathBuf, CommandError> {
+    let root = data_dir.join(WORKSPACES_DIR);
     let short_id: String = session_id.chars().take(SHORT_ID_CHARS).collect();
     let mut workspace = root.join(short_id);
     if workspace.exists() {

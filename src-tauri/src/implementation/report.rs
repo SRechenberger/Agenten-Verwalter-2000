@@ -14,6 +14,9 @@ const INQUIRY_LINE: &str =
 // Die Zeile „Jetzt“ einer nicht begonnenen Umsetzung (#53): Ohne den Benutzer startet nichts.
 const NOT_BEGUN: &str = "nichts läuft; die Stationen startet der Verwalter, sobald der Benutzer die \
      Umsetzung gestartet hat (mit „Umsetzung starten“ oder ▶ an einer Station)";
+// Dasselbe für die Umsetzung eines Sprints: Dort startet „▶ Sprint starten“ (B3).
+const NOT_BEGUN_SPRINT: &str = "nichts läuft; die Sprint-Stationen startet der Verwalter, sobald der \
+     Benutzer „▶ Sprint starten“ gedrückt hat";
 const INDENT: &str = "  ";
 // Nicht „ · “: Das steht schon in der Anzeige einer Station („C-5 · Review“).
 const SEPARATOR: &str = "; ";
@@ -93,6 +96,8 @@ pub fn text_with(
     });
     let idle = if super::has_begun(view) || started {
         "nichts läuft"
+    } else if view.sprint_id.is_some() {
+        NOT_BEGUN_SPRINT
     } else {
         NOT_BEGUN
     };

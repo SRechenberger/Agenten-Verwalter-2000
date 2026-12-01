@@ -27,6 +27,20 @@
     }
   }
 
+  &__providers {
+    gap: var(--space-md);
+  }
+
+  &__provider {
+    display: inline-flex;
+    gap: var(--space-xs);
+    align-items: center;
+
+    &--full {
+      color: var(--color-status-waiting);
+    }
+  }
+
   &__text--over {
     color: var(--color-status-waiting);
   }

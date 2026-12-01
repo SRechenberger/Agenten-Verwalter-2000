@@ -12,6 +12,7 @@ use crate::agents::claude::locate::{self, find_claude};
 use crate::agents::claude::process::SpawnOptions;
 use crate::agents::claude::side::{SideAnswer, run_ping};
 use crate::db::token_usage::{self, TokenRow};
+use crate::endpoints::model::EndpointChoice;
 use crate::prompt_cache::TTL_5M_MS;
 use crate::settings::{self, model::OperatingMode};
 use crate::tempo;
@@ -33,6 +34,8 @@ pub(super) struct Facts {
     pub(super) compacted: bool,
     pub(super) master_of_open_implementation: bool,
     pub(super) mode: OperatingMode,
+    /// Endpunkt der Session (ADR 083): Warmhalten gilt nur für Claude-Sessions ohne Endpunkt.
+    pub(super) endpoint: Option<EndpointChoice>,
     pub(super) status: SessionStatus,
     /// `Registry::project_is_paused` (V-P).
     pub(super) project_paused: bool,
@@ -53,6 +56,7 @@ pub(super) fn next_ping_at(facts: &Facts) -> Option<f64> {
     );
     let warm_candidate = facts.master_of_open_implementation
         && facts.mode == OperatingMode::Claude
+        && facts.endpoint.is_none()
         && resting
         && !facts.compacted
         && facts.ttl_ms != TTL_5M_MS
@@ -95,7 +99,9 @@ impl SessionRegistry {
             }
             facts.master_of_open_implementation =
                 self.is_master_of_open_implementation(&session.id);
-            facts.project_paused = self.project_is_paused(&session.project_id);
+            facts.project_paused = session
+                .project_id()
+                .is_some_and(|project_id: &str| self.project_is_paused(project_id));
             if next_ping_at(&facts).is_none_or(|due: f64| due > now) {
                 continue;
             }
@@ -117,6 +123,7 @@ impl SessionRegistry {
             compacted: cache.compacted_at.is_some(),
             master_of_open_implementation: false,
             mode: loaded.operating_mode,
+            endpoint: state.endpoint.clone(),
             status: state.status,
             project_paused: false,
             last_activity_at: state.last_activity_at,
@@ -227,6 +234,7 @@ mod tests {
             compacted: false,
             master_of_open_implementation: true,
             mode: OperatingMode::Claude,
+            endpoint: None,
             status: SessionStatus::Completed,
             project_paused: false,
             last_activity_at: T0 - 10.0 * MINUTE,
@@ -282,19 +290,24 @@ mod tests {
 
     #[test]
     fn no_ping_outside_the_claude_operating_mode() {
-        for mode in [
-            OperatingMode::ClaudeCodeLocal,
-            OperatingMode::Standalone,
-            OperatingMode::Codex,
-        ] {
-            assert_eq!(
-                next_ping_at(&Facts {
-                    mode,
-                    ..due_facts()
+        assert_eq!(
+            next_ping_at(&Facts {
+                mode: OperatingMode::Codex,
+                ..due_facts()
+            }),
+            None
+        );
+        // Claude mit Endpunkt: der eigene Agent hat keinen Prompt-Cache von Claude (ADR 083).
+        assert_eq!(
+            next_ping_at(&Facts {
+                endpoint: Some(EndpointChoice {
+                    endpoint_id: "e1".to_owned(),
+                    model: "qwen3".to_owned(),
                 }),
-                None
-            );
-        }
+                ..due_facts()
+            }),
+            None
+        );
     }
 
     #[test]

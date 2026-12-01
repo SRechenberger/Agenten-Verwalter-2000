@@ -35,6 +35,10 @@ use verwalter_lib::{
         DashboardFlow, DashboardFlowState, DashboardSession, DashboardSessionState, DashboardTask,
         DashboardTaskKind, DashboardView,
     },
+    endpoints::model::{
+        Endpoint, EndpointChoice, EndpointInput, EndpointKind, EndpointModel, ModelQuery,
+        QueriedModel,
+    },
     environment::model::{
         BrokenLink, EnvironmentStatus, LinkCheck, MirrorDiff, MirrorKind, MirrorRun, MirrorState,
     },
@@ -49,8 +53,8 @@ use verwalter_lib::{
         PhaseInput, PhaseMark, PhaseView, PlanEdit, PredecessorsMay, StationAddition, StationInput,
         StationOptions, StationPatch, StationSettings, StationState, StationView,
     },
-    implementation::slots::{AgentQueue, QueueEntry},
-    lmstudio::model::{LocalModel, LocalModelKind, LocalModels},
+    implementation::provider::{ProviderSwitch, ProviderSwitched, ProviderTarget},
+    implementation::slots::{AgentQueue, ProviderSlots, QueueEntry},
     mcp::model::{
         McpAction, McpActionError, McpAuthWait, McpChangedEvent, McpServer, McpServerStatus,
         SessionMcp,
@@ -80,6 +84,7 @@ use verwalter_lib::{
     },
     side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage},
     skills::model::{SkillInfo, SkillKind, SkillOrigin, SkillRef, SkillUse},
+    sprints::model::{Sprint, SprintCreated, SprintInput, SprintPatch},
     tempo::{
         TempoChangedEvent, TempoMinute, TempoScope, TempoSessionRate, TempoSnapshot, TempoTotals,
     },
@@ -231,9 +236,6 @@ fn main() -> Result<(), ts_rs::ExportError> {
     TerminalPlacement::export_all(&cfg)?;
     PanelId::export_all(&cfg)?;
     PanelWidths::export_all(&cfg)?;
-    LocalModelKind::export_all(&cfg)?;
-    LocalModel::export_all(&cfg)?;
-    LocalModels::export_all(&cfg)?;
     CodexModel::export_all(&cfg)?;
     CodexModels::export_all(&cfg)?;
     Settings::export_all(&cfg)?;
@@ -268,6 +270,9 @@ fn main() -> Result<(), ts_rs::ExportError> {
     ChangeView::export_all(&cfg)?;
     PendingChange::export_all(&cfg)?;
     PlanEdit::export_all(&cfg)?;
+    ProviderSwitch::export_all(&cfg)?;
+    ProviderSwitched::export_all(&cfg)?;
+    ProviderTarget::export_all(&cfg)?;
     StationAddition::export_all(&cfg)?;
     StationPatch::export_all(&cfg)?;
     PhaseInput::export_all(&cfg)?;
@@ -280,6 +285,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     BriefChangeKind::export_all(&cfg)?;
     ImplementationView::export_all(&cfg)?;
     AgentQueue::export_all(&cfg)?;
+    ProviderSlots::export_all(&cfg)?;
     QueueEntry::export_all(&cfg)?;
     ImplementationChangedEvent::export_all(&cfg)?;
     ImplementationRemovedEvent::export_all(&cfg)?;
@@ -294,6 +300,13 @@ fn main() -> Result<(), ts_rs::ExportError> {
     MirrorDiff::export_all(&cfg)?;
     MirrorRun::export_all(&cfg)?;
     EnvironmentStatus::export_all(&cfg)?;
+    Endpoint::export_all(&cfg)?;
+    EndpointChoice::export_all(&cfg)?;
+    EndpointInput::export_all(&cfg)?;
+    EndpointKind::export_all(&cfg)?;
+    EndpointModel::export_all(&cfg)?;
+    ModelQuery::export_all(&cfg)?;
+    QueriedModel::export_all(&cfg)?;
     AgentType::export_all(&cfg)?;
     AgentTypeInput::export_all(&cfg)?;
     AgentTypeField::export_all(&cfg)?;
@@ -307,5 +320,9 @@ fn main() -> Result<(), ts_rs::ExportError> {
     PromptTemplateField::export_all(&cfg)?;
     PromptTemplateError::export_all(&cfg)?;
     PromptTemplateSaved::export_all(&cfg)?;
+    Sprint::export_all(&cfg)?;
+    SprintInput::export_all(&cfg)?;
+    SprintCreated::export_all(&cfg)?;
+    SprintPatch::export_all(&cfg)?;
     Ok(())
 }

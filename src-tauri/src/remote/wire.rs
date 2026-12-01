@@ -4,9 +4,17 @@
 //! außerhalb jeder Sperre und nimmt erst danach die Sperre um `rustls::Connection`; eine
 //! gemeinsame Sperre um `StreamOwned` würde beim blockierenden Lesen den Schreiber aushungern.
 //! Nur der Schreib-Thread schreibt auf den Socket, deshalb bleiben die TLS-Sätze in Reihenfolge.
-//! Den Abbruch erkennt ein dritter Thread, der Wächter: Der Lese-Thread liest ohne Zeitlimit, denn
-//! unter Windows ist ein Socket nach einem abgelaufenen `recv` unbestimmt, und der Schreib-Thread
-//! kann im Schreiben hängen, wenn die Gegenseite verschwunden ist.
+//! Den Abbruch erkennt ein dritter Thread, der Wächter, denn der Schreib-Thread kann im Schreiben
+//! hängen, wenn die Gegenseite verschwunden ist. Lese- und Schreib-Thread blockieren höchstens
+//! `idle_limit` lang und sehen danach nach, ob die Verbindung zu ist: Unter Windows weckt
+//! `shutdown` einen blockierten Aufruf in einem anderen Thread nicht (Taiga 363). Das
+//! Lese-Zeitlimit trennt nicht selbst. Ein `recv` läuft nur ab, wenn `idle_limit` lang kein Byte
+//! kam, und dann trennt der Wächter ohnehin; der unbestimmte Zustand eines Windows-Sockets nach
+//! dem Ablauf schadet deshalb nicht. Läuft ein `send` ab, hat der Gast `idle_limit` lang kein
+//! Stück angenommen: Der Schreib-Thread trennt dann mit dem Grund Leerlauf, denn unter Windows ist
+//! der Socket danach unbestimmt, und Weiterschreiben bricht den TLS-Strom (ADR 059). Ein Gast,
+//! der langsam, aber stetig liest, trifft das nicht, weil in Stücken von `WRITE_CHUNK` geschrieben
+//! wird.
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -18,8 +26,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Wächst bei jeder Änderung an Rahmen oder an den Argumenten erlaubter Befehle.
-pub const PROTOCOL: u32 = 5;
+/// Wächst bei jeder Änderung an Rahmen oder an den Argumenten erlaubter Befehle. 6: `projectId` von
+/// Sessions und Umsetzungen ist nullbar (ADR 084); ein Gast sieht keine ohne Vorhaben.
+pub const PROTOCOL: u32 = 6;
 /// Längste Zeile ohne den Zeilenumbruch.
 pub const MAX_LINE: usize = 64 * 1024 * 1024;
 /// Längste erste Zeile (`pair` oder `hello`): Vor der Anmeldung puffert der Host nicht mehr.
@@ -379,7 +388,7 @@ impl Link {
         result
     }
 
-    /// Schließt sofort; der Lese-Thread meldet danach das Ende.
+    /// Schließt sofort; der Lese-Thread meldet danach das Ende, spätestens nach `idle_limit`.
     pub fn close(&self) {
         self.inner.closed.store(true, Ordering::SeqCst);
         self.inner.outbox.close();
@@ -424,8 +433,6 @@ pub fn start_link(
     lines.set_limit(MAX_LINE);
     let reader_socket = socket.try_clone()?;
     let writer_socket = socket.try_clone()?;
-    socket.set_read_timeout(None)?;
-    socket.set_write_timeout(None)?;
     let link = Link {
         inner: Arc::new(LinkInner {
             outbox: Outbox::new(MAX_QUEUE),
@@ -460,6 +467,7 @@ pub fn start_link(
                 reader_socket,
                 &mut lines,
                 &mut on_frame,
+                timing.idle_limit,
             );
             let reason = if reader_link.inner.full.load(Ordering::SeqCst) {
                 CloseReason::QueueFull
@@ -486,7 +494,11 @@ fn read_loop(
     mut socket: TcpStream,
     lines: &mut LineBuffer,
     on_frame: &mut impl FnMut(&Link, Frame),
+    idle_limit: Duration,
 ) -> CloseReason {
+    if let Err(error) = socket.set_read_timeout(Some(idle_limit)) {
+        return CloseReason::Failed(error.to_string());
+    }
     let mut buffer = vec![0_u8; READ_BUFFER];
     // Was beim Handschlag schon mitkam, zuerst.
     let mut received: &[u8] = &[];
@@ -520,6 +532,7 @@ fn read_loop(
             match socket.read(&mut buffer) {
                 Ok(read) => break read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if timed_out(&error) && !link.is_closed() => {}
                 Err(error) => return CloseReason::Failed(error.to_string()),
             }
         };
@@ -577,6 +590,12 @@ fn write_loop(
     mut socket: TcpStream,
     timing: Timing,
 ) {
+    // Läuft es ab, trennt der Schreib-Thread; nicht unter `idle_limit`, damit ein Gast, der langsam,
+    // aber stetig liest, verbunden bleibt.
+    if socket.set_write_timeout(Some(timing.idle_limit)).is_err() {
+        link.close();
+        return;
+    }
     let ping = encode(&Frame::Ping);
     let mut last_sent = Instant::now();
     loop {
@@ -596,7 +615,11 @@ fn write_loop(
                 return;
             }
         };
-        if written.is_err() {
+        if let Err(error) = written {
+            // Der Gast hat `idle_limit` lang kein Stück angenommen; der Socket ist danach unbestimmt.
+            if timed_out(&error) && !link.is_closed() {
+                link.inner.idle.store(true, Ordering::SeqCst);
+            }
             link.close();
             return;
         }
@@ -641,6 +664,14 @@ fn write_plain(
             return socket.flush();
         }
     }
+}
+
+/// Ein abgelaufenes Zeitlimit: `WouldBlock` unter Unix, `TimedOut` unter Windows.
+fn timed_out(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
 }
 
 #[cfg(test)]

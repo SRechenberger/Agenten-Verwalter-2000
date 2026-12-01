@@ -136,7 +136,13 @@ pub fn set_master_refusal(
     implementation_project: &str,
     is_station: bool,
 ) -> Option<&'static str> {
-    if session_project != implementation_project {
+    set_master_refusal_at_home(session_project == implementation_project, is_station)
+}
+
+/// Wie `set_master_refusal`, aber für Vorhaben oder Sprint (ADR 084): `is_same_home`, wenn Session und
+/// Umsetzung zum selben Vorhaben oder zum selben Sprint gehören.
+pub fn set_master_refusal_at_home(is_same_home: bool, is_station: bool) -> Option<&'static str> {
+    if !is_same_home {
         return Some(SET_MASTER_OF_OTHER_PROJECT);
     }
     is_station.then_some(SET_MASTER_OF_STATION)

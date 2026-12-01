@@ -2,6 +2,6 @@
 import type { CodexModel } from "./CodexModel";
 
 /**
- * Was die Menüs zeigen. Ein Fehler steht in `error`, kein Command-Fehler (wie bei `LocalModels`).
+ * Was die Menüs zeigen. Ein Fehler steht in `error`, kein Command-Fehler (wie bei `ModelQuery` der Endpunkte).
  */
 export type CodexModels = { models: Array<CodexModel>, error: string | null, };

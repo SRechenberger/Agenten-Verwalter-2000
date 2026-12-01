@@ -16,7 +16,7 @@ fn pass_with(
 }
 
 fn in_project(project: &str, mut waiter: slots::Waiter) -> slots::Waiter {
-    waiter.entry.project_id = project.to_owned();
+    waiter.entry.project_id = Some(project.to_owned());
     waiter
 }
 

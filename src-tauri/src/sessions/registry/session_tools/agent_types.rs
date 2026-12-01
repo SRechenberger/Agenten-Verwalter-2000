@@ -19,6 +19,7 @@ fn proposal() -> ToolRequest {
             stages: Vec::new(),
             model: None,
             effort: None,
+            endpoint: None,
             prompt: String::new(),
             files: Vec::new(),
             skills: Vec::new(),

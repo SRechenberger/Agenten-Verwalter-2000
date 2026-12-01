@@ -14,6 +14,8 @@ use crate::db::implementations::{
     self as implementation_rows, ImplementationRow, StoredImplementation,
 };
 use crate::db::session_inbox;
+use crate::endpoints::Provider;
+use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::implementation::wake;
 use crate::notices::model::Notice;
@@ -130,10 +132,12 @@ pub(super) struct Facts {
     /// „Master zusammenfassen ab“; `None` = aus.
     pub(super) limit: Option<u32>,
     pub(super) mode: OperatingMode,
+    /// Endpunkt der Session (ADR 083): Der eigene Agent fasst selbst zusammen.
+    pub(super) endpoint: Option<EndpointChoice>,
 }
 
-/// Soll die Session `/compact` bekommen? Nur die Claude-Kommandozeile (Claude oder LM Studio): Autark
-/// fasst selbst zusammen, Codex lässt sich nicht auslösen.
+/// Soll die Session `/compact` bekommen? Nur die Claude-Kommandozeile (Betriebsart Claude, kein
+/// Endpunkt): der eigene Agent eines Endpunkts fasst selbst zusammen, Codex lässt sich nicht auslösen.
 pub(super) fn wanted(facts: &Facts) -> bool {
     facts.completed
         && !facts.after_compact
@@ -142,6 +146,7 @@ pub(super) fn wanted(facts: &Facts) -> bool {
         && facts.inbox_empty
         && above_limit(facts.context_used, facts.limit)
         && on_claude_command_line(facts.mode)
+        && facts.endpoint.is_none()
 }
 
 /// Master mindestens einer Umsetzung ohne Ende (weder fertig noch abgebrochen; ein Abbruch setzt auch
@@ -157,10 +162,10 @@ pub(super) fn leads_open_implementation<'a>(
     })
 }
 
-/// Die billigen Bedingungen vor allem anderen: Master, Grenze und Betriebsart. Ohne Netz, ohne
-/// Datenbank je Session; erst wenn die Regel greifen kann, kommt `prepare_turn` (LM Studio, Vorhaben).
-pub(super) fn may_apply(master: bool, limit: Option<u32>, mode: OperatingMode) -> bool {
-    master && limit.is_some() && on_claude_command_line(mode)
+/// Die billigen Bedingungen vor allem anderen: Master, Grenze und Anbieter. Ohne Netz, ohne
+/// Datenbank je Session; erst wenn die Regel greifen kann, kommt `prepare_turn` (Endpunkt, Vorhaben).
+pub(super) fn may_apply(master: bool, limit: Option<u32>, provider: &Provider) -> bool {
+    master && limit.is_some() && *provider == Provider::Claude
 }
 
 /// Die Grenze ist überschritten. Billig: nur der Kontext der Session, keine Datenbank.
@@ -169,7 +174,7 @@ pub(super) fn above_limit(context_used: u32, limit: Option<u32>) -> bool {
 }
 
 fn on_claude_command_line(mode: OperatingMode) -> bool {
-    matches!(mode, OperatingMode::Claude | OperatingMode::ClaudeCodeLocal)
+    mode == OperatingMode::Claude
 }
 
 impl SessionState {
@@ -368,6 +373,7 @@ pub(super) fn decide_under_lock(
         context_used: state.context_used,
         limit,
         mode,
+        endpoint: state.endpoint.clone(),
     }))
 }
 
@@ -389,10 +395,10 @@ impl SessionRegistry {
         session_id: &str,
         master: bool,
         limit: Option<u32>,
-        mode: OperatingMode,
+        provider: impl Into<Provider>,
         prepare: impl FnOnce() -> T,
     ) -> Option<T> {
-        if !may_apply(master, limit, mode) {
+        if !may_apply(master, limit, &provider.into()) {
             return None;
         }
         let prepared = prepare();
@@ -407,19 +413,19 @@ impl SessionRegistry {
         context_used: u32,
         master: bool,
         limit: Option<u32>,
-        mode: OperatingMode,
+        provider: impl Into<Provider>,
         prepare: impl FnOnce() -> T,
     ) -> Option<T> {
         if !above_limit(context_used, limit) {
             return None;
         }
-        self.admit_compact(session_id, master, limit, mode, prepare)
+        self.admit_compact(session_id, master, limit, provider, prepare)
     }
 
     /// Im eigenen Thread geprüft und geschickt, durch das Tor. Ohne Phase greift die Regel: Über der
     /// Grenze bekommt der Master in der Betriebsart Claude die Bitte, sich vorzubereiten (und der Empfang
-    /// sperrt); die Kommandozeile mit LM Studio bekommt wie bisher gleich `/compact`. Ohne Platz entfällt
-    /// die Bitte diesmal; in der Phase wartet der nächste Schritt auf einen Platz (C9).
+    /// sperrt). Ohne Platz entfällt die Bitte diesmal; in der Phase wartet der nächste Schritt auf einen
+    /// Platz (C9). Eine Session mit Endpunkt bekommt nie `/compact` (ADR 083).
     fn send_compact(&self, app: &AppHandle, session: &Arc<Session>) {
         let loaded = match settings::load(&self.database) {
             Ok(loaded) => loaded,
@@ -429,10 +435,14 @@ impl SessionRegistry {
             }
         };
         let limit = loaded.master_compact_tokens;
-        // Vor der Session-Sperre: Datenbank und LM Studio gehören nicht darunter.
-        let (phase, context_used) = {
+        // Vor der Session-Sperre: Datenbank und Endpunkt gehören nicht darunter.
+        let (phase, context_used, endpoint) = {
             let state = session.lock();
-            (state.compact_phase, state.context_used)
+            (
+                state.compact_phase,
+                state.context_used,
+                state.endpoint.clone(),
+            )
         };
         if phase.is_some() {
             self.advance_compact(app, session);
@@ -451,15 +461,15 @@ impl SessionRegistry {
             context_used,
             master,
             limit,
-            loaded.operating_mode,
+            Provider::of(loaded.operating_mode, endpoint.as_ref()),
             || self.prepare_turn(session, &text),
         ) else {
             return;
         };
         let mut started = false;
         let sent = match &input.backend {
-            Ok((mode, _)) => {
-                let mode = *mode;
+            Ok(_) => {
+                let mode = loaded.operating_mode;
                 update(
                     app,
                     session,

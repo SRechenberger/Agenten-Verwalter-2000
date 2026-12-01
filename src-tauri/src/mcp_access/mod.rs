@@ -1,7 +1,7 @@
 //! MCP-Zugang des Verwalters (ADR 046): ein MCP-Server auf `127.0.0.1` mit Zufalls-Port, über den
 //! der Agent einer Session Werkzeuge des Verwalters aufruft. Jede Session bekommt je App-Start und
 //! Prozessart einen eigenen Schlüssel; er bindet jeden Aufruf an diese Session und damit an ihr
-//! Vorhaben. Kein Argument benennt die aufrufende Session.
+//! Vorhaben oder ihren Sprint (ADR 084). Kein Argument benennt die aufrufende Session.
 //!
 //! Getrennt vom Artefakt-Server: dessen Antworten tragen `Access-Control-Allow-Origin: *`, und
 //! die CSP der Artefakt-Seiten erreicht einen anderen Port nicht.
@@ -28,6 +28,7 @@ use crate::filesystem::workspace::data_dir;
 use crate::implementation::tools::ImplementationTools;
 use crate::prompt_templates::tools::PromptTemplateTools;
 use crate::session_tools::tools::SessionTools;
+use crate::sprints::tools::SprintTools;
 use http::{BodyError, Head, Reply};
 use rpc::{OpenCall, Outcome};
 use tools::{ToolResult, ToolSet};
@@ -57,6 +58,7 @@ pub fn tool_sets() -> Vec<Box<dyn ToolSet>> {
         Box::new(ImplementationTools),
         Box::new(AgentTypeTools),
         Box::new(PromptTemplateTools),
+        Box::new(SprintTools),
     ]
 }
 
@@ -71,7 +73,7 @@ pub enum ProcessKind {
 pub struct Caller {
     pub session_id: String,
     pub kind: ProcessKind,
-    /// Betriebsart Claude: Die Sätze mit `requires_claude` sind sichtbar.
+    /// Claude oder ein Endpunkt, nicht Codex: Die Sätze mit `requires_claude` sind sichtbar.
     pub session_tools: bool,
 }
 

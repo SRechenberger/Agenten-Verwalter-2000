@@ -41,6 +41,7 @@ import { CloseGuard } from '@/features/remote/CloseGuard';
 import { RemoteBanner } from '@/features/remote/RemoteBanner';
 import { RemoteOffer } from '@/features/remote/RemoteOffer';
 import { ShareEnded } from '@/features/remote/ShareEnded';
+import { useEndpoints } from '@/features/endpoints/useEndpoints';
 import { useOperatingMode } from '@/features/remote/useOperatingMode';
 import { useProjectAccessSync } from '@/features/remote/useProjectAccess';
 import {
@@ -52,6 +53,8 @@ import { useRemoteSync } from '@/features/remote/useRemoteSync';
 import { useRetroProgress } from '@/features/retro/useRetroProgress';
 import { EmptyState } from '@/features/sessions/EmptyState';
 import { NewSession } from '@/features/sessions/NewSession';
+import { NewSprint } from '@/features/sprints/NewSprint';
+import { useSprints } from '@/features/sprints/useSprints';
 import { OverlapBar } from '@/features/sessions/OverlapBar';
 import { useSessionOverlaps } from '@/features/sessions/useSessionOverlaps';
 import { useSessionSummaries } from '@/features/sessions/useSessionSummaries';
@@ -69,9 +72,11 @@ import { onArtifactShow } from '@/lib/artifacts';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { ArtifactShowEvent } from '@/lib/bindings/ArtifactShowEvent';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
 import type { ChangesReach } from '@/lib/bindings/ChangesReach';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
+import type { Sprint } from '@/lib/bindings/Sprint';
+import type { SprintCreated } from '@/lib/bindings/SprintCreated';
 import type { ProjectCreated } from '@/lib/bindings/ProjectCreated';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectRestored } from '@/lib/bindings/ProjectRestored';
@@ -80,6 +85,7 @@ import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { TerminalInfo } from '@/lib/bindings/TerminalInfo';
 import type { TerminalPlacement } from '@/lib/bindings/TerminalPlacement';
 import { setProjectGroupCollapsed } from '@/lib/projectGroups';
+import { providerOf, type Provider } from '@/lib/provider';
 import { usePanelCollapsed } from '@/lib/usePanelCollapsed';
 import { usePanelWidth } from '@/lib/usePanelWidth';
 import { useArtifactsStore } from '@/stores/artifacts';
@@ -95,6 +101,7 @@ import {
 import { useSettingsStore } from '@/stores/settings';
 import { useTerminalStore } from '@/stores/terminal';
 import './App.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 export function App(): ReactElement {
   const { sessions, upsertSession, removeSession, error: sessionsError } = useSessionSummaries();
@@ -105,6 +112,7 @@ export function App(): ReactElement {
     reload: reloadImplementations,
     error: implementationsError,
   } = useImplementations();
+  const { sprints, error: sprintsError } = useSprints();
   // Die globale Warteschlange für Leiste, Marke „n warten“ und Zeilen (ADR 068).
   useAgentQueueSync();
   useInboxSync();
@@ -131,6 +139,7 @@ export function App(): ReactElement {
   const activeProjectId: string | null = useSessionsStore((state) => state.activeProjectId);
   const showProjectOverview: boolean = useSessionsStore((state) => state.showProjectOverview);
   const showNewSession: boolean = useSessionsStore((state) => state.showNewSession);
+  const showNewSprint: boolean = useSessionsStore((state) => state.showNewSprint);
   const showSettings: boolean = useSessionsStore((state) => state.showSettings);
   const showDashboard: boolean = useSessionsStore((state) => state.showDashboard);
   const activeView: SessionView = useSessionsStore((state) => state.activeView);
@@ -142,6 +151,8 @@ export function App(): ReactElement {
   const selectProject = useSessionsStore((state) => state.selectProject);
   const openNewSession = useSessionsStore((state) => state.openNewSession);
   const closeNewSession = useSessionsStore((state) => state.closeNewSession);
+  const openNewSprint = useSessionsStore((state) => state.openNewSprint);
+  const closeNewSprint = useSessionsStore((state) => state.closeNewSprint);
   const openSettings = useSessionsStore((state) => state.openSettings);
   const openDashboard = useSessionsStore((state) => state.openDashboard);
   const [isArchiveOpen, setIsArchiveOpen] = useState<boolean>(false);
@@ -156,6 +167,25 @@ export function App(): ReactElement {
   const isClaude: boolean = useSettingsStore(
     (state) => (state.settings?.operatingMode ?? 'claude') === 'claude',
   );
+  // Die Endpunkte (ADR 083) liegen für Anbieter-Marke und Modellmenüs im Store; ein Abo für die ganze App.
+  const { endpoints } = useEndpoints();
+  const setEndpoints = useSettingsStore((state) => state.setEndpoints);
+  const defaultEndpointId: string | null = useSettingsStore(
+    (state) => state.settings?.defaultEndpoint?.endpointId ?? null,
+  );
+  useEffect(() => {
+    if (endpoints === null) {
+      return;
+    }
+    setEndpoints(endpoints);
+    // Ein gelöschter Standard-Endpunkt ist im Core schon geleert (ADR 083): die Einstellungen ziehen nach.
+    if (
+      defaultEndpointId !== null &&
+      !endpoints.some((endpoint: Endpoint) => endpoint.id === defaultEndpointId)
+    ) {
+      reloadSettings();
+    }
+  }, [endpoints, setEndpoints, defaultEndpointId, reloadSettings]);
   const sidebarWidth = usePanelWidth('sidebar');
   const sidebarCollapsed = usePanelCollapsed('sidebar');
   const toggleSidebar = sidebarCollapsed.toggle;
@@ -179,15 +209,21 @@ export function App(): ReactElement {
     let unlisten: UnlistenFn | null = null;
     onArtifactShow((event: ArtifactShowEvent) => {
       const { boxes } = useReviewStore.getState();
-      const isArtifactBoxOpen: boolean = sessionsOf(event.projectId, sessionsRef.current).some(
+      // Eine Session eines Sprints hat kein Vorhaben (ADR 084): Ihre Artefakte liegen beim Sprint.
+      const owner: SessionSummary | undefined = sessionsRef.current.find(
+        (session: SessionSummary) => session.id === event.sessionId,
+      );
+      const homeId: string = event.projectId ?? (owner === undefined ? '' : homeIdOf(owner));
+      const isArtifactBoxOpen: boolean = sessionsOf(homeId, sessionsRef.current).some(
         (session: SessionSummary) => boxes[session.id]?.lineId.startsWith('artifact|') ?? false,
       );
       if (!isArtifactBoxOpen) {
-        useArtifactsStore.getState().select(event.projectId, event.file);
+        useArtifactsStore.getState().select(homeId, event.file);
       }
       const state = useSessionsStore.getState();
       if (
         state.showNewSession ||
+        state.showNewSprint ||
         state.showSettings ||
         state.showDashboard ||
         state.showImplementation
@@ -224,7 +260,7 @@ export function App(): ReactElement {
   useSessionOverlaps();
   // „Neues Vorhaben“, die Einstellungen und das Dashboard ersetzen den Inhalt; Session und Übersicht sind dann
   // nicht sichtbar, und keine Session gilt als gelesen (ADR 019).
-  const isPageReplaced: boolean = showNewSession || showSettings || showDashboard;
+  const isPageReplaced: boolean = showNewSession || showNewSprint || showSettings || showDashboard;
   // Beendet der Host die Freigabe, verschwindet das Vorhaben aus den Listen; die offene Ansicht zeigt dann den
   // Hinweis, statt auf eine andere Session auszuweichen.
   const endedSelection: EndedShare | undefined = isPageReplaced
@@ -301,6 +337,11 @@ export function App(): ReactElement {
           (implementation: ImplementationView) => implementation.id === activeImplementationId,
         )
       : undefined;
+  // Die Umsetzung eines Sprints hat kein Vorhaben (ADR 084): Ihre Ansicht trägt den Kopf des Sprints.
+  const shownSprint: Sprint | undefined =
+    shownImplementation?.sprintId == null
+      ? undefined
+      : sprints.find((sprint: Sprint) => sprint.id === shownImplementation.sprintId);
   const overviewProjectId: string | null =
     shownImplementation?.projectId ??
     (showProjectOverview && !isMainReplaced ? activeProjectId : null);
@@ -327,7 +368,7 @@ export function App(): ReactElement {
     }
   }, [chosenSessionId, endedSelection, offeredProject, holdSession]);
   const shownSessionId: string | null =
-    isMainReplaced || isOverview ? null : (currentSession?.id ?? null);
+    isMainReplaced || isOverview || shownSprint !== undefined ? null : (currentSession?.id ?? null);
   // Bei offener Umsetzung zählt die Station im Fokus als die gezeigte.
   const shownStationId: string | null = useImplementationStore((state) =>
     shownImplementation === undefined ? null : (state.focused[shownImplementation.id] ?? null),
@@ -485,8 +526,12 @@ export function App(): ReactElement {
   // Tastatur liegt das Semikolon auf Umschalt+Komma: `shiftKey` darf die Abfrage nicht ausschließen.
   const chatSessionId: string | null =
     visibleSession !== null && !isChangesView && !isArtifactsView ? visibleSession.id : null;
-  // Die Nebenfrage fragt die Betriebsart ab, in der die Session läuft: bei einem Host die seine.
-  const chatOperatingMode: OperatingMode = useOperatingMode(visibleSession?.projectId ?? null);
+  // Die Nebenfrage fragt den Anbieter der Session ab: mit Endpunkt der Endpunkt, sonst die Betriebsart, in
+  // der sie läuft (bei einem Host die seine).
+  const chatProvider: Provider = providerOf(
+    useOperatingMode(visibleSession?.projectId ?? null),
+    visibleSession?.endpoint ?? null,
+  );
   useEffect(() => {
     if (chatSessionId === null) {
       return undefined;
@@ -494,14 +539,14 @@ export function App(): ReactElement {
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.ctrlKey && !event.altKey && event.key === ';' && chatSessionId !== null) {
         event.preventDefault();
-        openSide(chatSessionId, chatOperatingMode);
+        openSide(chatSessionId, chatProvider);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return (): void => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [chatSessionId, chatOperatingMode]);
+  }, [chatSessionId, chatProvider]);
 
   // Der Core sendet für den Anfangsstatus keine Änderung — die Rückgabe von `createProject` muss selbst in die Liste.
   function handleCreated(created: ProjectCreated): void {
@@ -543,7 +588,7 @@ export function App(): ReactElement {
     reloadImplementations();
     // Das Löschen sendet kein Ereignis: Die Karte „Master ausgefallen“ stünde sonst erst beim nächsten.
     reloadDashboard();
-    if (isProjectDeleted) {
+    if (isProjectDeleted && session.projectId !== null) {
       removeProject(session.projectId);
     }
   }
@@ -637,6 +682,52 @@ export function App(): ReactElement {
     );
   }
 
+  // Der Core hat Sprint und Master angelegt; die Session kommt mit ihrem Ereignis in die Liste.
+  function handleSprintCreated(created: SprintCreated): void {
+    closeNewSprint();
+    selectSession(created.sessionId);
+  }
+
+  // Ohne Plan gibt es noch keine Ansicht: Dann zeigt der Sprint den Chat seines Masters.
+  function openSprint(sprint: Sprint): void {
+    if (sprint.implementationId !== null) {
+      selectImplementation(sprint.implementationId);
+    } else if (sprint.masterSessionId !== null) {
+      selectSession(sprint.masterSessionId);
+    }
+  }
+
+  function renderSprint(implementation: ImplementationView, sprint: Sprint): ReactElement {
+    return (
+      <Fragment key={implementation.id}>
+        <ImplementationMain
+          implementation={implementation}
+          sprint={sprint}
+          projectName={sprint.title}
+          activeView="flow"
+          hasChanges={false}
+          changesCount={null}
+          artifactCount={0}
+          artifacts={null}
+          sessions={sessions}
+          implementations={implementations}
+          changes={null}
+          onNewInquiry={startInquiry}
+          terminalCount={runningTerminalCount}
+          isTerminalOpen={isTerminalOpen}
+          onToggleTerminal={handleToggleTerminal}
+          onShowView={showImplementationView}
+          onOpenProject={(): void => {
+            // Der Sprint hat keine Übersicht; sein Master ist die Session, die ihn leitet.
+            if (sprint.masterSessionId !== null) {
+              selectSession(sprint.masterSessionId);
+            }
+          }}
+        />
+      </Fragment>
+    );
+  }
+
   function projectViewShown(): ProjectView {
     if (isArtifactsView) {
       return 'artifacts';
@@ -697,7 +788,7 @@ export function App(): ReactElement {
       return (
         <ArtifactsView
           sessionId={session.id}
-          projectId={session.projectId}
+          projectId={homeIdOf(session)}
           currentSessionId={session.id}
           list={artifacts}
         />
@@ -754,6 +845,7 @@ export function App(): ReactElement {
           sessions={sessions}
           implementations={implementations}
           projects={projects}
+          sprints={sprints}
           onOpenSession={selectSession}
           onOpenImplementation={selectImplementation}
         />
@@ -761,6 +853,9 @@ export function App(): ReactElement {
     }
     if (showNewSession) {
       return <NewSession groups={groups} onCreated={handleCreated} onCancel={closeNewSession} />;
+    }
+    if (showNewSprint) {
+      return <NewSprint onCreated={handleSprintCreated} onCancel={closeNewSprint} />;
     }
     if (endedSelection !== undefined) {
       return <ShareEnded projectName={endedSelection.projectName} />;
@@ -773,6 +868,9 @@ export function App(): ReactElement {
           onProjectChanged={upsertProject}
         />
       );
+    }
+    if (shownImplementation !== undefined && shownSprint !== undefined) {
+      return renderSprint(shownImplementation, shownSprint);
     }
     if (
       shownImplementation !== undefined &&
@@ -815,10 +913,15 @@ export function App(): ReactElement {
                 candidate.masterSessionId === currentSession.id && candidate.finishedAt === null,
             )}
             onOpenProject={(): void => {
-              selectProject(currentSession.projectId);
+              // Eine Session eines Sprints hat kein Vorhaben zum Öffnen (ADR 084).
+              if (currentSession.projectId !== null) {
+                selectProject(currentSession.projectId);
+              }
             }}
           />
-          <RemoteBanner projectId={currentSession.projectId} />
+          {currentSession.projectId !== null && (
+            <RemoteBanner projectId={currentSession.projectId} />
+          )}
           {trailImplementation !== undefined && (
             <StationTrail
               implementation={trailImplementation}
@@ -828,7 +931,7 @@ export function App(): ReactElement {
           )}
           <SessionActionError sessionId={currentSession.id} />
           {isClaude && <UsageAlertBar />}
-          <OverlapBar sessionId={currentSession.id} projectId={currentSession.projectId} />
+          <OverlapBar sessionId={currentSession.id} projectId={homeIdOf(currentSession)} />
           {renderSessionBody(currentSession)}
         </Fragment>
       );
@@ -847,16 +950,22 @@ export function App(): ReactElement {
         groups={groups}
         sessions={sessions}
         implementations={implementations}
+        sprints={sprints}
         activeSessionId={shownSessionId}
         activeProjectId={activeProjectId}
         activeImplementationId={isImplementation ? (shownImplementation?.id ?? null) : null}
+        activeSprintId={shownSprint?.id ?? null}
         showProjectOverview={(isOverview && !isImplementation) || offeredProject !== undefined}
         isSettingsOpen={showSettings}
         isDashboardOpen={showDashboard}
-        loadError={projectsError ?? groupsError ?? sessionsError ?? implementationsError}
+        loadError={
+          projectsError ?? groupsError ?? sessionsError ?? implementationsError ?? sprintsError
+        }
         onSelectSession={selectSession}
         onSelectProject={selectProject}
         onSelectImplementation={selectImplementation}
+        onSelectSprint={openSprint}
+        onNewSprint={openNewSprint}
         onNew={openNewSession}
         onOpenSettings={openSettings}
         onOpenDashboard={openDashboard}

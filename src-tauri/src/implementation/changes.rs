@@ -11,13 +11,14 @@ use super::model::{
     PredecessorsMay, StationInput, StationState, StationView, check_agents, refuse_taken_aliases,
     station_label, stations_in, validate,
 };
+use super::wake;
 use super::{
     announce, assigned_text, kept_phases, lane_keys, link, now_ms, number_stations, phase_rows,
     replans_after_plan_change, start, used_ids,
 };
 use crate::db::implementations::{ChangeRow, PhaseRow, StationRow};
 use crate::error::CommandError;
-use crate::sessions::registry::SessionRegistry;
+use crate::sessions::registry::{Session, SessionRegistry};
 
 const NO_PROPOSAL: &str = "Es liegt kein Vorschlag vor.";
 const IS_FINISHED: &str = "Die Umsetzung ist fertig; es gibt nichts mehr zu ändern.";
@@ -180,7 +181,7 @@ pub(super) fn checked_view(
     let view = registry
         .require_implementation_of_session(session_id)
         .map_err(|error: CommandError| error.to_string())?;
-    registry.check_commands(&view.project_id, &stations_in("phases", inputs), &[])?;
+    registry.check_new_stations(view.home(), &stations_in("phases", inputs), &[])?;
     refuse_taken_kennungen(&view, inputs)?;
     Ok(view)
 }
@@ -361,7 +362,7 @@ pub fn propose(app: &AppHandle, session_id: &str, inputs: &[PhaseInput]) -> Resu
         .station_rows(&view.id)
         .map_err(|error: CommandError| error.to_string())?;
     let (_, replanned_rows, named) = replanned(&view, inputs, &rows)?;
-    registry.check_row_lengths(&view.project_id, &rows, &replanned_rows)?;
+    registry.check_row_lengths(view.home(), &rows, &replanned_rows)?;
     let pending = PendingChange {
         session_id: session_id.to_owned(),
         session_number: registry.session_number(session_id),
@@ -388,30 +389,70 @@ pub fn propose(app: &AppHandle, session_id: &str, inputs: &[PhaseInput]) -> Resu
     ))
 }
 
-/// „Übernehmen“ (`accept`) oder „Verwerfen“ des offenen Vorschlags.
+/// „Übernehmen“ (`accept`) oder „Verwerfen“ des offenen Vorschlags. Danach erfährt die Session, die ihn
+/// machte, wie es ausging (Taiga 361, ADR 070).
 pub fn decide(app: &AppHandle, implementation_id: &str, accept: bool) -> Result<(), CommandError> {
     let registry = app.state::<SessionRegistry>();
+    let told = decide_with(
+        &registry,
+        implementation_id,
+        accept,
+        |view: &ImplementationView, pending: &PendingChange| {
+            // Ein Delta von `implementation_edit` wird gegen den Stand von jetzt neu gerechnet und geprüft.
+            if let Some(edit) = &pending.edit {
+                return super::edit::apply(app, implementation_id, edit, Some(&pending.session_id))
+                    .map(|(summary, named): (ChangeSummary, String)| Applied { summary, named });
+            }
+            // Seit dem Vorschlag kann eine Phase begonnen haben: gegen den heutigen Stand neu rechnen.
+            let summary = diff(view, &pending.phases).map_err(CommandError::Implementation)?;
+            refuse_taken_kennungen(view, &pending.phases).map_err(CommandError::Implementation)?;
+            let record = Record {
+                session_id: Some(pending.session_id.clone()),
+                summary: summary.clone(),
+            };
+            apply(app, &registry, view, &pending.phases, Some(record))
+                .map(|named: String| Applied { summary, named })
+        },
+    )?;
+    if !accept {
+        announce(app, &registry.implementation_view(implementation_id)?);
+    }
+    if let Some((session, text)) = told {
+        registry.tell_master(app, &session.id, &text);
+    }
+    Ok(())
+}
+
+/// Was das Übernehmen geändert hat: die Zusammenfassung und die neuen Kennungen (`assigned_text`).
+pub struct Applied {
+    pub summary: ChangeSummary,
+    pub named: String,
+}
+
+/// Der Teil von `decide` ohne `AppHandle` (Taiga 361): löscht den Vorschlag (Verwerfen) oder wendet ihn mit
+/// `apply` an, und gibt die Session des Vorschlags mit dem Text zurück, den sie bekommt. Keine Meldung,
+/// wenn das Anwenden scheitert (der Fehler geht an den Aufrufer) oder die Session nicht mehr da ist
+/// (gelöscht, archiviert).
+pub(super) fn decide_with(
+    registry: &SessionRegistry,
+    implementation_id: &str,
+    accept: bool,
+    apply: impl FnOnce(&ImplementationView, &PendingChange) -> Result<Applied, CommandError>,
+) -> Result<Option<(std::sync::Arc<Session>, String)>, CommandError> {
     let view = registry.implementation_view(implementation_id)?;
     let Some(pending) = view.pending_change.clone() else {
         return Err(CommandError::Implementation(NO_PROPOSAL.to_owned()));
     };
-    if !accept {
+    let text = if accept {
+        let applied = apply(&view, &pending)?;
+        wake::plan_change_accepted(&view.name, &describe(&applied.summary), &applied.named)
+    } else {
         registry.store_pending_change(implementation_id, None)?;
-        announce(app, &registry.implementation_view(implementation_id)?);
-        return Ok(());
-    }
-    // Ein Delta von `implementation_edit` wird gegen den Stand von jetzt neu gerechnet und geprüft.
-    if let Some(edit) = &pending.edit {
-        return super::edit::apply(app, implementation_id, edit, Some(&pending.session_id));
-    }
-    // Seit dem Vorschlag kann eine Phase begonnen haben: gegen den heutigen Stand neu rechnen.
-    let summary = diff(&view, &pending.phases).map_err(CommandError::Implementation)?;
-    refuse_taken_kennungen(&view, &pending.phases).map_err(CommandError::Implementation)?;
-    let record = Record {
-        session_id: Some(pending.session_id),
-        summary,
+        wake::plan_change_discarded(&view.name)
     };
-    apply(app, &registry, &view, &pending.phases, Some(record)).map(|_| ())
+    Ok(registry
+        .session_of_proposal(&pending.session_id)
+        .map(|session: std::sync::Arc<Session>| (session, text)))
 }
 
 /// Wer die Änderung vorschlug (ohne Master keine Session) und was sie bewirkt; fehlt der Vermerk,
@@ -467,7 +508,7 @@ pub(super) fn checked_replacement(
     record: Option<&Record>,
 ) -> Result<Replacement, String> {
     let replaced = replacement(view, inputs, rows, record)?;
-    registry.check_row_lengths(&view.project_id, rows, &replaced.stations)?;
+    registry.check_row_lengths(view.home(), rows, &replaced.stations)?;
     Ok(replaced)
 }
 
@@ -572,7 +613,12 @@ pub fn keep_settings(removed: &[StationRow], stations: &mut [StationRow]) {
             continue;
         };
         station.agent = station.agent.take().or_else(|| old.agent.clone());
-        station.model = station.model.or(old.model);
+        // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Nennt die Eingabe eines, gilt es allein.
+        if station.model.is_none() && station.endpoint.is_none() {
+            station.model = old.model;
+            station.endpoint.clone_from(&old.endpoint);
+            station.planned.clone_from(&old.planned);
+        }
         station.effort = station.effort.or(old.effort);
         station.prompt = station.prompt.take().or_else(|| old.prompt.clone());
         station.skill = station.skill.take().or_else(|| old.skill.clone());

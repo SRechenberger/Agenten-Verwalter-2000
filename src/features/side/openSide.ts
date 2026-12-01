@@ -1,21 +1,20 @@
-import type { OperatingMode } from '@/lib/bindings/OperatingMode';
+import type { Provider } from '@/lib/provider';
 import { useSideStore } from '@/stores/side';
 
-export const SIDE_UNSUPPORTED_HINT = 'Nebenfragen gibt es in dieser Betriebsart noch nicht.';
+export const SIDE_UNSUPPORTED_HINT = 'Nebenfragen gibt es nur in Claude-Sessions ohne Endpunkt.';
 
-const SIDE_MODES: readonly OperatingMode[] = ['claude', 'claudeCodeLocal'];
-
-export function supportsSide(mode: OperatingMode): boolean {
-  return SIDE_MODES.includes(mode);
+/** Nebenfragen laufen über die Claude-Kommandozeile: nur in einer Claude-Session ohne Endpunkt. */
+export function supportsSide(provider: Provider): boolean {
+  return provider === 'claude';
 }
 
 /**
- * Öffnet das Nebenfragen-Fenster der Session; in einer Betriebsart ohne Nebenfragen setzt es stattdessen
+ * Öffnet das Nebenfragen-Fenster der Session; bei einem Anbieter ohne Nebenfragen setzt es stattdessen
  * den Hinweis, den die Eingabeleiste zeigt. `quote` ist ein markierter Text aus dem Chat.
  */
-export function openSide(sessionId: string, mode: OperatingMode, quote?: string): void {
+export function openSide(sessionId: string, provider: Provider, quote?: string): void {
   const store = useSideStore.getState();
-  if (!supportsSide(mode)) {
+  if (!supportsSide(provider)) {
     store.setNotice(sessionId, SIDE_UNSUPPORTED_HINT);
     return;
   }

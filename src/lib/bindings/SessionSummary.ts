@@ -2,11 +2,13 @@
 import type { AwaitedScript } from "./AwaitedScript";
 import type { CompactPhase } from "./CompactPhase";
 import type { Effort } from "./Effort";
+import type { EndpointChoice } from "./EndpointChoice";
 import type { HandoffLine } from "./HandoffLine";
 import type { Mode } from "./Mode";
 import type { ModelId } from "./ModelId";
 import type { PauseReason } from "./PauseReason";
 import type { PromptCache } from "./PromptCache";
+import type { QuestionRelay } from "./QuestionRelay";
 import type { SessionStatus } from "./SessionStatus";
 
 export type SessionSummary = { id: string, name: string, 
@@ -42,9 +44,13 @@ fallbackModel: string | null,
 /**
  * `fallback_model` als bekanntes Modell; `None`, wenn die Kennung dem Verwalter fremd ist.
  */
-fallbackModelId: ModelId | null, repositoryCount: number, projectId: string, 
+fallbackModelId: ModelId | null, repositoryCount: number, 
 /**
- * Laufende Nummer im Vorhaben, ab 1; angezeigt als `#N`.
+ * Genau eines von `project_id` und `sprint_id` ist gesetzt (ADR 084).
+ */
+projectId: string | null, sprintId: string | null, 
+/**
+ * Laufende Nummer im Vorhaben oder Sprint, ab 1; angezeigt als `#N`.
  */
 number: number, 
 /**
@@ -82,4 +88,14 @@ inquiryOf: string | null,
 /**
  * Der Master-Compact mit Vorbereitung läuft; der Empfang ist gesperrt (ADR 070). Nur im Speicher.
  */
-compactPhase?: CompactPhase, };
+compactPhase?: CompactPhase, 
+/**
+ * Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
+ * Betriebsart.
+ */
+endpoint: EndpointChoice | null, 
+/**
+ * Die offene Rückfrage dieser Session reicht im Sprint hoch (ADR 084, F4); nur im Speicher, `None`
+ * ohne eine solche.
+ */
+questionRelay?: QuestionRelay, };

@@ -32,11 +32,7 @@ export const INQUIRY_LABEL = 'Neue Rückfrage';
 export const INQUIRY_TITLE =
   'Frage zur Umsetzung in einer frischen Session — der Lagebericht hängt dran';
 
-/** „6 von 16 fertig“; ist alles fertig, „· Umsetzung fertig“ dahinter. */
-export function progressLine(implementation: ImplementationView): string {
-  const done: string = `${String(implementation.stationsDone)} von ${String(implementation.stationsTotal)} fertig`;
-  return implementation.finishedAt === null ? done : `${done} · Umsetzung fertig`;
-}
+export { changeMarkerText, progressLine } from '@/features/implementation/progressTexts';
 
 /** „6/16“ in der Sidebar. */
 export function progressShort(implementation: ImplementationView): string {
@@ -283,12 +279,6 @@ export function changeOrigin(sessionNumber: number, at: number): string {
 /** Schlüssel einer Änderungsliste, „nichts“ bei leerer. */
 export function keysText(keys: readonly string[]): string {
   return keys.length === 0 ? 'nichts' : keys.join(', ');
-}
-
-/** Zeile der Marke auf der Linie. */
-export function changeMarkerText(sessionNumber: number): string {
-  const origin: string = sessionNumber === 0 ? '' : ` · aus #${String(sessionNumber)}`;
-  return `Plan geändert${origin} · von dir übernommen`;
 }
 
 const MINUTE_MS = 60_000;
@@ -909,3 +899,64 @@ export const MARK_DONE_TEXT =
 /** Eine Befehls-Station hat keine Session (ADR 073). */
 export const MARK_DONE_TEXT_COMMAND =
   'gilt dann als erledigt. Die Nachfolger starten wie nach einer Annahme; eine Fix-Runde gibt es nicht.';
+
+// Anbieter einer Station (ADR 083, Abschnitt „Stationen“; ADR 048, Nachtrag).
+export const ENDPOINT_MODEL_LABEL = 'Endpunkt';
+export const ENDPOINT_MODEL_NONE = 'kein Endpunkt-Modell';
+export const ENDPOINT_MODEL_HINT =
+  'Nur Modelle mit Werkzeugen. Ein Endpunkt-Modell ersetzt Claude-Modell und Denkaufwand; der Typ der Station gilt nur für Prompt, Dateien und Skills.';
+export const EFFORT_ENDPOINT_TITLE = 'Bei einem Endpunkt-Modell entfällt der Denkaufwand.';
+
+/** „Läuft auf GPU-Server/Qwen3“ vor dem Start, „Die Session läuft auf …“ danach. */
+export function runsOnEndpointText(
+  label: string,
+  state: 'next' | 'running' | 'done',
+  source: 'station' | 'type' | null,
+): string {
+  const lead: Record<typeof state, string> = {
+    next: 'Läuft auf',
+    running: 'Die Session läuft auf',
+    done: 'Die Session lief auf',
+  };
+  const from: string =
+    source === null ? '' : ` (Endpunkt-Modell: ${source === 'station' ? 'Station' : 'Typ'})`;
+  return `${lead[state]} ${label}${from}`;
+}
+
+export const SWITCH_BUTTON = '⇄ Anbieter umstellen …';
+export const SWITCH_TITLE =
+  'Stellt alle noch nicht begonnenen Stationen der Umsetzung oder einer Lane auf ein Claude-Modell, ein Endpunkt-Modell oder „wie geplant“ um. Begonnene und gesperrte Stationen bleiben.';
+export const SWITCH_HEADING = 'Anbieter umstellen';
+export const SWITCH_SCOPE_LABEL = 'Umfang';
+export const SWITCH_SCOPE_ALL = 'Ganze Umsetzung';
+export const SWITCH_SCOPE_LANE = 'Eine Lane';
+export const SWITCH_LANE_LABEL = 'Lane';
+export const SWITCH_TARGET_LABEL = 'Ziel';
+export const SWITCH_TARGET_PLANNED = 'wie geplant';
+export const SWITCH_TARGET_HINT =
+  'Zur Wahl: „wie geplant“, jedes Claude-Modell, jedes Endpunkt-Modell.';
+export const SWITCH_CANCEL = 'Abbrechen';
+export const SWITCH_CANCEL_TITLE = 'Schließt den Dialog, ohne eine Station umzustellen.';
+export const SWITCH_CONFIRM_TITLE =
+  'Stellt die Stationen, die die Vorschau nennt, auf das gewählte Ziel um. Begonnene und gesperrte Stationen bleiben.';
+export const SWITCH_NOT_DONE = 'Die Stationen sind nicht umgestellt.';
+
+/** „2 Stationen werden umgestellt: 4-2, 4-3“ und „bleiben: 4-1, 4-4“. */
+export function switchPreviewText(switching: readonly string[], kept: readonly string[]): string[] {
+  const lines: string[] = [];
+  lines.push(
+    switching.length === 0
+      ? 'Keine Station wird umgestellt.'
+      : `${switching.length === 1 ? '1 Station wird' : `${String(switching.length)} Stationen werden`} umgestellt: ${switching.join(', ')}`,
+  );
+  if (kept.length > 0) {
+    lines.push(`bleiben (begonnen, fertig oder gesperrt): ${kept.join(', ')}`);
+  }
+  return lines;
+}
+
+export function switchConfirmText(count: number): string {
+  return count === 1 ? '1 Station umstellen' : `${String(count)} Stationen umstellen`;
+}
+
+export const RETRY_NOT_DONE = 'Die Station ist nicht neu gestartet.';

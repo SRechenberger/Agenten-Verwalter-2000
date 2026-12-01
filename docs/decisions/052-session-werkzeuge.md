@@ -164,4 +164,18 @@ Die Grenze des Vorhabens bleibt, mit einer Ausnahme: Master sprechen über Vorha
 6. **M6 Pausiert:** Ist das empfangende Vorhaben pausiert (ADR 068, Taiga 288), wartet die Nachricht im Posteingang; der Absender liest `queued`.
 7. **V-K Kopfzeile:** Im selben Vorhaben bleibt die erste Zeile `[Nachricht von Session <Nummer> „<Titel>“, ID <uuid>]`. Über Vorhaben hinweg lautet sie `[Nachricht von Session <Nummer> „<Titel>“ aus Vorhaben „<Vorhaben>“, ID <uuid>]`. Das Vorhaben liest `agent_message` beim Zustellen aus der Session des Absenders (`db::sessions::project_of`), der Posteingang bekommt keine Spalte. Der Systemprompt nennt beide Formen.
 
+8. **V-A Absender und Karte (Taiga 351):** Die Absenderzeile im Chat des Empfängers (`sessionMessageTexts.ts`) und die Zusammenfassung der Karte „Freigabe Nachricht“ (`tool_question`, aus `otherProjects`) nennen bei einem Absender oder Empfänger in einem anderen Vorhaben dessen Namen: „· Vorhaben „<Name>““. Im selben Vorhaben bleibt der Text, ebenso ohne Eintrag in den Listen.
+
 Entwurf: `docs/design/2026-11-27_master-ueber-vorhaben/`.
+
+## Nachtrag 2026-11-30: Schlüssel der Endpunkt-Sessions in der Umgebung (Taiga 200)
+
+Wie der Schlüssel des MCP-Zugangs im Claude-Betrieb liegt auch der Schlüssel eines Endpunkts nur in der Umgebung des Agenten (`VERWALTER_AGENT_API_KEY`, [ADR 083](083-openai-endpunkte.md)), nie auf der Kommandozeile oder in einer Datei; ist die Variable des Endpunkts leer oder nicht gesetzt, entfernt der Verwalter sie. Es gelten dieselben Grenzen (`/proc/<pid>/environ`, Kindprozesse erben). Der MCP-Schlüssel einer Endpunkt-Session liegt bis zur Lane `grenzen` weiter in der Konfigurationsdatei, wie bisher unter Autark.
+
+## Nachtrag 2026-11-30: Endpunkt-Sessions und Frist des Clients (Taiga 200, [ADR 083](083-openai-endpunkte.md))
+
+Die Session-Werkzeuge gibt es für jede Session mit MCP-Zugang, also auch für Sessions auf einem Endpunkt (nicht für Codex, ADR 046). Der Schlüssel liegt auch dort nur in der Umgebung (`VERWALTER_MCP_TOKEN`) und nicht mehr in der Konfigurationsdatei; die Datei verweist mit `${VERWALTER_MCP_TOKEN}` darauf, das der eigene Agent auflöst. Damit ein Aufruf, den der Kasten offen hält, über 300 s hinaus lebt, setzt im Client des eigenen Agenten jede Zeile des Servers (auch `notifications/progress`, alle 30 s) die Frist von 300 s neu; ohne Zeile endet der Aufruf nach 300 s, und ein Abbruch schickt `notifications/cancelled`.
+
+## Nachtrag 2026-11-30: Ausnahme im Sprint (Taiga 353)
+
+Zwischen Mastern desselben laufenden Sprints (`sprint_masters`: Sprint-Master und die Master der Kind-Vorhaben seiner gestarteten Sprint-Stationen) gilt die Regel „über Vorhaben immer mit Kasten“ (Taiga 141) nicht, und die Kettenbremse zählt nicht (Entscheidung S3 der Planung 0.81.0). `reach::judge_in_sprint` gibt dann `Verdict::Free`; sonst entscheidet `judge` wie oben. Eine Nachricht, deren Empfänger alle frei sind, geht ohne Kasten und ohne Zähler hinaus; ist einer außerhalb des Sprints, öffnet sich der Kasten für alle. Das gilt nur, solange der Sprint läuft. Dazu zwei Werkzeuge nur für Master im Sprint: `verwalter_answer_question` und `verwalter_forward_question` (Rückfragen reichen hoch). Einzelheiten: [ADR 084](084-sprint.md), Abschnitt „Freiheiten im Sprint“.

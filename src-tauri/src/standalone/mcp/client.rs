@@ -26,6 +26,9 @@ pub(crate) const JSON_RPC_VERSION: &str = "2.0";
 const CLIENT_NAME: &str = "verwalter";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Wie lange ein offener `tools/call` ohne jede Zeile des Servers wartet. Die Session-Werkzeuge des
+/// Verwalters halten den Aufruf offen, bis der Benutzer im Kasten entscheidet, und melden alle 30 s
+/// `notifications/progress` (ADR 052): Jede Zeile setzt die Frist neu.
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
 /// Takt, in dem ein wartender Aufruf den Abbruch prüft.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -53,6 +56,7 @@ pub struct McpTool {
 pub struct McpClient {
     connection: Connection,
     tools: Vec<McpTool>,
+    call_timeout: Duration,
 }
 
 enum Connection {
@@ -75,6 +79,7 @@ impl McpClient {
         let mut client = McpClient {
             connection,
             tools: Vec::new(),
+            call_timeout: CALL_TIMEOUT,
         };
         // Scheitert der Handschlag, darf kein Serverprozess zurückbleiben.
         match client.handshake(cancel) {
@@ -101,7 +106,7 @@ impl McpClient {
         cancel: &AtomicBool,
     ) -> Result<(String, bool), String> {
         let params = json!({ "name": tool, "arguments": arguments });
-        let result = self.request("tools/call", params, CALL_TIMEOUT, cancel)?;
+        let result = self.request("tools/call", params, self.call_timeout, cancel)?;
         let is_error = result
             .get("isError")
             .and_then(Value::as_bool)
@@ -258,6 +263,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Zeitpunkt der letzten Zeile des Servers; setzt die Frist eines offenen Aufrufs neu.
+type Activity = Arc<Mutex<Instant>>;
+
+fn touch(activity: &Activity) {
+    *lock(activity) = Instant::now();
+}
+
 /// Antworten nach Anfrage-ID; der Lese-Thread stellt zu.
 type Pending = Arc<Mutex<HashMap<u64, Sender<Value>>>>;
 
@@ -268,6 +280,7 @@ struct StdioConnection {
     next_id: AtomicU64,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
     is_closed: AtomicBool,
+    activity: Activity,
 }
 
 impl StdioConnection {
@@ -300,11 +313,13 @@ impl StdioConnection {
             next_id: AtomicU64::new(1),
             stderr_tail: Arc::default(),
             is_closed: AtomicBool::new(false),
+            activity: Arc::new(Mutex::new(Instant::now())),
         };
         spawn_stdout_reader(
             stdout,
             Arc::clone(&connection.pending),
             Arc::clone(&connection.stdin),
+            Arc::clone(&connection.activity),
         );
         spawn_stderr_reader(stderr, Arc::clone(&connection.stderr_tail));
         Ok(connection)
@@ -331,10 +346,18 @@ impl StdioConnection {
             lock(&self.pending).remove(&id);
             return Err(error);
         }
-        let result = wait_for(&receiver, timeout, cancel, method);
+        touch(&self.activity);
+        let result = wait_for(&receiver, timeout, cancel, method, &self.activity);
         lock(&self.pending).remove(&id);
         result.map_err(|error: WaitError| match error {
             WaitError::Closed => self.failure("Server beendet"),
+            WaitError::Cancelled => {
+                if method == CALL_METHOD {
+                    // Ohne Antwort des Servers: Er soll den Aufruf nicht weiter offen halten.
+                    let _ = self.send(&cancelled_message(id));
+                }
+                INTERRUPTED.to_owned()
+            }
             WaitError::Other(text) => text,
         })
     }
@@ -406,6 +429,7 @@ fn spawn_stdout_reader(
     stdout: impl Read + Send + 'static,
     pending: Pending,
     stdin: Arc<Mutex<ChildStdin>>,
+    activity: Activity,
 ) {
     let spawned = thread::Builder::new()
         .name("agent-mcp-stdout".to_owned())
@@ -417,6 +441,7 @@ fn spawn_stdout_reader(
                 let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
                     continue;
                 };
+                touch(&activity);
                 let id = message.get("id").cloned();
                 let method = message.get("method").and_then(Value::as_str);
                 match (id, method) {
@@ -470,25 +495,39 @@ fn server_request_answer(id: &Value, method: &str) -> Value {
     })
 }
 
+const CALL_METHOD: &str = "tools/call";
+
+/// `notifications/cancelled` für die Anfrage `id` (MCP, Abschnitt „Cancellation“).
+fn cancelled_message(id: u64) -> Value {
+    json!({
+        "jsonrpc": JSON_RPC_VERSION,
+        "method": "notifications/cancelled",
+        "params": { "requestId": id, "reason": INTERRUPTED },
+    })
+}
+
 enum WaitError {
     /// Der Antwortkanal ist zu: Server beendet oder Lese-Thread am Ende.
     Closed,
+    /// Der Benutzer hat abgebrochen (Esc).
+    Cancelled,
     Other(String),
 }
 
-/// Wartet auf die Antwort; prüft dabei alle 50 ms den Abbruch.
+/// Wartet auf die Antwort; prüft dabei alle 50 ms den Abbruch. Die Frist läuft ab der letzten Zeile
+/// des Servers (`activity`), nicht ab dem Absenden.
 fn wait_for(
     receiver: &Receiver<Value>,
     timeout: Duration,
     cancel: &AtomicBool,
     method: &str,
+    activity: &Activity,
 ) -> Result<Value, WaitError> {
-    let deadline = Instant::now() + timeout;
     loop {
         if cancel.load(Ordering::SeqCst) {
-            return Err(WaitError::Other(INTERRUPTED.to_owned()));
+            return Err(WaitError::Cancelled);
         }
-        if Instant::now() >= deadline {
+        if lock(activity).elapsed() >= timeout {
             return Err(WaitError::Other(format!(
                 "Keine Antwort auf {method} nach {} s",
                 timeout.as_secs()
@@ -534,7 +573,13 @@ impl HttpConnection {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let message =
             json!({ "jsonrpc": JSON_RPC_VERSION, "id": id, "method": method, "params": params });
-        let post = self.post(message, timeout);
+        // Ein Aufruf hat keine Frist für das Ganze, nur für die Stille (`activity`): Der Server
+        // schickt Fortschritt, solange er wartet. Bleibt sie aus, endet nur das Warten hier; der
+        // Thread endet mit dem Strom, spätestens wenn der Server die Verbindung schließt.
+        let is_call = method == CALL_METHOD;
+        let activity: Activity = Arc::new(Mutex::new(Instant::now()));
+        let mut post = self.post(message, (!is_call).then_some(timeout));
+        post.activity = Some(Arc::clone(&activity));
         let (sender, receiver) = mpsc::channel::<Value>();
         let (error_sender, error_receiver) = mpsc::channel::<String>();
         let spawned = thread::Builder::new()
@@ -550,19 +595,41 @@ impl HttpConnection {
         if let Err(error) = spawned {
             return Err(format!("Anfrage-Thread startet nicht: {error}"));
         }
-        wait_for(&receiver, timeout, cancel, method).map_err(|error: WaitError| match error {
-            WaitError::Closed => error_receiver
-                .try_recv()
-                .unwrap_or_else(|_| "Verbindung ohne Antwort beendet".to_owned()),
-            WaitError::Other(text) => text,
+        wait_for(&receiver, timeout, cancel, method, &activity).map_err(|error: WaitError| {
+            match error {
+                WaitError::Closed => error_receiver
+                    .try_recv()
+                    .unwrap_or_else(|_| "Verbindung ohne Antwort beendet".to_owned()),
+                WaitError::Cancelled => {
+                    if is_call {
+                        self.cancel_remote(id);
+                    }
+                    INTERRUPTED.to_owned()
+                }
+                WaitError::Other(text) => text,
+            }
         })
     }
 
     fn notify(&self, message: &Value) -> Result<(), String> {
-        self.post(message.clone(), CONNECT_TIMEOUT).send_only()
+        self.post(message.clone(), Some(CONNECT_TIMEOUT))
+            .send_only()
     }
 
-    fn post(&self, message: Value, timeout: Duration) -> HttpPost {
+    /// Meldet dem Server den Abbruch von Anfrage `id`, in eigenem Thread: Esc wartet nicht darauf.
+    fn cancel_remote(&self, id: u64) {
+        let post = self.post(cancelled_message(id), Some(CONNECT_TIMEOUT));
+        let spawned = thread::Builder::new()
+            .name("agent-mcp-cancel".to_owned())
+            .spawn(move || {
+                let _ = post.send_only();
+            });
+        if let Err(error) = spawned {
+            eprintln!("MCP: Abbruch-Meldung startet nicht: {error}");
+        }
+    }
+
+    fn post(&self, message: Value, timeout: Option<Duration>) -> HttpPost {
         let mut headers = self.headers.clone();
         if let Some(session_id) = lock(&self.session_id).clone() {
             headers.push((SESSION_HEADER.to_owned(), session_id));
@@ -576,6 +643,7 @@ impl HttpConnection {
             message,
             timeout,
             session_id: Arc::clone(&self.session_id),
+            activity: None,
         }
     }
 }
@@ -585,15 +653,17 @@ struct HttpPost {
     url: String,
     headers: Vec<(String, String)>,
     message: Value,
-    timeout: Duration,
+    /// Frist für das Ganze; `None` bei einem Aufruf, dessen Stille `activity` misst.
+    timeout: Option<Duration>,
     session_id: Arc<Mutex<Option<String>>>,
+    activity: Option<Activity>,
 }
 
 impl HttpPost {
     fn response(&self) -> Result<ureq::http::Response<ureq::Body>, String> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_connect(Some(CONNECT_TIMEOUT))
-            .timeout_global(Some(self.timeout))
+            .timeout_global(self.timeout)
             .http_status_as_error(false)
             .build()
             .into();
@@ -640,7 +710,11 @@ impl HttpPost {
             .is_some_and(|content_type: &str| content_type.starts_with(EVENT_STREAM_TYPE));
         let reader = BufReader::new(response.into_body().into_reader());
         if is_stream {
-            return read_event_stream(reader, id);
+            return read_event_stream(reader, id, || {
+                if let Some(activity) = &self.activity {
+                    touch(activity);
+                }
+            });
         }
         let message: Value = serde_json::from_reader(reader)
             .map_err(|error| format!("Antwort nicht lesbar: {error}"))?;
@@ -648,8 +722,13 @@ impl HttpPost {
     }
 }
 
-/// Liest Ereignisse (`data:`-Zeilen bis zur Leerzeile), bis die Antwort mit `id` kommt.
-fn read_event_stream(mut reader: impl BufRead, id: u64) -> Result<Value, String> {
+/// Liest Ereignisse (`data:`-Zeilen bis zur Leerzeile), bis die Antwort mit `id` kommt. `on_line` läuft
+/// bei jeder gelesenen Zeile, auch bei Fortschritt und Kommentaren.
+fn read_event_stream(
+    mut reader: impl BufRead,
+    id: u64,
+    on_line: impl Fn(),
+) -> Result<Value, String> {
     let mut data = String::new();
     let mut line = String::new();
     loop {
@@ -657,6 +736,7 @@ fn read_event_stream(mut reader: impl BufRead, id: u64) -> Result<Value, String>
         let read = reader
             .read_line(&mut line)
             .map_err(|error| format!("Ereignis-Strom abgebrochen: {error}"))?;
+        on_line();
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if let Some(chunk) = trimmed.strip_prefix(DATA_PREFIX) {
             data.push_str(chunk.trim_start());
@@ -687,6 +767,181 @@ fn matching_response(message: Value, id: u64) -> Option<Value> {
             let is_answer = message.get("id").and_then(Value::as_u64) == Some(id)
                 && message.get("method").is_none();
             is_answer.then_some(message)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{TcpListener, TcpStream};
+
+    use super::*;
+
+    /// Ersatz-Server für Streamable HTTP auf `std::net`: beantwortet den Handschlag und lässt den
+    /// Aufruf von `tools/call` das Skript `on_call` schreiben (Kopf des Ereignis-Stroms inklusive).
+    struct FakeServer {
+        url: String,
+        seen: Arc<Mutex<Vec<Value>>>,
+    }
+
+    fn fake_server(on_call: impl Fn(&mut TcpStream, u64) + Send + Sync + 'static) -> FakeServer {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("Port");
+        let url = format!("http://{}/mcp", listener.local_addr().expect("Adresse"));
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let recorded = Arc::clone(&seen);
+        let on_call = Arc::new(on_call);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let recorded = Arc::clone(&recorded);
+                let on_call = Arc::clone(&on_call);
+                thread::spawn(move || serve(stream, &recorded, &*on_call));
+            }
+        });
+        FakeServer { url, seen }
+    }
+
+    fn serve(
+        mut stream: TcpStream,
+        seen: &Mutex<Vec<Value>>,
+        on_call: &dyn Fn(&mut TcpStream, u64),
+    ) {
+        let mut reader = BufReader::new(stream.try_clone().expect("Strom"));
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            if line.trim().is_empty() {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0; length];
+        if reader.read_exact(&mut body).is_err() {
+            return;
+        }
+        let message: Value = serde_json::from_slice(&body).expect("JSON");
+        lock(seen).push(message.clone());
+        let id = message.get("id").and_then(Value::as_u64);
+        let method = message["method"].as_str().unwrap_or_default();
+        let json_reply = |result: Value| {
+            let text = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            )
+        };
+        let reply = match (method, id) {
+            ("initialize", _) => json_reply(json!({ "protocolVersion": PROTOCOL_VERSION })),
+            ("tools/list", _) => json_reply(json!({ "tools": [] })),
+            ("tools/call", Some(id)) => {
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+                );
+                on_call(&mut stream, id);
+                return;
+            }
+            _ => {
+                "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+            }
+        };
+        let _ = stream.write_all(reply.as_bytes());
+    }
+
+    fn event(stream: &mut TcpStream, message: &Value) {
+        let _ = stream.write_all(format!("data: {message}\n\n").as_bytes());
+    }
+
+    fn progress(stream: &mut TcpStream) {
+        event(
+            stream,
+            &json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": {} }),
+        );
+    }
+
+    fn answer(stream: &mut TcpStream, id: u64) {
+        event(
+            stream,
+            &json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": "ok" }] } }),
+        );
+    }
+
+    fn client_for(server: &FakeServer, call_timeout: Duration) -> McpClient {
+        let config = ServerConfig {
+            name: "fake".to_owned(),
+            scope: "test",
+            transport: Transport::Http {
+                url: server.url.clone(),
+                headers: Vec::new(),
+            },
+            type_name: "http".to_owned(),
+        };
+        let mut client = McpClient::connect(&config, &AtomicBool::new(false)).expect("verbunden");
+        client.call_timeout = call_timeout;
+        client
+    }
+
+    #[test]
+    fn a_call_with_progress_runs_past_the_idle_timeout() {
+        // Fortschritt alle 150 ms, Frist 400 ms: Der Aufruf dauert 1,2 s und endet mit der Antwort.
+        let server = fake_server(|stream, id| {
+            for _ in 0..8 {
+                thread::sleep(Duration::from_millis(150));
+                progress(stream);
+            }
+            answer(stream, id);
+        });
+        let client = client_for(&server, Duration::from_millis(400));
+        let started = Instant::now();
+        let result = client.call("tool", &json!({}), &AtomicBool::new(false));
+        assert_eq!(result, Ok(("ok".to_owned(), false)));
+        assert!(started.elapsed() > Duration::from_millis(400));
+    }
+
+    #[test]
+    fn a_call_without_progress_ends_after_the_idle_timeout() {
+        let server = fake_server(|_, _| thread::sleep(Duration::from_secs(5)));
+        let client = client_for(&server, Duration::from_millis(400));
+        let started = Instant::now();
+        let result = client.call("tool", &json!({}), &AtomicBool::new(false));
+        let error = result.expect_err("keine Antwort");
+        assert!(error.starts_with("Keine Antwort auf tools/call"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn cancelling_an_open_call_sends_notifications_cancelled_for_its_id() {
+        let server = fake_server(|_, _| thread::sleep(Duration::from_secs(5)));
+        let client = client_for(&server, Duration::from_secs(30));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancel);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let result = client.call("tool", &json!({}), &cancel);
+        assert_eq!(result, Err(INTERRUPTED.to_owned()));
+        let call_id = lock(&server.seen)
+            .iter()
+            .find(|message: &&Value| message["method"] == "tools/call")
+            .and_then(|message: &Value| message["id"].as_u64())
+            .expect("Aufruf gesehen");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let cancelled = lock(&server.seen).iter().any(|message: &Value| {
+                message["method"] == "notifications/cancelled"
+                    && message["params"]["requestId"] == call_id
+            });
+            if cancelled {
+                break;
+            }
+            assert!(Instant::now() < deadline, "keine notifications/cancelled");
+            thread::sleep(Duration::from_millis(20));
         }
     }
 }

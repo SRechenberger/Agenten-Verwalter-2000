@@ -89,9 +89,7 @@ impl Host for Stub {
             .push((command.to_owned(), args));
         Ok(match command {
             "settings_load" => settings_overview(),
-            "settings_local_models" => {
-                json!({ "baseUrl": "http://localhost:1234", "models": [], "error": null })
-            }
+            "endpoint_list" => endpoint_list(),
             "codex_models" => json!({ "models": [], "error": null }),
             "skill_uses" => json!([{ "key": "projekt/lernen", "count": 3 }]),
             _ => Value::Null,
@@ -107,13 +105,30 @@ impl Host for Stub {
     }
 }
 
+/// Die Antwort von `endpoint_list`: ein Endpunkt mit Adresse, Schlüsselvariable, einem Modell mit und
+/// einem ohne Werkzeuge.
+fn endpoint_list() -> Value {
+    json!([{
+        "id": "e1",
+        "name": "vLLM",
+        "kind": "vllm",
+        "baseUrl": "http://gpu.intern:8000",
+        "keyVariable": "VLLM_SCHLUESSEL",
+        "maxAgents": null,
+        "models": [
+            { "id": "qwen3", "contextWindow": 40960, "hasVision": false, "hasTools": true },
+            { "id": "embed", "contextWindow": 8192, "hasVision": false, "hasTools": false }
+        ]
+    }])
+}
+
 /// Die Antwort von `settings_load`, aus dem echten Typ serialisiert.
 fn settings_overview() -> Value {
     use crate::settings::DEFAULT_SETTINGS;
     use crate::settings::model::{OperatingMode, Settings, SettingsOverview};
     serde_json::to_value(SettingsOverview {
         settings: Settings {
-            operating_mode: OperatingMode::ClaudeCodeLocal,
+            operating_mode: OperatingMode::Codex,
             ..DEFAULT_SETTINGS
         },
         user_skills_dir: "skills".to_owned(),
@@ -282,10 +297,16 @@ fn host_profile_carries_the_operating_mode_and_the_models_of_the_host() {
     let scratch = Scratch::new();
     let host = Stub::new(&scratch);
     let value = call(&host, &held_by_a(), "b", "remote_host_profile", Value::Null).expect("Profil");
+    let text = value.to_string();
     let profile: HostProfile = serde_json::from_value(value).expect("HostProfile");
     assert_eq!(
         profile.operating_mode,
-        crate::settings::model::OperatingMode::ClaudeCodeLocal
+        crate::settings::model::OperatingMode::Codex
+    );
+    assert_eq!(profile.endpoint_models, ["vLLM/qwen3"]);
+    assert!(
+        !text.contains("gpu.intern") && !text.contains("VLLM_SCHLUESSEL"),
+        "keine Adressen, keine Schlüsselnamen: {text}"
     );
     assert_eq!(profile.skill_uses.len(), 1);
 }
@@ -520,7 +541,7 @@ fn waiting_in_two_projects() -> Vec<WaitingMessage> {
         session_id: format!("{project_id}-session"),
         recipient_number: 1,
         recipient_title: format!("{project_id} Empfänger"),
-        project_id: project_id.to_owned(),
+        project_id: Some(project_id.to_owned()),
         sender_id: "sender".to_owned(),
         sender_number: 2,
         sender_title: "Absender".to_owned(),
@@ -541,7 +562,7 @@ fn inbox_list_gives_a_guest_only_the_messages_of_projects_it_holds() {
     let value = call(&host, &held_by_a(), "a", "inbox_list", Value::Null).expect("Liste");
     let messages: Vec<WaitingMessage> = serde_json::from_value(value.clone()).expect("Liste");
     assert_eq!(messages.len(), 1, "{messages:?}");
-    assert_eq!(messages[0].project_id, PROJECT);
+    assert_eq!(messages[0].project_id.as_deref(), Some(PROJECT));
     assert!(!value.to_string().contains("foreign"), "{value}");
     assert!(
         host.invoked().is_empty(),
@@ -572,7 +593,8 @@ fn queue_of_two_projects() -> AgentQueue {
     let entry = |position: u32, project_id: &str| QueueEntry {
         position,
         kind: QueueKind::Station,
-        project_id: project_id.to_owned(),
+        project_id: Some(project_id.to_owned()),
+        sprint_id: None,
         session_id: None,
         implementation_id: Some(format!("{project_id}-impl")),
         station_id: Some(format!("{project_id}-{position}")),
@@ -609,7 +631,12 @@ fn agent_queue_gives_a_guest_only_the_waiters_of_projects_it_holds_with_the_rank
     let ranks: Vec<(u32, &str)> = queue
         .entries
         .iter()
-        .map(|entry| (entry.position, entry.project_id.as_str()))
+        .map(|entry| {
+            (
+                entry.position,
+                entry.project_id.as_deref().unwrap_or_default(),
+            )
+        })
         .collect();
     assert_eq!(
         ranks,

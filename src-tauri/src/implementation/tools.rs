@@ -14,21 +14,22 @@ use super::master::{self, Decider};
 use super::model::{
     Handoff, ImplementationChangedEvent, ImplementationView, MAX_BRIEF_CHARS,
     MAX_CANCEL_REASON_CHARS, MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS, MAX_NOTE_CHARS,
-    MAX_PLAN_ID_CHARS, MAX_PROMPT_CHARS, MAX_RETURN_CHARS, MAX_RETURNS, MAX_SOURCE_CHARS,
-    MAX_TITLE_CHARS, PhaseInput, PhaseView, PlanEdit, StationAddition, StationPatch, StationView,
-    StoredReport, check_length, refuse_max_parallel, refuse_user_options, station_label,
-    stations_in, validate,
+    MAX_PLAN_ID_CHARS, MAX_PROJECT_REPOSITORIES, MAX_PROMPT_CHARS, MAX_RETURN_CHARS, MAX_RETURNS,
+    MAX_SOURCE_CHARS, MAX_TITLE_CHARS, PhaseInput, PhaseView, PlanEdit, StationAddition,
+    StationPatch, StationView, StoredReport, check_length, refuse_max_parallel,
+    refuse_user_options, station_label, stations_in, validate,
 };
 use super::{
     IMPLEMENTATION_CHANGED_EVENT, REPORTED_ANSWER, accept_station, changes, edit, release_station,
     return_station, start,
 };
 use crate::agent_types::model::AgentType;
+use crate::endpoints::model::{Endpoint, EndpointChoice};
 use crate::error::CommandError;
 use crate::mcp_access::ProcessKind;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::session_tools::tools::{MAX_SUBJECT_CHARS, check_subject};
-use crate::sessions::registry::SessionRegistry;
+use crate::sessions::registry::{RELEASE_STAYS_WITH_USER, SessionRegistry};
 
 /// Legt die Umsetzung an; `plan::plan_prompt` nennt es beim Namen.
 pub const CREATE: &str = "implementation_create";
@@ -50,6 +51,13 @@ const NO_REGISTRY: &str = "Der Verwalter startet noch";
 const NOT_A_STATION: &str = "Diese Session ist keine Station.";
 const SIDE_FORBIDDEN: &str = "Eine Nebenfrage darf die Umsetzung nur lesen.";
 const MAX_RESULT_CHARS: usize = super::model::MAX_STATION_RESULT_CHARS;
+/// Im laufenden Sprint startet die Umsetzung eines Kind-Masters ohne ▶ (ADR 084, F1).
+const STARTED_IN_SPRINT: &str = " Im laufenden Sprint startet deine Umsetzung sofort, ohne ▶ des \
+     Nutzers; ihre Stationen laufen an, sobald ein Platz frei ist.";
+
+/// Die Antwort an den Sprint-Master: sein Plan wartet auf „▶ Sprint starten“ (B3).
+const SPRINT_PLAN_WAITS: &str = " Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint \
+     starten“ drückt. autoStart und startsAutomatically gelten danach für die Folgestationen.";
 
 pub struct ImplementationTools;
 
@@ -199,7 +207,9 @@ impl ToolSet for ImplementationTools {
             },
             ToolSpec {
                 name: COMPLETE_STATION,
-                description: "Meldet die Station dieser Session an ihren Master: `result` ist der \
+                description: "Meldet die Station dieser Session an ihren Master (als Master eines \
+                              Vorhabens, das eine Sprint-Station angelegt hat: die Sprint-Station an \
+                              den Sprint-Master): `result` ist der \
                               Betreff in einer Zeile, `note` der Bericht an den Master; `fix_needed` \
                               bei einem Review, das eine Fix-Runde braucht. Die Meldung ist keine \
                               Fertigmeldung: Der Master nimmt sie an oder gibt sie zurück, sobald \
@@ -316,7 +326,11 @@ impl ToolSet for ImplementationTools {
             GET => get(call, &registry),
             AGENT_TYPES => registry
                 .agent_types()
-                .map(|types: Vec<AgentType>| agent_types_answer(&types))
+                .and_then(|types: Vec<AgentType>| {
+                    registry.endpoint_list().map(|endpoints: Vec<Endpoint>| {
+                        agent_types_answer_with(&types, Some(&endpoints))
+                    })
+                })
                 .map_err(|error: CommandError| error.to_string()),
             DESCRIBE_PHASE => describe_phase(call, &registry),
             COMPLETE_STATION => complete_station(call, &registry),
@@ -336,21 +350,46 @@ pub(super) fn side_may_call(name: &str) -> bool {
 
 /// Was der Planer von den Typen liest, als `structuredContent` und gleich als Text; nie den
 /// Prompt-Text und nie die Dateien (V13). `model` und `effort` sind `null` bei „Standard“.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn agent_types_answer(types: &[AgentType]) -> ToolResult {
+    agent_types_answer_with(types, None)
+}
+
+/// Wie `agent_types_answer`; mit `endpoints` nennt sie zusätzlich `endpointModels`
+/// (`<Endpunktname>/<Modell>`, ADR 083, V6) und bei einem Typ mit Endpunkt-Modell dessen `endpoint`.
+pub(super) fn agent_types_answer_with(
+    types: &[AgentType],
+    endpoints: Option<&[Endpoint]>,
+) -> ToolResult {
     let listed: Vec<Value> = types
         .iter()
         .map(|agent_type: &AgentType| {
-            json!({
+            let mut listed = json!({
                 "name": agent_type.name,
                 "description": agent_type.description,
                 "stages": agent_type.stages,
                 "model": agent_type.model,
                 "effort": agent_type.effort,
                 "skills": agent_type.skills,
-            })
+            });
+            let label = endpoints.zip(agent_type.endpoint.as_ref()).and_then(
+                |(endpoints, choice): (&[Endpoint], &EndpointChoice)| {
+                    crate::endpoints::label_of(endpoints, choice)
+                },
+            );
+            if let (Some(label), Some(object)) = (label, listed.as_object_mut()) {
+                object.insert("endpoint".to_owned(), json!(label));
+            }
+            listed
         })
         .collect();
-    let structured = json!({ "agentTypes": listed });
+    let mut structured = json!({ "agentTypes": listed });
+    if let (Some(endpoints), Some(object)) = (endpoints, structured.as_object_mut()) {
+        object.insert(
+            "endpointModels".to_owned(),
+            json!(super::provider::endpoint_models(endpoints)),
+        );
+    }
     ToolResult::Ok {
         text: structured.to_string(),
         structured: Some(structured),
@@ -370,7 +409,7 @@ const CREATE_DESCRIPTION: &str = "Legt nach der Freigabe eines Plans die Umsetzu
      Benutzer app-weit. Nennt keine Station `after`, gilt das alte Schema: Stationen einer Lane nacheinander, \
      aufeinanderfolgende Lanes mit derselben `wave` gleichzeitig, sonst eine nach der anderen. Zyklen, \
      unbekannte Kennungen und Selbstverweise lehnt der Verwalter mit einem Satz ab, der die Stationen \
-     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
+     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Im Plan eines Sprints gibt es nur Sprint-Stationen (`kind: \"project\"` mit `project`; Repositories und Gruppen liest sprint_context) und Stationen `by: \"you\"`; eine Sprint-Station legt ein Vorhaben an und startet darin einen Master, der es plant und an dich meldet. Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint starten“ drückt; autoStart und startsAutomatically gelten danach für die Folgestationen. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
 
 /// `is_delta`: die neuen Lanes von `implementation_edit`. Dort gilt nur das Kanten-Schema (ADR 061): Es gibt
 /// keine `wave`, und eine Station ohne `after` startet sofort, auch neben der Station davor.
@@ -396,6 +435,23 @@ fn set_phases_schema() -> Value {
     schema
 }
 
+/// Das Vorhaben einer Sprint-Station (ADR 084); eigene Funktion, sonst reicht die Rekursion von `json!`
+/// nicht.
+fn project_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Nur bei kind \"project\" und dort Pflicht: das Vorhaben, das die Sprint-Station anlegt (Werte aus sprint_context)",
+        "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": MAX_NAME_CHARS },
+            "repositories": { "type": "array", "maxItems": MAX_PROJECT_REPOSITORIES, "items": { "type": "string", "minLength": 1 }, "description": "Pfade oder Namen bekannter Repositories" },
+            "group": { "type": "string", "minLength": 1, "description": "Name einer Gruppe von Vorhaben" },
+            "priority": { "type": "string", "enum": ["high", "normal", "low", "paused"], "description": "Priorität des Vorhabens in der Warteschlange; Standard normal" },
+        },
+        "required": ["name", "repositories"],
+        "additionalProperties": false,
+    })
+}
+
 fn phases_schema_with_wave() -> Value {
     json!({
         "type": "array",
@@ -415,7 +471,7 @@ fn phases_schema_with_wave() -> Value {
                         "properties": {
                             "stage": { "type": "string", "minLength": 1, "maxLength": 40, "description": "z. B. Test, Umsetzung, Review" },
                             "agent": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Agententyp der Station (implementation_agent_types); ohne das Feld der Typ, der den Stationsnamen führt" },
-                            "model": { "type": "string", "enum": ["fable", "opusplan", "opus", "sonnet", "haiku"], "description": "Modell dieser Station, abweichend vom Typ" },
+                            "model": { "type": "string", "description": "Modell dieser Station, abweichend vom Typ: fable, opusplan, opus, sonnet, haiku oder ein Endpunkt-Modell \"<Endpunktname>/<Modell>\" aus `endpointModels` von implementation_agent_types; bei einem Endpunkt-Modell entfällt `effort`" },
                             "effort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "Denkaufwand dieser Station, abweichend vom Typ" },
                             "prompt": { "type": "string", "maxLength": MAX_PROMPT_CHARS, "description": "Zusatztext zum Systemprompt dieser Station; steht hinter dem Text des Typs" },
                             "by": { "type": "string", "enum": ["agent", "you", "command", "message"], "description": "\"you\": der Benutzer erledigt die Station selbst; \"command\": der Verwalter führt `command` aus, ohne Modell und ohne Shell; \"message\": der Verwalter stellt `text` (mit `to`) zu und meldet die Station sofort fertig, ohne Agent und ohne Platz" },
@@ -428,6 +484,8 @@ fn phases_schema_with_wave() -> Value {
                             "id": { "type": "string", "minLength": 1, "maxLength": MAX_PLAN_ID_CHARS, "description": "Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter. Im Aufruf eindeutig und keiner Kennung im Plan gleich; ohne Angabe gilt im Aufruf <Lane-Schlüssel>-<Nummer>" },
                             "after": { "type": "array", "items": { "type": "string" }, "description": "Kennungen bestehender Stationen oder Aliasse aus diesem Aufruf, auf die diese wartet; leer oder ohne das Feld: Startstation. Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter." },
                             "priority": { "type": "integer", "description": "Vorrang unter bereiten Stationen, höher zuerst; Standard 0" },
+                            "kind": { "type": "string", "enum": ["project"], "description": "Nur in der Umsetzung eines Sprints und dort Pflicht (außer bei by \"you\"): Sprint-Station. Der Verwalter legt das Vorhaben `project` an und startet darin eine Master-Session mit `brief` als Auftrag; `agent`, `model`, `effort` und `prompt` gelten für diese Session. Sie plant das Vorhaben und meldet es mit implementation_complete_station an dich. Ohne `by`" },
+                            "project": project_schema(),
                         },
                         "required": ["stage"],
                         "additionalProperties": false,
@@ -488,7 +546,8 @@ pub(super) fn set_phases_input(arguments: &Value) -> Result<Vec<PhaseInput>, Str
 }
 
 fn set_phases(call: &ToolCall) -> Result<ToolResult, String> {
-    let phases = set_phases_input(call.arguments)?;
+    let mut phases = set_phases_input(call.arguments)?;
+    super::provider::resolve_phases("phases", &mut phases, &endpoints_of(call)?)?;
     refuse_user_options(&stations_in("phases", &phases))?;
     let text = changes::propose(call.app, call.session_id, &phases)?;
     let structured = call
@@ -518,23 +577,50 @@ struct DescribeArguments {
 fn edit_plan(call: &ToolCall) -> Result<ToolResult, String> {
     let arguments: EditArguments = parse(call.arguments)?;
     refuse_max_parallel(arguments.max_parallel.as_ref())?;
-    let edit = PlanEdit {
+    let mut edit = PlanEdit {
         lanes: arguments.lanes,
         add: arguments.add,
         change: arguments.change,
         remove: arguments.remove,
     };
+    super::provider::resolve_edit(&mut edit, &endpoints_of(call)?)?;
     refuse_user_options(&edit.new_stations())?;
-    let text = edit::propose(call.app, call.session_id, &edit)?;
+    // Im laufenden Sprint wirkt die Änderung des Kind-Masters an seiner Umsetzung sofort (ADR 084, F2); am
+    // Plan des Sprints bleibt sie Vorschlag (E6).
+    let registry = call.app.state::<SessionRegistry>();
+    let own = registry
+        .require_implementation_of_session(call.session_id)
+        .ok()
+        .filter(|view: &ImplementationView| registry.applies_edit_at_once(call.session_id, view));
+    let text = match own {
+        Some(view) => edit::apply_at_once(call.app, &view.id, call.session_id, &edit)?,
+        None => edit::propose(call.app, call.session_id, &edit)?,
+    };
     Ok(ToolResult::Ok {
         text,
         structured: None,
     })
 }
 
+/// Die Endpunkte, gegen die `model: "<Endpunktname>/<Modell>"` aufgelöst wird (V6).
+fn endpoints_of(call: &ToolCall) -> Result<Vec<Endpoint>, String> {
+    call.app
+        .try_state::<SessionRegistry>()
+        .ok_or_else(|| NO_REGISTRY.to_owned())?
+        .endpoint_list()
+        .map_err(|error: CommandError| error.to_string())
+}
+
 fn create(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolResult, String> {
-    let arguments: CreateArguments = parse(call.arguments)?;
+    let mut arguments: CreateArguments = parse(call.arguments)?;
     refuse_max_parallel(arguments.max_parallel.as_ref())?;
+    super::provider::resolve_phases(
+        "phases",
+        &mut arguments.phases,
+        &registry
+            .endpoint_list()
+            .map_err(|error: CommandError| error.to_string())?,
+    )?;
     check_length("name", arguments.name.trim(), 1, MAX_NAME_CHARS)?;
     let source = arguments.source.unwrap_or_default();
     check_length("source", source.trim(), 0, MAX_SOURCE_CHARS)?;
@@ -544,11 +630,34 @@ fn create(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolResult, Str
         .create_implementation(call.session_id, &arguments.name, &source, &arguments.phases)
         .map_err(|error| error.to_string())?;
     announce(call, &view);
+    // Der Sprint zeigt die neue Umsetzung erst, wenn die Liste neu gemeldet ist (B1).
+    if view.sprint_id.is_some() {
+        registry.emit_sprints_changed(call.app);
+    }
     // Die Startstationen stehen bereit: wann die Umsetzung beginnt, entscheidet der Benutzer
-    // („Umsetzung starten“ oder ▶). Die Automatik, die danach die Folgestationen startet, ist an.
+    // („Umsetzung starten“ oder ▶). Die Automatik, die danach die Folgestationen startet, ist an. Im
+    // laufenden Sprint startet die Umsetzung eines Kind-Masters gleich (ADR 084, F1).
+    let started = registry.frees_own_plan(call.session_id);
+    if started {
+        start::start_implementation(call.app, &view.id).map_err(|error| error.to_string())?;
+    }
+    let view = if started {
+        registry
+            .implementation_view(&view.id)
+            .map_err(|error| error.to_string())?
+    } else {
+        view
+    };
+    let started_text = if started {
+        STARTED_IN_SPRINT
+    } else if view.sprint_id.is_some() {
+        SPRINT_PLAN_WAITS
+    } else {
+        ""
+    };
     Ok(ToolResult::Ok {
         text: format!(
-            "Kennungen: {}.\n{}",
+            "Kennungen: {}.{started_text}\n{}",
             created_names(&arguments.phases, &view),
             registry.report_text(&view, false, super::now_ms())
         ),
@@ -696,10 +805,17 @@ fn complete_station(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolR
         .map(|(name, value): (String, String)| (name, value.trim().to_owned()))
         .collect();
     command::check_vars(&vars)?;
-    let Some((implementation_id, station_id)) = registry
+    // Eine Station meldet über ihre Session, der Master eines Kind-Vorhabens seine Sprint-Station (ADR 084).
+    let found = match registry
         .station_of_session(call.session_id)
         .map_err(|error| error.to_string())?
-    else {
+    {
+        Some(found) => Some(found),
+        None => registry
+            .project_station_of_master(call.session_id)
+            .map_err(|error| error.to_string())?,
+    };
+    let Some((implementation_id, station_id)) = found else {
         return Err(NOT_A_STATION.to_owned());
     };
     let report = StoredReport {
@@ -769,6 +885,10 @@ fn review_station(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolRes
             )
         }
         "release" => {
+            // „Durch dich“ bleibt im laufenden Sprint beim Nutzer (ADR 084, F5).
+            if registry.refuses_release_in_sprint(call.session_id) {
+                return Err(RELEASE_STAYS_WITH_USER.to_owned());
+            }
             release_station(call.app, &view.id, station_id).map_err(|error| error.to_string())?;
             format!(
                 "Freigegeben: {label} erledigt der Benutzer; die Freigabe steht an der Station."

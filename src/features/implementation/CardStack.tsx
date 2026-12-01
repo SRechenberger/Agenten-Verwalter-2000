@@ -21,6 +21,7 @@ import {
 import { masterOf } from '@/features/implementation/masterTexts';
 import { PlanChangeCard, type ProposalOverride } from '@/features/implementation/PlanChangeCard';
 import { latestSessionOf } from '@/features/implementation/stationAgent';
+import { agentSessionId } from '@/features/sprints/projectStation';
 import { stationDisplay } from '@/features/implementation/commandStation';
 import { StationCard, type CardSectionKey } from '@/features/implementation/StationCard';
 import { StationDot } from '@/features/implementation/StationDot';
@@ -36,6 +37,7 @@ import type { PhaseView } from '@/lib/bindings/PhaseView';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { ActionError } from '@/lib/useActionError';
 import './CardStack.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 interface CardStackProps {
   implementation: ImplementationView;
@@ -170,7 +172,7 @@ export function CardStack({
           stationsAfter={stationsAfterProposal(implementation, pending)}
           edit={pending.edit ?? null}
           stations={refs}
-          projectId={implementation.projectId}
+          projectId={homeIdOf(implementation)}
           sessions={sessions}
           onApply={onApplyChange}
           onApplyEdited={onApplyEdited}
@@ -196,13 +198,13 @@ export function CardStack({
     if (focusedStation === undefined) {
       return null;
     }
-    const stationSessionId: string | null = focusedStation.station.sessionId;
+    const stationSessionId: string | null = agentSessionId(focusedStation.station);
     return (
       <StationCard
         key={focusedStation.station.id}
         implementationId={implementation.id}
         masterSessionId={implementation.masterSessionId}
-        projectId={implementation.projectId}
+        projectId={homeIdOf(implementation)}
         isImplementationCancelled={implementation.cancelledAt !== null}
         stationRef={focusedStation}
         refs={refs}
@@ -215,7 +217,7 @@ export function CardStack({
             ? null
             : (sessions.find((session: SessionSummary) => session.id === stationSessionId) ?? null)
         }
-        ruleSession={latestSessionOf(sessions, implementation.projectId)}
+        ruleSession={latestSessionOf(sessions, homeIdOf(implementation))}
         changesCount={changesCount}
         openSections={openSections}
         onToggleSection={(key: CardSectionKey): void => {

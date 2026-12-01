@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
+import type { ProviderSlots } from '@/lib/bindings/ProviderSlots';
 
 const AGENT_QUEUE_CHANGED_EVENT = 'agent_queue://changed';
 const REMOTE_AGENT_QUEUE_CHANGED_EVENT = 'remote://agent-queue-changed';
@@ -10,6 +11,13 @@ const REMOTE_AGENT_QUEUE_CHANGED_EVENT = 'remote://agent-queue-changed';
  *  @throws {import('@/lib/bindings/CommandError').CommandError} wenn der Core ablehnt */
 export function loadAgentQueue(): Promise<AgentQueue> {
   return invoke<AgentQueue>('agent_queue');
+}
+
+/** Die Belegung je Anbieter (ADR 083): Claude, Codex und jeder Endpunkt mit Grenze und belegten Plätzen; leer
+ *  ohne Endpunkt. Dasselbe Ereignis wie die Warteschlange meldet Änderungen.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} wenn der Core ablehnt */
+export function loadProviderSlots(): Promise<ProviderSlots[]> {
+  return invoke<ProviderSlots[]>('agent_provider_slots');
 }
 
 /** „Jetzt einspielen“ an einer Zeile einer Session (Taiga 288): spielt ihre wartenden Nachrichten ein, sonst ihr

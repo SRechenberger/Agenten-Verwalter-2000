@@ -10,9 +10,16 @@ pub trait ToolSet: Send + Sync {
     fn prefix(&self) -> &'static str;
     fn tools(&self) -> Vec<ToolSpec>;
     fn call(&self, call: &ToolCall) -> ToolResult;
-    /// Nur für einen Schlüssel aus dem Claude-Betrieb da; sonst sind die Werkzeuge unbekannt.
+    /// Nur für einen Schlüssel mit Session-Werkzeugen da (Claude und Endpunkte, nicht Codex); sonst sind
+    /// die Werkzeuge unbekannt. Der Name stammt aus der Zeit, als nur Claude sie hatte.
     fn requires_claude(&self) -> bool {
         false
+    }
+    /// Der Satz steht in `tools/list` dieser Session. Standard: jeder Session, die ihn sehen darf; ein Satz,
+    /// der nur einer Rolle dient (Sprint-Master), sagt hier, wem. Der Aufruf prüft die Rolle weiter selbst.
+    /// Ohne `app` (Tests ohne laufende App) kennt der Satz die Rollen nicht.
+    fn offered_to(&self, _app: Option<&AppHandle>, _session_id: &str) -> bool {
+        true
     }
     /// Ein Aufruf kann lange offen bleiben und antwortet deshalb als Ereignis-Strom.
     fn blocks(&self) -> bool {

@@ -86,7 +86,7 @@ impl ToolSet for PromptTemplateTools {
         }
     }
 
-    /// Ein Vorschlag wartet auf den Kasten; den gibt es nur im Claude-Betrieb.
+    /// Ein Vorschlag wartet auf den Kasten; den gibt es bei Claude und auf Endpunkten, nicht in Codex (A10).
     fn requires_claude(&self) -> bool {
         true
     }

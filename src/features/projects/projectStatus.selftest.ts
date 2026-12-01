@@ -25,6 +25,7 @@ function session(fields: Partial<SessionSummary>): SessionSummary {
     fallbackModelId: null,
     repositoryCount: 0,
     projectId: 'p',
+    sprintId: null,
     number: 1,
     mcpProblems: 0,
     lastActivityAt: 0,
@@ -34,6 +35,7 @@ function session(fields: Partial<SessionSummary>): SessionSummary {
     pauseReason: null,
     stationOf: null,
     inquiryOf: null,
+    endpoint: null,
     ...fields,
   };
 }

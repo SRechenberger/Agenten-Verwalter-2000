@@ -28,6 +28,7 @@ import { useDashboardStore } from '@/stores/dashboard';
 import { useSessionsStore } from '@/stores/sessions';
 import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import './ChatView.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 const INTERRUPTIBLE_STATUSES: readonly SessionStatus[] = ['starting', 'running', 'waiting'];
 
@@ -179,7 +180,7 @@ export function ChatView({
       return renderFlow(
         <NewSessionIntro
           sessionId={session.id}
-          projectId={session.projectId}
+          projectId={homeIdOf(session)}
           projectName={projectName}
           number={session.number}
         />,

@@ -13,14 +13,20 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::session_tools::{takes_oldest, takes_user_messages};
 use super::{Session, SessionRegistry, now_ms};
 use crate::db::session_inbox;
+use crate::db::sprints as sprint_rows;
+use crate::endpoints::model::EndpointChoice;
+use crate::endpoints::{self, Provider};
 use crate::implementation::model::ImplementationView;
 use crate::implementation::slots::{
-    self, AgentQueue, Claimed, QueueEntry, QueueKind, Start, Waiter, apply_queue, station_waiters,
+    self, AgentQueue, Claimed, ProviderGate, ProviderSlots, ProviderSlotsKind, QueueEntry,
+    QueueKind, Start, Waiter, apply_queue, station_waiters,
 };
-use crate::implementation::{IS_CANCELLED, START_DELAY, announce, command_run, message, start};
+use crate::implementation::{
+    IS_CANCELLED, START_DELAY, announce, command_run, message, project_station, start,
+};
 use crate::projects::model::ProjectPriority;
 use crate::sessions::auto_resume::RESUME_TEXT;
-use crate::settings;
+use crate::settings::{self, model::OperatingMode};
 use crate::usage::{self, QUOTA_STALE, QuotaHold, RefreshInput, UsageService};
 
 /// Die Liste der Wartenden oder die Zahl der belegten Plätze hat sich geändert; ohne Nutzlast.
@@ -44,6 +50,125 @@ impl SessionRegistry {
             settings::DEFAULT_SETTINGS.max_agents,
             |loaded: settings::model::Settings| loaded.max_agents,
         )
+    }
+
+    /// Die Grenzen je Anbieter und wer zu welchem gehört (ADR 083): jede Session nach `provider_of`, jede
+    /// wartende Station nach ihrer Session (Neustart) oder nach dem Anbieter einer neuen Session. Nie
+    /// unter einer Sperre aufrufen; die Sessions sperrt es kurz und einzeln.
+    pub(super) fn provider_gate(&self, waiters: &[Waiter]) -> ProviderGate {
+        let loaded = settings::load(&self.database).unwrap_or(settings::DEFAULT_SETTINGS);
+        let mut gate = ProviderGate {
+            scarce: Some(Provider::Claude.key()),
+            ..ProviderGate::default()
+        };
+        let mut limits = vec![
+            (Provider::Claude.key(), loaded.max_agents_claude),
+            (Provider::Codex.key(), loaded.max_agents_codex),
+        ];
+        limits.extend(
+            endpoints::list(&self.database)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|endpoint| (endpoint.id, endpoint.max_agents)),
+        );
+        gate.limits = limits
+            .into_iter()
+            .filter_map(|(provider, limit): (String, Option<u32>)| Some((provider, limit?)))
+            .collect();
+        let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
+        for session in &sessions {
+            let endpoint = session.lock().endpoint.clone();
+            gate.providers.insert(
+                session.id.clone(),
+                Provider::of(loaded.operating_mode, endpoint.as_ref()).key(),
+            );
+        }
+        let new_session =
+            Provider::of(loaded.operating_mode, loaded.default_endpoint.as_ref()).key();
+        // Eine neue Station mit Endpunkt-Modell (Station oder Typ) belegt einen Platz ihres Endpunkts,
+        // nicht den der Betriebsart (A11); die aufgelöste Wahl steht an `StationView.agent_endpoint`.
+        let mut station_endpoints: Option<HashMap<String, EndpointChoice>> = None;
+        for waiter in waiters
+            .iter()
+            .filter(|waiter: &&Waiter| waiter.start != Start::Session)
+        {
+            let own = waiter
+                .entry
+                .session_id
+                .as_ref()
+                .and_then(|session_id: &String| gate.providers.get(session_id))
+                .filter(|_| waiter.start == Start::Restart)
+                .cloned()
+                .or_else(|| {
+                    let station_id = waiter.entry.station_id.as_ref()?;
+                    let choices = station_endpoints.get_or_insert_with(|| {
+                        self.implementation_views()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .flat_map(|view| view.phases)
+                            .flat_map(|phase| phase.stations)
+                            .filter_map(|station| Some((station.id, station.agent_endpoint?)))
+                            .collect()
+                    });
+                    let choice = choices.get(station_id)?;
+                    Some(Provider::of(loaded.operating_mode, Some(choice)).key())
+                });
+            gate.providers.insert(
+                waiter.key.clone(),
+                own.unwrap_or_else(|| new_session.clone()),
+            );
+        }
+        gate
+    }
+
+    /// Belegung je Anbieter für die Leiste (ADR 083); leer, solange es keinen Endpunkt gibt (A13).
+    pub fn provider_slots(&self) -> Vec<ProviderSlots> {
+        let loaded = settings::load(&self.database).unwrap_or(settings::DEFAULT_SETTINGS);
+        let endpoints = endpoints::list(&self.database).unwrap_or_default();
+        if endpoints.is_empty() {
+            return Vec::new();
+        }
+        let gate = self.provider_gate(&[]);
+        let busy = self.busy_sessions();
+        let used = self.lock_countdowns().used_by_provider(&busy, &gate);
+        let used_of = |key: &str| used.get(key).copied().unwrap_or(0);
+        let mut rows: Vec<ProviderSlots> = Vec::new();
+        for (provider, label, kind, limit, is_mode) in [
+            (
+                Provider::Claude,
+                "Claude",
+                ProviderSlotsKind::Claude,
+                loaded.max_agents_claude,
+                loaded.operating_mode == OperatingMode::Claude,
+            ),
+            (
+                Provider::Codex,
+                "Codex",
+                ProviderSlotsKind::Codex,
+                loaded.max_agents_codex,
+                loaded.operating_mode == OperatingMode::Codex,
+            ),
+        ] {
+            let key = provider.key();
+            // Der Anbieter der anderen Betriebsart erscheint nur, solange bei ihm etwas läuft.
+            if is_mode || used_of(&key) > 0 {
+                rows.push(ProviderSlots {
+                    used: used_of(&key),
+                    id: key,
+                    label: label.to_owned(),
+                    kind,
+                    limit,
+                });
+            }
+        }
+        rows.extend(endpoints.into_iter().map(|endpoint| ProviderSlots {
+            used: used_of(&endpoint.id),
+            id: endpoint.id,
+            label: endpoint.name,
+            kind: ProviderSlotsKind::Endpoint,
+            limit: endpoint.max_agents,
+        }));
+        rows
     }
 
     /// Fälligkeiten (`auto_resume::due_at`) der Rücksetzzeiten aller Sessions, die am Kontingent
@@ -159,9 +284,12 @@ impl SessionRegistry {
             let waiters = slots::without_held_resumes(self.waiters(now), &busy);
             let ends_at = now + START_DELAY.as_secs_f64() * 1000.0;
             let hold = self.quota_hold(app, &self.quota_pause_due_ats(), now);
+            let gate = self.provider_gate(&waiters);
             let mut countdowns = self.lock_countdowns();
             countdowns.set_quota_hold(hold);
-            if let Some(claimed) = countdowns.pass(seen, limit, &busy, waiters, now, ends_at) {
+            if let Some(claimed) =
+                countdowns.pass_with(seen, limit, &gate, &busy, waiters, now, ends_at)
+            {
                 break claimed;
             }
         };
@@ -172,15 +300,18 @@ impl SessionRegistry {
             .iter()
             .any(|(waiter, _): &Claimed| waiter.start != Start::Session);
         self.refresh_quota_if_due(app, false, station_claimed, false, now_ms());
-        // Befehls-Stationen und Stationen „Nachricht“ brauchen keinen Platz (ADR 073): Sie starten gleich,
-        // ohne das Tor.
+        // Befehls-Stationen, Stationen „Nachricht“ und Sprint-Stationen brauchen keinen Platz (ADR 073,
+        // 084): Sie starten gleich, ohne das Tor. Nur scharfe Umsetzungen: Nach einem Neustart der App
+        // startet keine von selbst, bevor ein Ereignis ihrer Umsetzung kommt (Critical Rule 4).
         let armed: HashSet<String> = self.lock_countdowns().armed();
-        for view in self.implementation_views().unwrap_or_default() {
+        let views: Vec<ImplementationView> = self.implementation_views().unwrap_or_default();
+        for view in &views {
             if armed.contains(&view.id) {
-                command_run::start_due(app, &view);
-                message::start_due(app, &view);
+                command_run::start_due(app, view);
+                message::start_due(app, view);
             }
         }
+        project_station::start_due(app, &project_station::due_in_pass(self, &views, &armed));
         for (waiter, token) in &claimed {
             start_waiter(app, waiter, *token);
         }
@@ -229,21 +360,29 @@ impl SessionRegistry {
             let seen: u64 = self.lock_countdowns().releases();
             let limit = self.max_agents();
             let busy = self.busy_sessions();
+            let gate = self.provider_gate(&[]);
             if let Some(claimed) = self
                 .lock_countdowns()
-                .claim_session(seen, limit, &busy, session_id)
+                .claim_session_with(seen, limit, &gate, &busy, session_id)
             {
                 return claimed;
             }
         }
     }
 
-    /// Steht das Vorhaben auf „pausiert“ (Taiga 288)? Die einzige Abfrage dafür im Kern; ein unbekanntes
-    /// Vorhaben gilt als nicht pausiert.
+    /// Steht das Vorhaben auf „pausiert“ (Taiga 288), oder ist der Sprint pausiert, der es angelegt hat
+    /// (ADR 084)? Die einzige Abfrage dafür im Kern; ein unbekanntes Vorhaben gilt als nicht pausiert.
+    /// Die eigene Stufe des Vorhabens bleibt dabei, wie sie ist. Nie unter einer Sperre aufrufen.
     pub fn project_is_paused(&self, project_id: &str) -> bool {
-        self.lock_projects()
+        let is_paused_itself = self
+            .lock_projects()
             .get(project_id)
-            .is_some_and(|project| project.priority == ProjectPriority::Paused)
+            .is_some_and(|project| project.priority == ProjectPriority::Paused);
+        is_paused_itself
+            || self
+                .database
+                .with(|connection| sprint_rows::project_sprint_paused(connection, project_id))
+                .unwrap_or(false)
     }
 
     pub(crate) fn release_session_slot(&self, session_id: &str) {
@@ -297,26 +436,41 @@ impl SessionRegistry {
     /// und fällige Fortsetzungen; dazu die pausierte Station ohne scharfen Zeitgeber, in deren Posteingang
     /// eine Nachricht ihres Masters seit Beginn der Pause liegt (`takes_oldest`). In der Reihenfolge des Sammelns; ordnen tut das Tor.
     pub(super) fn waiters(&self, now: f64) -> Vec<Waiter> {
-        let priorities: HashMap<String, ProjectPriority> = self
+        let mut priorities: HashMap<String, ProjectPriority> = self
             .lock_projects()
             .iter()
             .map(|(id, project)| (id.clone(), project.priority))
             .collect();
-        let priority_of =
-            |project_id: &str| priorities.get(project_id).copied().unwrap_or_default();
+        // Ein Vorhaben eines pausierten Sprints wartet wie ein pausiertes (ADR 084); seine Stufe bleibt.
+        for (project_id, priority) in &mut priorities {
+            if *priority != ProjectPriority::Paused && self.project_is_paused(project_id) {
+                *priority = ProjectPriority::Paused;
+            }
+        }
+        // Ohne Vorhaben (Sprint, ADR 084) gilt die Stufe „normal“.
+        let priority_of = |project_id: Option<&String>| {
+            project_id
+                .and_then(|project_id: &String| priorities.get(project_id))
+                .copied()
+                .unwrap_or_default()
+        };
         let armed: HashSet<String> = self.lock_countdowns().armed();
         let mut waiters: Vec<Waiter> = Vec::new();
         // Master laufender Umsetzungen (nicht fertig; ein Abbruch setzt `finished_at` mit) mit dem Vorhaben der
         // Umsetzung (V189).
-        let mut masters: HashSet<(String, String)> = HashSet::new();
+        let mut masters: HashSet<(String, Option<String>, Option<String>)> = HashSet::new();
         for view in self.implementation_views().unwrap_or_default() {
             if let (Some(master_id), None) = (&view.master_session_id, view.finished_at) {
-                masters.insert((master_id.clone(), view.project_id.clone()));
+                masters.insert((
+                    master_id.clone(),
+                    view.project_id.clone(),
+                    view.sprint_id.clone(),
+                ));
             }
             waiters.extend(station_waiters(
                 &view,
                 armed.contains(&view.id),
-                priority_of(&view.project_id),
+                priority_of(view.project_id.as_ref()),
             ));
         }
         let with_messages: HashSet<String> = self
@@ -358,11 +512,12 @@ impl SessionRegistry {
                 position: 0,
                 kind,
                 project_id: session.project_id.clone(),
+                sprint_id: session.sprint_id.clone(),
                 session_id: Some(session.id.clone()),
                 implementation_id: None,
                 station_id: None,
                 title: title.clone(),
-                priority: priority_of(&session.project_id),
+                priority: priority_of(session.project_id.as_ref()),
                 station_priority: 0,
                 since_ms,
                 from_user: false,
@@ -397,8 +552,11 @@ impl SessionRegistry {
                         entry: entry(QueueKind::Message, row.created_at),
                         key: session.id.clone(),
                         start: Start::Session,
-                        master_message: masters
-                            .contains(&(session.id.clone(), session.project_id.clone())),
+                        master_message: masters.contains(&(
+                            session.id.clone(),
+                            session.project_id.clone(),
+                            session.sprint_id.clone(),
+                        )),
                     });
                 }
             } else if let Some(due_at) = resume_due_at {

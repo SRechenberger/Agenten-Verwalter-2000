@@ -18,6 +18,18 @@ const FIELDS = {
     parse: parseMaxAgents,
     invalidText: MAX_AGENTS_INVALID_TEXT,
   },
+  maxAgentsClaude: {
+    label: 'Gleichzeitige Agenten max. (Claude)',
+    placeholder: '∞',
+    parse: parseMaxAgents,
+    invalidText: MAX_AGENTS_INVALID_TEXT,
+  },
+  maxAgentsCodex: {
+    label: 'Gleichzeitige Agenten max. (Codex)',
+    placeholder: '∞',
+    parse: parseMaxAgents,
+    invalidText: MAX_AGENTS_INVALID_TEXT,
+  },
   quotaHoldPercent: {
     label: 'Stationen anhalten ab … % Kontingent',
     placeholder: 'aus',

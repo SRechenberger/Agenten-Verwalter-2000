@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { Markdown } from '@/components/Markdown';
 import { FileLinkSessionContext } from '@/components/FileLinkSessionContext';
-import { agentName } from '@/features/chat/agentName';
 import { QuestionBlock } from '@/features/chat/QuestionBlock';
 import { SessionToolBlock } from '@/features/chat/SessionToolBlock';
 import {
@@ -12,6 +11,8 @@ import {
 } from '@/features/chat/useQuestionAnswering';
 import type { QuestionEntry } from '@/features/chat/questionDraft';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { RESUME_WAITS_LABEL, RESUME_WAITS_TITLE } from '@/features/queue/queueTexts';
+import { useWaitingSessionIds } from '@/stores/agentQueue';
 import {
   isMessageEmpty,
   linkLabel,
@@ -51,7 +52,7 @@ import { PlanChangeCard } from '@/features/implementation/PlanChangeCard';
 import { asksBeforeDone } from '@/features/implementation/stationControls';
 import { StationReportSection } from '@/features/implementation/StationReportSection';
 import { lockNote } from '@/features/remote/projectAccess';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useEndpointList, useOperatingMode } from '@/features/remote/useOperatingMode';
 import type { DashboardTask } from '@/lib/bindings/DashboardTask';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
@@ -66,9 +67,11 @@ import {
   completeStationByUser,
   startStation,
 } from '@/lib/implementation';
+import { agentNameOf } from '@/lib/provider';
 import { restartSession, resumeSession } from '@/lib/sessions';
 import type { ActionError } from '@/lib/useActionError';
 import './PopupBodies.css';
+import { homeIdOf } from '@/lib/sessionHome';
 
 /** Was jeder Inhalt eines Popups braucht; `open` ist der Knopf „Session öffnen“ bzw. „Umsetzung öffnen“. */
 export interface PopupProps {
@@ -169,10 +172,15 @@ function OpenRequestBody({
   const answering: QuestionAnswering = useQuestionAnswering(sessionId, task.projectId);
   useQuestionKeys(keys ? entry : null, answering);
   const request = entry.toolRequest;
-  const agent: string = agentName(useOperatingMode(task.projectId));
-  const sessionNumber: number | null =
-    sessions.find((session: SessionSummary) => session.id === sessionId)?.number ??
-    task.sessionNumber;
+  const asking: SessionSummary | undefined = sessions.find(
+    (session: SessionSummary) => session.id === sessionId,
+  );
+  const agent: string = agentNameOf(
+    useOperatingMode(task.projectId),
+    asking?.endpoint ?? null,
+    useEndpointList(),
+  );
+  const sessionNumber: number | null = asking?.number ?? task.sessionNumber;
   if (request !== null && request.kind === 'agentType') {
     return (
       <Layout open={open}>
@@ -224,6 +232,7 @@ function OpenRequestBody({
       <QuestionBlock
         entry={entry}
         agentName={agent}
+        relay={asking?.questionRelay ?? null}
         draft={answering.draftFor(entry)}
         lockNote={answering.lock === null ? null : lockNote(answering.lock)}
         isSending={answering.isSending(entry.requestId)}
@@ -261,7 +270,7 @@ export function PlanChangeBody(props: PopupProps): ReactElement {
         stationsAfter={stationsAfterProposal(implementation, pending)}
         edit={pending.edit ?? null}
         stations={refs}
-        projectId={implementation.projectId}
+        projectId={homeIdOf(implementation)}
         sessions={sessions}
         onApply={(accept: boolean): void => {
           run(() => applyImplementationChange(implementation.id, accept), APPLY_FAILED);
@@ -499,13 +508,25 @@ export function ErrorBody(props: PopupProps): ReactElement {
 export function PausedBody(props: PopupProps): ReactElement {
   const { task, isLocked, run, open } = props;
   const { sessionId } = task;
+  // Wartet die Nachricht der Session auf einen Platz, startet sie über die Warteschlange: „Fortsetzen“ tut nichts.
+  const waiting: ReadonlySet<string> = useWaitingSessionIds();
+  const isWaiting: boolean = sessionId !== null && waiting.has(sessionId);
   return (
     <Layout
       open={open}
       actions={
         <>
           <ReadButton task={task} run={run} isLocked={isLocked} />
-          {sessionId !== null && (
+          {sessionId !== null && isWaiting && (
+            <span
+              className="popup-button popup-button--static"
+              role="status"
+              title={RESUME_WAITS_TITLE}
+            >
+              {RESUME_WAITS_LABEL}
+            </span>
+          )}
+          {sessionId !== null && !isWaiting && (
             <button
               type="button"
               className="popup-button popup-button--primary"

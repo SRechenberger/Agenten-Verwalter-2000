@@ -8,16 +8,19 @@ use tauri::{AppHandle, Manager};
 
 use super::changes::describe;
 use super::model::{
-    ChangeSummary, ChangeView, ImplementationView, PendingChange, PhaseMark, PhaseView, PlanEdit,
-    StationAddition, StationInput, StationKind, StationPatch, StationState, StationView,
-    check_agent, refuse_taken_aliases, stations_in, validate_in, validate_station,
+    ChangeSummary, ChangeView, ImplementationView, KIND_PROJECT, PendingChange, PhaseMark,
+    PhaseView, PlanEdit, ProjectInput, StationAddition, StationInput, StationKind, StationPatch,
+    StationState, StationView, check_agent, refuse_taken_aliases, stations_in, validate_in,
+    validate_station,
 };
 use super::{
     announce, assigned_text, lane_keys, message, now_ms, number_stations, phase_rows, rename_after,
     replans_after_plan_change, schedule, start, station_row, used_ids,
 };
 use crate::agent_types::model::AgentType;
-use crate::db::implementations::{ChangeRow, CommandRow, MessageRow, PhaseRow, StationRow};
+use crate::db::implementations::{
+    ChangeRow, CommandRow, MessageRow, PhaseRow, ProjectStationRow, StationRow,
+};
 use crate::error::CommandError;
 use crate::sessions::registry::SessionRegistry;
 
@@ -262,6 +265,7 @@ fn patch_row(
     let input = StationInput {
         stage: patch.stage.clone().unwrap_or_else(|| row.stage.clone()),
         model: patch.model.clone(),
+        endpoint: patch.endpoint.clone(),
         skill: patch.skill.clone(),
         brief: patch.brief.clone(),
         agent: patch.agent.clone(),
@@ -301,12 +305,29 @@ fn patch_row(
                 .as_ref()
                 .and_then(|run: &CommandRow| run.cwd.clone()),
         },
+        // Eine Sprint-Station behält Art und Vorhaben: So gelten ihre Regeln auch für die Änderung (ADR 084).
+        kind: (row.kind == StationKind::Project).then(|| KIND_PROJECT.to_owned()),
+        project: row
+            .project
+            .as_ref()
+            .map(|project: &ProjectStationRow| ProjectInput {
+                name: project.name.clone(),
+                repositories: project.repositories.clone(),
+                group: project.group.clone(),
+                priority: crate::db::enum_to_text(&project.priority).ok(),
+            }),
         ..StationInput::default()
     };
     checked_station(field, &input, types)?;
     row.stage = input.stage.trim().to_owned();
+    // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Was die Änderung nennt, ersetzt das andere.
     if input.model.is_some() {
         row.model = input.model_id();
+        row.endpoint = None;
+    }
+    if input.endpoint.is_some() {
+        row.endpoint = input.endpoint_choice();
+        row.model = None;
     }
     if input.effort.is_some() {
         row.effort = input.effort_level();
@@ -361,7 +382,7 @@ pub(super) fn plan_of(
     let rows = registry.station_rows(&view.id)?;
     let types = registry.agent_types()?;
     registry
-        .check_commands(&view.project_id, &edit.new_stations(), &edit.change)
+        .check_new_stations(view.home(), &edit.new_stations(), &edit.change)
         .map_err(CommandError::Implementation)?;
     let edited = edited_plan_after(&view.id, &view.phases, &rows, &view.changes, edit, &types)
         .map_err(CommandError::Implementation)?;
@@ -372,7 +393,7 @@ pub(super) fn plan_of(
         .cloned()
         .collect();
     registry
-        .check_row_lengths(&view.project_id, &rows, &changed)
+        .check_row_lengths(view.home(), &rows, &changed)
         .map_err(CommandError::Implementation)?;
     Ok(edited)
 }
@@ -416,6 +437,27 @@ pub fn propose(app: &AppHandle, session_id: &str, edit: &PlanEdit) -> Result<Str
     ))
 }
 
+/// `implementation_edit` eines Kind-Masters an seiner Umsetzung im laufenden Sprint (ADR 084, F2): wirkt
+/// sofort wie ein übernommener Vorschlag, ohne „Übernehmen“ des Benutzers.
+pub fn apply_at_once(
+    app: &AppHandle,
+    implementation_id: &str,
+    session_id: &str,
+    edit: &PlanEdit,
+) -> Result<String, String> {
+    let (summary, named) = apply_marked(app, implementation_id, edit, Some(session_id), true)
+        .map_err(|error: CommandError| error.to_string())?;
+    let named = if named.is_empty() {
+        String::new()
+    } else {
+        format!(" Neue Stationen: {named}.")
+    };
+    Ok(format!(
+        "Übernommen: {}; im laufenden Sprint wirkt deine Änderung sofort.{named}",
+        describe(&summary)
+    ))
+}
+
 /// Wendet das Delta an, gegen den Stand von jetzt: direkt für den Benutzer (`proposed_by` = `None`)
 /// oder als übernommener Vorschlag der Session `proposed_by` (dann vermerkt als Plan-Änderung). Plant
 /// danach neu, sobald die Umsetzung begonnen hat und die Automatik an ist.
@@ -424,13 +466,25 @@ pub fn apply(
     implementation_id: &str,
     edit: &PlanEdit,
     proposed_by: Option<&str>,
-) -> Result<(), CommandError> {
+) -> Result<(ChangeSummary, String), CommandError> {
+    apply_marked(app, implementation_id, edit, proposed_by, false)
+}
+
+/// `apply`; `at_once` vermerkt in der Plan-Änderung, dass kein Benutzer sie übernommen hat (B2).
+fn apply_marked(
+    app: &AppHandle,
+    implementation_id: &str,
+    edit: &PlanEdit,
+    proposed_by: Option<&str>,
+    at_once: bool,
+) -> Result<(ChangeSummary, String), CommandError> {
     let registry = app.state::<SessionRegistry>();
     let view = registry.implementation_view(implementation_id)?;
     if view.finished_at.is_some() {
         return Err(CommandError::Implementation(IS_FINISHED.to_owned()));
     }
-    let edited = plan_of(&registry, &view, edit)?;
+    let mut edited = plan_of(&registry, &view, edit)?;
+    edited.summary.at_once = at_once;
     for station_id in edited
         .removed
         .iter()
@@ -455,7 +509,7 @@ pub fn apply(
         // Beendete Countdowns geben ihre Plätze frei (ADR 068).
         start::refill(app);
     }
-    Ok(())
+    Ok((edited.summary, edited.named))
 }
 
 /// Die Marke steht nach der letzten fertigen Station zum Zeitpunkt der Übernahme.
