@@ -8,6 +8,7 @@ use crate::endpoints::{
     model::{Endpoint, EndpointInput, EndpointKind, ModelQuery},
 };
 use crate::error::CommandError;
+use crate::sessions::registry::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
 
 // `async`, damit die Datenbank und das Netz nicht auf dem Haupt-Thread laufen. Eine Verletzung der
 // Regeln kommt als `CommandError::Endpoint` mit einem Satz; gespeichert ist dann nichts.
@@ -67,8 +68,12 @@ pub async fn endpoint_query_models(
     .map_err(|error| CommandError::Internal(error.to_string()))
 }
 
-/// Immer die ganze Liste: Die Oberfläche ersetzt ihre Endpunkte, statt Änderungen einzuarbeiten.
+/// Immer die ganze Liste: Die Oberfläche ersetzt ihre Endpunkte, statt Änderungen einzuarbeiten. Die
+/// Grenze des Endpunkts zählt in der Warteschlange: Eine höhere lässt sofort nachrücken, die Leiste liest
+/// die Belegung je Anbieter neu.
 fn emit_changed(app: &tauri::AppHandle, database: &Database) -> Result<(), CommandError> {
     let _ = app.emit(ENDPOINTS_CHANGED_EVENT, endpoints::list(database)?);
+    let _ = app.emit(AGENT_QUEUE_CHANGED_EVENT, ());
+    schedule_pass(app);
     Ok(())
 }

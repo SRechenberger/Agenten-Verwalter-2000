@@ -109,6 +109,11 @@ pub struct Settings {
     // „Gleichzeitige Agenten max.“ (ADR 068): so viele Agenten startet der Verwalter höchstens von
     // selbst; `None` = unbegrenzt, sonst mindestens 1.
     pub max_agents: Option<u32>,
+    // Grenzen je Anbieter neben `max_agents` (ADR 083, Taiga 200): so viele Agenten startet der Verwalter
+    // höchstens von selbst auf Claude oder auf Codex; `None` = unbegrenzt, sonst mindestens 1. Die
+    // Grenze eines Endpunkts steht an `Endpoint.max_agents`.
+    pub max_agents_claude: Option<u32>,
+    pub max_agents_codex: Option<u32>,
     // „Stationen anhalten ab … %“ (ADR 068, Taiga-Story 130): erreicht das 5-Stunden- oder das
     // Wochenfenster diesen Anteil, startet der Verwalter keine Station von selbst; `None` = aus, sonst
     // 1 bis 100. Gilt nur in der Betriebsart Claude.
@@ -204,6 +209,14 @@ pub enum SettingsChange {
     },
     // `None` = unbegrenzt (ADR 068).
     MaxAgents {
+        value: Option<u32>,
+    },
+    // `None` = unbegrenzt (ADR 083).
+    MaxAgentsClaude {
+        value: Option<u32>,
+    },
+    // `None` = unbegrenzt (ADR 083).
+    MaxAgentsCodex {
         value: Option<u32>,
     },
     // `None` = aus; sonst 1 bis 100 (ADR 068).

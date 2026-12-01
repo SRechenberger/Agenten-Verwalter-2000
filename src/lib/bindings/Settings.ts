@@ -37,7 +37,7 @@ markUnsourced: boolean,
 /**
  * Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
  */
-defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, 
+defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, 
 /**
  * Gezogene Höhe des Terminal-Docks in Pixeln.
  */

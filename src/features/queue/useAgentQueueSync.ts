@@ -4,6 +4,7 @@ import type { AgentQueue } from '@/lib/bindings/AgentQueue';
 import { useRemoteChanged } from '@/features/remote/useRemoteChanged';
 import {
   loadAgentQueue,
+  loadProviderSlots,
   loadHostAgentQueue,
   onAgentQueueChanged,
   onHostAgentQueueChanged,
@@ -68,9 +69,15 @@ export function refreshHostQueues(): void {
  *  (nach `remote://changed`) und bei `session://changed`. */
 export function useAgentQueueSync(): void {
   const setQueue = useAgentQueueStore((state) => state.setQueue);
+  const setProviderSlots = useAgentQueueStore((state) => state.setProviderSlots);
   const hosts: RemoteHostStatus[] = useRemoteStore((state) => state.hosts);
-  const maxAgents: number | null | undefined = useSettingsStore(
-    (state) => state.settings?.maxAgents,
+  // Jede Grenze liest die Warteschlange neu.
+  const limits: string = useSettingsStore((state) =>
+    JSON.stringify([
+      state.settings?.maxAgents,
+      state.settings?.maxAgentsClaude,
+      state.settings?.maxAgentsCodex,
+    ]),
   );
   // Eine Abfrage zugleich; kommt währenddessen ein Ereignis, folgt genau eine weitere.
   const loading = useRef<{ isLoading: boolean; isDirty: boolean }>({
@@ -86,8 +93,11 @@ export function useAgentQueueSync(): void {
         return;
       }
       state.isLoading = true;
-      loadAgentQueue()
-        .then(setQueue)
+      Promise.all([loadAgentQueue(), loadProviderSlots()])
+        .then(([queue, slots]) => {
+          setQueue(queue);
+          setProviderSlots(slots);
+        })
         .catch((reason: unknown) => {
           console.error('Warteschlange nicht ladbar', reason);
         })
@@ -100,13 +110,13 @@ export function useAgentQueueSync(): void {
         });
     }
     load();
-  }, [setQueue]);
+  }, [setQueue, setProviderSlots]);
 
   useRemoteChanged(refresh);
 
   useEffect(() => {
     refresh();
-  }, [refresh, maxAgents]);
+  }, [refresh, limits]);
 
   useEffect(() => {
     refreshHostQueues();

@@ -83,6 +83,16 @@ impl Provider {
             (None, OperatingMode::Codex) => Provider::Codex,
         }
     }
+
+    /// Schlüssel in der Warteschlange und bei den Grenzen: `claude`, `codex` oder die Id des Endpunkts
+    /// (die Grenze gilt je Endpunkt, nicht je Modell).
+    pub fn key(&self) -> String {
+        match self {
+            Provider::Claude => "claude".to_owned(),
+            Provider::Codex => "codex".to_owned(),
+            Provider::Endpoint(choice) => choice.endpoint_id.clone(),
+        }
+    }
 }
 
 /// Eine Session ohne Endpunkt.

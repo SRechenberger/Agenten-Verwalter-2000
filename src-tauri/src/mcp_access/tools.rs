@@ -10,7 +10,8 @@ pub trait ToolSet: Send + Sync {
     fn prefix(&self) -> &'static str;
     fn tools(&self) -> Vec<ToolSpec>;
     fn call(&self, call: &ToolCall) -> ToolResult;
-    /// Nur für einen Schlüssel aus dem Claude-Betrieb da; sonst sind die Werkzeuge unbekannt.
+    /// Nur für einen Schlüssel mit Session-Werkzeugen da (Claude und Endpunkte, nicht Codex); sonst sind
+    /// die Werkzeuge unbekannt. Der Name stammt aus der Zeit, als nur Claude sie hatte.
     fn requires_claude(&self) -> bool {
         false
     }

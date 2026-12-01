@@ -31,6 +31,8 @@ pub async fn settings_update(
     let changes_limit = matches!(
         change,
         SettingsChange::MaxAgents { .. }
+            | SettingsChange::MaxAgentsClaude { .. }
+            | SettingsChange::MaxAgentsCodex { .. }
             | SettingsChange::QuotaHoldPercent { .. }
             | SettingsChange::OperatingMode { .. }
     );

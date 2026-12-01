@@ -4,7 +4,7 @@
 //!
 //! Ein Platz ist belegt durch eine Session nach `holds_slot` (die Registry zählt sie, `busy`), einen
 //! Countdown, einen Start einer Station und einen Anspruch einer Session (Zustellung, Fortsetzen).
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -63,6 +63,47 @@ pub struct AgentQueue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub quota_until: Option<String>,
+}
+
+/// Eine Zeile der Belegung je Anbieter in der Leiste (ADR 083): Claude, Codex oder ein Endpunkt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSlots {
+    /// `claude`, `codex` oder die Id des Endpunkts.
+    pub id: String,
+    pub label: String,
+    #[ts(type = "\"claude\" | \"codex\" | \"endpoint\"")]
+    pub kind: ProviderSlotsKind,
+    pub limit: Option<u32>,
+    pub used: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderSlotsKind {
+    Claude,
+    Codex,
+    Endpoint,
+}
+
+/// Grenze je Anbieter für einen Durchgang (ADR 083, Grenzen und Session-Werkzeuge): Neben der allgemeinen
+/// Grenze braucht ein Wartender einen freien Platz seines Anbieters. Ein Anbieter ist `claude`,
+/// `codex` oder die Id des Endpunkts. Ein leeres Tor kennt keine Anbieter: nur die allgemeine Grenze, und
+/// der Halt bei knappem Kontingent hält jede Station.
+#[derive(Debug, Clone, Default)]
+pub struct ProviderGate {
+    /// Grenze je Anbieter; fehlt er, ist er unbegrenzt.
+    pub limits: HashMap<String, u32>,
+    /// Schlüssel einer Session, Station oder eines Wartenden (`Waiter::key`) → Anbieter.
+    pub providers: HashMap<String, String>,
+    /// Der Anbieter, dessen Kontingent knapp ist: Nur seine Stationen hält der Halt (A11).
+    pub scarce: Option<String>,
+}
+
+impl ProviderGate {
+    fn limit_of(&self, provider: &str) -> Option<u32> {
+        self.limits.get(provider).copied()
+    }
 }
 
 /// Wie ein Wartender startet, wenn er einen Platz bekommt.
@@ -262,6 +303,30 @@ impl Countdowns {
     /// aus `busy`, die keiner dieser Ansprüche schon zählt (eine gebundene Station, eine beanspruchte
     /// Session).
     pub fn used(&self, busy: &[String]) -> usize {
+        self.occupants(busy).len()
+    }
+
+    /// Die Belegung je Anbieter nach demselben Zählen wie `used`; ein Platz ohne bekannten Anbieter fehlt.
+    pub fn used_by_provider(&self, busy: &[String], gate: &ProviderGate) -> HashMap<String, u32> {
+        let mut used: HashMap<String, u32> = HashMap::new();
+        for occupant in self.occupants(busy) {
+            if let Some(provider) = self.provider_of(occupant, gate) {
+                *used.entry(provider.to_owned()).or_default() += 1;
+            }
+        }
+        used
+    }
+
+    /// Der Anbieter eines Platzes: der beim Beanspruchen gemerkte, sonst der des Tors.
+    fn provider_of<'a>(&'a self, key: &str, gate: &'a ProviderGate) -> Option<&'a str> {
+        self.slot_providers
+            .get(key)
+            .or_else(|| gate.providers.get(key))
+            .map(String::as_str)
+    }
+
+    /// Die belegten Plätze, einer je Eintrag (Station, Anspruch oder Session).
+    fn occupants<'a>(&'a self, busy: &'a [String]) -> Vec<&'a str> {
         let stations: HashSet<&str> = self
             .running
             .keys()
@@ -279,7 +344,11 @@ impl Countdowns {
             .map(String::as_str)
             .filter(|id: &&str| !held.contains(id))
             .collect();
-        stations.len() + self.claims.len() + sessions.len()
+        stations
+            .into_iter()
+            .chain(self.claims.iter().map(String::as_str))
+            .chain(sessions)
+            .collect()
     }
 
     /// Der Durchgang unter dieser einen Sperre (Regel d, e): nur wenn seit `seen` (gelesen vor dem
@@ -293,6 +362,30 @@ impl Countdowns {
         &mut self,
         seen: u64,
         limit: Option<u32>,
+        busy: &[String],
+        waiters: Vec<Waiter>,
+        now: f64,
+        ends_at: f64,
+    ) -> Option<Vec<Claimed>> {
+        self.pass_with(
+            seen,
+            limit,
+            &ProviderGate::default(),
+            busy,
+            waiters,
+            now,
+            ends_at,
+        )
+    }
+
+    /// `pass` mit der Grenze je Anbieter: Ein Wartender, dessen Anbieter voll ist, wartet, ohne die
+    /// Wartenden anderer Anbieter aufzuhalten; innerhalb eines Anbieters bleibt die Reihenfolge.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pass_with(
+        &mut self,
+        seen: u64,
+        limit: Option<u32>,
+        gate: &ProviderGate,
         busy: &[String],
         mut waiters: Vec<Waiter>,
         now: f64,
@@ -323,6 +416,7 @@ impl Countdowns {
         }
         rank(&mut waiters);
         let mut used = self.used(busy);
+        let mut used_by: HashMap<String, u32> = self.used_by_provider(busy, gate);
         let mut claimed: Vec<Claimed> = Vec::new();
         let mut waiting: Vec<QueueEntry> = Vec::new();
         let mut paused: Vec<QueueEntry> = Vec::new();
@@ -336,8 +430,21 @@ impl Countdowns {
                 continue;
             }
             let holds = busy.contains(&waiter.key);
-            let station_held = self.quota_hold.is_some() && waiter.start != Start::Session;
-            if station_held || (!holds && !has_room(limit, used)) {
+            let provider: Option<String> = gate.providers.get(&waiter.key).cloned();
+            // A11: Der Halt hält nur Stationen des Anbieters, dessen Kontingent knapp ist.
+            let is_scarce = match (&gate.scarce, &provider) {
+                (Some(scarce), Some(provider)) => scarce == provider,
+                _ => true,
+            };
+            let station_held =
+                self.quota_hold.is_some() && waiter.start != Start::Session && is_scarce;
+            let provider_full = provider.as_ref().is_some_and(|provider: &String| {
+                !has_room(
+                    gate.limit_of(provider),
+                    used_by.get(provider).copied().unwrap_or(0) as usize,
+                )
+            });
+            if station_held || (!holds && (!has_room(limit, used) || provider_full)) {
                 quota_held |= station_held;
                 waiting.push(waiter.entry);
                 continue;
@@ -356,6 +463,13 @@ impl Countdowns {
                     0
                 }
             };
+            if let Some(provider) = &provider {
+                self.slot_providers
+                    .insert(waiter.key.clone(), provider.clone());
+                if !holds {
+                    *used_by.entry(provider.clone()).or_default() += 1;
+                }
+            }
             if !holds {
                 used += 1;
             }
@@ -363,6 +477,14 @@ impl Countdowns {
             claimed.push((waiter, token));
         }
         renumber(waiting.iter_mut());
+        // Gemerkt bleibt nur, was noch einen Platz belegt.
+        let live: HashSet<String> = self
+            .occupants(busy)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        self.slot_providers
+            .retain(|key: &String, _| live.contains(key));
         // Die Gehaltenen stehen hinter allen anderen, ohne Platz (`position` 0).
         for entry in &mut paused {
             entry.position = 0;
@@ -391,14 +513,41 @@ impl Countdowns {
         busy: &[String],
         session_id: &str,
     ) -> Option<bool> {
+        self.claim_session_with(seen, limit, &ProviderGate::default(), busy, session_id)
+    }
+
+    /// `claim_session` mit der Grenze je Anbieter der Session.
+    pub fn claim_session_with(
+        &mut self,
+        seen: u64,
+        limit: Option<u32>,
+        gate: &ProviderGate,
+        busy: &[String],
+        session_id: &str,
+    ) -> Option<bool> {
         if self.releases != seen {
             return None;
         }
         if self.claims.contains(session_id) {
             return Some(false);
         }
-        if !busy.iter().any(|id: &String| id == session_id) && !has_room(limit, self.used(busy)) {
-            return Some(false);
+        let provider: Option<&String> = gate.providers.get(session_id);
+        if !busy.iter().any(|id: &String| id == session_id) {
+            let provider_full = provider.is_some_and(|provider: &String| {
+                let used = self
+                    .used_by_provider(busy, gate)
+                    .get(provider)
+                    .copied()
+                    .unwrap_or(0);
+                !has_room(gate.limit_of(provider), used as usize)
+            });
+            if !has_room(limit, self.used(busy)) || provider_full {
+                return Some(false);
+            }
+        }
+        if let Some(provider) = provider {
+            self.slot_providers
+                .insert(session_id.to_owned(), provider.clone());
         }
         self.claims.insert(session_id.to_owned());
         Some(true)

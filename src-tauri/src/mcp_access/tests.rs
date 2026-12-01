@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use super::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use super::{Caller, McpAccess, ProcessKind, TOKEN_VARIABLE};
 
 const SESSION: &str = "session-1";
@@ -142,4 +143,91 @@ fn forgetting_a_session_removes_both_files_and_every_key() {
     assert!(access.caller_of(&main_key).is_none());
     assert!(access.caller_of(&side_key).is_none());
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Reicht von einem Werkzeug-Satz nur weiter, was `tools/list` liest; `call` ruft nichts. Ein `Box<dyn ToolSet>`
+/// der echten Sätze nähme über `call` den ganzen Tauri-Code ins Testprogramm, und das startete unter Windows
+/// dann nicht mehr (0xc0000139, `STATUS_ENTRYPOINT_NOT_FOUND`).
+struct ListOnly<S: ToolSet>(S);
+
+impl<S: ToolSet> ToolSet for ListOnly<S> {
+    fn prefix(&self) -> &'static str {
+        self.0.prefix()
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        self.0.tools()
+    }
+
+    fn call(&self, _call: &ToolCall) -> ToolResult {
+        ToolResult::Err("Dieser Satz listet nur.".to_owned())
+    }
+
+    fn requires_claude(&self) -> bool {
+        self.0.requires_claude()
+    }
+
+    fn is_read_only(&self, name: &str) -> bool {
+        self.0.is_read_only(name)
+    }
+}
+
+fn listed_names(session_tools: bool) -> Vec<String> {
+    use super::rpc;
+    let caller = Caller {
+        session_id: SESSION.to_owned(),
+        kind: ProcessKind::Main,
+        session_tools,
+    };
+    let sets: Vec<Box<dyn ToolSet>> = vec![
+        Box::new(ListOnly(crate::artifacts::tools::ArtifactTools)),
+        Box::new(ListOnly(crate::session_tools::tools::SessionTools)),
+        Box::new(ListOnly(crate::agent_types::tools::AgentTypeTools)),
+        Box::new(ListOnly(
+            crate::prompt_templates::tools::PromptTemplateTools,
+        )),
+    ];
+    rpc::list(&caller, &sets)["tools"]
+        .as_array()
+        .expect("tools/list liefert eine Liste")
+        .iter()
+        .filter_map(|tool: &serde_json::Value| tool["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn names_of<S: ToolSet>(set: &S) -> Vec<String> {
+    set.tools()
+        .into_iter()
+        .map(|spec: ToolSpec| spec.name.to_owned())
+        .collect()
+}
+
+#[test]
+fn a_session_with_session_tools_sees_the_session_agent_type_and_prompt_template_tools() {
+    // Gilt für Claude und für Endpunkt-Sessions (ADR 083, A10): beide bekommen `session_tools`.
+    let listed = listed_names(true);
+    for name in names_of(&crate::session_tools::tools::SessionTools)
+        .into_iter()
+        .chain(names_of(&crate::agent_types::tools::AgentTypeTools))
+        .chain(names_of(
+            &crate::prompt_templates::tools::PromptTemplateTools,
+        ))
+    {
+        assert!(listed.contains(&name), "{name} fehlt in {listed:?}");
+    }
+}
+
+#[test]
+fn a_codex_session_without_session_tools_sees_none_of_them() {
+    let listed = listed_names(false);
+    for name in names_of(&crate::session_tools::tools::SessionTools)
+        .into_iter()
+        .chain(names_of(&crate::agent_types::tools::AgentTypeTools))
+        .chain(names_of(
+            &crate::prompt_templates::tools::PromptTemplateTools,
+        ))
+    {
+        assert!(!listed.contains(&name), "{name} sichtbar in {listed:?}");
+    }
+    assert!(!listed.is_empty(), "die Werkzeuge der Artefakte bleiben");
 }

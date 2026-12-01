@@ -7,7 +7,7 @@ use crate::implementation::model::{
     ImplementationView, InquiryCreated, PhaseView, PlanEdit, StationOptions, StationSettings,
     StationView,
 };
-use crate::implementation::slots::AgentQueue;
+use crate::implementation::slots::{AgentQueue, ProviderSlots};
 use crate::implementation::{
     self, ALREADY_FINISHED, SwitchEffect, after_auto_start_switch, announce, announce_removed,
     changes, edit, now_ms, replans_after_plan_change, start,
@@ -104,6 +104,16 @@ pub async fn agent_queue(
     registry: tauri::State<'_, SessionRegistry>,
 ) -> Result<AgentQueue, CommandError> {
     Ok(registry.agent_queue())
+}
+
+/// Die Belegung je Anbieter (ADR 083): Claude, Codex und jeder Endpunkt mit Grenze und belegten Plätzen;
+/// leer, solange es keinen Endpunkt gibt. Änderungen meldet wie bei `agent_queue` das Ereignis
+/// `agent_queue://changed`.
+#[tauri::command]
+pub async fn agent_provider_slots(
+    registry: tauri::State<'_, SessionRegistry>,
+) -> Result<Vec<ProviderSlots>, CommandError> {
+    Ok(registry.provider_slots())
 }
 
 /// „Automatisch fortsetzen“ der Umsetzung nach aufgebrauchtem Kontingent (ADR 064): Die letzte Aktion

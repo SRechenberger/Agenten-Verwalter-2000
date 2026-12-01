@@ -1,6 +1,11 @@
 import type { ReactElement } from 'react';
+import { ProviderMark } from '@/components/ProviderMark';
 import {
   isOverLimit,
+  isProviderFull,
+  PROVIDER_SLOTS_TITLE,
+  providerSlotsLabel,
+  providerSlotsText,
   SLOTS_SETTINGS_LINK,
   SLOTS_TITLE,
   slotCells,
@@ -10,6 +15,8 @@ import {
 import { useNow } from '@/features/background/useNow';
 import { formatResetAt } from '@/features/usage/usageTexts';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
+import type { ProviderSlots } from '@/lib/bindings/ProviderSlots';
+import { useAgentQueueStore } from '@/stores/agentQueue';
 import { useSessionsStore } from '@/stores/sessions';
 import { useSettingsNavStore } from '@/stores/settingsNav';
 import './SlotsMeter.css';
@@ -32,6 +39,8 @@ export function SlotsMeter({
 }: SlotsMeterProps): ReactElement | null {
   // Die Uhrzeit des Halts sagt „morgen“ oder den Wochentag relativ zu jetzt.
   const now: number = useNow(queue?.quotaUntil !== undefined);
+  // Nur die Belegung dieses Geräts, und nur mit mindestens einem Endpunkt (A13): Der Core liefert sonst nichts.
+  const providers: readonly ProviderSlots[] = useAgentQueueStore((state) => state.providerSlots);
   if (queue === null) {
     return null;
   }
@@ -51,6 +60,23 @@ export function SlotsMeter({
           )}
         </span>
       </span>
+      {hostName === null && providers.length > 0 && (
+        <span
+          className="slots-meter slots-meter__providers"
+          title={PROVIDER_SLOTS_TITLE}
+          aria-label={providerSlotsLabel(providers)}
+        >
+          {providers.map((row: ProviderSlots) => (
+            <span
+              key={row.id}
+              className={`slots-meter__provider${isProviderFull(row) ? ' slots-meter__provider--full' : ''}`}
+            >
+              <ProviderMark provider={row.kind} isMini />
+              {providerSlotsText(row)}
+            </span>
+          ))}
+        </span>
+      )}
       {hostName === null && (
         <button
           type="button"

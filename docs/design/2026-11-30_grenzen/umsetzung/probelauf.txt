@@ -1,0 +1,114 @@
+Probelauf grenzen-3 (Taiga 200, ADR 083 „Grenzen und Session-Werkzeuge“), Di 1. Dez 2026, Zeiten UTC
+==================================================================================================
+Aufbau: App aus dem Worktree (pnpm tauri dev, Stand nach Fix-Runde 1), Vite auf Port 1514 mit --strictPort, privates
+Xvfb-Display :214, Wegwerf-HOME mit frischer Datenbank je Lauf (Seed, alle 46 Migrationen). Claude-Sessions laufen gegen
+eine Attrappe der Claude-Kommandozeile (VERWALTER_CLAUDE_PATH, kein Modell, kein Kontingent); „halt“ hält ihren Zug offen,
+bis eine Weiter-Datei erscheint. Endpunkt-Sessions laufen gegen einen Ersatz-Server als eigenen Prozess (Python
+http.server, 127.0.0.1:18615, Antworten in der Form der vLLM-Doku: GET /v1/models mit max_model_len, POST
+/v1/chat/completions als Server-Sent Events). Sein „Modell“ folgt einem Skript nach dem Betreff des Stationsauftrags:
+Stationen in „Endpunkt-Umsetzung“ halten den Strom offen (alle 10 s ein leerer Schnipsel), die Station in
+„Nachricht-Umsetzung“ ruft mcp__verwalter__verwalter_send_message_to an ihren Master. Endpunkt „Probe-GPU“ (vLLM, ohne
+Schlüssel, Modell probe-coder mit Werkzeugen) liegt im Seed. Klicks und Tasten echt per XTEST auf :214 (Umsetzung
+starten, Erlauben, Modellmenü, Eingabe, Farbschema); Standard-Endpunkt per settings_update über einen Treiber, den Vite
+einspielt; Texte und Warteschlange aus DOM und agent_queue.
+Lauf 1 (21:35Z am 30.11.) endete durch einen Neustart des Rechners nach den ersten K1-Bildern; alle Belege unten stammen
+aus Lauf 2 (01.12.), K1 vollständig wiederholt. Lauf 1 zeigte dieselbe Belegung („Claude 1/4 · Probe-GPU 1/1 (voll)“).
+
+Umzug maxAgentsClaude (nebenbei, Seeds k1, k3, k4 mit max_agents=4 und ohne max_agents_claude): nach dem Start steht
+max_agents_claude=4 in der Datenbank; in K4 zeigt das Feld „Gleichzeitige Agenten max. (Claude)“ die 4.
+
+== K1 Grenze 1 am Endpunkt: zwei Endpunkt-Stationen, eine Claude-Station
+Seed k1: max_agents 4, max_agents_claude 4 (Umzug), Probe-GPU max_agents 1, kein Standard-Endpunkt.
+Weg: „Claude-Umsetzung“ (c-1) mit Klick gestartet → c-1 läuft auf der Attrappe (halt). Dann Standard-Endpunkt
+Probe-GPU/probe-coder gesetzt und „Endpunkt-Umsetzung“ (a-1, b-1 parallel) mit Klick gestartet.
+(Stationen nehmen in diesem Stand den Anbieter einer neuen Session, also den Standard-Endpunkt; deshalb nacheinander.)
+--- 07:05:08Z Claude-Umsetzung gestartet
+--- 07:05:27Z Standard-Endpunkt Probe-GPU/probe-coder gesetzt
+--- 07:05:30Z Endpunkt-Umsetzung gestartet
+07:05:39Z Ersatz-Server: GET /v1/models 200; POST /v1/chat/completions Station a-1 model="probe-coder" (Halt beginnt)
+agent_queue: used 2 von 4, wartend: „Endpunkt-Umsetzung · b-1 · Umsetzung“
+Leiste (Kopf der Umsetzung und Liste im Fuß, Reiter „Plätze“): „Plätze 2 von 4 (App)“ und „✳ Claude 1/4 ◯ Probe-GPU 1/1“,
+  aria-label „Claude 1/4 · Probe-GPU 1/1 (voll)“, Probe-GPU als voll hervorgehoben (slots-meter__provider--full).
+Sessions: 3 c-1 running ohne Endpunkt; 4 a-1 running probe-coder; b-1 ohne Session, „bereit · Warteschlange 1“.
+Neben der wartenden b-1: Nachricht an die ruhende Claude-Session #1 (geht durchs Tor, claim_session_slot)
+--- 07:06:33Z gesendet → Attrappe startet sofort (07:06:33.169Z), b-1 wartet weiter (agent_queue unverändert).
+Gegenprobe: 07:07:02Z Halt von a-1 beendet → 07:07:13Z b-1 startet auf Probe-GPU, agent_queue leer.
+Erwartet: zweite Endpunkt-Station wartet, Claude-Station läuft, Leiste je Anbieter. Tatsächlich: so. Urteil: belegt.
+Bilder: k1-endpunkt-umsetzung-{hell,dunkel}, k1-claude-umsetzung-dunkel, k1-fuss-liste-{hell,dunkel},
+  k1-claude-session-daneben-dunkel.
+
+== K2 Grenze 1 für Claude, umgekehrt
+Seed k2: max_agents 4, max_agents_claude 1, Probe-GPU ohne Grenze, Standard-Endpunkt gesetzt.
+Weg: „Endpunkt-Umsetzung“ (a-1) gestartet → a-1 läuft auf Probe-GPU (Halt). Standard-Endpunkt entfernt, „Claude-Umsetzung“
+(c-1, d-1 parallel) gestartet.
+--- 07:08:57Z Endpunkt-Umsetzung gestartet; 07:09:07Z Ersatz-Server: Station a-1
+--- 07:09:16Z Standard-Endpunkt entfernt; 07:09:19Z Claude-Umsetzung gestartet; 07:09:29Z Attrappe c-1 (halt)
+agent_queue: used 2 von 4, wartend: „Claude-Umsetzung · d-1 · Umsetzung“ (allgemeine Grenze hat Platz, Claude 1/1 voll)
+Leiste: „Plätze 2 von 4 (App)“ und „✳ Claude 1/1 ◯ Probe-GPU 1/∞“, Claude als voll hervorgehoben.
+Neben der wartenden d-1: neue Session, im Modellmenü der Eingabe „probe-coder“ (Probe-GPU) gewählt (k2-modellmenue-hell),
+--- 07:10:14Z erste Nachricht → Ersatz-Server antwortet sofort;
+--- 07:10:38Z zweite Nachricht an die ruhende Endpunkt-Session #5 (geht durchs Tor) → Ersatz-Server 07:10:38Z sofort,
+    d-1 wartet weiter (agent_queue unverändert).
+Gegenprobe: 07:11:08Z Halt von c-1 beendet → 07:11:19Z d-1 startet auf der Attrappe, agent_queue leer.
+Erwartet: zweite Claude-Station wartet, Endpunkt startet. Tatsächlich: so. Urteil: belegt.
+Bilder: k2-claude-umsetzung-{hell,dunkel}, k2-fuss-liste-dunkel, k2-endpunkt-session-daneben-hell,
+  k2-endpunkt-session-zweite-nachricht-hell, k2-modellmenue-hell.
+
+== K3 Endpunkt-Session schickt ihrem Master eine Nachricht, Kasten über 300 s offen
+Seed k3: Vorhaben K3 mit Selbstfreigabe für Nachrichten aus, Master K3 (Claude), „Nachricht-Umsetzung“ (a-1),
+Standard-Endpunkt Probe-GPU/probe-coder.
+--- 07:12:27Z Nachricht-Umsetzung gestartet (Klick)
+07:12:36Z Ersatz-Server: erste Anfrage von a-1 mit 12 Werkzeugen (Read, Write, Edit, Glob, Grep, TodoWrite, Bash,
+  AskUserQuestion, Skill, TaskStop, WebFetch, Agent), der MCP-Server verbindet noch im Hintergrund; Skript ruft Glob.
+07:12:38Z zweite Anfrage mit 36 Werkzeugen, davon 24 des Verwalters: artifact_list, artifact_show,
+  verwalter_send_message_to, verwalter_get_sessions, verwalter_get_session_tldr, verwalter_read_message,
+  verwalter_notify_user, verwalter_compact_ready, implementation_create/get/agent_types/set_phases/edit/describe_phase/
+  complete_station/review_station/cancel, agent_type_get/propose_create/propose_update, prompt_template_list/
+  propose_create/propose_update, sprint_context (Session-Werkzeuge, Agententypen und Prompt-Vorlagen sichtbar).
+07:12:38Z Aufruf mcp__verwalter__verwalter_send_message_to an Master K3 (Felder message, session_ids, subject).
+Kasten im Chat von a-1: „Probe-GPU wartet auf deine Entscheidung“, „Probe-GPU möchte eine Nachricht senden an:
+  Session 1 Master K3“, Betreff, Text, Erlauben / Ablehnen, „Künftig ohne Nachfrage“.
+Uhr im Bild (gelb, unten rechts): 07:13:26 offen seit 48 s (k3-kasten-offen-1-hell), 07:18:14 offen seit 336 s
+  (k3-kasten-offen-2-hell), 07:18:33 offen seit 355 s (k3-kasten-offen-3-dunkel). Zwischen 07:12:38Z und 07:18:34Z kam
+  beim Ersatz-Server keine Anfrage an: Der Aufruf lief nicht nach 300 s mit Fehler ab.
+--- 07:18:34Z Klick auf „Erlauben“ (356 s nach dem Aufruf)
+07:18:34Z Ersatz-Server: dritte Anfrage mit Werkzeugergebnis
+  {"decision":"allowed","recipients":[{"id":"818d8a86-…","status":"delivered","title":"Master K3"}]}
+07:18:34.623Z Attrappe von Master K3 erhält: „[Nachricht von Session 2 „a-1 · Umsetzung“, ID 31838ece-…]
+  Betreff: Probe K3 Endpunkt an Master / Inhalt: msg-2 — lies ihn mit verwalter_read_message …“
+Chat von Master K3: „Von Session 2 „a-1 · Umsetzung“, Betreff: Probe K3 Endpunkt an Master, Hallo Master, diese Nachricht
+  schickt die Endpunkt-Station a-1 (Probelauf K3).“ Chat von a-1: „Probe-GPU hat gefragt … Antwort: Erlaubt“, danach
+  „Nachricht an den Master ist raus. Fertig.“
+Erwartet: Kasten über 300 s offen, nach Freigabe kommt die Nachricht an. Tatsächlich: so. Urteil: belegt.
+Bilder: k3-kasten-offen-1-hell, k3-kasten-offen-2-hell, k3-kasten-offen-3-dunkel, k3-nach-freigabe-station-dunkel,
+  k3-nachricht-beim-master-{hell,dunkel}.
+
+== K4 Ohne Endpunkt wie vorher, bis auf die Felder der Grenzen
+Seed k4: kein Endpunkt, max_agents 4 (Umzug → max_agents_claude 4).
+agent_provider_slots → [] (leer, A13).
+Einstellungen › Agent: wie in 0.80.0, neu nur „Gleichzeitige Agenten max. (Claude)“ (4) und „Gleichzeitige Agenten max.
+  (Codex)“ (leer, Platzhalter ∞) zwischen „Gleichzeitige Agenten max.“ und „Stationen anhalten ab … % Kontingent“;
+  Endpunkte „Noch kein Endpunkt angelegt.“
+Leiste (Master K4 läuft auf der Attrappe): Fuß „1/4“, Liste Reiter „Plätze“: „Plätze 1 von 4 (App)“, „Grenze in den
+  Einstellungen“, „Nichts wartet.“; keine Zeile je Anbieter, keine Anbieter-Marke im Zähler (DOM: 0 Treffer
+  .slots-meter__providers / .slots-meter .provider-mark); Eingabeleiste „Sonnet 5.5 Hoch“ ohne Marke.
+Erwartet: wie vorher bis auf die Grenzfelder. Tatsächlich: so. Urteil: belegt.
+Bilder: k4-einstellungen-agent-{hell,dunkel}, k4-fuss-liste-{hell,dunkel}.
+
+== Befunde (keine Kriterien)
+1. Text „Claude möchte eine Nachricht an … senden“ an Endpunkt-Sessions: Die Zeile „Freigabe Nachricht“ über dem Chat und
+   über der Eingabe von a-1 sowie die Meldung des Verwalters an den Master („fragt a-1 · Umsetzung den Benutzer … Frage:
+   Claude möchte eine Nachricht an Session 1 …“) nennen „Claude“, obwohl Probe-GPU fragt. Der Kasten selbst sagt richtig
+   „Probe-GPU möchte …“. Quelle: tool_question in sessions/registry/session_tools.rs, „Claude“ fest im Text (auch für
+   TL;DR und andere Anfragen); auf dev ebenso, sichtbar wird es erst, weil Endpunkt-Sessions jetzt den Kasten haben.
+   Zu sehen in k3-kasten-offen-*, k3-nachricht-beim-master-*.
+2. Stationskarte und Kartei einer Endpunkt-Station zeigen „Sonnet · hoch“ und „Die Session läuft mit Sonnet 5.5 · Hoch“,
+   obwohl sie auf Probe-GPU/probe-coder läuft (k1-endpunkt-umsetzung-*); Übersicht des Vorhabens ebenso. Das gehört zu
+   StationView.endpoint (Lane ep-stationen), nicht zu dieser Lane.
+3. Eine wartende Station hat keinen eigenen Anbieter: Sie nimmt den einer neuen Session (Standard-Endpunkt oder
+   Betriebsart) zum Zeitpunkt des Durchgangs. Ändert man den Standard-Endpunkt, während eine Station wartet, wechselt sie
+   den Anbieter. Bekannt (offene Frage der Umsetzung, ep-stationen).
+
+== Vergleich mit dem Entwurf (entwurf-200-endpunkte.html, mit A13/A14) und dem flachen Stil
+Marken ✳ Akzent und ◯ Türkis wie A14; Zeile je Anbieter nur mit Endpunkt (A13). Zähler, Anbieterzeile und Grenzfelder
+eckig wie die übrigen Zeilen, keine neue Fläche. Die Liste im Fuß ist ein bestehendes Popover, unverändert.

@@ -10104,6 +10104,7 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
 
 mod message_station;
 mod paused;
+mod providers;
 
 /// Eine Umsetzung „Eins“ unter Master `a` mit einem offenen Vorschlag der Session `proposer`.
 fn registry_with_proposal(proposer: &str) -> (crate::sessions::registry::SessionRegistry, String) {

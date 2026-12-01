@@ -141,6 +141,10 @@ pub fn run() {
                 Ok(_) => {}
                 Err(error) => eprintln!("Umzug auf den Endpunkt „LM Studio“ gescheitert: {error}"),
             }
+            // Die bisherige Grenze „Gleichzeitige Agenten max.“ wird die Grenze von Claude (ADR 083).
+            if let Err(error) = settings::migrate_provider_limits(&database) {
+                eprintln!("Umzug der Grenze je Anbieter gescheitert: {error}");
+            }
             attachments::clear_staging(app.handle());
             let remote = Arc::new(RemoteControl::restore(&database)?);
             let registry =
@@ -340,6 +344,7 @@ pub fn run() {
             commands::implementation::implementation_set_auto_resume,
             commands::implementation::implementation_set_station_auto_resume,
             commands::implementation::agent_queue,
+            commands::implementation::agent_provider_slots,
             commands::implementation::implementation_start_station,
             commands::implementation::implementation_stop_command,
             commands::implementation::implementation_set_station_agent,

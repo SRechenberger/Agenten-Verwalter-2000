@@ -171,3 +171,7 @@ Entwurf: `docs/design/2026-11-27_master-ueber-vorhaben/`.
 ## Nachtrag 2026-11-30: Schlüssel der Endpunkt-Sessions in der Umgebung (Taiga 200)
 
 Wie der Schlüssel des MCP-Zugangs im Claude-Betrieb liegt auch der Schlüssel eines Endpunkts nur in der Umgebung des Agenten (`VERWALTER_AGENT_API_KEY`, [ADR 083](083-openai-endpunkte.md)), nie auf der Kommandozeile oder in einer Datei; ist die Variable des Endpunkts leer oder nicht gesetzt, entfernt der Verwalter sie. Es gelten dieselben Grenzen (`/proc/<pid>/environ`, Kindprozesse erben). Der MCP-Schlüssel einer Endpunkt-Session liegt bis zur Lane `grenzen` weiter in der Konfigurationsdatei, wie bisher unter Autark.
+
+## Nachtrag 2026-11-30: Endpunkt-Sessions und Frist des Clients (Taiga 200, [ADR 083](083-openai-endpunkte.md))
+
+Die Session-Werkzeuge gibt es für jede Session mit MCP-Zugang, also auch für Sessions auf einem Endpunkt (nicht für Codex, ADR 046). Der Schlüssel liegt auch dort nur in der Umgebung (`VERWALTER_MCP_TOKEN`) und nicht mehr in der Konfigurationsdatei; die Datei verweist mit `${VERWALTER_MCP_TOKEN}` darauf, das der eigene Agent auflöst. Damit ein Aufruf, den der Kasten offen hält, über 300 s hinaus lebt, setzt im Client des eigenen Agenten jede Zeile des Servers (auch `notifications/progress`, alle 30 s) die Frist von 300 s neu; ohne Zeile endet der Aufruf nach 300 s, und ein Abbruch schickt `notifications/cancelled`.

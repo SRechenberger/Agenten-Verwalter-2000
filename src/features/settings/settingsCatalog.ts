@@ -164,13 +164,25 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Agent',
     label: 'Gleichzeitige Agenten max.',
-    info: 'Was der Verwalter von selbst startet (Stationen, zugestellte Nachrichten, Fortsetzen nach Kontingent), wartet, wenn so viele Agenten laufen, und rückt in der Reihenfolge der Warteschlange nach: Priorität des Vorhabens, Vorrang der Station, Wartezeit (ein pausiertes Vorhaben hält seine Wartenden zurück, ‚Jetzt einspielen‘ startet einen einzeln); eine Nachricht an den Master einer Umsetzung rückt vor die Wartenden ihres eigenen Vorhabens. Eigene Nachrichten an ruhende Sessions warten auf einen freien Platz; ‚Jetzt senden‘ schickt sie sofort ab. Nachrichten an laufende Sessions, erste Nachrichten und Antworten auf Rückfragen gehen sofort und zählen mit. Leer = unbegrenzt, Standard 4. Eine höhere Zahl lässt sofort nachrücken, eine niedrigere beendet nichts. Gilt für die ganze App.',
+    info: 'Was der Verwalter von selbst startet (Stationen, zugestellte Nachrichten, Fortsetzen nach Kontingent), wartet, wenn so viele Agenten laufen, und rückt in der Reihenfolge der Warteschlange nach: Priorität des Vorhabens, Vorrang der Station, Wartezeit (ein pausiertes Vorhaben hält seine Wartenden zurück, ‚Jetzt einspielen‘ startet einen einzeln); eine Nachricht an den Master einer Umsetzung rückt vor die Wartenden ihres eigenen Vorhabens. Eigene Nachrichten an ruhende Sessions warten auf einen freien Platz; ‚Jetzt senden‘ schickt sie sofort ab. Nachrichten an laufende Sessions, erste Nachrichten und Antworten auf Rückfragen gehen sofort und zählen mit. Leer = unbegrenzt, Standard 4. Eine höhere Zahl lässt sofort nachrücken, eine niedrigere beendet nichts. Gilt für die ganze App und für alle Anbieter zusammen (Arbeitsspeicher); daneben hat jeder Anbieter seine eigene Grenze.',
+  },
+  maxAgentsClaude: {
+    category: 'agent',
+    section: 'Agent',
+    label: 'Gleichzeitige Agenten max. (Claude)',
+    info: 'So viele Claude-Agenten startet der Verwalter höchstens von selbst; dahinter wartet eine Session von Claude, ohne Sessions anderer Anbieter aufzuhalten. Begrenzt das Kontingent, nicht den Arbeitsspeicher: Dafür gilt „Gleichzeitige Agenten max.“ für alle Anbieter zusammen. Leer = unbegrenzt, Standard der bisherigen Grenze. Ist das Kontingent knapp („Stationen anhalten ab“), hält der Verwalter nur Stationen von Claude an; Stationen auf Endpunkten laufen weiter. Die Grenze eines Endpunkts steht an dem Endpunkt.',
+  },
+  maxAgentsCodex: {
+    category: 'agent',
+    section: 'Agent',
+    label: 'Gleichzeitige Agenten max. (Codex)',
+    info: 'So viele Codex-Agenten startet der Verwalter höchstens von selbst; dahinter wartet eine Session von Codex, ohne Sessions anderer Anbieter aufzuhalten. Neben „Gleichzeitige Agenten max.“, das für alle Anbieter zusammen gilt. Leer = unbegrenzt.',
   },
   quotaHoldPercent: {
     category: 'agent',
     section: 'Agent',
     label: 'Stationen anhalten ab … % Kontingent',
-    info: 'Erreicht das 5-Stunden- oder das Wochenfenster des Kontingents diesen Anteil, startet der Verwalter keine Station von selbst, weder nach dem Countdown noch neu nach einem Fehler. Sie wartet bis zum Zurücksetzen des Fensters, bei der Woche also bis zu deren Reset, und rückt danach von selbst nach. „Jetzt starten“ startet trotzdem; Nachrichten zwischen Sessions, das Wecken des Masters, „Automatisch fortsetzen“ und eigene Nachrichten laufen weiter. Eine laufende Session hält er nicht an. Gilt nur in der Betriebsart Claude. Leer = aus, Standard 90.',
+    info: 'Erreicht das 5-Stunden- oder das Wochenfenster des Kontingents diesen Anteil, startet der Verwalter keine Station von selbst, weder nach dem Countdown noch neu nach einem Fehler. Sie wartet bis zum Zurücksetzen des Fensters, bei der Woche also bis zu deren Reset, und rückt danach von selbst nach. „Jetzt starten“ startet trotzdem; Nachrichten zwischen Sessions, das Wecken des Masters, „Automatisch fortsetzen“ und eigene Nachrichten laufen weiter. Eine laufende Session hält er nicht an. Gilt nur in der Betriebsart Claude und nur für Stationen von Claude: Stationen auf Endpunkten starten weiter. Leer = aus, Standard 90.',
   },
   endpoints: {
     category: 'agent',

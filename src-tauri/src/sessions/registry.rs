@@ -642,12 +642,17 @@ fn session_entry_subject<'a>(
         .or(chat_subject)
 }
 
-/// Nur eine Claude-Session hat `verwalter_read_message`; Codex und Endpunkt-Sessions bekommen den ganzen
-/// Text (ADR 072, ADR 083). Die einzige Stelle, die das für Nachrichten, Rückgaben und erste
-/// Nachrichten entscheidet.
+/// Claude- und Endpunkt-Sessions haben `verwalter_read_message`; Codex bekommt den ganzen Text (ADR 072,
+/// ADR 083). Die einzige Stelle, die das für Nachrichten, Rückgaben und erste Nachrichten entscheidet.
 fn readable<T>(by_reference: Option<T>, provider: impl Into<Provider>) -> Option<T> {
     let provider: Provider = provider.into();
-    by_reference.filter(|_| provider == Provider::Claude)
+    by_reference.filter(|_| has_session_tools(&provider))
+}
+
+/// Die Session-Werkzeuge hat jeder Anbieter mit MCP-Zugang: Claude und die Endpunkte, nicht Codex
+/// (ADR 046, 083).
+fn has_session_tools(provider: &Provider) -> bool {
+    *provider != Provider::Codex
 }
 
 /// Der Text der ersten Nachricht einer Station an den Agenten: mit Betreff in einer Claude-Session über
@@ -5767,7 +5772,7 @@ fn start_process(
     state.forget_mcp(outbox);
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
-    let session_tools = backend.is_none() && codex_exe.is_none();
+    let session_tools = has_session_tools(provider);
     let verwalter_mcp = app
         .try_state::<Arc<McpAccess>>()
         .and_then(|access| access.config_for(&session.id, ProcessKind::Main, session_tools));
@@ -6297,6 +6302,60 @@ mod tests {
                 "{mode:?}"
             );
         }
+    }
+
+    fn stored_endpoint(registry: &SessionRegistry, name: &str, max_agents: Option<u32>) -> String {
+        use crate::endpoints::model::{EndpointInput, EndpointKind};
+        crate::endpoints::create(
+            &registry.database,
+            &EndpointInput {
+                name: name.to_owned(),
+                kind: EndpointKind::Vllm,
+                base_url: "http://gpu:8000".to_owned(),
+                key_variable: None,
+                max_agents,
+                models: Vec::new(),
+            },
+        )
+        .expect("Endpunkt")
+        .id
+    }
+
+    #[test]
+    fn the_provider_gate_maps_each_session_to_its_provider_and_carries_every_limit() {
+        use crate::settings::model::SettingsChange;
+        let registry = registry_with_one_slot();
+        let endpoint_id = stored_endpoint(&registry, "vLLM", Some(1));
+        registry.add_session_for_test("e", "p", SessionStatus::Completed);
+        registry.get("e").expect("Session").lock().endpoint = Some(EndpointChoice {
+            endpoint_id: endpoint_id.clone(),
+            model: "qwen3".to_owned(),
+        });
+        settings::update(
+            &registry.database,
+            SettingsChange::MaxAgentsClaude { value: Some(2) },
+        )
+        .expect("Grenze");
+        let gate = registry.provider_gate(&[]);
+        assert_eq!(gate.providers.get("m").map(String::as_str), Some("claude"));
+        assert_eq!(gate.providers.get("e"), Some(&endpoint_id));
+        assert_eq!(gate.limits.get("claude"), Some(&2));
+        assert_eq!(gate.limits.get(&endpoint_id), Some(&1));
+        assert_eq!(gate.limits.get("codex"), None);
+        // Der Halt bei knappem Kontingent gilt dem Anbieter, dessen Kontingent es ist.
+        assert_eq!(gate.scarce.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn the_provider_rows_of_the_bar_exist_only_with_an_endpoint() {
+        let registry = registry_with_one_slot();
+        assert!(registry.provider_slots().is_empty());
+        let endpoint_id = stored_endpoint(&registry, "vLLM", Some(3));
+        let rows = registry.provider_slots();
+        let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, ["claude", endpoint_id.as_str()]);
+        assert_eq!(rows[1].limit, Some(3));
+        assert_eq!(rows[1].label, "vLLM");
     }
 
     #[test]
@@ -7774,13 +7833,7 @@ mod tests {
             subject: "Prüfe den Plan",
             note: None,
         };
-        for provider in [Provider::Codex, Provider::Endpoint(an_endpoint_choice())] {
-            assert_eq!(
-                readable(Some(reference), provider.clone()),
-                None,
-                "{provider:?}"
-            );
-        }
+        assert_eq!(readable(Some(reference), Provider::Codex), None);
         let session = recipient("s");
         let text = session_tools::agent_message(&session, &sender(), "Der lange Inhalt", None)
             .expect("zugestellt");
@@ -7833,12 +7886,9 @@ mod tests {
         let session = recipient("s");
         let sender = wake::sender();
         let text = "/role-rust-developer\nStation: Phase 1";
-        for provider in [Provider::Codex, Provider::Endpoint(an_endpoint_choice())] {
-            let sent =
-                station_agent_text(&session, text, Some(("Auftrag", &sender)), provider.clone())
-                    .expect("gebaut");
-            assert_eq!(sent, text, "{provider:?}");
-        }
+        let sent = station_agent_text(&session, text, Some(("Auftrag", &sender)), Provider::Codex)
+            .expect("gebaut");
+        assert_eq!(sent, text);
         assert_eq!(
             read(&session, "s", "msg-1"),
             Err("Unbekannte Referenz.".to_owned()),
@@ -7852,6 +7902,45 @@ mod tests {
         )
         .expect("gebaut");
         assert!(by_claude.starts_with("/role-rust-developer\n[Nachricht von Session 0"));
+    }
+
+    #[test]
+    fn claude_and_endpoint_sessions_get_the_session_tools_and_codex_does_not() {
+        assert!(has_session_tools(&Provider::Claude));
+        assert!(has_session_tools(&Provider::Endpoint(an_endpoint_choice())));
+        assert!(!has_session_tools(&Provider::Codex));
+    }
+
+    #[test]
+    fn a_message_to_an_endpoint_session_goes_by_reference_like_one_to_claude() {
+        let session = recipient("s");
+        let reference = Reference {
+            subject: "Prüfe den Plan",
+            note: None,
+        };
+        let by_endpoint = readable(Some(reference), Provider::Endpoint(an_endpoint_choice()));
+        assert!(by_endpoint.is_some());
+        let text =
+            session_tools::agent_message(&session, &sender(), "Der lange Inhalt", by_endpoint)
+                .expect("zugestellt");
+        assert_eq!(text, THREE_LINES);
+        let read = read(&session, "s", "msg-1").expect("Empfänger liest");
+        assert_eq!(read["text"], "Der lange Inhalt");
+    }
+
+    #[test]
+    fn the_first_message_of_a_station_on_an_endpoint_goes_by_reference_like_on_claude() {
+        let session = recipient("s");
+        let sender = wake::sender();
+        let text = "/role-rust-developer\nStation: Phase 1";
+        let by_endpoint = station_agent_text(
+            &session,
+            text,
+            Some(("Auftrag", &sender)),
+            Provider::Endpoint(an_endpoint_choice()),
+        )
+        .expect("gebaut");
+        assert!(by_endpoint.starts_with("/role-rust-developer\n[Nachricht von Session 0"));
     }
 
     #[test]

@@ -53,7 +53,7 @@ use verwalter_lib::{
         PhaseInput, PhaseMark, PhaseView, PlanEdit, PredecessorsMay, StationAddition, StationInput,
         StationOptions, StationPatch, StationSettings, StationState, StationView,
     },
-    implementation::slots::{AgentQueue, QueueEntry},
+    implementation::slots::{AgentQueue, ProviderSlots, QueueEntry},
     mcp::model::{
         McpAction, McpActionError, McpAuthWait, McpChangedEvent, McpServer, McpServerStatus,
         SessionMcp,
@@ -281,6 +281,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     BriefChangeKind::export_all(&cfg)?;
     ImplementationView::export_all(&cfg)?;
     AgentQueue::export_all(&cfg)?;
+    ProviderSlots::export_all(&cfg)?;
     QueueEntry::export_all(&cfg)?;
     ImplementationChangedEvent::export_all(&cfg)?;
     ImplementationRemovedEvent::export_all(&cfg)?;

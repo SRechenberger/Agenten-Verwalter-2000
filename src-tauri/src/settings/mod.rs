@@ -36,6 +36,10 @@ const KEY_DEFAULT_SELF_RELEASE: &str = "default_self_release";
 const KEY_DEFAULT_AUTO_RESUME: &str = "default_auto_resume";
 /// Leer = unbegrenzt; fehlt der Schlüssel, gilt der Standard (ADR 068).
 const KEY_MAX_AGENTS: &str = "max_agents";
+/// Grenzen je Anbieter (ADR 083); leer = unbegrenzt. Fehlt `KEY_MAX_AGENTS_CLAUDE` noch, hat der Umzug
+/// (`migrate_provider_limits`) nicht gelaufen: Es gilt dann `KEY_MAX_AGENTS`.
+const KEY_MAX_AGENTS_CLAUDE: &str = "max_agents_claude";
+const KEY_MAX_AGENTS_CODEX: &str = "max_agents_codex";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 068, Taiga-Story 130).
 const KEY_QUOTA_HOLD_PERCENT: &str = "quota_hold_percent";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 070).
@@ -132,6 +136,8 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     default_self_release: SelfRelease::OFF,
     default_auto_resume: false,
     max_agents: Some(4),
+    max_agents_claude: Some(4),
+    max_agents_codex: None,
     quota_hold_percent: Some(90),
     master_compact_tokens: Some(150_000),
     master_warm_hours: Some(8),
@@ -195,6 +201,15 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .map_or(DEFAULT_SETTINGS.max_agents, |text: &String| {
                 stored_max_agents(text)
             }),
+        max_agents_claude: stored
+            .get(KEY_MAX_AGENTS_CLAUDE)
+            .or_else(|| stored.get(KEY_MAX_AGENTS))
+            .map_or(DEFAULT_SETTINGS.max_agents_claude, |text: &String| {
+                stored_max_agents(text)
+            }),
+        max_agents_codex: stored
+            .get(KEY_MAX_AGENTS_CODEX)
+            .and_then(|text: &String| stored_max_agents(text)),
         quota_hold_percent: stored
             .get(KEY_QUOTA_HOLD_PERCENT)
             .map_or(DEFAULT_SETTINGS.quota_hold_percent, |text: &String| {
@@ -274,7 +289,10 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             "Terminalgröße außerhalb 100–10000 px".to_owned(),
         ));
     }
-    if let SettingsChange::MaxAgents { value: Some(0) } = &change {
+    if let SettingsChange::MaxAgents { value: Some(0) }
+    | SettingsChange::MaxAgentsClaude { value: Some(0) }
+    | SettingsChange::MaxAgentsCodex { value: Some(0) } = &change
+    {
         return Err(CommandError::Internal(
             "Gleichzeitige Agenten: mindestens 1 oder leer".to_owned(),
         ));
@@ -366,6 +384,18 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     .map(|limit: u32| limit.to_string())
                     .unwrap_or_default();
                 setting_rows::write(&transaction, KEY_MAX_AGENTS, &text)?;
+            }
+            SettingsChange::MaxAgentsClaude { value } => {
+                let text = value
+                    .map(|limit: u32| limit.to_string())
+                    .unwrap_or_default();
+                setting_rows::write(&transaction, KEY_MAX_AGENTS_CLAUDE, &text)?;
+            }
+            SettingsChange::MaxAgentsCodex { value } => {
+                let text = value
+                    .map(|limit: u32| limit.to_string())
+                    .unwrap_or_default();
+                setting_rows::write(&transaction, KEY_MAX_AGENTS_CODEX, &text)?;
             }
             SettingsChange::QuotaHoldPercent { value } => {
                 let text = value
@@ -568,6 +598,24 @@ fn checked_folders(value: &[String], stored: &[String]) -> Result<Vec<String>, C
     Ok(folders)
 }
 
+/// Umzug beim Update auf Grenzen je Anbieter (ADR 083): Die bisherige Grenze „Gleichzeitige Agenten max.“
+/// galt für Claude und wird zur Grenze von Claude. Einmal, gemerkt am Schlüssel von Claude; danach
+/// ändern die beiden Grenzen sich unabhängig. Beim Start vor dem Laden der Sessions.
+pub fn migrate_provider_limits(database: &Database) -> Result<(), CommandError> {
+    let stored: HashMap<String, String> =
+        database.with(|connection| setting_rows::read_all(connection))?;
+    if stored.contains_key(KEY_MAX_AGENTS_CLAUDE) {
+        return Ok(());
+    }
+    let old = stored.get(KEY_MAX_AGENTS).cloned().unwrap_or_else(|| {
+        DEFAULT_SETTINGS
+            .max_agents
+            .map(|limit: u32| limit.to_string())
+            .unwrap_or_default()
+    });
+    database.with(|connection| setting_rows::write(connection, KEY_MAX_AGENTS_CLAUDE, &old))
+}
+
 /// Gespeicherter Wert von „Gleichzeitige Agenten max.“: leer = unbegrenzt, ein unlesbarer Wert oder 0
 /// = der Standard.
 fn stored_max_agents(text: &str) -> Option<u32> {
@@ -631,9 +679,9 @@ fn stored_or<T: DeserializeOwned>(stored: &HashMap<String, String>, key: &str, d
 mod tests {
     use std::path::Path;
 
-    use super::load;
     use super::model::{PanelId, ReaderPlacement, SettingsChange};
     use super::update;
+    use super::{load, migrate_provider_limits};
     use crate::db::Database;
 
     fn collapse(database: &Database, panel: PanelId, collapsed: bool) {
@@ -844,5 +892,42 @@ mod tests {
         assert!(set(vec![text(&vault), text(&x2), text(&x3), text(&x1)]).is_err());
         assert_eq!(load(&database).expect("laden").artifact_folders, kept);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_old_limit_becomes_the_claude_limit_once_and_the_two_limits_part_ways_afterwards() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        update(&database, SettingsChange::MaxAgents { value: Some(7) }).expect("speichern");
+        migrate_provider_limits(&database).expect("Umzug");
+        let loaded = load(&database).expect("laden");
+        assert_eq!(loaded.max_agents_claude, Some(7));
+        assert_eq!(loaded.max_agents_codex, None);
+        // Danach hängt Claude nicht mehr an der allgemeinen Grenze, und ein zweiter Umzug lässt es.
+        update(&database, SettingsChange::MaxAgents { value: Some(2) }).expect("speichern");
+        migrate_provider_limits(&database).expect("zweiter Umzug");
+        let loaded = load(&database).expect("laden");
+        assert_eq!(loaded.max_agents, Some(2));
+        assert_eq!(loaded.max_agents_claude, Some(7));
+    }
+
+    #[test]
+    fn an_unlimited_old_limit_moves_over_as_unlimited() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        update(&database, SettingsChange::MaxAgents { value: None }).expect("speichern");
+        migrate_provider_limits(&database).expect("Umzug");
+        assert_eq!(load(&database).expect("laden").max_agents_claude, None);
+    }
+
+    #[test]
+    fn a_limit_per_provider_of_zero_is_refused() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert!(
+            update(
+                &database,
+                SettingsChange::MaxAgentsClaude { value: Some(0) }
+            )
+            .is_err()
+        );
+        assert!(update(&database, SettingsChange::MaxAgentsCodex { value: Some(0) }).is_err());
     }
 }

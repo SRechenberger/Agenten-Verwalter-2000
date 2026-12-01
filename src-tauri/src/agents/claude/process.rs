@@ -402,7 +402,8 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
             prompts.push(sentence);
         }
     }
-    // Den Schlüssel gibt es hier nur im Claude-Betrieb. Er steht nur in der Umgebung: So bleiben die
+    // Den Schlüssel gibt es nur mit Session-Werkzeugen, bei Claude und auf Endpunkten, nicht bei Codex
+    // (ADR 083). Er steht nur in der Umgebung: So bleiben die
     // Argumente für Hauptprozess und Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste
     // auf.
     let session_tools_token: Option<&str> = opts
