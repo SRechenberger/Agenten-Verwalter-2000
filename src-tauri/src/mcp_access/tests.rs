@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use super::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use super::{Caller, McpAccess, ProcessKind, TOKEN_VARIABLE};
 
 const SESSION: &str = "session-1";
@@ -144,19 +145,47 @@ fn forgetting_a_session_removes_both_files_and_every_key() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Reicht von einem Werkzeug-Satz nur weiter, was `tools/list` liest; `call` ruft nichts. Ein `Box<dyn ToolSet>`
+/// der echten Sätze nähme über `call` den ganzen Tauri-Code ins Testprogramm, und das startete unter Windows
+/// dann nicht mehr (0xc0000139, `STATUS_ENTRYPOINT_NOT_FOUND`).
+struct ListOnly<S: ToolSet>(S);
+
+impl<S: ToolSet> ToolSet for ListOnly<S> {
+    fn prefix(&self) -> &'static str {
+        self.0.prefix()
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        self.0.tools()
+    }
+
+    fn call(&self, _call: &ToolCall) -> ToolResult {
+        ToolResult::Err("Dieser Satz listet nur.".to_owned())
+    }
+
+    fn requires_claude(&self) -> bool {
+        self.0.requires_claude()
+    }
+
+    fn is_read_only(&self, name: &str) -> bool {
+        self.0.is_read_only(name)
+    }
+}
+
 fn listed_names(session_tools: bool) -> Vec<String> {
     use super::rpc;
-    use super::tools::ToolSet;
     let caller = Caller {
         session_id: SESSION.to_owned(),
         kind: ProcessKind::Main,
         session_tools,
     };
     let sets: Vec<Box<dyn ToolSet>> = vec![
-        Box::new(crate::artifacts::tools::ArtifactTools),
-        Box::new(crate::session_tools::tools::SessionTools),
-        Box::new(crate::agent_types::tools::AgentTypeTools),
-        Box::new(crate::prompt_templates::tools::PromptTemplateTools),
+        Box::new(ListOnly(crate::artifacts::tools::ArtifactTools)),
+        Box::new(ListOnly(crate::session_tools::tools::SessionTools)),
+        Box::new(ListOnly(crate::agent_types::tools::AgentTypeTools)),
+        Box::new(ListOnly(
+            crate::prompt_templates::tools::PromptTemplateTools,
+        )),
     ];
     rpc::list(&caller, &sets)["tools"]
         .as_array()
@@ -166,10 +195,10 @@ fn listed_names(session_tools: bool) -> Vec<String> {
         .collect()
 }
 
-fn names_of(set: &dyn super::tools::ToolSet) -> Vec<String> {
+fn names_of<S: ToolSet>(set: &S) -> Vec<String> {
     set.tools()
         .into_iter()
-        .map(|spec: super::tools::ToolSpec| spec.name.to_owned())
+        .map(|spec: ToolSpec| spec.name.to_owned())
         .collect()
 }
 
