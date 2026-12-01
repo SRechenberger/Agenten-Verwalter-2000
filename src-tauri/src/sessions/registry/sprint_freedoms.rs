@@ -262,23 +262,26 @@ impl SessionRegistry {
             },
         );
         let Some((holder_id, message)) = next else {
-            // Beim Nutzer wie vorgesehen: vom Sprint-Master oder nach dem Ende des Sprints.
-            let as_planned = self
-                .sprint_of_session(caller_id)
-                .and_then(|sprint_id: String| self.running_sprint(&sprint_id))
-                .is_none_or(|sprint: Sprint| {
-                    sprint.master_session_id.as_deref() == Some(caller_id)
-                });
-            return Ok(json!(if as_planned {
-                TO_USER
-            } else {
-                SPRINT_MASTER_UNREACHABLE
-            }));
+            return Ok(json!(self.reply_at_user(caller_id)));
         };
         tell_in_thread(app, holder_id, message);
         Ok(json!(
             "Weitergereicht an den Sprint-Master: Die Frage liegt jetzt bei ihm, mit deiner Notiz."
         ))
+    }
+
+    /// Was der weiterreichende Master hört, wenn die Frage beim Nutzer landet: wie vorgesehen vom
+    /// Sprint-Master oder nach dem Ende des Sprints, sonst war der Sprint-Master nicht erreichbar.
+    pub(super) fn reply_at_user(&self, caller_id: &str) -> &'static str {
+        let as_planned = self
+            .sprint_of_session(caller_id)
+            .and_then(|sprint_id: String| self.running_sprint(&sprint_id))
+            .is_none_or(|sprint: Sprint| sprint.master_session_id.as_deref() == Some(caller_id));
+        if as_planned {
+            TO_USER
+        } else {
+            SPRINT_MASTER_UNREACHABLE
+        }
     }
 
     /// Der Teil von `tool_forward_question` ohne Oberfläche: die Kette an der fragenden Session um diesen

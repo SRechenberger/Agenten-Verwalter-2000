@@ -589,6 +589,27 @@ fn f4_a_question_stays_with_the_user_when_the_next_master_takes_no_message() {
 }
 
 #[test]
+fn f4_forwarding_master_hears_unreachable_only_when_the_sprint_master_takes_no_message() {
+    let world = world("f4-antworttext");
+    assert_eq!(
+        world.registry.reply_at_user(&world.child_a.id),
+        SPRINT_MASTER_UNREACHABLE,
+        "der Kind-Master reichte an einen Sprint-Master, der nichts annimmt"
+    );
+    assert_eq!(
+        world.registry.reply_at_user(&world.sprint_master.id),
+        TO_USER,
+        "der Sprint-Master reicht an den Nutzer wie vorgesehen"
+    );
+    finish(&world);
+    assert_eq!(
+        world.registry.reply_at_user(&world.child_a.id),
+        TO_USER,
+        "nach dem Ende des Sprints wie vorgesehen"
+    );
+}
+
+#[test]
 fn f5_a_permission_question_of_a_sprint_station_never_goes_to_a_master() {
     let world = world("f5-recht");
     let station = station_in_child(&world);
@@ -692,8 +713,8 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
 
 #[test]
 fn f5_git_push_with_a_folder_is_denied_bare_and_with_arguments() {
-    // So pushen unsere Sessions (nie `cd`). Ein `:*` nach einem `*` trifft in Claude Code nichts,
-    // darum je eine Regel ohne und mit Argumenten (Beleg im Bericht der Fix-Runde 1).
+    // So pushen unsere Sessions (nie `cd`). Eine Regel auf `:*` ist in Claude Code ein Präfix, ein `*`
+    // davor gilt darin wörtlich; darum je eine Regel ohne `:*`, nackt und mit Argumenten.
     let rules = with_sprint_denials(&world("f5-push-c").child_a, Vec::new());
     for tool in ["Bash(git -C * push)", "Bash(git -C * push *)"] {
         assert!(
@@ -707,7 +728,7 @@ fn f5_git_push_with_a_folder_is_denied_bare_and_with_arguments() {
         !worktrees::SPRINT_DENIED_TOOLS
             .iter()
             .any(|tool| tool.contains("* push:*")),
-        "`:*` nach einem `*` ist kein Platzhalter"
+        "eine Regel auf `:*` ist ein Präfix, ein `*` davor gilt darin wörtlich"
     );
 }
 

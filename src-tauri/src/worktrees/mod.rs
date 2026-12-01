@@ -331,7 +331,9 @@ pub fn read_only_rules(dirs: &[PathBuf]) -> Vec<String> {
 
 /// Werkzeuge, die eine Session in einem Vorhaben eines laufenden Sprints nicht aufrufen darf (S4, ADR 084):
 /// Push und Merge laufen dort als Befehls-Station mit ▶ des Nutzers. `git -C <Ordner> push` braucht eigene
-/// Regeln: Claude Code liest `:*` nur ohne `*` davor als Präfix, darum `push` nackt und `push *` mit Argumenten.
+/// Regeln: In Claude Code ist eine Regel, die auf `:*` endet, ein Präfix, und ein `*` davor gilt darin
+/// wörtlich. Ohne `:*` am Ende trifft jeder `*` beliebigen Text samt Leerzeichen, darum `push` nackt und
+/// `push *` mit Argumenten.
 pub const SPRINT_DENIED_TOOLS: [&str; 4] = [
     "Bash(git push:*)",
     "Bash(gh pr merge:*)",
