@@ -39,7 +39,21 @@ import { TodoList } from '@/features/chat/TodoList';
 import { ToolGroup } from '@/features/chat/ToolGroup';
 import { COMPACT_WAIT_MARK, compactPhaseOf } from '@/features/chat/compactTexts';
 import { UserMessage } from '@/features/chat/UserMessage';
+import { commandDurations } from '@/features/chat/toolSummary';
+import {
+  runBody,
+  runInputOf,
+  runText,
+  statusParts,
+  findActiveTodoLabel,
+} from '@/features/chat/statusLine';
+import type { StatusParts } from '@/features/chat/statusLine';
+import { useStatusLine } from '@/features/chat/useStatusLine';
+import type { StatusLine } from '@/features/chat/useStatusLine';
 import { WorkingIndicator } from '@/features/chat/WorkingIndicator';
+import { useSessionBackground } from '@/features/background/useSessionBackground';
+import type { RunView } from '@/features/runs/runTexts';
+import { useRunView } from '@/features/runs/useRunView';
 import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
@@ -48,7 +62,6 @@ import type { QuestionAnswer } from '@/lib/bindings/QuestionAnswer';
 import type { SelfRelease } from '@/lib/bindings/SelfRelease';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { SessionStatus } from '@/lib/bindings/SessionStatus';
-import type { TodoItem } from '@/lib/bindings/TodoItem';
 import { useArtifactsStore } from '@/stores/artifacts';
 import { lockNote } from '@/features/remote/projectAccess';
 import { useSessionAgentName, useSessionProvider } from '@/features/remote/useOperatingMode';
@@ -183,7 +196,9 @@ export function ChatTimeline({
   const isWorking: boolean = session.status === 'starting' || session.status === 'running';
   // Wartende Nachrichten anderer Sessions stehen als letzter Eintrag der Liste, in der Spalte der Einträge.
   const foreignWaiting: readonly WaitingMessage[] = useForeignWaiting(session.id);
-  const foreignIndex: number = blocks.length + (isWorking ? 1 : 0);
+  // Wartet die Session auf ein Skript, steht unter dem Verlauf dieselbe Zeile mit dem wartenden Befehl.
+  const hasWaitLine: boolean = !isWorking && session.awaitedScript !== null;
+  const foreignIndex: number = blocks.length + (isWorking || hasWaitLine ? 1 : 0);
   const count: number = foreignIndex + (foreignWaiting.length > 0 ? 1 : 0);
 
   // Die Warnung gilt dem React Compiler, den das Projekt nicht nutzt; die Bibliothek schreibt ADR 002 vor.
@@ -225,9 +240,27 @@ export function ChatTimeline({
     session.handoffLines.length > 0 &&
     !HANDOFF_HIDDEN_STATUSES.includes(session.status) &&
     !isRemote;
-  const workingLabel: string = useMemo(
-    () => findActiveTodoLabel(entries, `${agent} arbeitet …`),
-    [entries, agent],
+  const activeTodo: string | null = useMemo(() => findActiveTodoLabel(entries), [entries]);
+  const statusLine: StatusLine = useStatusLine({
+    entries,
+    isWorking,
+    thinkingSince: session.thinkingSince ?? null,
+  });
+  const runningCommand = session.runningCommand ?? null;
+  const awaited = session.awaitedScript;
+  // Ein Befehl zeigt sich ab 2 s als Lauf; vorher steht der Text des Werkzeugs.
+  const run: RunView | null = useRunView(
+    isWorking && runningCommand !== null
+      ? runInputOf(runningCommand)
+      : hasWaitLine && awaited !== null
+        ? runInputOf(awaited)
+        : null,
+  );
+  // Die Dauer beendeter Befehle für die Zeilen der Werkzeuge.
+  const { background } = useSessionBackground(session.id);
+  const durationByToolUseId: ReadonlyMap<string, number> = useMemo(
+    () => commandDurations(background?.items ?? []),
+    [background],
   );
   const oldestOpenQuestion: QuestionEntry | null = useMemo(
     () => findOldestOpenQuestion(entries),
@@ -561,15 +594,39 @@ export function ChatTimeline({
     );
   }
 
+  /** Die Zeile unter dem Verlauf: Arbeit des Agenten oder, nach dem Zug, der wartende Befehl. */
+  function renderStatusLine(): ReactElement {
+    if (hasWaitLine && awaited !== null) {
+      const label: string = runText(awaited.description, awaited.title);
+      return (
+        <WorkingIndicator main={label} detail={null} count={null} run={run} showsHint={false} />
+      );
+    }
+    const body: string | null =
+      run !== null && runningCommand !== null
+        ? runBody(runningCommand.description, statusLine.text, runningCommand.command)
+        : statusLine.text;
+    const parts: StatusParts = statusParts(activeTodo, body, `${agent} arbeitet …`);
+    return (
+      <WorkingIndicator
+        main={parts.main}
+        detail={parts.detail}
+        count={statusLine.count}
+        run={run}
+      />
+    );
+  }
+
   function renderBlock(block: ChatBlock | undefined): ReactElement {
     if (block === undefined) {
-      return <WorkingIndicator label={workingLabel} />;
+      return renderStatusLine();
     }
     if (block.kind === 'tools') {
       return (
         <ToolGroup
           sessionId={session.id}
           tools={block.tools}
+          durationByToolUseId={durationByToolUseId}
           sessions={sessions}
           isExpanded={expandedKeys.has(block.key)}
           onToggle={(): void => {
@@ -731,19 +788,6 @@ function findLastSeq(
     }
   }
   return null;
-}
-
-function findActiveTodoLabel(entries: readonly ChatEntry[], fallback: string): string {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry: ChatEntry | undefined = entries[index];
-    if (entry?.kind === 'todos') {
-      const active: TodoItem | undefined = entry.items.find(
-        (item: TodoItem) => item.state === 'active',
-      );
-      return active === undefined ? fallback : active.label;
-    }
-  }
-  return fallback;
 }
 
 function findOldestOpenQuestion(entries: readonly ChatEntry[]): QuestionEntry | null {

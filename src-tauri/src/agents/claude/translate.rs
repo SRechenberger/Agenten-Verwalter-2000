@@ -178,6 +178,8 @@ impl Translator {
                 let verdict = std::mem::take(&mut self.quota).verdict(&result);
                 let (source, quota_end) = verdict.unzip();
                 self.last_quota_source = source;
+                // Ein Zug, der beim Denken endet (Abbruch mit Esc), hat keinen `thinking`-Block, der die Phase schließt.
+                self.thinking_started = None;
                 vec![turn_ended(result, quota_end)]
             }
             Incoming::ControlResponse(line) => control_answered(line),
@@ -1226,6 +1228,22 @@ mod tests {
             .filter(|event: &AgentEvent| matches!(event, AgentEvent::ThinkingStarted))
             .count();
         assert_eq!(started, 1);
+    }
+
+    #[test]
+    fn thinking_starts_again_after_a_turn_ended_while_thinking() {
+        let mut translator = Translator::default();
+        let thinking = r#"{"type":"system","subtype":"thinking_tokens"}"#;
+        let result = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}"#;
+        let mut started = 0;
+        for line in [thinking, result, thinking] {
+            started += translator
+                .handle_line(line)
+                .iter()
+                .filter(|event: &&AgentEvent| matches!(event, AgentEvent::ThinkingStarted))
+                .count();
+        }
+        assert_eq!(started, 2);
     }
 
     fn bash_line(input: &str) -> String {

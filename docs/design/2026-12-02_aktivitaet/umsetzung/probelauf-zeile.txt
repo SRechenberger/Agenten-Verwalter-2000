@@ -1,0 +1,913 @@
+Probelauf Lane zeile (Arbeitszeile, Taiga 295 und Anzeige von Taiga 290 E7), 2026-12-02
+Echte App (pnpm tauri dev), Port 1471 mit --strictPort, Xvfb :71, Wegwerf-HOME mit frischer Datenbank.
+Agent: Attrappe an Stelle der Kommandozeile claude (VERWALTER_CLAUDE_PATH), spricht stream-json mit Pausen, kein Modell.
+Szenarien je Zug (Nachricht über chat_send): LEER (9 s ohne Werkzeug), WERKZEUGE (18 s schnelle Aufrufe,
+je 250-400 ms laufend, 150 ms Pause), DENKEN (14 s thinking_tokens), SCHAETZUNG (Vordergrund-Befehl 16 s,
+drei frühere Läufe von 19-21 s in der Datenbank), FORTSCHRITT (14 s, Zeilen [n/10]), OHNE_SCHAETZUNG (12 s,
+erste Zeile nach 4 s), LS (Befehl ls -la ohne description, 8 s, danach Read 6 s), TODO (TodoWrite, dann wie WERKZEUGE).
+Zeiten in ms ab dem Senden der Nachricht. Ein MutationObserver in der Oberfläche schreibt jeden geänderten
+Zustand der Arbeitszeile (main, detail, Zähler, Hinweise, Balken, letzte Zeile); die Zeitstempel sind die
+der sichtbaren Änderung im DOM. "Attrappe" sind die Ereignisse der Attrappe auf derselben Uhr.
+
+########## Lauf 1: hell ##########
+
+=== SZENARIO_LEER
+    408 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9431 ms  —
+  Textwechsel (main, detail):
+      408 ms  ('Claude arbeitet …', None)
+  Esc fehlt bei: nie
+  Attrappe:
+     9350 ms  result
+
+=== SZENARIO_WERKZEUGE
+    249 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    729 ms  main='Claude arbeitet …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1182 ms  main='Claude arbeitet …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1259 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1631 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 4 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2028 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 5 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2588 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 6 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3027 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 7 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3476 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 8 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3928 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 9 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4383 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 10 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4892 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 11 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5330 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 12 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5782 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 13 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5798 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 13 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6175 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 14 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6747 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 15 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7184 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 16 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7630 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 17 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8085 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 18 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8539 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 19 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9033 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 20 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9479 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9815 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9948 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 22 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10340 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 23 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10889 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 24 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11329 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 25 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11791 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 26 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12232 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 27 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12695 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 28 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13183 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 29 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13645 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 30 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14092 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 31 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14115 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 31 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14492 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 32 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15052 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 33 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15493 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 34 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15938 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 35 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16389 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 36 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16844 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 37 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17347 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 38 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17792 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 39 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  18341 ms  —
+  Textwechsel (main, detail):
+      249 ms  ('Claude arbeitet …', None)
+     1259 ms  ('Bearbeitet src/lib.rs …', None)  (+1010 ms seit letztem Wechsel)
+     5798 ms  ('Durchsucht **/*.ts …', None)  (+4539 ms seit letztem Wechsel)
+     9815 ms  ('Bearbeitet src/lib.rs …', None)  (+4017 ms seit letztem Wechsel)
+    14115 ms  ('Durchsucht **/*.ts …', None)  (+4300 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      204 ms  tool_use Read {"file_path": "src/main.rs"}
+      554 ms  tool_result Read
+      704 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     1005 ms  tool_result Grep
+     1155 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     1455 ms  tool_result Edit
+     1605 ms  tool_use Glob {"pattern": "**/*.ts"}
+     1856 ms  tool_result Glob
+     2006 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     2406 ms  tool_result WebSearch
+     2557 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     2857 ms  tool_result Bash
+     3007 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     3308 ms  tool_result mcp__taiga__taiga_tasks_get
+     3458 ms  tool_use Read {"file_path": "README.md"}
+     3758 ms  tool_result Read
+     3909 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     4209 ms  tool_result Write
+     4359 ms  tool_use Read {"file_path": "src/main.rs"}
+     4710 ms  tool_result Read
+     4860 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     5160 ms  tool_result Grep
+     5311 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     5611 ms  tool_result Edit
+     5761 ms  tool_use Glob {"pattern": "**/*.ts"}
+     6012 ms  tool_result Glob
+     6162 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     6562 ms  tool_result WebSearch
+     6713 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     7013 ms  tool_result Bash
+     7163 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     7464 ms  tool_result mcp__taiga__taiga_tasks_get
+     7614 ms  tool_use Read {"file_path": "README.md"}
+     7915 ms  tool_result Read
+     8065 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     8365 ms  tool_result Write
+     8515 ms  tool_use Read {"file_path": "src/main.rs"}
+     8866 ms  tool_result Read
+     9016 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     9316 ms  tool_result Grep
+     9467 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     9767 ms  tool_result Edit
+     9917 ms  tool_use Glob {"pattern": "**/*.ts"}
+    10168 ms  tool_result Glob
+    10318 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    10718 ms  tool_result WebSearch
+    10868 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    11169 ms  tool_result Bash
+    11319 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    11619 ms  tool_result mcp__taiga__taiga_tasks_get
+    11769 ms  tool_use Read {"file_path": "README.md"}
+    12070 ms  tool_result Read
+    12220 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    12520 ms  tool_result Write
+    12671 ms  tool_use Read {"file_path": "src/main.rs"}
+    13021 ms  tool_result Read
+    13171 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    13472 ms  tool_result Grep
+    13622 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    13922 ms  tool_result Edit
+    14073 ms  tool_use Glob {"pattern": "**/*.ts"}
+    14323 ms  tool_result Glob
+    14473 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    14874 ms  tool_result WebSearch
+    15024 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    15325 ms  tool_result Bash
+    15475 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    15775 ms  tool_result mcp__taiga__taiga_tasks_get
+    15925 ms  tool_use Read {"file_path": "README.md"}
+    16226 ms  tool_result Read
+    16376 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    16676 ms  tool_result Write
+    16827 ms  tool_use Read {"file_path": "src/main.rs"}
+    17177 ms  tool_result Read
+    17327 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    17628 ms  tool_result Grep
+    17778 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    18078 ms  tool_result Edit
+    18229 ms  result
+
+=== SZENARIO_DENKEN
+    104 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1107 ms  main='Denkt nach …' detail=None counts=['· 0 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1131 ms  main='Denkt nach …' detail=None counts=['· 1 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2139 ms  main='Denkt nach …' detail=None counts=['· 2 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3138 ms  main='Denkt nach …' detail=None counts=['· 3 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4144 ms  main='Denkt nach …' detail=None counts=['· 4 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5143 ms  main='Denkt nach …' detail=None counts=['· 5 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6147 ms  main='Denkt nach …' detail=None counts=['· 6 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7146 ms  main='Denkt nach …' detail=None counts=['· 7 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8149 ms  main='Denkt nach …' detail=None counts=['· 8 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9143 ms  main='Denkt nach …' detail=None counts=['· 9 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10144 ms  main='Denkt nach …' detail=None counts=['· 10 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11156 ms  main='Denkt nach …' detail=None counts=['· 11 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12151 ms  main='Denkt nach …' detail=None counts=['· 12 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13163 ms  main='Denkt nach …' detail=None counts=['· 13 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14125 ms  main='Denkt nach …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14154 ms  —
+  Textwechsel (main, detail):
+      104 ms  ('Claude arbeitet …', None)
+     1107 ms  ('Denkt nach …', None)  (+1003 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+    14066 ms  result
+    15843 ms  command_start pnpm -C /probe/wt build
+
+=== SZENARIO_SCHAETZUNG
+    166 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    199 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1200 ms  main='Baut die Oberfläche …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2242 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:02', '· noch ~0:20'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_0.tsx'
+   3174 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:02', '· noch ~0:20'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_1.tsx'
+   3235 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:03', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_1.tsx'
+   4175 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:03', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_2.tsx'
+   4231 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:04', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_2.tsx'
+   5174 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:04', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_3.tsx'
+   5227 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:05', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_3.tsx'
+   6176 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:05', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_4.tsx'
+   6239 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:06', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_4.tsx'
+   7155 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:06', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_5.tsx'
+   7240 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:07', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_5.tsx'
+   8258 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:08', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_5.tsx'
+   9175 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:08', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_6.tsx'
+   9243 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:09', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_6.tsx'
+  10186 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:09', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_7.tsx'
+  10245 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:10', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_7.tsx'
+  11155 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:10', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_8.tsx'
+  11252 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:11', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_8.tsx'
+  12179 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:11', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_9.tsx'
+  12254 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:12', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_9.tsx'
+  13167 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:12', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_10.tsx'
+  13275 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:13', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_10.tsx'
+  14264 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:14', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_10.tsx'
+  15199 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:14', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_11.tsx'
+  15267 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:15', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_11.tsx'
+  16195 ms  —
+  Textwechsel (main, detail):
+      166 ms  ('Claude arbeitet …', None)
+     1200 ms  ('Baut die Oberfläche …', None)  (+1034 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      104 ms  command_start pnpm -C /probe/wt build
+    16118 ms  command_end pnpm -C /probe/wt build
+    16118 ms  result
+    17809 ms  command_start cargo test --lib
+
+=== SZENARIO_FORTSCHRITT
+    154 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    215 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1189 ms  main='Rust-Tests …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2234 ms  main='Rust-Tests …' detail=None counts=['· 0:02', '· noch ~0:20'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=1/10 spaet=None letzte='[1/10] test modul_1 ... ok'
+   3136 ms  main='Rust-Tests …' detail=None counts=['· 0:02', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=2/10 spaet=None letzte='[2/10] test modul_2 ... ok'
+   3237 ms  main='Rust-Tests …' detail=None counts=['· 0:03', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=2/10 spaet=None letzte='[2/10] test modul_2 ... ok'
+   4153 ms  main='Rust-Tests …' detail=None counts=['· 0:03', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=3/10 spaet=None letzte='[3/10] test modul_3 ... ok'
+   4232 ms  main='Rust-Tests …' detail=None counts=['· 0:04', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=3/10 spaet=None letzte='[3/10] test modul_3 ... ok'
+   5153 ms  main='Rust-Tests …' detail=None counts=['· 0:04', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=4/10 spaet=None letzte='[4/10] test modul_4 ... ok'
+   5233 ms  main='Rust-Tests …' detail=None counts=['· 0:05', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=4/10 spaet=None letzte='[4/10] test modul_4 ... ok'
+   6158 ms  main='Rust-Tests …' detail=None counts=['· 0:05', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=5/10 spaet=None letzte='[5/10] test modul_5 ... ok'
+   6239 ms  main='Rust-Tests …' detail=None counts=['· 0:06', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=5/10 spaet=None letzte='[5/10] test modul_5 ... ok'
+   7144 ms  main='Rust-Tests …' detail=None counts=['· 0:06', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=6/10 spaet=None letzte='[6/10] test modul_6 ... ok'
+   7246 ms  main='Rust-Tests …' detail=None counts=['· 0:07', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=6/10 spaet=None letzte='[6/10] test modul_6 ... ok'
+   8258 ms  main='Rust-Tests …' detail=None counts=['· 0:08', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=6/10 spaet=None letzte='[6/10] test modul_6 ... ok'
+   9182 ms  main='Rust-Tests …' detail=None counts=['· 0:08', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=7/10 spaet=None letzte='[7/10] test modul_7 ... ok'
+   9256 ms  main='Rust-Tests …' detail=None counts=['· 0:09', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=7/10 spaet=None letzte='[7/10] test modul_7 ... ok'
+  10163 ms  main='Rust-Tests …' detail=None counts=['· 0:09', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=8/10 spaet=None letzte='[8/10] test modul_8 ... ok'
+  10253 ms  main='Rust-Tests …' detail=None counts=['· 0:10', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=8/10 spaet=None letzte='[8/10] test modul_8 ... ok'
+  11168 ms  main='Rust-Tests …' detail=None counts=['· 0:10', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=9/10 spaet=None letzte='[9/10] test modul_9 ... ok'
+  11257 ms  main='Rust-Tests …' detail=None counts=['· 0:11', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=9/10 spaet=None letzte='[9/10] test modul_9 ... ok'
+  12165 ms  main='Rust-Tests …' detail=None counts=['· läuft 0:11'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='[10/10] test modul_10 ... ok'
+  12260 ms  main='Rust-Tests …' detail=None counts=['· läuft 0:12'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='[10/10] test modul_10 ... ok'
+  13282 ms  main='Rust-Tests …' detail=None counts=['· läuft 0:13'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='[10/10] test modul_10 ... ok'
+  14195 ms  main='Rust-Tests …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14267 ms  —
+  Textwechsel (main, detail):
+      154 ms  ('Claude arbeitet …', None)
+     1189 ms  ('Rust-Tests …', None)  (+1035 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      101 ms  command_start cargo test --lib
+    14112 ms  command_end cargo test --lib
+    14112 ms  result
+    15752 ms  command_start python3 probe_lauf.py
+
+=== SZENARIO_OHNE_SCHAETZUNG
+    148 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    186 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1158 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2234 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:02'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3236 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:03'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4092 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:03'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt A erledigt'
+   4210 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:04'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt A erledigt'
+   5235 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:05'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt A erledigt'
+   6105 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:05'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt B erledigt'
+   6208 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:06'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt B erledigt'
+   7119 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:06'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt C erledigt'
+   7213 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:07'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt C erledigt'
+   8224 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:08'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt C erledigt'
+   9112 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:08'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt D erledigt'
+   9223 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:09'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt D erledigt'
+  10125 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:09'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt E erledigt'
+  10230 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:10'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt E erledigt'
+  11236 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:11'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt E erledigt'
+  12151 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12223 ms  —
+  Textwechsel (main, detail):
+      148 ms  ('Claude arbeitet …', None)
+     1158 ms  ('Probelauf ohne Schätzung …', None)  (+1010 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+       59 ms  command_start python3 probe_lauf.py
+    12065 ms  command_end python3 probe_lauf.py
+    12066 ms  result
+    13833 ms  tool_use Read {"file_path": "Cargo.toml"}
+    14133 ms  tool_result Read
+
+=== SZENARIO_LS
+    223 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    263 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    708 ms  main='Claude arbeitet …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1234 ms  main='Führt ls -la aus …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2749 ms  main='ls -la …' detail=None counts=['· läuft 0:02'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3765 ms  main='ls -la …' detail=None counts=['· läuft 0:03'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4739 ms  main='ls -la …' detail=None counts=['· läuft 0:04'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5747 ms  main='ls -la …' detail=None counts=['· läuft 0:05'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6767 ms  main='ls -la …' detail=None counts=['· läuft 0:06'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7770 ms  main='ls -la …' detail=None counts=['· läuft 0:07'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8697 ms  main='Führt ls -la aus …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9007 ms  main='Führt ls -la aus …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9056 ms  main='Liest package.json …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15138 ms  —
+  Textwechsel (main, detail):
+      223 ms  ('Claude arbeitet …', None)
+     1234 ms  ('Führt ls -la aus …', None)  (+1011 ms seit letztem Wechsel)
+     2749 ms  ('ls -la …', None)  (+1515 ms seit letztem Wechsel)
+     8697 ms  ('Führt ls -la aus …', None)  (+5948 ms seit letztem Wechsel)
+     9056 ms  ('Liest package.json …', None)  (+359 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      145 ms  tool_use Read {"file_path": "Cargo.toml"}
+      445 ms  tool_result Read
+      646 ms  command_start ls -la
+     8650 ms  command_end ls -la
+     8950 ms  tool_use Read {"file_path": "package.json"}
+    14951 ms  tool_result Read
+    14951 ms  result
+    16953 ms  tool_use TodoWrite {"todos": [{"content": "Arbeitszeile pr\u00fcfen", "activeFo
+
+=== SZENARIO_TODO
+    225 ms  main='Arbeitszeile prüfen' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    390 ms  main='Arbeitszeile prüfen' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    876 ms  main='Arbeitszeile prüfen' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1227 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1357 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1803 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 4 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2186 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 5 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2759 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 6 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3197 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 7 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3635 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 8 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4082 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 9 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4555 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 10 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5052 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 11 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5503 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 12 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5543 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 12 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5956 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 13 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6343 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 14 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6912 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 15 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7333 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 16 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7806 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 17 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8243 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 18 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8706 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 19 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9203 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 20 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9534 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 20 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9643 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10108 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 22 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10502 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 23 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11086 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 24 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11501 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 25 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11943 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 26 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12414 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 27 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12854 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 28 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13365 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 29 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13814 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 30 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13846 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 30 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14269 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 31 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14682 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 32 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15229 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 33 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15642 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 34 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16100 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 35 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16550 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 36 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16999 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 37 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17494 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 38 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17850 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 38 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17967 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 39 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  18531 ms  —
+  Textwechsel (main, detail):
+      225 ms  ('Arbeitszeile prüfen', None)
+     1227 ms  ('Arbeitszeile prüfen', 'Durchsucht "TODO" in src …')  (+1002 ms seit letztem Wechsel)
+     5543 ms  ('Arbeitszeile prüfen', 'Bearbeitet src/lib.rs …')  (+4316 ms seit letztem Wechsel)
+     9534 ms  ('Arbeitszeile prüfen', 'Durchsucht "TODO" in src …')  (+3991 ms seit letztem Wechsel)
+    13846 ms  ('Arbeitszeile prüfen', 'Bearbeitet src/lib.rs …')  (+4312 ms seit letztem Wechsel)
+    17850 ms  ('Arbeitszeile prüfen', 'Durchsucht "TODO" in src …')  (+4004 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      142 ms  tool_use TodoWrite {"todos": [{"content": "Arbeitszeile pr\u00fcfen", "activeFo
+      342 ms  tool_result TodoWrite
+      342 ms  tool_use Read {"file_path": "src/main.rs"}
+      693 ms  tool_result Read
+      843 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     1143 ms  tool_result Grep
+     1294 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     1594 ms  tool_result Edit
+     1744 ms  tool_use Glob {"pattern": "**/*.ts"}
+     1995 ms  tool_result Glob
+     2145 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     2545 ms  tool_result WebSearch
+     2696 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     2996 ms  tool_result Bash
+     3146 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     3447 ms  tool_result mcp__taiga__taiga_tasks_get
+     3597 ms  tool_use Read {"file_path": "README.md"}
+     3897 ms  tool_result Read
+     4048 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     4348 ms  tool_result Write
+     4498 ms  tool_use Read {"file_path": "src/main.rs"}
+     4849 ms  tool_result Read
+     4999 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     5299 ms  tool_result Grep
+     5450 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     5750 ms  tool_result Edit
+     5900 ms  tool_use Glob {"pattern": "**/*.ts"}
+     6151 ms  tool_result Glob
+     6301 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     6701 ms  tool_result WebSearch
+     6852 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     7152 ms  tool_result Bash
+     7302 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     7603 ms  tool_result mcp__taiga__taiga_tasks_get
+     7753 ms  tool_use Read {"file_path": "README.md"}
+     8053 ms  tool_result Read
+     8204 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     8504 ms  tool_result Write
+     8654 ms  tool_use Read {"file_path": "src/main.rs"}
+     9005 ms  tool_result Read
+     9155 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     9455 ms  tool_result Grep
+     9605 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     9906 ms  tool_result Edit
+    10056 ms  tool_use Glob {"pattern": "**/*.ts"}
+    10306 ms  tool_result Glob
+    10457 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    10859 ms  tool_result WebSearch
+    11010 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    11310 ms  tool_result Bash
+    11460 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    11760 ms  tool_result mcp__taiga__taiga_tasks_get
+    11911 ms  tool_use Read {"file_path": "README.md"}
+    12211 ms  tool_result Read
+    12362 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    12662 ms  tool_result Write
+    12812 ms  tool_use Read {"file_path": "src/main.rs"}
+    13163 ms  tool_result Read
+    13313 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    13613 ms  tool_result Grep
+    13764 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    14064 ms  tool_result Edit
+    14214 ms  tool_use Glob {"pattern": "**/*.ts"}
+    14465 ms  tool_result Glob
+    14615 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    15015 ms  tool_result WebSearch
+    15165 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    15466 ms  tool_result Bash
+    15616 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    15916 ms  tool_result mcp__taiga__taiga_tasks_get
+    16066 ms  tool_use Read {"file_path": "README.md"}
+    16367 ms  tool_result Read
+    16517 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    16817 ms  tool_result Write
+    16968 ms  tool_use Read {"file_path": "src/main.rs"}
+    17318 ms  tool_result Read
+    17468 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    17768 ms  tool_result Grep
+    17919 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    18219 ms  tool_result Edit
+    18369 ms  result
+
+########## Lauf 2: dunkel ##########
+
+=== SZENARIO_LEER
+    150 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9195 ms  —
+  Textwechsel (main, detail):
+      150 ms  ('Claude arbeitet …', None)
+  Esc fehlt bei: nie
+  Attrappe:
+     9119 ms  result
+    10726 ms  tool_use Read {"file_path": "src/main.rs"}
+    11076 ms  tool_result Read
+
+=== SZENARIO_WERKZEUGE
+     91 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    565 ms  main='Claude arbeitet …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1003 ms  main='Claude arbeitet …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1097 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1459 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 4 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1857 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 5 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2438 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 6 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2844 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 7 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3306 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 8 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3759 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 9 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4205 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 10 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4711 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 11 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5160 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 12 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5611 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 13 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5638 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 13 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6010 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 14 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6573 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 15 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7014 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 16 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7462 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 17 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7915 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 18 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8365 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 19 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8866 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 20 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9317 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9641 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9765 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 22 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10165 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 23 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10728 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 24 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11166 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 25 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11620 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 26 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12073 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 27 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12521 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 28 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13020 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 29 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13472 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 30 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13923 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 31 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13948 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 31 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14323 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 32 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14884 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 33 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15330 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 34 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15774 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 35 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16216 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 36 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16709 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 37 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17178 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 38 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17628 ms  main='Durchsucht **/*.ts …' detail=None counts=['· 39 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17951 ms  main='Bearbeitet src/lib.rs …' detail=None counts=['· 39 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  18151 ms  —
+  Textwechsel (main, detail):
+       91 ms  ('Claude arbeitet …', None)
+     1097 ms  ('Bearbeitet src/lib.rs …', None)  (+1006 ms seit letztem Wechsel)
+     5638 ms  ('Durchsucht **/*.ts …', None)  (+4541 ms seit letztem Wechsel)
+     9641 ms  ('Bearbeitet src/lib.rs …', None)  (+4003 ms seit letztem Wechsel)
+    13948 ms  ('Durchsucht **/*.ts …', None)  (+4307 ms seit letztem Wechsel)
+    17951 ms  ('Bearbeitet src/lib.rs …', None)  (+4003 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+       30 ms  tool_use Read {"file_path": "src/main.rs"}
+      380 ms  tool_result Read
+      531 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+      831 ms  tool_result Grep
+      981 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     1282 ms  tool_result Edit
+     1432 ms  tool_use Glob {"pattern": "**/*.ts"}
+     1682 ms  tool_result Glob
+     1833 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     2233 ms  tool_result WebSearch
+     2383 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     2684 ms  tool_result Bash
+     2834 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     3134 ms  tool_result mcp__taiga__taiga_tasks_get
+     3285 ms  tool_use Read {"file_path": "README.md"}
+     3585 ms  tool_result Read
+     3735 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     4036 ms  tool_result Write
+     4186 ms  tool_use Read {"file_path": "src/main.rs"}
+     4536 ms  tool_result Read
+     4687 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     4987 ms  tool_result Grep
+     5137 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     5438 ms  tool_result Edit
+     5588 ms  tool_use Glob {"pattern": "**/*.ts"}
+     5838 ms  tool_result Glob
+     5989 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     6389 ms  tool_result WebSearch
+     6539 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     6840 ms  tool_result Bash
+     6990 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     7291 ms  tool_result mcp__taiga__taiga_tasks_get
+     7441 ms  tool_use Read {"file_path": "README.md"}
+     7741 ms  tool_result Read
+     7892 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     8192 ms  tool_result Write
+     8342 ms  tool_use Read {"file_path": "src/main.rs"}
+     8693 ms  tool_result Read
+     8843 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     9143 ms  tool_result Grep
+     9294 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     9594 ms  tool_result Edit
+     9745 ms  tool_use Glob {"pattern": "**/*.ts"}
+     9995 ms  tool_result Glob
+    10145 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    10546 ms  tool_result WebSearch
+    10696 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    10996 ms  tool_result Bash
+    11147 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    11447 ms  tool_result mcp__taiga__taiga_tasks_get
+    11597 ms  tool_use Read {"file_path": "README.md"}
+    11898 ms  tool_result Read
+    12048 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    12348 ms  tool_result Write
+    12499 ms  tool_use Read {"file_path": "src/main.rs"}
+    12849 ms  tool_result Read
+    12999 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    13300 ms  tool_result Grep
+    13450 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    13750 ms  tool_result Edit
+    13901 ms  tool_use Glob {"pattern": "**/*.ts"}
+    14151 ms  tool_result Glob
+    14301 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    14702 ms  tool_result WebSearch
+    14852 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    15153 ms  tool_result Bash
+    15303 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    15603 ms  tool_result mcp__taiga__taiga_tasks_get
+    15754 ms  tool_use Read {"file_path": "README.md"}
+    16054 ms  tool_result Read
+    16204 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    16505 ms  tool_result Write
+    16655 ms  tool_use Read {"file_path": "src/main.rs"}
+    17005 ms  tool_result Read
+    17156 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    17456 ms  tool_result Grep
+    17606 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    17907 ms  tool_result Edit
+    18057 ms  result
+
+=== SZENARIO_DENKEN
+     97 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1114 ms  main='Denkt nach …' detail=None counts=['· 0 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1134 ms  main='Denkt nach …' detail=None counts=['· 1 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2141 ms  main='Denkt nach …' detail=None counts=['· 2 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3141 ms  main='Denkt nach …' detail=None counts=['· 3 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4137 ms  main='Denkt nach …' detail=None counts=['· 4 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5132 ms  main='Denkt nach …' detail=None counts=['· 5 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6140 ms  main='Denkt nach …' detail=None counts=['· 6 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7144 ms  main='Denkt nach …' detail=None counts=['· 7 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8145 ms  main='Denkt nach …' detail=None counts=['· 8 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9150 ms  main='Denkt nach …' detail=None counts=['· 9 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10153 ms  main='Denkt nach …' detail=None counts=['· 10 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11154 ms  main='Denkt nach …' detail=None counts=['· 11 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12158 ms  main='Denkt nach …' detail=None counts=['· 12 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13156 ms  main='Denkt nach …' detail=None counts=['· 13 s'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14126 ms  main='Denkt nach …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14155 ms  —
+  Textwechsel (main, detail):
+       97 ms  ('Claude arbeitet …', None)
+     1114 ms  ('Denkt nach …', None)  (+1017 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+    14045 ms  result
+    15816 ms  command_start pnpm -C /probe/wt build
+
+=== SZENARIO_SCHAETZUNG
+    171 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    206 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1191 ms  main='Baut die Oberfläche …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2243 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:02', '· noch ~0:20'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_0.tsx'
+   3200 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:02', '· noch ~0:20'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_1.tsx'
+   3258 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:03', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_1.tsx'
+   4183 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:03', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_2.tsx'
+   4257 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:04', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_2.tsx'
+   5190 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:04', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_3.tsx'
+   5261 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:05', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_3.tsx'
+   6173 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:05', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_4.tsx'
+   6258 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:06', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_4.tsx'
+   7190 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:06', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_5.tsx'
+   7264 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:07', '· noch ~0:15'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_5.tsx'
+   8273 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:08', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_5.tsx'
+   9181 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:08', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_6.tsx'
+   9262 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:09', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_6.tsx'
+  10183 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:09', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_7.tsx'
+  10263 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:10', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_7.tsx'
+  11190 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:10', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_8.tsx'
+  11276 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:11', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_8.tsx'
+  12189 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:11', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_9.tsx'
+  12281 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:12', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_9.tsx'
+  13210 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:12', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_10.tsx'
+  13273 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:13', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_10.tsx'
+  14311 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:14', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_10.tsx'
+  15195 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:14', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_11.tsx'
+  15302 ms  main='Baut die Oberfläche …' detail=None counts=['· 0:15', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--estimated wert=üblich ~0:20 spaet=None letzte='vite: transformiere modul_11.tsx'
+  16210 ms  main='Baut die Oberfläche …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16258 ms  —
+  Textwechsel (main, detail):
+      171 ms  ('Claude arbeitet …', None)
+     1191 ms  ('Baut die Oberfläche …', None)  (+1020 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      119 ms  command_start pnpm -C /probe/wt build
+    16129 ms  command_end pnpm -C /probe/wt build
+    16130 ms  result
+    17745 ms  command_start cargo test --lib
+
+=== SZENARIO_FORTSCHRITT
+    118 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    156 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1130 ms  main='Rust-Tests …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2209 ms  main='Rust-Tests …' detail=None counts=['· 0:02', '· noch ~0:20'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=1/10 spaet=None letzte='[1/10] test modul_1 ... ok'
+   3100 ms  main='Rust-Tests …' detail=None counts=['· 0:02', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=2/10 spaet=None letzte='[2/10] test modul_2 ... ok'
+   3173 ms  main='Rust-Tests …' detail=None counts=['· 0:03', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=2/10 spaet=None letzte='[2/10] test modul_2 ... ok'
+   4113 ms  main='Rust-Tests …' detail=None counts=['· 0:03', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=3/10 spaet=None letzte='[3/10] test modul_3 ... ok'
+   4173 ms  main='Rust-Tests …' detail=None counts=['· 0:04', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=3/10 spaet=None letzte='[3/10] test modul_3 ... ok'
+   5072 ms  main='Rust-Tests …' detail=None counts=['· 0:04', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=4/10 spaet=None letzte='[4/10] test modul_4 ... ok'
+   5175 ms  main='Rust-Tests …' detail=None counts=['· 0:05', '· noch ~0:10'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=4/10 spaet=None letzte='[4/10] test modul_4 ... ok'
+   6099 ms  main='Rust-Tests …' detail=None counts=['· 0:05', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=5/10 spaet=None letzte='[5/10] test modul_5 ... ok'
+   6176 ms  main='Rust-Tests …' detail=None counts=['· 0:06', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=5/10 spaet=None letzte='[5/10] test modul_5 ... ok'
+   7101 ms  main='Rust-Tests …' detail=None counts=['· 0:06', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=6/10 spaet=None letzte='[6/10] test modul_6 ... ok'
+   7180 ms  main='Rust-Tests …' detail=None counts=['· 0:07', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=6/10 spaet=None letzte='[6/10] test modul_6 ... ok'
+   8205 ms  main='Rust-Tests …' detail=None counts=['· 0:08', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=6/10 spaet=None letzte='[6/10] test modul_6 ... ok'
+   9103 ms  main='Rust-Tests …' detail=None counts=['· 0:08', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=7/10 spaet=None letzte='[7/10] test modul_7 ... ok'
+   9201 ms  main='Rust-Tests …' detail=None counts=['· 0:09', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=7/10 spaet=None letzte='[7/10] test modul_7 ... ok'
+  10103 ms  main='Rust-Tests …' detail=None counts=['· 0:09', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=8/10 spaet=None letzte='[8/10] test modul_8 ... ok'
+  10207 ms  main='Rust-Tests …' detail=None counts=['· 0:10', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=8/10 spaet=None letzte='[8/10] test modul_8 ... ok'
+  11087 ms  main='Rust-Tests …' detail=None counts=['· 0:10', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=9/10 spaet=None letzte='[9/10] test modul_9 ... ok'
+  11209 ms  main='Rust-Tests …' detail=None counts=['· 0:11', '· noch ~0:05'] hints=['· Esc unterbricht'] meter=run-meter__bar run-meter__bar--measured wert=9/10 spaet=None letzte='[9/10] test modul_9 ... ok'
+  12100 ms  main='Rust-Tests …' detail=None counts=['· läuft 0:11'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='[10/10] test modul_10 ... ok'
+  12226 ms  main='Rust-Tests …' detail=None counts=['· läuft 0:12'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='[10/10] test modul_10 ... ok'
+  13223 ms  main='Rust-Tests …' detail=None counts=['· läuft 0:13'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='[10/10] test modul_10 ... ok'
+  14139 ms  main='Rust-Tests …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14187 ms  —
+  Textwechsel (main, detail):
+      118 ms  ('Claude arbeitet …', None)
+     1130 ms  ('Rust-Tests …', None)  (+1012 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+       43 ms  command_start cargo test --lib
+    14056 ms  command_end cargo test --lib
+    14056 ms  result
+    15826 ms  command_start python3 probe_lauf.py
+
+=== SZENARIO_OHNE_SCHAETZUNG
+    180 ms  main='Claude arbeitet …' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    208 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1208 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2264 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:02'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3257 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:03'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4180 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:03'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt A erledigt'
+   4261 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:04'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt A erledigt'
+   5259 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:05'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt A erledigt'
+   6186 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:05'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt B erledigt'
+   6261 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:06'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt B erledigt'
+   7180 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:06'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt C erledigt'
+   7267 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:07'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt C erledigt'
+   8301 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:08'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt C erledigt'
+   9188 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:08'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt D erledigt'
+   9287 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:09'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt D erledigt'
+  10194 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:09'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt E erledigt'
+  10286 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:10'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt E erledigt'
+  11310 ms  main='Probelauf ohne Schätzung …' detail=None counts=['· läuft 0:11'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte='Schritt E erledigt'
+  12217 ms  —
+  Textwechsel (main, detail):
+      180 ms  ('Claude arbeitet …', None)
+     1208 ms  ('Probelauf ohne Schätzung …', None)  (+1028 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      121 ms  command_start python3 probe_lauf.py
+    12129 ms  command_end python3 probe_lauf.py
+    12129 ms  result
+    13883 ms  tool_use Read {"file_path": "Cargo.toml"}
+    14184 ms  tool_result Read
+
+=== SZENARIO_LS
+    262 ms  main='Claude arbeitet …' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    723 ms  main='Claude arbeitet …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1249 ms  main='Führt ls -la aus …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2773 ms  main='ls -la …' detail=None counts=['· läuft 0:02'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3783 ms  main='ls -la …' detail=None counts=['· läuft 0:03'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4757 ms  main='ls -la …' detail=None counts=['· läuft 0:04'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5778 ms  main='ls -la …' detail=None counts=['· läuft 0:05'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6783 ms  main='ls -la …' detail=None counts=['· läuft 0:06'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7757 ms  main='ls -la …' detail=None counts=['· läuft 0:07'] hints=['· noch keine Ausgabe', '· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8710 ms  main='Führt ls -la aus …' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9031 ms  main='Führt ls -la aus …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9059 ms  main='Liest package.json …' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15083 ms  —
+  Textwechsel (main, detail):
+      262 ms  ('Claude arbeitet …', None)
+     1249 ms  ('Führt ls -la aus …', None)  (+987 ms seit letztem Wechsel)
+     2773 ms  ('ls -la …', None)  (+1524 ms seit letztem Wechsel)
+     8710 ms  ('Führt ls -la aus …', None)  (+5937 ms seit letztem Wechsel)
+     9059 ms  ('Liest package.json …', None)  (+349 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+      171 ms  tool_use Read {"file_path": "Cargo.toml"}
+      472 ms  tool_result Read
+      672 ms  command_start ls -la
+     8676 ms  command_end ls -la
+     8976 ms  tool_use Read {"file_path": "package.json"}
+    14976 ms  tool_result Read
+    14977 ms  result
+    16748 ms  tool_use TodoWrite {"todos": [{"content": "Arbeitszeile pr\u00fcfen", "activeFo
+    16949 ms  tool_result TodoWrite
+    16949 ms  tool_use Read {"file_path": "src/main.rs"}
+
+=== SZENARIO_TODO
+    160 ms  main='Arbeitszeile prüfen' detail=None counts=[] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    296 ms  main='Arbeitszeile prüfen' detail=None counts=['· 1 Aufruf'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+    797 ms  main='Arbeitszeile prüfen' detail=None counts=['· 2 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1269 ms  main='Arbeitszeile prüfen' detail=None counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1301 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 3 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   1728 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 4 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2128 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 5 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   2656 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 6 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3138 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 7 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   3572 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 8 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4029 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 9 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4455 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 10 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   4967 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 11 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5315 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 11 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5419 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 12 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   5862 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 13 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6285 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 14 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   6828 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 15 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7280 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 16 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   7730 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 17 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8172 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 18 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   8635 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 19 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9136 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 20 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9575 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+   9606 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 21 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10037 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 22 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10420 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 23 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  10997 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 24 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11422 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 25 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  11900 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 26 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12344 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 27 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  12765 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 28 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13297 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 29 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13623 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 29 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  13730 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 30 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14199 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 31 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  14566 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 32 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15157 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 33 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  15576 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 34 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16050 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 35 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16501 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 36 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  16929 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 37 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17429 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 38 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17874 ms  main='Arbeitszeile prüfen' detail='Durchsucht "TODO" in src …' counts=['· 39 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  17909 ms  main='Arbeitszeile prüfen' detail='Bearbeitet src/lib.rs …' counts=['· 39 Aufrufe'] hints=['· Esc unterbricht'] meter=None wert=None spaet=None letzte=None
+  18476 ms  —
+  Textwechsel (main, detail):
+      160 ms  ('Arbeitszeile prüfen', None)
+     1301 ms  ('Arbeitszeile prüfen', 'Bearbeitet src/lib.rs …')  (+1141 ms seit letztem Wechsel)
+     5315 ms  ('Arbeitszeile prüfen', 'Durchsucht "TODO" in src …')  (+4014 ms seit letztem Wechsel)
+     9606 ms  ('Arbeitszeile prüfen', 'Bearbeitet src/lib.rs …')  (+4291 ms seit letztem Wechsel)
+    13623 ms  ('Arbeitszeile prüfen', 'Durchsucht "TODO" in src …')  (+4017 ms seit letztem Wechsel)
+    17909 ms  ('Arbeitszeile prüfen', 'Bearbeitet src/lib.rs …')  (+4286 ms seit letztem Wechsel)
+  Esc fehlt bei: nie
+  Attrappe:
+       70 ms  tool_use TodoWrite {"todos": [{"content": "Arbeitszeile pr\u00fcfen", "activeFo
+      271 ms  tool_result TodoWrite
+      271 ms  tool_use Read {"file_path": "src/main.rs"}
+      621 ms  tool_result Read
+      772 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     1072 ms  tool_result Grep
+     1222 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     1523 ms  tool_result Edit
+     1673 ms  tool_use Glob {"pattern": "**/*.ts"}
+     1924 ms  tool_result Glob
+     2074 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     2474 ms  tool_result WebSearch
+     2625 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     2925 ms  tool_result Bash
+     3075 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     3376 ms  tool_result mcp__taiga__taiga_tasks_get
+     3526 ms  tool_use Read {"file_path": "README.md"}
+     3827 ms  tool_result Read
+     3977 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     4277 ms  tool_result Write
+     4428 ms  tool_use Read {"file_path": "src/main.rs"}
+     4778 ms  tool_result Read
+     4928 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     5228 ms  tool_result Grep
+     5379 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     5679 ms  tool_result Edit
+     5829 ms  tool_use Glob {"pattern": "**/*.ts"}
+     6080 ms  tool_result Glob
+     6230 ms  tool_use WebSearch {"query": "tauri strictPort"}
+     6630 ms  tool_result WebSearch
+     6781 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+     7081 ms  tool_result Bash
+     7232 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+     7532 ms  tool_result mcp__taiga__taiga_tasks_get
+     7682 ms  tool_use Read {"file_path": "README.md"}
+     7982 ms  tool_result Read
+     8133 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+     8433 ms  tool_result Write
+     8583 ms  tool_use Read {"file_path": "src/main.rs"}
+     8934 ms  tool_result Read
+     9084 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+     9384 ms  tool_result Grep
+     9535 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+     9835 ms  tool_result Edit
+     9985 ms  tool_use Glob {"pattern": "**/*.ts"}
+    10236 ms  tool_result Glob
+    10386 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    10786 ms  tool_result WebSearch
+    10937 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    11237 ms  tool_result Bash
+    11387 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    11687 ms  tool_result mcp__taiga__taiga_tasks_get
+    11838 ms  tool_use Read {"file_path": "README.md"}
+    12138 ms  tool_result Read
+    12288 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    12589 ms  tool_result Write
+    12739 ms  tool_use Read {"file_path": "src/main.rs"}
+    13089 ms  tool_result Read
+    13240 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    13540 ms  tool_result Grep
+    13690 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    13991 ms  tool_result Edit
+    14141 ms  tool_use Glob {"pattern": "**/*.ts"}
+    14392 ms  tool_result Glob
+    14542 ms  tool_use WebSearch {"query": "tauri strictPort"}
+    14942 ms  tool_result WebSearch
+    15093 ms  tool_use Bash {"command": "git status", "description": "Status des Reposit
+    15393 ms  tool_result Bash
+    15543 ms  tool_use mcp__taiga__taiga_tasks_get {"id": "197"}
+    15844 ms  tool_result mcp__taiga__taiga_tasks_get
+    15994 ms  tool_use Read {"file_path": "README.md"}
+    16295 ms  tool_result Read
+    16445 ms  tool_use Write {"file_path": "docs/notiz.md", "content": "x"}
+    16745 ms  tool_result Write
+    16896 ms  tool_use Read {"file_path": "src/main.rs"}
+    17246 ms  tool_result Read
+    17396 ms  tool_use Grep {"pattern": "TODO", "path": "src"}
+    17697 ms  tool_result Grep
+    17847 ms  tool_use Edit {"file_path": "src/lib.rs", "old_string": "a", "new_string":
+    18147 ms  tool_result Edit
+    18298 ms  result
