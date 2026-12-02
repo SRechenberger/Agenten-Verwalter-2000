@@ -284,6 +284,17 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "prompt_template_create",
             "prompt_template_update",
             "prompt_template_delete",
+            // Themes (ADR 086): Pakete und Dateien liegen auf dem Gerät, ein Gast sieht sie nicht.
+            "skins_list",
+            "skins_get",
+            "skins_create",
+            "skins_rename",
+            "skins_save",
+            "skins_set_file",
+            "skins_remove_file",
+            "skins_delete",
+            "skins_export",
+            "skins_import",
             // Sprints (ADR 084): Ein Gast sieht keine Sessions ohne Vorhaben und keinen Sprint.
             "sprint_list",
             "sprint_create",

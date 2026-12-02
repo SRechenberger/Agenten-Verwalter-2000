@@ -33,7 +33,7 @@ masterDir: string | null,
 /**
  * Ob der Verlauf Angaben ohne Fundstelle unterstreicht (ADR 036); der Core ermittelt sie immer.
  */
-markUnsourced: boolean, 
+markUnsourced: boolean, skinStyle: string | null, 
 /**
  * Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
  */

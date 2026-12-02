@@ -84,6 +84,8 @@ use verwalter_lib::{
     },
     side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage},
     skills::model::{SkillInfo, SkillKind, SkillOrigin, SkillRef, SkillUse},
+    skins::kinds::{PackFile, SkinData, SkinKind},
+    skins::model::{SkinPack, StyleColors, StyleData},
     sprints::model::{Sprint, SprintCreated, SprintInput, SprintPatch},
     tempo::{
         TempoChangedEvent, TempoMinute, TempoScope, TempoSessionRate, TempoSnapshot, TempoTotals,
@@ -130,6 +132,12 @@ fn main() -> Result<(), ts_rs::ExportError> {
     SkillInfo::export_all(&cfg)?;
     SkillRef::export_all(&cfg)?;
     SkillUse::export_all(&cfg)?;
+    SkinKind::export_all(&cfg)?;
+    SkinData::export_all(&cfg)?;
+    StyleColors::export_all(&cfg)?;
+    StyleData::export_all(&cfg)?;
+    SkinPack::export_all(&cfg)?;
+    PackFile::export_all(&cfg)?;
     Denial::export_all(&cfg)?;
     Notice::export_all(&cfg)?;
     SessionRef::export_all(&cfg)?;
