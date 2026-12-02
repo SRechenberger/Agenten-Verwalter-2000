@@ -35,7 +35,7 @@ So ergänzt #368 die Art `sound`, ohne Migration und ohne Änderung an `mod.rs`,
 
 1. In `kinds.rs`: Variante `SkinKind::Sound` (serde-Name `sound`; `ALL` und `text` ergänzen), `SkinData::Sound(…)` und die Daten-Struktur dazu, `PackFile::Sound { … }` (mit `stem`), `FileFormat::Wav`, `Ogg`, `Mp3` (in `ALL`, `sniff`, `ext`).
 2. Eine `KindSpec` für die Art, etwa Manifest `klang.json`, Ordner `toene`, 1 MiB je Datei, und ihr Zweig in `spec`.
-3. Die Zweige je Art in `kinds.rs`: `allowed` (welche Formate je Rolle), `validate_data`, `referenced_files` (die Dateien, auf die `data` verweist; nur sie behält das Aufräumen beim Start und nimmt der Export mit), `file_ref` (Rolle → Feld in `data`), dazu `pack_files` (alle Rollen, die die Daten kennen; der Import legt jede unter ihrem Schema ab), `standard_data` und `SkinData::kind`. Wer die Rollen dynamisch hält, lässt `pack_files` sie aus den Daten ableiten.
+3. Die Zweige je Art in `kinds.rs`: `formats` (die Formate, die ein Archiv der Art überhaupt enthalten darf, die Vereinigung von `allowed` über die Rollen; ein Test hält das fest), `allowed` (welche Formate je Rolle), `validate_data`, `referenced_files` (die Dateien, auf die `data` verweist; nur sie behält das Aufräumen beim Start und nimmt der Export mit), `file_ref` (Rolle → Feld in `data`), dazu `pack_files` (alle Rollen, die die Daten kennen; der Import legt jede unter ihrem Schema ab), `standard_data` und `SkinData::kind`. Wer die Rollen dynamisch hält, lässt `pack_files` sie aus den Daten ableiten.
 4. Einstellung: ein Schlüssel `skin_sound` in `settings/mod.rs`, geladen mit `active_skin(…, SkinKind::Sound)`, geschrieben mit `write_skin_choice(…, SkinKind::Sound, …)`; dazu Feld und Variante in `Settings` und `SettingsChange`.
 5. Content-Security-Policy: `media-src` in `tauri.conf.json` für die Töne aus dem Asset-Bereich (`$HOME/.verwalter/**` deckt `skins/` ab).
 6. Bindings neu erzeugen (`pnpm bindings`) und die Oberfläche der Art bauen; die Befehle `skins_*` tragen die neue Art ohne Änderung.
@@ -52,7 +52,7 @@ Ein Archiv ist Angriffsfläche. Der Import liest zuerst alles in den Speicher, p
 - entpackt mehr als 20 MiB (`MAX_TOTAL_BYTES`) oder eine Datei über `max_file_bytes`; beides wird beim Lesen gezählt (`take(max + 1)`), nie nach der Angabe im Archiv;
 - ein Name mit `..` oder `:` oder mit führendem `/` oder `\`;
 - ein anderer Eintrag als das Manifest, ein leeres `files_dir/` oder `files_dir/<einfacher Name>` (auch `files_dir/unter/ordner`);
-- eine Datei, deren Kopf kein bekanntes Format ist, und ein Symbol, das nicht PNG oder ICO ist (allgemein: eine Datei, deren Format `allowed` für ihre Rolle nicht nennt);
+- eine Datei, deren Kopf kein Format ist, das die Art erlaubt (`formats`; ein Klang in einem Theme und ein Bild in einem Klangpaket scheitern hier), und eine, deren Format `allowed` für ihre Rolle nicht nennt (ein Symbol, das nicht PNG oder ICO ist);
 - ein Manifest, das fehlt, kein JSON ist, `format` ungleich 1, eine nicht angenommene Art (heute alles außer `style`), ungültige Daten (Farbe nicht `#rrggbb`, Deckkraft über 60, Name leer oder über 40 Zeichen);
 - ein Verweis auf eine Datei, die im Archiv fehlt.
 

@@ -45,7 +45,7 @@ export async function deleteSkin(id: string): Promise<void> {
   await invoke('skins_delete', { id });
 }
 
-/** Schreibt das Paket als ZIP nach `dest` (ohne Endung wird `.zip` angehängt); liefert den Pfad. */
+/** Schreibt das Paket als ZIP nach `dest` (endet der Name nicht auf `.zip`, wird es angehängt); liefert den Pfad. */
 export function exportSkin(id: string, dest: string): Promise<string> {
   return invoke<string>('skins_export', { id, dest });
 }

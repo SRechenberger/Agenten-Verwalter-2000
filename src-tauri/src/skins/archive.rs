@@ -44,12 +44,18 @@ enum EntryRole {
 
 // ---------------------------------------------------------------- Export
 
-/// Schreibt das Paket als ZIP nach `dest` (ohne Endung wird `.zip` angehängt) und liefert den Pfad.
+/// Schreibt das Paket als ZIP nach `dest` (endet der Name nicht auf `.zip`, egal in welcher
+/// Schreibweise, wird `.zip` angehängt) und liefert den Pfad.
 pub fn export(pack: &SkinPack, dest: &Path) -> Result<PathBuf, CommandError> {
-    let target: PathBuf = if dest.extension().is_some() {
+    let is_zip: bool = dest
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
+    let target: PathBuf = if is_zip {
         dest.to_path_buf()
     } else {
-        dest.with_extension("zip")
+        let mut name = dest.as_os_str().to_owned();
+        name.push(".zip");
+        PathBuf::from(name)
     };
     let written = write_archive(pack, &target);
     if written.is_err() {
@@ -295,9 +301,11 @@ fn read_archive(zip_path: &Path) -> Result<ReadArchive, String> {
         match role {
             EntryRole::Manifest => manifest = Some(bytes),
             EntryRole::File(file_name) => {
-                let format: FileFormat = FileFormat::sniff(&bytes).ok_or_else(|| {
-                    format!("Die Datei „{name}“ hat kein Format, das ein Paket enthalten darf.")
-                })?;
+                let format: FileFormat = FileFormat::sniff(&bytes)
+                    .filter(|format: &FileFormat| kinds::formats(spec.kind).contains(format))
+                    .ok_or_else(|| {
+                        format!("Die Datei „{name}“ hat kein Format, das ein Paket enthalten darf.")
+                    })?;
                 files.insert(file_name, (bytes, format));
             }
             EntryRole::FilesDir => {}

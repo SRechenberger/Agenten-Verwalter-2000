@@ -1,6 +1,7 @@
 //! Alles, was je Art eines Pakets verschieden ist (ADR 086, Abschnitt „Paket-Kern für weitere
 //! Arten“). Eine neue Art (#368: Klangthemen) ergänzt hier eine Variante in `SkinKind`, `SkinData`,
-//! `PackFile` und `FileFormat`, eine `KindSpec` und den Zweig je Funktion unten; `mod.rs`,
+//! `PackFile` und `FileFormat`, eine `KindSpec` und den Zweig je Funktion unten (auch `formats`, die
+//! Formate, die ein Archiv der Art enthalten darf); `mod.rs`,
 //! `archive.rs`, `icon.rs`, die Befehle und die Tabelle bleiben unverändert. Kein Trait, keine
 //! Registry: ein `match` je Art.
 use serde::{Deserialize, Serialize};
@@ -167,6 +168,20 @@ pub fn allowed(file: &PackFile) -> &'static [FileFormat] {
             &[FileFormat::Png, FileFormat::Gif, FileFormat::Webp]
         }
         PackFile::Icon => &[FileFormat::Png, FileFormat::Ico],
+    }
+}
+
+/// Welche Formate eine Datei in einem Paket dieser Art überhaupt haben darf: die Vereinigung von
+/// `allowed` über alle Rollen der Art. Der Import lehnt jede andere Datei ab, bevor er die Rolle
+/// kennt.
+pub fn formats(kind: SkinKind) -> &'static [FileFormat] {
+    match kind {
+        SkinKind::Style => &[
+            FileFormat::Png,
+            FileFormat::Gif,
+            FileFormat::Webp,
+            FileFormat::Ico,
+        ],
     }
 }
 

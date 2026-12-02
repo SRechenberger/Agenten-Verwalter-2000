@@ -126,7 +126,7 @@ pub async fn skins_delete(
     Ok(())
 }
 
-/// Schreibt das Paket als ZIP nach `dest` (ohne Endung wird `.zip` angehängt); liefert den Pfad.
+/// Schreibt das Paket als ZIP nach `dest` (endet der Name nicht auf `.zip`, wird es angehängt); liefert den Pfad.
 #[tauri::command]
 pub async fn skins_export(
     app: AppHandle,

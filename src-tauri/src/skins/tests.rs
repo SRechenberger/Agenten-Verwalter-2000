@@ -11,7 +11,9 @@ use zip::{ZipArchive, ZipWriter};
 
 use super::archive::{MAX_ENTRIES, MAX_TOTAL_BYTES};
 use super::icon::active_icon_bytes;
-use super::kinds::{PackFile, SkinData, SkinKind};
+use super::kinds::{
+    FileFormat, PackFile, SkinData, SkinKind, allowed, formats, pack_files, standard_data,
+};
 use super::model::{SkinPack, StyleData};
 use super::{
     cleanup_on_start, create, delete, export, get, import, list, remove_file, rename, save,
@@ -38,7 +40,8 @@ impl Fixture {
             std::env::temp_dir().join(format!("verwalter-skins-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("Ordner");
-        let database = Database::open(&dir.join("test.db")).expect("Datenbank");
+        // Im Speicher: Der Ordner bleibt auch unter Windows nicht liegen, weil keine Datei offen ist.
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank");
         let root = dir.join("data").join("skins");
         Fixture {
             dir,
@@ -79,6 +82,15 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Die Stildaten eines Pakets; kommt eine zweite Art dazu, bricht kein Test an dieser Stelle.
+fn style_of(data: &SkinData) -> &StyleData {
+    #[allow(unreachable_patterns)]
+    match data {
+        SkinData::Style(style) => style,
+        _ => panic!("kein Stilpaket"),
     }
 }
 
@@ -443,6 +455,100 @@ fn a_manifest_with_a_byte_order_mark_and_a_folder_entry_is_accepted() {
     assert_eq!(pack.name, "Fremd");
 }
 
+// ------------------------------------------------------------------ Import: Randfälle
+
+#[test]
+fn an_import_with_a_file_entry_named_like_the_files_folder_leaves_nothing_on_disk() {
+    let manifest = style_manifest();
+    let message = rejects(
+        "files-dir-as-file",
+        &[("skin.json", &manifest), ("bilder", PNG_HEAD)],
+    );
+    assert!(message.contains("unerwarteten Eintrag"), "{message}");
+}
+
+#[test]
+fn an_import_with_an_entry_that_only_starts_like_the_files_folder_leaves_nothing_on_disk() {
+    let manifest = style_manifest();
+    let message = rejects(
+        "files-dir-prefix",
+        &[("skin.json", &manifest), ("bilderx.png", PNG_HEAD)],
+    );
+    assert!(message.contains("unerwarteten Eintrag"), "{message}");
+}
+
+#[test]
+fn an_import_with_exactly_the_maximum_number_of_entries_is_accepted() {
+    let fixture = Fixture::new("entries-at-limit");
+    let manifest = style_manifest();
+    let names: Vec<String> = (1..MAX_ENTRIES)
+        .map(|index| format!("bilder/f{index}.png"))
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = vec![("skin.json", manifest.as_slice())];
+    entries.extend(names.iter().map(|name| (name.as_str(), PNG_HEAD)));
+    assert_eq!(entries.len(), MAX_ENTRIES);
+    let archive = fixture.zip("in.zip", &entries);
+    import(&fixture.database, &fixture.root, &archive).expect("angenommen");
+}
+
+/// Ein Archiv aus dem Manifest und Dateien, die zusammen mit ihm `total` Bytes entpackt ergeben.
+fn archive_unpacking_to(fixture: &Fixture, total: usize) -> PathBuf {
+    let manifest = style_manifest();
+    let mut rest = total - manifest.len();
+    let mut files: Vec<Vec<u8>> = Vec::new();
+    while rest > 0 {
+        let size = rest.min(2 * MIB);
+        files.push(png(size));
+        rest -= size;
+    }
+    let names: Vec<String> = (0..files.len())
+        .map(|index| format!("bilder/g{index}.png"))
+        .collect();
+    let mut entries: Vec<(&str, &[u8])> = vec![("skin.json", manifest.as_slice())];
+    entries.extend(
+        names
+            .iter()
+            .zip(&files)
+            .map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+    );
+    fixture.zip("in.zip", &entries)
+}
+
+#[test]
+fn an_import_unpacking_to_exactly_the_total_limit_is_accepted() {
+    let fixture = Fixture::new("total-at-limit");
+    let archive = archive_unpacking_to(&fixture, MAX_TOTAL_BYTES as usize);
+    import(&fixture.database, &fixture.root, &archive).expect("angenommen");
+}
+
+#[test]
+fn an_import_unpacking_to_one_byte_over_the_total_limit_leaves_nothing_on_disk() {
+    let fixture = Fixture::new("total-over-limit");
+    let archive = archive_unpacking_to(&fixture, MAX_TOTAL_BYTES as usize + 1);
+    let message = rejection(&fixture, &archive);
+    assert!(message.contains("entpackt größer"), "{message}");
+}
+
+#[test]
+fn the_formats_of_a_kind_are_the_union_of_what_its_roles_allow() {
+    for kind in SkinKind::ALL {
+        let roles = pack_files(&standard_data(kind));
+        let from_roles: Vec<FileFormat> = roles
+            .iter()
+            .flat_map(|role| allowed(role).iter().copied())
+            .collect();
+        let formats = formats(kind);
+        assert!(
+            from_roles.iter().all(|format| formats.contains(format)),
+            "{kind:?}"
+        );
+        assert!(
+            formats.iter().all(|format| from_roles.contains(format)),
+            "{kind:?}"
+        );
+    }
+}
+
 // ------------------------------------------------------------------ Rundweg
 
 #[test]
@@ -506,12 +612,21 @@ fn export_then_import_gives_a_second_package_with_the_same_data_and_only_referen
 }
 
 #[test]
-fn export_keeps_a_given_extension() {
+fn export_ends_on_zip_in_any_case_and_appends_it_otherwise() {
     let fixture = Fixture::new("export-ext");
     let pack = fixture.style("A");
-    let dest = fixture.dir.join("out.theme");
-    let written = export(&fixture.database, &fixture.root, &pack.id, &dest).expect("Export");
-    assert_eq!(written, dest);
+    for (given, expected) in [
+        ("Nord 2.0", "Nord 2.0.zip"),
+        ("out.theme", "out.theme.zip"),
+        ("a.ZIP", "a.ZIP"),
+        ("b.zip", "b.zip"),
+        ("c", "c.zip"),
+    ] {
+        let dest = fixture.dir.join(given);
+        let written = export(&fixture.database, &fixture.root, &pack.id, &dest).expect("Export");
+        assert_eq!(written, fixture.dir.join(expected), "{given}");
+        assert!(written.is_file(), "{given}");
+    }
 }
 
 // ------------------------------------------------------------------ Ablage
@@ -521,7 +636,7 @@ fn a_png_named_gif_is_stored_as_sidebar_png() {
     let fixture = Fixture::new("sniff");
     let pack = fixture.style("A");
     let pack = fixture.put(&pack.id, &PackFile::SidebarImage, "bild.gif", &png(32));
-    let SkinData::Style(style) = &pack.data;
+    let style = style_of(&pack.data);
     assert_eq!(style.sidebar_image.as_deref(), Some("sidebar.png"));
     assert!(Path::new(&pack.dir).join("sidebar.png").is_file());
 }
@@ -532,7 +647,7 @@ fn a_new_image_with_another_extension_replaces_the_old_file_of_the_same_target()
     let pack = fixture.style("A");
     fixture.put(&pack.id, &PackFile::SidebarImage, "a.png", &png(32));
     let pack = fixture.put(&pack.id, &PackFile::SidebarImage, "b.gif", &gif());
-    let SkinData::Style(style) = &pack.data;
+    let style = style_of(&pack.data);
     assert_eq!(style.sidebar_image.as_deref(), Some("sidebar.gif"));
     assert!(!Path::new(&pack.dir).join("sidebar.png").exists());
 }
@@ -559,7 +674,7 @@ fn a_gif_or_webp_as_icon_is_rejected_and_png_and_ico_are_accepted() {
     assert!(!Path::new(&pack.dir).join("icon.gif").exists());
     fixture.put(&pack.id, &PackFile::Icon, "i.png", &png(32));
     let pack = fixture.put(&pack.id, &PackFile::Icon, "i.ico", &ico());
-    let SkinData::Style(style) = &pack.data;
+    let style = style_of(&pack.data);
     assert_eq!(style.icon.as_deref(), Some("icon.ico"));
     assert!(!Path::new(&pack.dir).join("icon.png").exists());
 }
@@ -594,7 +709,7 @@ fn removing_a_file_deletes_it_and_clears_the_reference() {
         &PackFile::ContentImage,
     )
     .expect("weg");
-    let SkinData::Style(style) = &pack.data;
+    let style = style_of(&pack.data);
     assert_eq!(style.content_image, None);
     assert_eq!(fs::read_dir(&pack.dir).expect("Ordner").count(), 0);
 }
@@ -632,7 +747,7 @@ fn saving_lowercases_colors_and_a_missing_file_reference_is_rejected() {
         SkinData::Style(Box::new(data.clone())),
     )
     .expect("gespeichert");
-    let SkinData::Style(style) = &saved.data;
+    let style = style_of(&saved.data);
     assert_eq!(style.dark.accent, "#abcdef");
     data.icon = Some("fehlt.png".to_owned());
     save(
@@ -649,7 +764,7 @@ fn a_new_theme_has_the_default_values_and_a_copy_takes_the_files() {
     let fixture = Fixture::new("create");
     let pack = fixture.style("A");
     assert_eq!(pack.data, SkinData::Style(Box::new(StyleData::standard())));
-    let SkinData::Style(standard) = &pack.data;
+    let standard = style_of(&pack.data);
     assert_eq!(standard.light.border, "#cecece");
     assert_eq!(standard.dark.accent, "#e0825c");
     assert_eq!(
