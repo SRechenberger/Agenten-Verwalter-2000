@@ -2,6 +2,6 @@
 
 /**
  * Eine der neun Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
- * mit Breite, dazu `DashboardReaderHeight` mit einer Höhe.
+ * mit Breite, dazu `DashboardReaderHeight` und `ActivityHeight` mit einer Höhe.
  */
-export type PanelId = "sidebar" | "changesTree" | "artifactsList" | "background" | "settingsNav" | "dashboardFolders" | "dashboardReader" | "implementationTimeline" | "dashboardReaderHeight";
+export type PanelId = "sidebar" | "changesTree" | "artifactsList" | "background" | "settingsNav" | "dashboardFolders" | "dashboardReader" | "implementationTimeline" | "dashboardReaderHeight" | "activityHeight";

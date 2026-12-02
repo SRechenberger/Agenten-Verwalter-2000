@@ -52,6 +52,8 @@ const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 const KEY_ARTIFACT_FOLDERS: &str = "artifact_folders";
 const KEY_TERMINAL_PLACEMENT: &str = "terminal_placement";
 const KEY_DASHBOARD_READER_PLACEMENT: &str = "dashboard_reader_placement";
+const KEY_ACTIVITY_PLACEMENT: &str = "activity_placement";
+const KEY_ACTIVITY_OPEN: &str = "activity_open";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
 const KEY_TERMINAL_WIDTH: &str = "terminal_width";
 const KEY_REMOTE_ENABLED: &str = "remote_enabled";
@@ -85,11 +87,12 @@ fn panel_key(panel: PanelId) -> &'static str {
         PanelId::DashboardReader => "panel_width.dashboard_reader",
         PanelId::ImplementationTimeline => "panel_width.implementation_timeline",
         PanelId::DashboardReaderHeight => "panel_width.dashboard_reader_height",
+        PanelId::ActivityHeight => "panel_width.activity_height",
     }
 }
 
 /// Alle Leisten in der Reihenfolge von `PanelId`.
-const ALL_PANELS: [PanelId; 9] = [
+const ALL_PANELS: [PanelId; 10] = [
     PanelId::Sidebar,
     PanelId::ChangesTree,
     PanelId::ArtifactsList,
@@ -99,6 +102,7 @@ const ALL_PANELS: [PanelId; 9] = [
     PanelId::DashboardReader,
     PanelId::ImplementationTimeline,
     PanelId::DashboardReaderHeight,
+    PanelId::ActivityHeight,
 ];
 
 /// Schlüssel der eingeklappten Leiste: `panel_collapsed.<Name wie in panel_width.*>`; fehlt er, ist sie offen.
@@ -113,6 +117,7 @@ fn collapsed_key(panel: PanelId) -> &'static str {
         PanelId::DashboardReader => "panel_collapsed.dashboard_reader",
         PanelId::ImplementationTimeline => "panel_collapsed.implementation_timeline",
         PanelId::DashboardReaderHeight => "panel_collapsed.dashboard_reader_height",
+        PanelId::ActivityHeight => "panel_collapsed.activity_height",
     }
 }
 
@@ -157,9 +162,12 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
         dashboard_reader: None,
         implementation_timeline: None,
         dashboard_reader_height: None,
+        activity_height: None,
     },
     collapsed_panels: Vec::new(),
     dashboard_reader_placement: ReaderPlacement::Right,
+    activity_placement: ReaderPlacement::Right,
+    activity_open: false,
 };
 
 pub fn load(database: &Database) -> Result<Settings, CommandError> {
@@ -256,6 +264,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             dashboard_reader: stored_panel_width(&stored, PanelId::DashboardReader),
             implementation_timeline: stored_panel_width(&stored, PanelId::ImplementationTimeline),
             dashboard_reader_height: stored_panel_width(&stored, PanelId::DashboardReaderHeight),
+            activity_height: stored_panel_width(&stored, PanelId::ActivityHeight),
         },
         collapsed_panels: ALL_PANELS
             .into_iter()
@@ -270,6 +279,15 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             KEY_DASHBOARD_READER_PLACEMENT,
             DEFAULT_SETTINGS.dashboard_reader_placement,
         ),
+        activity_placement: stored_or(
+            &stored,
+            KEY_ACTIVITY_PLACEMENT,
+            DEFAULT_SETTINGS.activity_placement,
+        ),
+        activity_open: stored
+            .get(KEY_ACTIVITY_OPEN)
+            .and_then(|text: &String| text.parse::<bool>().ok())
+            .unwrap_or(DEFAULT_SETTINGS.activity_open),
     })
 }
 
@@ -443,6 +461,12 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     KEY_DASHBOARD_READER_PLACEMENT,
                     &enum_to_text(&value)?,
                 )?;
+            }
+            SettingsChange::ActivityPlacement { value } => {
+                setting_rows::write(&transaction, KEY_ACTIVITY_PLACEMENT, &enum_to_text(&value)?)?;
+            }
+            SettingsChange::ActivityOpen { value } => {
+                setting_rows::write(&transaction, KEY_ACTIVITY_OPEN, &value.to_string())?;
             }
             SettingsChange::TerminalHeight { value } => {
                 setting_rows::write(&transaction, KEY_TERMINAL_HEIGHT, &value.to_string())?;
@@ -740,6 +764,68 @@ mod tests {
                 .panel_widths
                 .dashboard_reader_height,
             None
+        );
+    }
+
+    #[test]
+    fn the_activity_settings_default_and_survive_reload() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let fresh = load(&database).expect("laden");
+        assert_eq!(fresh.activity_placement, ReaderPlacement::Right);
+        assert!(
+            !fresh.activity_open,
+            "der Bereich öffnet sich nie von selbst"
+        );
+        assert_eq!(fresh.panel_widths.activity_height, None);
+        update(
+            &database,
+            SettingsChange::ActivityPlacement {
+                value: ReaderPlacement::Bottom,
+            },
+        )
+        .expect("speichern");
+        update(&database, SettingsChange::ActivityOpen { value: true }).expect("speichern");
+        let reloaded = load(&database).expect("laden");
+        assert_eq!(reloaded.activity_placement, ReaderPlacement::Bottom);
+        assert!(reloaded.activity_open);
+        assert_eq!(
+            reloaded.dashboard_reader_placement,
+            ReaderPlacement::Right,
+            "der Lesebereich des Dashboards bleibt unberührt"
+        );
+    }
+
+    #[test]
+    fn the_activity_height_is_stored_like_a_width() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let set = |value: Option<u32>| {
+            update(
+                &database,
+                SettingsChange::PanelWidth {
+                    panel: PanelId::ActivityHeight,
+                    value,
+                },
+            )
+            .expect("speichern");
+        };
+        set(Some(300));
+        let widths = load(&database).expect("laden").panel_widths;
+        assert_eq!(widths.activity_height, Some(300));
+        assert_eq!(widths.dashboard_reader_height, None);
+        set(None);
+        assert_eq!(
+            load(&database).expect("laden").panel_widths.activity_height,
+            None
+        );
+    }
+
+    #[test]
+    fn the_activity_height_collapses_on_its_own_key() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        collapse(&database, PanelId::ActivityHeight, true);
+        assert_eq!(
+            load(&database).expect("laden").collapsed_panels,
+            vec![PanelId::ActivityHeight]
         );
     }
 

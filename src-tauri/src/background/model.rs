@@ -33,6 +33,10 @@ pub enum BackgroundState {
 pub struct SubagentStep {
     pub tool: String,
     pub target: String,
+    // Textschritt: der Zwischentext des Subagenten (höchstens 2000 Zeichen); dann sind `tool` und `target` leer.
+    #[serde(default)]
+    #[ts(optional)]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

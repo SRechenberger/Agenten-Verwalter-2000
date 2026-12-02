@@ -73,6 +73,14 @@ pub struct SessionSummary {
     #[serde(default)]
     #[ts(optional)]
     pub running_command: Option<RunStatus>,
+    // Beginn des Denkens, ms seit 1970; `None`, sobald etwas anderes kommt; nur im Speicher.
+    #[serde(default)]
+    #[ts(optional)]
+    pub thinking_since: Option<f64>,
+    // Laufende Subagenten und Skripte; `None`, wenn beides 0 ist; nur im Speicher.
+    #[serde(default)]
+    #[ts(optional)]
+    pub activity: Option<ActivityCount>,
     /// Umsetzung, deren Station diese Session ist (ADR 048); die Sidebar zeigt sie nicht als Zeile.
     pub station_of: Option<String>,
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048).
@@ -170,6 +178,17 @@ pub struct SessionOverlap {
     pub more: u32,
     /// Schlüssel fürs Ausblenden und für den Satz an den Agenten.
     pub key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityCount {
+    /// Laufende Einträge der Art Subagent.
+    pub agents: u32,
+    /// Laufende Befehle und Prozesse ohne Adresse.
+    pub scripts: u32,
+    /// Start des ältesten gezählten Eintrags, ms seit der Epoche.
+    pub since: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
