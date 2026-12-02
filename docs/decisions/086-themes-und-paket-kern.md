@@ -35,12 +35,14 @@ So ergänzt #368 die Art `sound`, ohne Migration und ohne Änderung an `mod.rs`,
 
 1. In `kinds.rs`: Variante `SkinKind::Sound` (serde-Name `sound`; `ALL` und `text` ergänzen), `SkinData::Sound(…)` und die Daten-Struktur dazu, `PackFile::Sound { … }` (mit `stem`), `FileFormat::Wav`, `Ogg`, `Mp3` (in `ALL`, `sniff`, `ext`).
 2. Eine `KindSpec` für die Art, etwa Manifest `klang.json`, Ordner `toene`, 1 MiB je Datei, und ihr Zweig in `spec`.
-3. Die Zweige je Art in `kinds.rs`: `formats` (die Formate, die ein Archiv der Art überhaupt enthalten darf, die Vereinigung von `allowed` über die Rollen; ein Test hält das fest), `allowed` (welche Formate je Rolle), `validate_data`, `referenced_files` (die Dateien, auf die `data` verweist; nur sie behält das Aufräumen beim Start und nimmt der Export mit), `file_ref` (Rolle → Feld in `data`), dazu `pack_files` (alle Rollen, die die Daten kennen; der Import legt jede unter ihrem Schema ab), `standard_data` und `SkinData::kind`. Wer die Rollen dynamisch hält, lässt `pack_files` sie aus den Daten ableiten.
+3. Die Zweige je Art in `kinds.rs`: `formats` (die Formate, die ein Archiv der Art überhaupt enthalten darf, die Vereinigung von `allowed` über die Rollen; ein Test hält das fest), `allowed` (welche Formate je Rolle), `validate_data`, `referenced_files` (die Dateien, auf die `data` verweist; nur sie behält das Aufräumen beim Start und nimmt der Export mit), `file_ref` (Rolle → Feld in `data`), dazu `pack_files` (alle Rollen der Art; der Import legt jede unter ihrem Schema ab), `standard_data` und `SkinData::kind`. `pack_files` nennt alle Rollen der Art, unabhängig davon, welche davon `data` belegt; der Test zu `formats` geht über `pack_files(&standard_data(kind))`.
 4. Einstellung: ein Schlüssel `skin_sound` in `settings/mod.rs`, geladen mit `active_skin(…, SkinKind::Sound)`, geschrieben mit `write_skin_choice(…, SkinKind::Sound, …)`; dazu Feld und Variante in `Settings` und `SettingsChange`.
 5. Content-Security-Policy: `media-src` in `tauri.conf.json` für die Töne aus dem Asset-Bereich (`$HOME/.verwalter/**` deckt `skins/` ab).
 6. Bindings neu erzeugen (`pnpm bindings`) und die Oberfläche der Art bauen; die Befehle `skins_*` tragen die neue Art ohne Änderung.
 
 `icon.rs` fragt die Rolle `PackFile::Icon` über `file_ref`, nicht die Art: ein Paket ohne diese Rolle hat kein Symbol, auch ohne Änderung dort. Das Manifest einer Art nennt `spec(kind).manifest`; der Import sucht das Manifest, das im Archiv liegt, und nimmt die Regeln dieser Art.
+
+Bestehende Tests bleiben, bis auf einen: `an_import_of_the_kind_sound_leaves_nothing_on_disk` hält fest, dass 0.82.0 ein Klangpaket ablehnt; #368 ersetzt ihn durch einen Test, der ein Klangpaket annimmt, und ergänzt einen Import-Test, der zeigt, dass `formats` wirkt (ein Klang in einem Theme und ein Bild in einem Klangpaket werden abgelehnt). Tests, die eine unlesbare Art brauchen, nehmen `unbekannt`.
 
 ## ZIP-Format 1
 

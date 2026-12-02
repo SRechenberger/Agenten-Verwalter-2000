@@ -217,7 +217,8 @@ pub fn file_ref<'a>(
     }
 }
 
-/// Alle Rollen, die `data` kennt, damit der Import jede Datei unter ihrem Schema ablegt.
+/// Alle Rollen der Art, unabhängig davon, welche davon `data` belegt, damit der Import jede Datei
+/// unter ihrem Schema ablegt.
 pub fn pack_files(data: &SkinData) -> Vec<PackFile> {
     match data {
         SkinData::Style(_) => vec![

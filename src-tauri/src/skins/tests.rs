@@ -1,5 +1,5 @@
 //! Tests des Paket-Kerns (ADR 086). Nur reine Funktionen: kein Tauri, ein Datenordner unter dem
-//! Temp-Ordner mit eigenem Namen je Test und eine Datenbank darin.
+//! Temp-Ordner mit eigenem Namen je Test und eine Datenbank im Speicher.
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
@@ -832,7 +832,7 @@ fn cleanup_on_start_keeps_every_file_of_a_package_it_cannot_read() {
     let dir = fixture.root.join("fremd");
     fs::create_dir_all(&dir).expect("Ordner");
     fs::write(dir.join("klang.wav"), b"RIFF").expect("Datei");
-    insert_row(&fixture, "fremd", "sound", "Klang", "{}");
+    insert_row(&fixture, "fremd", "unbekannt", "Klang", "{}");
     cleanup_on_start(&fixture.database, &fixture.root);
     assert!(dir.join("klang.wav").is_file());
 }
@@ -881,7 +881,7 @@ fn skin_style_naming_a_missing_package_loads_as_none_and_keeps_the_stored_text()
 #[test]
 fn skin_style_naming_a_row_of_another_kind_loads_as_none() {
     let fixture = Fixture::new("setting-kind");
-    insert_row(&fixture, "klang-1", "sound", "Klang", "{}");
+    insert_row(&fixture, "klang-1", "unbekannt", "Klang", "{}");
     store_choice(&fixture, "klang-1");
     assert_eq!(
         settings::load(&fixture.database).expect("laden").skin_style,
@@ -904,7 +904,7 @@ fn skin_style_naming_a_row_of_another_kind_loads_as_none() {
 fn writing_skin_style_checks_the_package_and_none_clears_the_choice() {
     let fixture = Fixture::new("setting-write");
     let pack = fixture.style("A");
-    insert_row(&fixture, "klang-1", "sound", "Klang", "{}");
+    insert_row(&fixture, "klang-1", "unbekannt", "Klang", "{}");
     for bad in ["gibt-es-nicht", "klang-1"] {
         let error = settings::update(
             &fixture.database,
