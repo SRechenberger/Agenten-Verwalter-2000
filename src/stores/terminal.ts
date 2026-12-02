@@ -11,6 +11,8 @@ interface TerminalState {
   dragSize: number | null;
   /** Gewähltes Terminal je Vorhaben (Vorhaben-ID → Terminal-ID). */
   selected: Record<string, string>;
+  /** Zuletzt gewähltes Terminal je Vorhaben, auch wenn danach der Notiz-Reiter aktiv ist (nie `NOTE_TAB_ID`). */
+  lastTerminal: Record<string, string>;
   /** Vorhaben, deren Notiz-Reiter im Dock ausgeblendet ist; nur im Speicher, die Datei bleibt. */
   noteHidden: Record<string, boolean>;
   toggle: () => void;
@@ -27,6 +29,7 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   isMaximized: false,
   dragSize: null,
   selected: {},
+  lastTerminal: {},
   noteHidden: {},
   toggle: (): void => {
     set((state: TerminalState) => ({
@@ -44,14 +47,26 @@ export const useTerminalStore = create<TerminalState>((set) => ({
     set((state: TerminalState) => ({ isMaximized: !state.isMaximized }));
   },
   select: (projectId: string, terminalId: string): void => {
-    set((state: TerminalState) => ({ selected: { ...state.selected, [projectId]: terminalId } }));
+    set((state: TerminalState) => ({
+      selected: { ...state.selected, [projectId]: terminalId },
+      lastTerminal:
+        terminalId === NOTE_TAB_ID
+          ? state.lastTerminal
+          : { ...state.lastTerminal, [projectId]: terminalId },
+    }));
   },
   hideNote: (projectId: string): void => {
     set((state: TerminalState) => {
       const { [projectId]: current, ...otherSelected } = state.selected;
+      const last: string | undefined = state.lastTerminal[projectId];
       return {
         noteHidden: { ...state.noteHidden, [projectId]: true },
-        selected: current === NOTE_TAB_ID ? otherSelected : state.selected,
+        selected:
+          current !== NOTE_TAB_ID
+            ? state.selected
+            : last === undefined
+              ? otherSelected
+              : { ...state.selected, [projectId]: last },
       };
     });
   },
