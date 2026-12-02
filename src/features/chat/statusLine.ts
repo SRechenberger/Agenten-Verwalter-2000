@@ -142,6 +142,17 @@ export function runText(description: string | null | undefined, command: string)
   return `${description === null || description === undefined || description === '' ? command : description} …`;
 }
 
+/** Der Text der Lauf-Zeile: Beschreibung, sonst der getaktete Werkzeugtext, sonst der Befehl. */
+export function runBody(
+  description: string | null | undefined,
+  statusText: string | null,
+  command: string,
+): string {
+  const hasDescription: boolean =
+    description !== null && description !== undefined && description !== '';
+  return !hasDescription && statusText !== null ? statusText : runText(description, command);
+}
+
 export function runInputOf(status: RunStatus | AwaitedScript): RunInput {
   return {
     startedAt: status.startedAt,

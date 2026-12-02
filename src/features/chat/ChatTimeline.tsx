@@ -40,7 +40,13 @@ import { ToolGroup } from '@/features/chat/ToolGroup';
 import { COMPACT_WAIT_MARK, compactPhaseOf } from '@/features/chat/compactTexts';
 import { UserMessage } from '@/features/chat/UserMessage';
 import { commandDurations } from '@/features/chat/toolSummary';
-import { runInputOf, runText, statusParts, findActiveTodoLabel } from '@/features/chat/statusLine';
+import {
+  runBody,
+  runInputOf,
+  runText,
+  statusParts,
+  findActiveTodoLabel,
+} from '@/features/chat/statusLine';
 import type { StatusParts } from '@/features/chat/statusLine';
 import { useStatusLine } from '@/features/chat/useStatusLine';
 import type { StatusLine } from '@/features/chat/useStatusLine';
@@ -598,7 +604,7 @@ export function ChatTimeline({
     }
     const body: string | null =
       run !== null && runningCommand !== null
-        ? runText(runningCommand.description, runningCommand.command)
+        ? runBody(runningCommand.description, statusLine.text, runningCommand.command)
         : statusLine.text;
     const parts: StatusParts = statusParts(activeTodo, body, `${agent} arbeitet …`);
     return (

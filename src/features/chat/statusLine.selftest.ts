@@ -6,6 +6,7 @@ import {
   nextSwitchAt,
   readToolActivity,
   runInputOf,
+  runBody,
   runText,
   statusParts,
   thinkingSeconds,
@@ -254,6 +255,25 @@ const cases: Case[] = [
     name: 'command_without_description_shows_the_command',
     actual: () => [runText(null, 'cargo build'), runText(undefined, 'ls'), runText('', 'ls')],
     expected: ['cargo build …', 'ls …', 'ls …'],
+  },
+  {
+    name: 'run_body_with_description_shows_the_description',
+    actual: () => runBody('Baut', 'Führt cargo build aus …', 'cargo build'),
+    expected: 'Baut …',
+  },
+  {
+    name: 'run_body_without_description_keeps_the_paced_tool_text',
+    actual: () => [
+      runBody(null, 'Führt ls aus …', 'ls'),
+      runBody(undefined, 'Führt ls aus …', 'ls'),
+      runBody('', 'Führt ls aus …', 'ls'),
+    ],
+    expected: ['Führt ls aus …', 'Führt ls aus …', 'Führt ls aus …'],
+  },
+  {
+    name: 'run_body_without_description_and_tool_text_shows_the_command',
+    actual: () => runBody(null, null, 'ls'),
+    expected: 'ls …',
   },
   {
     name: 'command_with_estimate_has_rest_and_meter',
