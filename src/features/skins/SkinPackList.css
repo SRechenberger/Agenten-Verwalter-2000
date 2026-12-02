@@ -77,8 +77,10 @@
     gap: var(--space-xs);
   }
 
-  &__danger {
+  /* Beide stehen auf `settings-view__button`: gleiche Gewichtung, also zwei Klassen. */
+  &__danger.settings-view__button {
     color: var(--color-status-error);
+    border-color: color-mix(in srgb, var(--color-status-error) 45%, var(--color-border));
   }
 
   &__muted {

@@ -16,5 +16,6 @@ Was die Umsetzung anders macht als der Entwurf:
   editierbar.
 - Bild und Symbol wählt nur der Dateidialog (E8): kein Adressfeld, kein Hineinziehen.
 - Die Knöpfe „＋ Theme“ und „Importieren …“ stehen rechts über der Liste statt neben dem Namen der Zeile.
+- Der Regler „Deckkraft“ steht unter dem Bild statt daneben.
 
 Die Belege des Probelaufs liegen unter `umsetzung/`.
