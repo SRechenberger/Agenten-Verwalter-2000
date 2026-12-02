@@ -324,7 +324,7 @@ pub enum ChatEntry {
         #[serde(default)]
         at: Option<f64>,
         // Was der Befehl bewirkt (Bash, PowerShell); Einträge von vorher haben das Feld nicht.
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         description: Option<String>,
     },

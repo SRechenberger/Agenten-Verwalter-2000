@@ -29,9 +29,9 @@ const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 
-const BACKGROUND_LABEL = 'Hintergrund';
-const BACKGROUND_TITLE =
-  'Dev-Server, Subagenten, ausgeführte Skripte und Scratchpad dieser Session';
+const ACTIVITY_LABEL = 'Aktivität';
+const ACTIVITY_TITLE =
+  'Blendet den Bereich „Aktivität“ ein oder aus: laufende und fertige Subagenten, Skripte und Dev-Server dieser Session, dazu Scratchpad und Nebenfragen. Er öffnet sich nie von selbst.';
 
 const MORE_MENU_WIDTH = 200;
 
@@ -54,9 +54,9 @@ interface SessionHeaderProps {
   /** Artefakte des Vorhabens; „Artefakte“ erscheint erst ab dem ersten. */
   artifactCount: number;
   /** Laufende Prozesse und Subagenten der Session. */
-  runningBackgroundCount: number;
-  isBackgroundOpen: boolean;
-  onToggleBackground: () => void;
+  runningActivityCount: number;
+  isActivityOpen: boolean;
+  onToggleActivity: () => void;
   /** Laufende Terminals des Vorhabens. */
   terminalCount: number;
   isTerminalOpen: boolean;
@@ -75,9 +75,9 @@ export function SessionHeader({
   changes,
   gitStatus,
   artifactCount,
-  runningBackgroundCount,
-  isBackgroundOpen,
-  onToggleBackground,
+  runningActivityCount,
+  isActivityOpen,
+  onToggleActivity,
   terminalCount,
   isTerminalOpen,
   onToggleTerminal,
@@ -92,7 +92,9 @@ export function SessionHeader({
   const isLocked: boolean = useProjectLocked(session.projectId);
   const messageWait: number | null = useMessageWait(session.id);
   const reviewCount: number = useReviewStore((state) => state.collected[session.id]?.length ?? 0);
-  const scriptNow: number = useNow(session.awaitedScript !== null);
+  const scriptNow: number = useNow(
+    session.awaitedScript !== null || session.activity !== undefined,
+  );
   const isTicking: boolean = session.runningSince !== null;
 
   useEffect(() => {
@@ -128,10 +130,10 @@ export function SessionHeader({
       ? undefined
       : `${formatCount(reviewCount)} ${reviewCount === 1 ? 'Kommentar wartet' : 'Kommentare warten'} im Chat`;
 
-  const backgroundLabel: string =
-    runningBackgroundCount > 0
-      ? `${String(runningBackgroundCount)} im Hintergrund`
-      : BACKGROUND_LABEL;
+  const activityLabel: string =
+    runningActivityCount > 0
+      ? `${ACTIVITY_LABEL}, ${String(runningActivityCount)} laufen`
+      : ACTIVITY_LABEL;
   const statusLabel: string = headerStatusLabel(session, scriptNow);
   const compactPhase = compactPhaseOf(session);
 
@@ -348,13 +350,13 @@ export function SessionHeader({
         </button>
         <button
           type="button"
-          className={`session-header__background${isBackgroundOpen ? ' session-header__background--active' : ''}`}
-          aria-pressed={isBackgroundOpen}
-          aria-label={`Hintergrund: ${backgroundLabel}`}
-          title={`${backgroundLabel} — ${BACKGROUND_TITLE}`}
-          onClick={onToggleBackground}
+          className={`session-header__background${isActivityOpen ? ' session-header__background--active' : ''}`}
+          aria-pressed={isActivityOpen}
+          aria-label={activityLabel}
+          title={`${activityLabel} — ${ACTIVITY_TITLE}`}
+          onClick={onToggleActivity}
         >
-          {runningBackgroundCount > 0 && (
+          {runningActivityCount > 0 && (
             <svg
               className="session-header__background-dot"
               width="10"
@@ -380,14 +382,10 @@ export function SessionHeader({
             <rect x="1.5" y="2" width="11" height="10" rx="1.5" />
             <path d="M4 5.5 6 7 4 8.5M7.5 9h2.5" />
           </svg>
-          {runningBackgroundCount > 0 && (
-            <span className="session-header__background-count">
-              {String(runningBackgroundCount)}
-            </span>
+          {runningActivityCount > 0 && (
+            <span className="session-header__background-count">{String(runningActivityCount)}</span>
           )}
-          <span className="session-header__background-label">
-            {runningBackgroundCount > 0 ? 'im Hintergrund' : BACKGROUND_LABEL}
-          </span>
+          <span className="session-header__background-label">{ACTIVITY_LABEL}</span>
         </button>
         <SessionGauge session={session} runtime={formatRuntime(runningMs)} isMaster={isMaster} />
         <TempoButton

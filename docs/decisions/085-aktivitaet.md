@@ -1,6 +1,6 @@
 # 085 — Aktivität: Befehle verstehen, Zwischentexte, Denken und Zählung
 
-**Status:** Abschnitte „Befehle verstehen“, „Zwischentexte“, „Denken“, „Zählung“, „Einstellungen“ und „Laufanzeige“ umgesetzt (Taiga 290, 295, Task 376; Migration 048 als Platzhalter, die Nummer setzt der Abgleich) · **Datum:** 2026-12-02
+**Status:** Abschnitte „Befehle verstehen“, „Zwischentexte“, „Denken“, „Zählung“, „Einstellungen“, „Laufanzeige“ und „Bereich“ umgesetzt (Taiga 290, 295, Task 376, 378; Migration 048 als Platzhalter, die Nummer setzt der Abgleich) · **Datum:** 2026-12-02
 
 ## Kontext
 
@@ -19,7 +19,7 @@ Herkunft: Upstream-ADR 066, die Commits 530f2980, 2e548245, 5a261a2c und 52e2262
 
 ## Zwischentexte
 
-Taiga 290, Entscheidung E6. Ein Zwischentext eines Subagenten (`AgentEvent::SubagentText`) bleibt wie bisher sein `result` und wird zusätzlich ein Schritt: `SubagentStep { tool: "", target: "", text: Some(…) }`. Der Text ist an einer Zeichengrenze auf 2000 Zeichen gekürzt und trägt dann „…“; `result` bleibt ungekürzt. Text- und Werkzeugschritte teilen sich die Grenze von 200 Schritten (`MAX_SUBAGENT_STEPS`), die ältesten fallen weg. `text` ist `#[serde(default)]` und in TypeScript optional; ältere gespeicherte Schritte laden ohne.
+Taiga 290, Entscheidung E6. Ein Zwischentext eines Subagenten (`AgentEvent::SubagentText`) bleibt wie bisher sein `result` und wird zusätzlich ein Schritt: `SubagentStep { tool: "", target: "", text: Some(…) }`. Der Text ist an einer Zeichengrenze auf 2000 Zeichen gekürzt und trägt dann „…“; `result` bleibt ungekürzt. Text- und Werkzeugschritte teilen sich die Grenze von 200 Schritten (`MAX_SUBAGENT_STEPS`), die ältesten fallen weg. `text` ist `#[serde(default, skip_serializing_if = "Option::is_none")]` und in TypeScript optional; ältere gespeicherte Schritte laden ohne.
 
 ## Denken
 
@@ -45,3 +45,30 @@ Das aktive Todo steht vorn, das Werkzeug gedämpft dahinter; ohne Todo steht das
 Ein Befehl ohne Beschreibung behält den getakteten Werkzeugtext („Führt … aus …“, `runBody`); nur mit Beschreibung gilt sie als Text der Lauf-Zeile (Probelauf zeile-3, Befund A).
 
 Nachtrag aus dem Kern-Review: Der Übersetzer setzt `thinking_started` auch beim `result` zurück; sonst bekam die erste Denkphase nach einem Abbruch mit Esc kein `ThinkingStarted`.
+
+## Typen (V-A)
+
+Neue optionale Felder tragen `#[ts(optional)]` und `#[serde(default, skip_serializing_if = "Option::is_none")]`; ohne `skip_serializing_if` kommt `None` als `null` an, entgegen den Bindings (`feld?: T`), und `=== undefined` greift nicht.
+
+## Bereich
+
+Taiga 290, Entscheidungen E1–E3 und P1, P3, P5; Station Rahmen. Der Bereich „Aktivität“ (`features/background/ActivityArea`) ersetzt das Hintergrund-Panel. Er hat die Reiter Aktivität, Scratchpad und Nebenfragen (`BACKGROUND_TABS` im Store `stores/background.ts`; Scratchpad und Nebenfragen unverändert).
+
+- **Offen oder zu** ist die Einstellung `activity_open` (Standard zu), nicht mehr ein Flüchtigkeits-Zustand im Store. `lib/activityArea.ts` schaltet sie sofort im Settings-Store um und speichert danach; ein Spiegel in `localStorage` (`rememberActivity` in `panelWidths.ts`) lässt den ersten Aufbau nicht springen. Nur der Knopf „Aktivität“ in der Kopfzeile und der Sprung aus der Chat-Zeile öffnen den Bereich; beim Start bleibt er zu (Critical Rule 1).
+- **Lage (P3)** steht nur in den Einstellungen (Darstellung, „Aktivität“, `activity_placement`), mit demselben Segment wie der Lesebereich des Dashboards. Rechts gilt der heutige Platz mit `usePanelWidth('background')`. Unten bildet `App.tsx` um den Inhalt der Session eine Spalte (`app__session-split`: Inhalt als `data-resize-fill`, `ResizeHandle axis="y"`, darunter der Bereich mit `usePanelWidth('activityHeight')`); der Inhalt steht auch bei zugemachtem Bereich in diesem Rahmen, damit das Einblenden ihn nicht neu aufbaut.
+- **Dock (P1):** Liegen Bereich und Terminal-Dock in derselben Lage, schließt das Öffnen des einen das andere (rechts wie bisher, jetzt auch unten); in verschiedenen Lagen sind beide offen. Wechselt eine der beiden Lagen auf die des anderen, schließt das Dock (`closeDockIfSharing`).
+- **Knopf (P5):** „Aktivität“ statt „Hintergrund“; die Zahl ist `countRunning` (alle laufenden Einträge, ein Server zählt hier mit).
+- **Sprung (E3):** Ein Klick auf die Zeile im Chat (`BackgroundLine`, zeigt jetzt die Beschreibung statt des Befehls, Upstream 2e548245) öffnet den Bereich, wählt „Aktivität“, wählt den Eintrag (die Liste scrollt zu ihm) und hebt ihn 1,6 s mit einem Rahmen in Akzentfarbe hervor (`highlight` im Store).
+- **Reiter Aktivität (Rahmen):** zeigte zunächst Zeilen (`BackgroundRow`) in der Reihenfolge der Story: laufende oben (älteste zuerst), fertige darunter nach Ende absteigend (`splitActivity`). `ProcessesTab` und `SubagentsTab` sind entfallen; ihre Knöpfe und Hilfen leben im Detail (`ProcessDetail`, `SubagentDetail`) und ziehen in der Station Karten in die Karte um. Textschritte der Subagenten (E6) stehen im Detail als eigene Zeilen.
+
+## Karten und Seitenleiste
+
+Taiga 290, Entscheidungen E1–E7 und P4; Station Karten. Der Reiter Aktivität zeigt Karten nach Entwurf A statt der Zeilen (`ActivityCard`, `ActivityTab`); `docs/design/2026-12-02_aktivitaet/entwurf.html` ist der Entwurf, `README.md` daneben nennt E1–E7 und P1–P5.
+
+- **Streifen links** (3 px) in der Farbe des Zustands: laufender Agent `--color-status-running`, laufendes Skript und Server `--color-status-script`, fertig `--color-status-completed`, Fehler `--color-status-error`, angehalten oder unterbrochen `--color-status-paused`. Art ist `Agent` (Subagent), `Server` (Prozess mit Adresse) oder `Skript` (Befehl und Prozess ohne Adresse).
+- **Zugeklappt:** Art, bei Agenten `<Typ> · <Modell>`, Uhr rechts; Aufgabe bzw. Zweck (`description ?? title`), bei Skripten der Befehl klein darunter, bei Servern die Adresse. Ein laufender Agent zeigt die letzten drei Werkzeugschritte als Ticker (Zwischentexte zählen nicht), ein fertiger Dauer, Aufrufe und höchstens zwei Zeilen Ergebnis. Ein Skript zeigt die letzte Ausgabezeile (`lastLine`, bei Fehlern in Fehlerfarbe) und „Exit n“; mit Schätzung oder Fortschritt `RunMeter` und die Restdauer in der Uhr (`0:48 · noch ~0:35`), ohne beides nur die laufende Uhr, keine Prozentangabe.
+- **Aufgeklappt** (je Karte, mehrere zugleich; der Zustand liegt in `ActivityTab`): Agent alle Schritte mit den Zwischentexten (E6), Ergebnis, „Anhalten“ bzw. „Ergebnis im Chat besprechen“; Befehl und Prozess die Ausgabe (`useItemOutput`, folgt dem Ende, lädt nach, solange er läuft), „Im Browser öffnen“, „Beenden“, „Im Chat besprechen“, „Ausgabe kopieren“. Der Sprung aus dem Chat klappt nicht auf, er scrollt zur Karte und hebt sie hervor.
+- **Liste:** weiter `VirtualPanelList`; die Karten werden gemessen (`measureElement`), die Höhe nur geschätzt (72 px). Der Reiter scrollt selbst, `PanelLayout` bleibt dem Scratchpad.
+- **Live-Stand:** Fortschritt und letzte Zeile kommen aus `BackgroundItem.progress`/`lastLine` über `useSessionBackground` (der Kern meldet `background://changed`, höchstens einmal je Sekunde und Eintrag); die Karte hat keinen eigenen Takt zum Nachladen, nur die Uhr (`useNow`).
+- **Seitenleiste und Kopfzeile (P4):** `activityLabel` (`activityTexts.ts`) macht aus `SessionSummary.activity` „1 Agent“, „n Agenten“, „1 Skript“, „n Skripte“, verbunden mit „ · “, dahinter die Uhr seit `since`. Der Text ersetzt „wartet auf Skript“ (Zeile der Session und Kopfzeile) und „wartet auf Subagent“. Rückfrage und Freigabe (`waiting`), Fehler und Pause samt Kontingent haben Vorrang. Bei genau einem Skript, ohne Agent, mit Schätzung (aus `awaitedScript` oder `runningCommand`) steht ab 5 s die Restdauer: „1 Skript · noch ~0:35“. Läuft nichts, bleibt alles wie vorher; ein Server zählt nicht mit. Selbsttest: `activityTexts.selftest.ts`.
+- **Entfallen:** `ProcessDetail` und `SubagentDetail`; ihre Knöpfe und Hilfen leben in der Karte.

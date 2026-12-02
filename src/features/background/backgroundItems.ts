@@ -58,3 +58,28 @@ export function pickSelected(
 ): BackgroundItem | null {
   return items.find((item: BackgroundItem) => item.id === selectedId) ?? items[0] ?? null;
 }
+
+export interface ActivityGroups {
+  running: BackgroundItem[];
+  finished: BackgroundItem[];
+}
+
+/** Die Einträge des Reiters „Aktivität“: Subagenten, Befehle und Prozesse (ein in den Hintergrund geschobener Befehl
+ *  nur einmal). Laufende stehen oben, Fertige darunter nach Ende absteigend. */
+export function splitActivity(items: readonly BackgroundItem[]): ActivityGroups {
+  const processes: ProcessGroups = splitProcesses(items);
+  const all: BackgroundItem[] = [
+    ...selectSubagents(items),
+    ...processes.running,
+    ...processes.executed,
+  ];
+  const endOf = (item: BackgroundItem): number => item.endedAt ?? item.startedAt;
+  return {
+    running: all
+      .filter((item: BackgroundItem) => item.state === 'running')
+      .sort((first: BackgroundItem, second: BackgroundItem) => first.startedAt - second.startedAt),
+    finished: all
+      .filter((item: BackgroundItem) => item.state !== 'running')
+      .sort((first: BackgroundItem, second: BackgroundItem) => endOf(second) - endOf(first)),
+  };
+}

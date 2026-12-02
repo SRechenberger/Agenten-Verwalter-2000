@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { itemRowKey } from '@/features/background/buildPanelRows';
@@ -18,6 +18,8 @@ interface VirtualPanelListProps<T> {
   estimateItem: (item: T) => number;
   /** Schlüssel des gewählten Eintrags; die Liste scrollt ihn ins Bild. */
   selectedKey: string | null;
+  /** Ein neuer Sprung (je Klick ein neues Objekt) scrollt auch dann, wenn die Wahl dieselbe bleibt. */
+  jump?: object | null;
 }
 
 /** Die Zeilen eines Panel-Reiters, nur die sichtbaren im DOM. */
@@ -27,6 +29,7 @@ export function VirtualPanelList<T>({
   renderItem,
   estimateItem,
   selectedKey,
+  jump = null,
 }: VirtualPanelListProps<T>): ReactElement {
   // Die Warnung gilt dem React Compiler, den das Projekt nicht nutzt; die Bibliothek schreibt ADR 002 vor.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -38,8 +41,12 @@ export function VirtualPanelList<T>({
     overscan: OVERSCAN,
   });
 
+  const lastJump = useRef<object | null>(null);
   useEffect(() => {
-    if (selectedKey === null) {
+    // Läuft der Sprung ab (`jump` wird null), bleibt die Ansicht stehen.
+    const isExpiry: boolean = jump === null && lastJump.current !== null;
+    lastJump.current = jump;
+    if (selectedKey === null || isExpiry) {
       return;
     }
     const wanted: string = itemRowKey(selectedKey);
@@ -47,9 +54,9 @@ export function VirtualPanelList<T>({
     if (index >= 0) {
       virtualizer.scrollToIndex(index, { align: 'auto' });
     }
-    // Nur eine neue Wahl löst das Scrollen aus; die Liste ändert sich laufend, ohne dass die Ansicht springen soll.
+    // Nur eine neue Wahl oder ein neuer Sprung löst das Scrollen aus; die Liste ändert sich laufend, ohne dass die Ansicht springen soll.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedKey]);
+  }, [selectedKey, jump]);
 
   function renderRow(row: PanelRow<T> | undefined): ReactElement | null {
     if (row === undefined) {

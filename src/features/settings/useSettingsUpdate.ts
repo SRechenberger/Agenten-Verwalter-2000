@@ -3,7 +3,8 @@ import type { Settings } from '@/lib/bindings/Settings';
 import type { SettingsChange } from '@/lib/bindings/SettingsChange';
 import { applyColorScheme } from '@/lib/colorScheme';
 import { commandErrorText } from '@/lib/errors';
-import { rememberReaderPlacement } from '@/lib/panelWidths';
+import { closeDockIfSharing } from '@/lib/activityArea';
+import { rememberActivity, rememberReaderPlacement } from '@/lib/panelWidths';
 import { updateSettings } from '@/lib/settings';
 import { useSettingsStore } from '@/stores/settings';
 
@@ -28,6 +29,10 @@ export function useSettingsUpdate(): SettingsUpdate {
         }
         if (change.kind === 'dashboardReaderPlacement') {
           rememberReaderPlacement(saved.dashboardReaderPlacement);
+        }
+        if (change.kind === 'activityPlacement' || change.kind === 'terminalPlacement') {
+          rememberActivity(saved.activityPlacement, saved.activityOpen);
+          closeDockIfSharing(saved);
         }
         return true;
       } catch (reason: unknown) {

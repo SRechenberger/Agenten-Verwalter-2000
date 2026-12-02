@@ -5,6 +5,7 @@ import { commandErrorText } from '@/lib/errors';
 import {
   rememberCollapsedPanels,
   rememberPanelWidths,
+  rememberActivity,
   rememberReaderPlacement,
 } from '@/lib/panelWidths';
 import { loadSettings } from '@/lib/settings';
@@ -34,6 +35,7 @@ export function useSettings(): LoadedSettings {
         rememberPanelWidths(loaded.settings.panelWidths);
         rememberCollapsedPanels(loaded.settings.collapsedPanels);
         rememberReaderPlacement(loaded.settings.dashboardReaderPlacement);
+        rememberActivity(loaded.settings.activityPlacement, loaded.settings.activityOpen);
       })
       .catch((reason: unknown) => {
         console.error('Einstellungen nicht ladbar', reason);

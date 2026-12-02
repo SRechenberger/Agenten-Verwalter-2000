@@ -101,7 +101,9 @@ export function SidebarProject({
   // Die Metazeile spricht von einer Session mit eigener Zeile: Farbe und Ticken folgen ihr, nicht dem Symbol.
   const metaUrgent: SessionSummary | null = metaSession(sessions);
   const now: number = useNow(
-    metaUrgent !== null && displayStatus(metaUrgent, visibleSessions(sessions)) === 'script',
+    metaUrgent !== null &&
+      (metaUrgent.activity !== undefined ||
+        displayStatus(metaUrgent, visibleSessions(sessions)) === 'script'),
   );
   const lock = useProjectLock(project.id);
   const reservedLeft: number | null = useReservedLeft(lock);

@@ -1,14 +1,29 @@
-.background-panel {
+.activity-area {
   display: flex;
   flex-shrink: 1;
   flex-direction: column;
   box-sizing: border-box;
-  width: 440px;
-  min-width: 320px;
   min-height: 0;
   overflow: hidden;
-  border-left: 1px solid var(--color-border-subtle);
   background: var(--color-bg-sidebar);
+
+  /* Rechts: Spalte neben dem Chat; das Minimum gleicht PANEL_BOUNDS.background.min. */
+  &--right {
+    min-width: 320px;
+    border-left: 1px solid var(--color-border-subtle);
+  }
+
+  /* Unten: Zeile unter dem Chat; das Minimum gleicht PANEL_BOUNDS.activityHeight.min. */
+  &--bottom {
+    min-height: 140px;
+    border-top: 1px solid var(--color-border-subtle);
+
+    /* Das Scratchpad gibt der Liste Platz ab, damit das Detail in der niedrigen Zeile nicht herausfällt. */
+    & .panel-layout__list {
+      flex-shrink: 1;
+      max-height: 40%;
+    }
+  }
 
   &__head {
     display: flex;
@@ -94,4 +109,10 @@
     color: var(--color-status-error);
     font-size: var(--font-size-xs);
   }
+}
+
+.activity-tab {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
