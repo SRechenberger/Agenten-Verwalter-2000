@@ -1,0 +1,30 @@
+Probelauf Lane bereich (Bereich Aktivität, Taiga 290), 2026-12-02
+Echte App (pnpm tauri dev), Port 1475 mit --strictPort, Xvfb :75, Wegwerf-HOME mit frischer Datenbank (5 Sessions, 300 geseedete Einträge, keine Einstellung zum Bereich).
+Agent: Attrappe an Stelle der Kommandozeile claude (VERWALTER_CLAUDE_PATH); bis zum Abbruch kein Zug gesendet.
+
+== Ergebnis: Die Oberfläche bleibt leer (#root ohne Inhalt, Bild bereich-0-start-leer.png). Kein Kriterium prüfbar.
+
+== Fehler aus dem Vite-Log (Konsole der Oberfläche):
+13:47:21 [vite] (client) [Unhandled error] TypeError: null is not an object (evaluating 'count.agents')
+ > activityLabel src/features/background/activityTexts.ts:168:12
+    166 |    }
+    167 |    const parts: string[] = [];
+    168 |    if (count.agents > 0) {
+        |              ^
+    169 |      parts.push(plural(count.agents, 'Agent', 'Agenten'));
+    170 |    }
+ > SidebarItem src/app/SidebarItem.tsx:64:52
+ > react_stack_bottom_frame node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-client.development.js:28571:29
+ > renderWithHooks node_modules/.pnpm/react-dom@19.3.0_react@19.3.0/node_modules/react-dom/cjs/react-dom-client.development.js:8030:40
+
+== Werte auf der Leitung (session_list, background_load über invoke):
+session Karten {'activity': None, 'runningCommand': None, 'thinkingSince': None}
+session Ein Agent {'activity': None, 'runningCommand': None, 'thinkingSince': None}
+session Ein Skript {'activity': None, 'runningCommand': None, 'thinkingSince': None}
+session Rückfrage {'activity': None, 'runningCommand': None, 'thinkingSince': None}
+session Dreihundert {'activity': None, 'runningCommand': None, 'thinkingSince': None}
+background item {'description': None, 'expectedMs': None, 'progress': None, 'lastLine': None, 'taskId': None} steps[0] {'tool': 'Read', 'target': 'src/modul_0.ts', 'text': None}
+(None = JSON null; ein fehlendes Feld stünde als <fehlt>.)
+
+== Einstellungen in der Datenbank beim Start (activity%/panel%):
+(leer)
