@@ -138,6 +138,10 @@ const BACKGROUND_CHANGED_EVENT: &str = "background://changed";
 const CONTEXT_CHANGED_EVENT: &str = "context://changed";
 const MAX_SUBAGENT_STEPS: usize = 200;
 const MS_PER_SECOND: f64 = 1000.0;
+/// Ordner neben dem Scratchpad der Kommandozeile mit der Ausgabe ihrer Vorgänge (gemessen mit
+/// Claude Code 2.1.322 unter Windows).
+const CLI_TASKS_DIR: &str = "tasks";
+const CLI_TASK_OUTPUT_SUFFIX: &str = ".output";
 /// Werkzeuge, mit denen der Agent Dateien schreibt (ADR 014).
 const WRITING_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const KILL_GRACE: Duration = Duration::from_secs(5);
@@ -498,6 +502,10 @@ struct SessionState {
     /// Befehle, Prozesse und Subagenten, nach `started_at` aufsteigend. Wird mit dem Verlauf geladen.
     background: Vec<BackgroundItem>,
     scratchpad_dir: Option<String>,
+    /// Ordner `tasks` neben dem Scratchpad, das die Kommandozeile selbst meldet: dort schreibt sie
+    /// die Ausgabe laufender Vordergrund-Befehle nach `<task_id>.output`. Nicht dokumentiert, nur
+    /// im Speicher.
+    cli_tasks_dir: Option<PathBuf>,
     /// Ordner `.artefakte` des Vorhabens, gesetzt bei jedem Agent-Start; daran erkennt `apply_event`
     /// Artefakte.
     artifacts_dir: Option<PathBuf>,
@@ -2802,6 +2810,13 @@ impl SessionRegistry {
             ..TextPreview::default()
         };
         match item.kind {
+            // Solange der Befehl läuft, schreibt die Kommandozeile seine Ausgabe in die Datei und
+            // löscht sie am Ende; danach gilt die gespeicherte Ausgabe.
+            BackgroundKind::Command if item.is_running() && item.output_file.is_some() => {
+                Ok(item.output_file.map_or(missing, |file: String| {
+                    read_tail(Path::new(&file), MAX_PREVIEW_BYTES)
+                }))
+            }
             BackgroundKind::Command => {
                 let stored = session.database.with(|connection| {
                     background_rows::load_output(connection, &session.id, &item.id)
@@ -2853,13 +2868,19 @@ impl SessionRegistry {
             app,
             &session,
             |state: &mut SessionState, outbox: &mut Outbox| {
-                let is_stoppable = state.background.iter().any(|item: &BackgroundItem| {
-                    item.id == item_id && item.kind != BackgroundKind::Command && item.is_running()
-                });
-                if !is_stoppable {
+                let task_ref: Option<String> = state
+                    .background
+                    .iter()
+                    .find(|item: &&BackgroundItem| {
+                        item.id == item_id
+                            && item.kind != BackgroundKind::Command
+                            && item.is_running()
+                    })
+                    .map(|item: &BackgroundItem| item.task_ref().to_owned());
+                let Some(task_ref) = task_ref else {
                     return Err(CommandError::Internal("Eintrag läuft nicht".to_owned()));
-                }
-                state.send_control(outbox, stop_task(item_id))
+                };
+                state.send_control(outbox, stop_task(&task_ref))
             },
         )
     }
@@ -3188,6 +3209,7 @@ impl SessionState {
             next_request: 0,
             background: Vec::new(),
             scratchpad_dir: None,
+            cli_tasks_dir: None,
             artifacts_dir: None,
             ticket_roots: Vec::new(),
             ticket_worktrees: Vec::new(),
@@ -4269,8 +4291,13 @@ impl SessionState {
                 self.mcp_answered(outbox, &request_id, Some(error));
             }
             // Den Ordner gibt die App vor (`use_scratchpad`); meldet die Kommandozeile doch einen
-            // eigenen, schreibt der Agent trotzdem in den vorgegebenen.
-            AgentEvent::ScratchpadDir(_) => {}
+            // eigenen, schreibt der Agent trotzdem in den vorgegebenen. Gebraucht wird der gemeldete
+            // nur für den Ordner `tasks` daneben, in dem die Ausgabe laufender Befehle liegt.
+            AgentEvent::ScratchpadDir(dir) => {
+                self.cli_tasks_dir = Path::new(&dir)
+                    .parent()
+                    .map(|parent: &Path| parent.join(CLI_TASKS_DIR));
+            }
             AgentEvent::CommandStarted {
                 tool_use_id,
                 command,
@@ -4287,6 +4314,14 @@ impl SessionState {
                 output,
                 exit_code,
             } => self.finish_command(outbox, &tool_use_id, &output, exit_code),
+            AgentEvent::CommandTask {
+                tool_use_id,
+                task_id,
+            } => self.attach_command_task(outbox, &tool_use_id, task_id),
+            AgentEvent::CommandBackgrounded {
+                tool_use_id,
+                task_id,
+            } => self.background_command(outbox, &tool_use_id, task_id),
             AgentEvent::TaskStarted {
                 task_id,
                 tool_use_id,
@@ -4295,7 +4330,7 @@ impl SessionState {
                 subagent_type,
             } => {
                 if self
-                    .background_index(|item: &BackgroundItem| item.id == task_id)
+                    .background_index(|item: &BackgroundItem| item.matches_task(&task_id))
                     .is_none()
                 {
                     let kind = match kind {
@@ -4315,7 +4350,7 @@ impl SessionState {
             }
             AgentEvent::TaskProgress { task_id, tool_uses } => {
                 if let Some(index) =
-                    self.background_index(|item: &BackgroundItem| item.id == task_id)
+                    self.background_index(|item: &BackgroundItem| item.matches_task(&task_id))
                 {
                     self.background[index].tool_uses = tool_uses;
                     self.touch_background(outbox, index);
@@ -4459,6 +4494,7 @@ impl SessionState {
             tool_uses: 0,
             steps: Vec::new(),
             result: None,
+            task_id: None,
         });
         self.touch_background(outbox, self.background.len() - 1);
     }
@@ -4488,6 +4524,45 @@ impl SessionState {
         self.touch_background(outbox, index);
     }
 
+    /// Der Befehl kennt ab hier seinen Vorgang und, falls der Ordner der Kommandozeile bekannt ist,
+    /// die Datei mit seiner laufenden Ausgabe.
+    fn attach_command_task(&mut self, outbox: &mut Outbox, tool_use_id: &str, task_id: String) {
+        let Some(index) = self.background_index(|item: &BackgroundItem| {
+            item.kind == BackgroundKind::Command && item.id == tool_use_id
+        }) else {
+            return;
+        };
+        let output_file = self.cli_tasks_dir.as_ref().map(|dir: &PathBuf| {
+            dir.join(format!("{task_id}{CLI_TASK_OUTPUT_SUFFIX}"))
+                .to_string_lossy()
+                .into_owned()
+        });
+        let item = &mut self.background[index];
+        item.task_id = Some(task_id);
+        if output_file.is_some() {
+            item.output_file = output_file;
+        }
+        self.touch_background(outbox, index);
+    }
+
+    /// Der Befehl läuft nach seinem Zeitlimit als Prozess weiter. Kam sein Werkzeug-Ergebnis schon
+    /// vorher, hat es ihn beendet — er wird deshalb wieder laufend. Ein unterbrochener bleibt
+    /// unterbrochen.
+    fn background_command(&mut self, outbox: &mut Outbox, tool_use_id: &str, task_id: String) {
+        let Some(index) = self.background_index(|item: &BackgroundItem| {
+            item.id == tool_use_id && item.state != BackgroundState::Interrupted
+        }) else {
+            return;
+        };
+        let item = &mut self.background[index];
+        item.kind = BackgroundKind::Process;
+        item.task_id = Some(task_id);
+        item.state = BackgroundState::Running;
+        item.ended_at = None;
+        item.exit_code = None;
+        self.touch_background(outbox, index);
+    }
+
     /// Nur ein laufender Eintrag endet: ein unterbrochener bleibt unterbrochen, auch wenn der
     /// Agent danach noch sein Ende meldet.
     fn end_task(
@@ -4498,9 +4573,9 @@ impl SessionState {
         summary: Option<String>,
         output_file: Option<String>,
     ) {
-        let Some(index) =
-            self.background_index(|item: &BackgroundItem| item.id == task_id && item.is_running())
-        else {
+        let Some(index) = self.background_index(|item: &BackgroundItem| {
+            item.matches_task(task_id) && item.is_running()
+        }) else {
             return;
         };
         let awaited = self.awaits_background();
@@ -10929,5 +11004,85 @@ mod tests {
                 .is_err()
         );
         fs::remove_dir_all(&base).ok();
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    use crate::agents::claude::translate::Translator;
+
+    const FOREGROUND: &str = include_str!("../agents/claude/testdata/vordergrund.jsonl");
+    const TIMEOUT: &str = include_str!("../agents/claude/testdata/zeitlimit.jsonl");
+
+    fn state() -> SessionState {
+        SessionState::new(
+            "Test".to_owned(),
+            ModelId::Sonnet,
+            Effort::Medium,
+            Mode::Manual,
+        )
+    }
+
+    /// Spielt die Zeilen einer Aufzeichnung durch den Übersetzer in den Zustand einer Session.
+    fn replay(lines: &[&str]) -> SessionState {
+        let mut translator = Translator::default();
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        for line in lines {
+            for event in translator.handle_line(line) {
+                state.apply_event(&mut outbox, event);
+            }
+        }
+        state
+    }
+
+    fn index_of(recording: &str, needle: &str) -> usize {
+        recording
+            .lines()
+            .position(|line: &str| line.contains(needle))
+            .expect("Zeile der Aufzeichnung")
+    }
+
+    #[test]
+    fn a_foreground_command_shows_up_once_with_its_task() {
+        let lines: Vec<&str> = FOREGROUND.lines().collect();
+        let state = replay(&lines);
+        assert_eq!(state.background.len(), 1);
+        let item = &state.background[0];
+        assert_eq!(item.kind, BackgroundKind::Command);
+        assert_eq!(item.state, BackgroundState::Completed);
+        assert_eq!(item.task_id.as_deref(), Some("bfkgtw9z1"));
+    }
+
+    #[test]
+    fn a_command_past_its_time_limit_becomes_the_same_process() {
+        let lines: Vec<&str> = TIMEOUT.lines().collect();
+        let state = replay(&lines);
+        assert_eq!(state.background.len(), 1);
+        let item = &state.background[0];
+        assert_eq!(item.kind, BackgroundKind::Process);
+        assert_eq!(item.task_id.as_deref(), Some("benonhjwg"));
+        // Das Ende kommt erst mit `task_notification` am Schluss der Aufzeichnung.
+        assert_eq!(item.state, BackgroundState::Completed);
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_stays_running_in_both_orders() {
+        let lines: Vec<&str> = TIMEOUT.lines().collect();
+        let updated = index_of(TIMEOUT, "\"is_backgrounded\":true");
+        let result = index_of(TIMEOUT, "\"type\":\"tool_result\"");
+        let end = index_of(TIMEOUT, "\"subtype\":\"task_notification\"");
+        for swap in [false, true] {
+            let mut order: Vec<&str> = lines[..end].to_vec();
+            if swap {
+                order.swap(updated, result);
+            }
+            let state = replay(&order);
+            assert_eq!(state.background.len(), 1, "swap {swap}");
+            let item = &state.background[0];
+            assert_eq!(item.kind, BackgroundKind::Process, "swap {swap}");
+            assert!(item.is_running(), "swap {swap}: {:?}", item.state);
+        }
     }
 }
