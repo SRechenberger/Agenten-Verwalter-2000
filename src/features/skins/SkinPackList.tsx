@@ -4,10 +4,12 @@ import type { ReactElement } from 'react';
 import type { ColorScheme } from '@/lib/bindings/ColorScheme';
 import type { SkinPack } from '@/lib/bindings/SkinPack';
 import type { StyleColors } from '@/lib/bindings/StyleColors';
+import type { StyleData } from '@/lib/bindings/StyleData';
 import { commandErrorText } from '@/lib/errors';
 import { deleteSkin, exportSkin } from '@/lib/skins';
 import { useSkinsStore } from '@/stores/skins';
 import { SkinDeleteDialog } from './SkinDeleteDialog';
+import { styleOf } from './styleOf';
 import './SkinPackList.css';
 
 const ZIP_FILTERS = [{ name: 'ZIP', extensions: ['zip'] }];
@@ -108,7 +110,11 @@ export function SkinPackList({
   }
 
   function renderSwatches(pack: SkinPack): ReactElement {
-    const colors: StyleColors = pack.data.data[isDark(colorScheme) ? 'dark' : 'light'];
+    const style: StyleData | null = styleOf(pack);
+    if (style === null) {
+      return <span className="skin-list__swatches skin-list__swatches--none" aria-hidden="true" />;
+    }
+    const colors: StyleColors = style[isDark(colorScheme) ? 'dark' : 'light'];
     return (
       <span className="skin-list__swatches" aria-hidden="true">
         {[colors.base, colors.sidebar, colors.accent, colors.fg].map(

@@ -15,6 +15,8 @@ import './StyleEditor.css';
 
 interface StyleEditorProps {
   pack: SkinPack;
+  /** Die Stildaten von `pack`, schon eingeengt. */
+  style: StyleData;
   actions: SkinPackActions;
 }
 
@@ -37,13 +39,14 @@ const COLOR_FIELDS: readonly { key: keyof StyleColors; label: string }[] = [
 ];
 
 /** Editor eines Themes: Farben je hell und dunkel, zwei Hintergrundbilder mit Deckkraft, Fenster-Symbol. */
-export function StyleEditor({ pack, actions }: StyleEditorProps): ReactElement {
+export function StyleEditor({ pack, style, actions }: StyleEditorProps): ReactElement {
   const [error, setError] = useState<string | null>(null);
-  const style: StyleData = pack.data.data;
-
   function saveStyle(update: (current: StyleData) => StyleData): void {
     actions
       .save((current: SkinData): SkinData => {
+        if (current.kind !== 'style') {
+          return current;
+        }
         const next: StyleData = update(current.data);
         return next === current.data ? current : { kind: 'style', data: next };
       })

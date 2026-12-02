@@ -8,6 +8,7 @@ import { createSkin, importSkin } from '@/lib/skins';
 import { useSkinsStore } from '@/stores/skins';
 import { SkinPackEditor } from './SkinPackEditor';
 import { SkinPackList } from './SkinPackList';
+import { styleOf } from './styleOf';
 import { useSkinPacks } from './useSkinPacks';
 
 const NEW_THEME_NAME = 'Neues Theme';
@@ -19,7 +20,10 @@ interface ThemesRowProps {
 
 /** Die Zeile „Themes“ (ADR 086): die Liste oder, nach „Bearbeiten“, der Editor an ihrer Stelle. */
 export function ThemesRow({ settings, save }: ThemesRowProps): ReactElement {
-  const { packs, error } = useSkinPacks();
+  const { packs: allPacks, error } = useSkinPacks();
+  // Die Liste zeigt nur Themes; Klangthemen haben ihre eigene Zeile.
+  const packs: SkinPack[] | null =
+    allPacks?.filter((pack: SkinPack) => styleOf(pack) !== null) ?? null;
   const editingPackId: string | null = useSkinsStore((state) => state.editingPackId);
   const setEditingPackId = useSkinsStore((state) => state.setEditingPackId);
   // Eine gespeicherte ID, zu der es kein Theme gibt, gilt wie Standard.

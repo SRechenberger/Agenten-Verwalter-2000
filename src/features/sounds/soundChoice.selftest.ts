@@ -85,7 +85,11 @@ function signal(
     options.now ?? 100_000,
     options.lastPlayedAt ?? null,
   );
-  return hit === null ? 'kein Ton' : `${hit.kind}:${hit.source.id}:${String(hit.volume)}`;
+  if (hit === null) {
+    return 'kein Ton';
+  }
+  const sound = hit.source.kind === 'builtin' ? hit.source.id : hit.source.file;
+  return `${hit.kind}:${sound}:${String(hit.volume)}`;
 }
 
 const OLD = [task('a', 'asks', 10)];

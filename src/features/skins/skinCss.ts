@@ -154,7 +154,7 @@ function remember(css: string | null): void {
  * der Spiegel im Browser. Ohne Theme oder bei einer ungültigen Farbe verschwindet alles wieder.
  */
 export function applySkinStyle(pack: SkinPack | null): void {
-  const css: string = pack === null ? '' : buildSkinCss(pack.data.data);
+  const css: string = pack?.data.kind === 'style' ? buildSkinCss(pack.data.data) : '';
   if (css === '') {
     removeStyle();
     remember(null);
