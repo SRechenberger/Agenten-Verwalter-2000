@@ -22,7 +22,7 @@ pub enum TerminalPlacement {
     Right,
 }
 
-/// Eine der neun Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
+/// Eine der zehn Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
 /// mit Breite, dazu `DashboardReaderHeight` und `ActivityHeight` mit einer Höhe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

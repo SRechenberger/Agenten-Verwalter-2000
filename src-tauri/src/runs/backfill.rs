@@ -122,17 +122,56 @@ mod tests {
         assert!(grouped.is_empty());
     }
 
+    /// Je eine Session mit Vorhaben und eine eines Sprints, beide mit demselben erfolgreichen Befehl.
+    fn seed(connection: &Connection) {
+        let columns: Vec<String> = connection
+            .prepare(
+                "SELECT name FROM pragma_table_info('sessions') \
+                 WHERE \"notnull\" = 1 AND dflt_value IS NULL AND name <> 'id'",
+            )
+            .expect("Spalten")
+            .query_map([], |row| row.get(0))
+            .expect("lesbar")
+            .collect::<rusqlite::Result<_>>()
+            .expect("Zeilen");
+        let names = columns.join(", ");
+        let values = vec!["'x'"; columns.len()].join(", ");
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO projects (id, name, created_at) VALUES ('p', 'Vorhaben', 1.0); \
+                 INSERT INTO sprints (id, title, workspace, created_at) \
+                     VALUES ('sp', 'Sprint', 'w', '2026-11-30T10:00:00Z'); \
+                 INSERT INTO sessions (id, {names}) VALUES ('mit', {values}), ('ohne', {values}); \
+                 UPDATE sessions SET project_id = 'p' WHERE id = 'mit'; \
+                 UPDATE sessions SET project_id = NULL, sprint_id = 'sp' WHERE id = 'ohne';"
+            ))
+            .expect("Sessions");
+        for session in ["mit", "ohne"] {
+            connection
+                .execute(
+                    "INSERT INTO background_items (session_id, id, started_at, payload) \
+                     VALUES (?1, 'a', 1000.0, ?2)",
+                    rusqlite::params![session, OLD_ITEM],
+                )
+                .expect("Eintrag");
+        }
+    }
+
+    fn stored_runs(connection: &Connection) -> i64 {
+        connection
+            .query_row("SELECT COUNT(*) FROM command_runs", [], |row| row.get(0))
+            .expect("Zahl")
+    }
+
     #[test]
     fn the_backfill_runs_only_once() {
         let database = Database::open(Path::new(":memory:")).expect("Datenbank");
         database
             .with(|connection| {
-                run(connection)?;
-                let done = setting_rows::read_all(connection)?.contains_key(DONE_KEY);
-                assert!(done);
-                setting_rows::delete(connection, DONE_KEY)?;
-                setting_rows::write(connection, DONE_KEY, "1")?;
-                assert_eq!(run(connection)?, 0);
+                seed(connection);
+                assert_eq!(run(connection)?, 1, "nur die Session mit Vorhaben");
+                assert_eq!(run(connection)?, 0, "ein zweiter Lauf übernimmt nichts");
+                assert_eq!(stored_runs(connection), 1);
                 Ok(())
             })
             .expect("Nachfüllen");

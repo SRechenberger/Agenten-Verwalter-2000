@@ -30,6 +30,7 @@ const GIT_WORD: &str = "git";
 const ABORTED_REASON: &str = "aborted_streaming";
 const TASK_TYPE_BASH: &str = "local_bash";
 const TASK_TYPE_AGENT: &str = "local_agent";
+const MOVED_TO_BACKGROUND_MARKER: &str = "was moved to the background (ID: ";
 const OUTPUT_FILE_MARKER: &str = "Output is being written to: ";
 const EXIT_CODE_PREFIX: &str = "Exit code ";
 const RESOLVED_MODEL_FIELD: &str = "resolvedModel";
@@ -516,6 +517,9 @@ impl Translator {
             });
             let text = result_text(content.as_ref());
             let is_background_bash = match self.bash_calls.get(&tool_use_id) {
+                // Zeitlimit: der Befehl läuft weiter, das Ergebnis meldet nur den Wechsel. Der Aufruf
+                // bleibt gemerkt; `task_updated` macht ihn zum Vorgang.
+                Some(call) if !call.background && moved_to_background(&text) => true,
                 Some(call) if !call.background => {
                     self.bash_calls.remove(&tool_use_id);
                     events.push(command_finished(tool_use_id.clone(), &text, failed));
@@ -859,6 +863,12 @@ fn command_finished(tool_use_id: String, text: &str, failed: bool) -> AgentEvent
     }
 }
 
+/// Das Ergebnis eines Vordergrund-Befehls, der sein Zeitlimit überschritten hat: „… was moved to the
+/// background (ID: <task_id>) …“. Kein Ende: der Befehl läuft als Hintergrundprozess weiter.
+fn moved_to_background(text: &str) -> bool {
+    text.contains(MOVED_TO_BACKGROUND_MARKER)
+}
+
 /// Aus „… Output is being written to: <Datei>“ im sofortigen Ergebnis eines Hintergrund-Aufrufs.
 fn output_file_of(text: &str) -> Option<String> {
     let start = text.find(OUTPUT_FILE_MARKER)? + OUTPUT_FILE_MARKER.len();
@@ -1128,6 +1138,50 @@ mod tests {
             event,
             AgentEvent::CommandBackgrounded { task_id, .. } if task_id == "benonhjwg"
         )));
+    }
+
+    /// Die Aufzeichnung mit vertauschtem `task_updated` und `tool_result` des Zeitlimits.
+    fn timeout_swapped() -> Vec<AgentEvent> {
+        let mut lines: Vec<&str> = TIMEOUT.lines().take(10).collect();
+        lines.swap(4, 5);
+        let mut translator = Translator::default();
+        lines
+            .into_iter()
+            .flat_map(|line: &str| translator.handle_line(line))
+            .collect()
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_does_not_end_in_either_order() {
+        let in_order = events(TIMEOUT);
+        for (name, events) in [
+            ("aufgezeichnet", in_order),
+            ("vertauscht", timeout_swapped()),
+        ] {
+            let finished = events
+                .iter()
+                .any(|event: &AgentEvent| matches!(event, AgentEvent::CommandFinished { .. }));
+            assert!(!finished, "{name}: das Zeitlimit ist kein Ende");
+            assert!(
+                events.iter().any(|event: &AgentEvent| matches!(
+                    event,
+                    AgentEvent::CommandBackgrounded { task_id, .. } if task_id == "benonhjwg"
+                )),
+                "{name}: der Wechsel kommt an"
+            );
+        }
+    }
+
+    #[test]
+    fn several_thinking_tokens_of_one_phase_start_the_thinking_once() {
+        let mut translator = Translator::default();
+        let started = (0..3)
+            .flat_map(|_| {
+                translator.handle_line(r#"{"type":"system","subtype":"thinking_tokens"}"#)
+            })
+            .filter(|event: &AgentEvent| matches!(event, AgentEvent::ThinkingStarted))
+            .count();
+        assert_eq!(started, 1);
     }
 
     fn bash_line(input: &str) -> String {

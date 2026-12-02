@@ -3393,12 +3393,8 @@ impl SessionState {
     /// Jede Änderung eines Hintergrund-Eintrags geht hierüber: speichern und die Oberfläche benachrichtigen.
     fn touch_background(&self, outbox: &mut Outbox, index: usize) {
         if let Some(item) = self.background.get(index) {
-            if matches!(
-                item.kind,
-                BackgroundKind::Subagent | BackgroundKind::Process
-            ) {
-                outbox.summary_dirty = true;
-            }
+            // Jede Art: `activity` und `running_command` hängen auch an Befehlen.
+            outbox.summary_dirty = true;
             outbox.background.push(item.clone());
             outbox.background_changed = true;
         }
@@ -4680,8 +4676,6 @@ impl SessionState {
         }
         let (tail, truncated) = tail_text(output, MAX_COMMAND_OUTPUT_BYTES);
         outbox.outputs.push((item.id.clone(), tail, truncated));
-        // `touch_background` meldet Befehle nicht an die Zusammenfassung; `running_command` hängt aber an ihnen.
-        outbox.summary_dirty = true;
         self.touch_background(outbox, index);
     }
 
@@ -4769,6 +4763,8 @@ impl SessionState {
             item.progress = progress;
             item.last_line = last_line;
             outbox.live_changed = true;
+            // Die Karten laden über das bestehende Ereignis nach; gespeichert wird später.
+            outbox.background_changed = true;
         }
         true
     }
@@ -5387,10 +5383,6 @@ fn update<R>(
             )
         {
             outbox.station_idle = state.reporting_for();
-        }
-        // Ein neuer Befehl ändert `running_command`, das `summarize` liest.
-        if !outbox.run_starts.is_empty() {
-            outbox.summary_dirty = true;
         }
         // Auch bei einem Fehler: die Closure kann den Zustand schon verändert haben.
         persist(session, &mut state, &mut outbox);
@@ -11401,6 +11393,62 @@ mod command_tests {
     }
 
     #[test]
+    fn a_command_moved_to_the_background_leaves_no_run_record_in_either_order() {
+        let lines: Vec<&str> = TIMEOUT.lines().collect();
+        let end = index_of(TIMEOUT, "\"subtype\":\"task_notification\"");
+        for swap in [false, true] {
+            let mut order: Vec<&str> = lines[..end].to_vec();
+            if swap {
+                order.swap(
+                    index_of(TIMEOUT, "\"is_backgrounded\":true"),
+                    index_of(TIMEOUT, "\"type\":\"tool_result\""),
+                );
+            }
+            let mut translator = Translator::default();
+            let mut state = state();
+            let mut outbox = Outbox::default();
+            for line in order {
+                for event in translator.handle_line(line) {
+                    state.apply_event(&mut outbox, event);
+                }
+            }
+            assert!(outbox.run_records.is_empty(), "swap {swap}");
+            assert_eq!(state.background.len(), 1, "swap {swap}");
+            assert_eq!(state.background[0].kind, BackgroundKind::Process);
+            assert!(state.background[0].is_running(), "swap {swap}");
+        }
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_is_stopped_by_its_task() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "make".to_owned(),
+                description: None,
+            },
+        );
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandBackgrounded {
+                tool_use_id: "t1".to_owned(),
+                task_id: "task9".to_owned(),
+            },
+        );
+        let item = &state.background[0];
+        assert_eq!(item.id, "t1");
+        assert_ne!(
+            item.kind,
+            BackgroundKind::Command,
+            "stop_background nimmt ihn"
+        );
+        assert_eq!(item.task_ref(), "task9", "angehalten wird der Vorgang");
+    }
+
+    #[test]
     fn the_description_of_a_command_arrives_at_its_background_item() {
         let mut state = state();
         let mut outbox = Outbox::default();
@@ -11524,11 +11572,17 @@ mod command_tests {
                 Some("[1/4]".to_owned()),
             ))
         };
+        outbox.background_changed = false;
+        outbox.background.clear();
         assert!(state.apply_live_run(&mut outbox, "b1", reading()));
         assert!(outbox.live_changed);
+        assert!(outbox.background_changed, "die Karten laden nach");
+        assert!(outbox.background.is_empty(), "gespeichert wird später");
         outbox.live_changed = false;
+        outbox.background_changed = false;
         assert!(state.apply_live_run(&mut outbox, "b1", reading()));
         assert!(!outbox.live_changed, "gleicher Stand meldet nichts");
+        assert!(!outbox.background_changed, "gleicher Stand meldet nichts");
         // Eine fehlende Datei lässt den Stand stehen.
         assert!(state.apply_live_run(&mut outbox, "b1", None));
         assert!(!outbox.live_changed);
@@ -11543,6 +11597,136 @@ mod command_tests {
         state.background[0].state = BackgroundState::Completed;
         assert!(!state.apply_live_run(&mut outbox, "b1", None));
         assert!(!state.watched_runs.contains("b1"));
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    use crate::runs::normalize::command_key;
+
+    fn state() -> SessionState {
+        SessionState::new(
+            "Test".to_owned(),
+            ModelId::Sonnet,
+            Effort::Medium,
+            Mode::Manual,
+        )
+    }
+
+    fn session(project_id: Option<&str>, state: SessionState) -> Session {
+        Session {
+            id: "s".to_owned(),
+            project_id: project_id.map(str::to_owned),
+            sprint_id: project_id.is_none().then(|| "sp".to_owned()),
+            number: 1,
+            workspace: PathBuf::new(),
+            repositories: RwLock::new(Vec::new()),
+            database: Arc::new(Database::open(Path::new(":memory:")).expect("Datenbank")),
+            state: Mutex::new(state),
+            deleted: AtomicBool::new(false),
+        }
+    }
+
+    fn start_command(state: &mut SessionState, outbox: &mut Outbox) {
+        state.apply_event(
+            outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "make".to_owned(),
+                description: None,
+            },
+        );
+    }
+
+    #[test]
+    fn the_summary_carries_the_activity_the_thinking_and_the_running_command() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.set_status(&mut outbox, SessionStatus::Running);
+        state.apply_event(&mut outbox, AgentEvent::ThinkingStarted);
+        start_command(&mut state, &mut outbox);
+        let session = session(Some("p"), state);
+        let summary = summarize(&session, &session.lock());
+        assert!(summary.thinking_since.is_some());
+        assert_eq!(
+            summary.running_command.map(|run| run.command).as_deref(),
+            Some("make")
+        );
+        assert_eq!(summary.activity.map(|count| count.scripts), Some(1));
+    }
+
+    #[test]
+    fn a_live_reading_alone_yields_a_changed_summary() {
+        let session = session(Some("p"), state());
+        let state = session.lock();
+        let mut outbox = Outbox::default();
+        assert!(changed_summary(&session, &state, &outbox).is_none());
+        outbox.live_changed = true;
+        assert!(changed_summary(&session, &state, &outbox).is_some());
+        session.deleted.store(true, Ordering::SeqCst);
+        assert!(
+            changed_summary(&session, &state, &outbox).is_none(),
+            "eine gelöschte Session sendet keine"
+        );
+    }
+
+    #[test]
+    fn the_start_of_a_command_dirties_the_summary() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        start_command(&mut state, &mut outbox);
+        assert!(outbox.summary_dirty);
+        assert!(state.running_command().is_some());
+    }
+
+    #[test]
+    fn interrupting_a_running_command_reports_the_summary_and_clears_the_activity() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        start_command(&mut state, &mut outbox);
+        outbox.summary_dirty = false;
+        state.interrupt_background(&mut outbox);
+        assert!(outbox.summary_dirty);
+        assert!(state.activity().is_none());
+        assert!(state.running_command().is_none());
+    }
+
+    #[test]
+    fn a_session_without_a_project_neither_estimates_nor_remembers_runs() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        start_command(&mut state, &mut outbox);
+        let session = session(None, state);
+        // Ein anderes Vorhaben hat „make“ schon gemerkt; ohne Vorhaben darf es nicht hineinreden.
+        session
+            .database
+            .with(|connection| runs::record(connection, "other", "make", 8000.0, 1.0))
+            .expect("Lauf eines anderen Vorhabens");
+        let mut state = session.lock();
+        estimate_run_starts(&session, &mut state, &mut outbox);
+        assert_eq!(state.background[0].expected_ms, None);
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandFinished {
+                tool_use_id: "t1".to_owned(),
+                output: String::new(),
+                exit_code: Some(0),
+            },
+        );
+        state.background[0].started_at = state.background[0].ended_at.unwrap_or(0.0) - 5000.0;
+        outbox.run_records[0].1 = 5000.0;
+        record_runs(&session, &mut state, &outbox);
+        let stored = session
+            .database
+            .with(|connection| {
+                Ok(
+                    crate::db::runs::recent_durations(connection, &command_key("make"), None, 10)?
+                        .len(),
+                )
+            })
+            .expect("lesen");
+        assert_eq!(stored, 1, "nur der Lauf des anderen Vorhabens");
     }
 }
 

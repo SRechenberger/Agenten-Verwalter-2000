@@ -35,20 +35,6 @@ pub fn estimate(
     Ok(Some(median(all)))
 }
 
-/// Die Läufe, die in die Schätzung eingingen — für das Prüfprogramm.
-pub fn sample_size(
-    connection: &Connection,
-    project_id: &str,
-    command: &str,
-) -> Result<usize, CommandError> {
-    let key = normalize::command_key(command);
-    let own = run_rows::recent_durations(connection, &key, Some(project_id), ESTIMATE_RUNS)?;
-    if !own.is_empty() {
-        return Ok(own.len());
-    }
-    Ok(run_rows::recent_durations(connection, &key, None, ESTIMATE_RUNS)?.len())
-}
-
 /// Merkt einen erfolgreichen Lauf; zu kurze ignoriert sie.
 pub fn record(
     connection: &Connection,

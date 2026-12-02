@@ -820,6 +820,29 @@ mod tests {
     }
 
     #[test]
+    fn the_activity_height_is_kept_between_120_and_10000() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let set = |value: u32| {
+            update(
+                &database,
+                SettingsChange::PanelWidth {
+                    panel: PanelId::ActivityHeight,
+                    value: Some(value),
+                },
+            )
+        };
+        assert!(set(119).is_err());
+        assert!(set(10001).is_err());
+        for kept in [120, 10000] {
+            set(kept).expect("speichern");
+            assert_eq!(
+                load(&database).expect("laden").panel_widths.activity_height,
+                Some(kept)
+            );
+        }
+    }
+
+    #[test]
     fn the_activity_height_collapses_on_its_own_key() {
         let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
         collapse(&database, PanelId::ActivityHeight, true);
