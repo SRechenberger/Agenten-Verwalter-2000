@@ -304,9 +304,14 @@ impl Translator {
         }
         let description = system.description.unwrap_or_default();
         let title = match kind {
-            TaskKind::Process => self.process_title(&tool_use_id, description),
-            TaskKind::Subagent => description,
+            TaskKind::Process => self.process_title(&tool_use_id, description.clone()),
+            TaskKind::Subagent => description.clone(),
         };
+        // Bei einem Prozess ersetzt der Befehl die Beschreibung als Titel; sie bleibt als eigener
+        // Text. Fehlt der Befehl, ist die Beschreibung schon der Titel und braucht keine Kopie.
+        let description = Some(description.trim().to_owned()).filter(|text: &String| {
+            kind == TaskKind::Process && !text.is_empty() && *text != title
+        });
         self.started_tasks.insert(tool_use_id.clone());
         let output_file = system.output_file;
         let mut events = vec![AgentEvent::TaskStarted {
@@ -315,6 +320,7 @@ impl Translator {
             kind,
             title,
             subagent_type: system.subagent_type,
+            description,
         }];
         if let Some(path) = output_file.filter(|path: &String| !path.is_empty()) {
             events.push(AgentEvent::TaskOutputFile {
@@ -462,6 +468,7 @@ impl Translator {
         Some(AgentEvent::CommandStarted {
             tool_use_id: id.clone(),
             command,
+            description: description_of(name, input),
         })
     }
 
@@ -694,12 +701,14 @@ fn translate_tool_use(id: String, name: String, input: &Value) -> Option<AgentEv
         ASK_USER_TOOL => None,
         _ => {
             let target = target_of(&name, input);
+            let description = description_of(&name, input);
             let (detail_input, input_truncated) =
                 head_text(&input_text(&name, input), MAX_TOOL_INPUT_BYTES);
             Some(AgentEvent::ToolStarted {
                 tool_use_id: id,
                 tool: name,
                 target,
+                description,
                 used_paths: used_paths(input),
                 input: detail_input,
                 input_truncated,
@@ -710,6 +719,19 @@ fn translate_tool_use(id: String, name: String, input: &Value) -> Option<AgentEv
 
 fn is_shell_tool(name: &str) -> bool {
     name == BASH_TOOL || name == POWERSHELL_TOOL
+}
+
+/// Was der Befehl bewirkt, in den Worten des Agenten (`description` der Eingabe); nur bei Bash und
+/// PowerShell. Leer oder fehlend → `None`, lange Texte werden auf eine Zeile gekürzt.
+fn description_of(name: &str, input: &Value) -> Option<String> {
+    if !is_shell_tool(name) {
+        return None;
+    }
+    let text = input.get("description").and_then(Value::as_str)?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(shorten_to_line(text))
 }
 
 /// Bei Bash/PowerShell der Befehl wie geschrieben, sonst die ganze Eingabe als JSON.
@@ -1102,6 +1124,70 @@ mod tests {
         assert!(events.iter().any(|event: &AgentEvent| matches!(
             event,
             AgentEvent::CommandBackgrounded { task_id, .. } if task_id == "benonhjwg"
+        )));
+    }
+
+    fn bash_line(input: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","message":{{"id":"m","content":[{{"type":"tool_use","id":"t1","name":"Bash","input":{input}}}]}},"parent_tool_use_id":null}}"#
+        )
+    }
+
+    #[test]
+    fn the_description_of_a_shell_call_reaches_the_command_event() {
+        let events = Translator::default().handle_line(&bash_line(
+            r#"{"command":"ls","description":" Dateien listen "}"#,
+        ));
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::CommandStarted { description: Some(text), .. } if text == "Dateien listen"
+        )));
+    }
+
+    #[test]
+    fn an_empty_description_counts_as_none() {
+        let events =
+            Translator::default().handle_line(&bash_line(r#"{"command":"ls","description":""}"#));
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::CommandStarted {
+                description: None,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn a_process_without_a_known_call_has_the_description_as_title() {
+        let events = Translator::default()
+            .handle_line(&bash_line(
+                r#"{"command":"npm run dev","description":"Dev-Server starten","run_in_background":true}"#,
+            ))
+            .into_iter()
+            .chain(Translator::default().handle_line(
+                r#"{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"Dev-Server starten","task_type":"local_bash"}"#,
+            ))
+            .collect::<Vec<AgentEvent>>();
+        // Ohne Aufruf davor (zweiter Übersetzer) ist die Beschreibung schon der Titel.
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::TaskStarted { title, description: None, .. } if title == "Dev-Server starten"
+        )));
+    }
+
+    #[test]
+    fn a_process_started_after_its_call_has_the_command_as_title_and_the_description_aside() {
+        let mut translator = Translator::default();
+        translator.handle_line(&bash_line(
+            r#"{"command":"npm run dev","description":"Dev-Server starten","run_in_background":true}"#,
+        ));
+        let events = translator.handle_line(
+            r#"{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"Dev-Server starten","task_type":"local_bash"}"#,
+        );
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::TaskStarted { title, description: Some(text), .. }
+                if title == "npm run dev" && text == "Dev-Server starten"
         )));
     }
 }

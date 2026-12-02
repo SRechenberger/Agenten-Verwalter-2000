@@ -710,6 +710,16 @@ enum PlanTurn {
     Reminder,
 }
 
+/// Angaben für einen neuen Eintrag im Hintergrund-Panel (`start_new_background`).
+struct NewBackground {
+    id: String,
+    tool_use_id: String,
+    kind: BackgroundKind,
+    title: String,
+    subagent_type: Option<String>,
+    description: Option<String>,
+}
+
 /// Was nach dem Freigeben der Sperre hinausgeht.
 #[derive(Default)]
 struct Outbox {
@@ -3593,6 +3603,7 @@ impl SessionState {
             title: oldest.title.clone(),
             started_at: oldest.started_at,
             count,
+            description: oldest.description.clone(),
         })
     }
 
@@ -4151,6 +4162,7 @@ impl SessionState {
                 tool_use_id,
                 tool,
                 target,
+                description,
                 used_paths,
                 input,
                 input_truncated,
@@ -4178,6 +4190,7 @@ impl SessionState {
                     target,
                     state: ToolState::Running,
                     at: None,
+                    description,
                 });
                 self.tool_seqs.insert(tool_use_id, seq);
                 if is_write {
@@ -4301,13 +4314,17 @@ impl SessionState {
             AgentEvent::CommandStarted {
                 tool_use_id,
                 command,
-            } => self.start_background(
+                description,
+            } => self.start_new_background(
                 outbox,
-                tool_use_id.clone(),
-                tool_use_id,
-                BackgroundKind::Command,
-                command,
-                None,
+                NewBackground {
+                    id: tool_use_id.clone(),
+                    tool_use_id,
+                    kind: BackgroundKind::Command,
+                    title: command,
+                    subagent_type: None,
+                    description,
+                },
             ),
             AgentEvent::CommandFinished {
                 tool_use_id,
@@ -4328,6 +4345,7 @@ impl SessionState {
                 kind,
                 title,
                 subagent_type,
+                description,
             } => {
                 if self
                     .background_index(|item: &BackgroundItem| item.matches_task(&task_id))
@@ -4337,7 +4355,17 @@ impl SessionState {
                         TaskKind::Process => BackgroundKind::Process,
                         TaskKind::Subagent => BackgroundKind::Subagent,
                     };
-                    self.start_background(outbox, task_id, tool_use_id, kind, title, subagent_type);
+                    self.start_new_background(
+                        outbox,
+                        NewBackground {
+                            id: task_id,
+                            tool_use_id,
+                            kind,
+                            title,
+                            subagent_type,
+                            description,
+                        },
+                    );
                 }
             }
             AgentEvent::TaskOutputFile { tool_use_id, path } => {
@@ -4469,6 +4497,8 @@ impl SessionState {
         })
     }
 
+    /// Die Form ohne Beschreibung; nur die Tests legen Einträge so an.
+    #[cfg(test)]
     fn start_background(
         &mut self,
         outbox: &mut Outbox,
@@ -4478,23 +4508,38 @@ impl SessionState {
         title: String,
         subagent_type: Option<String>,
     ) {
+        self.start_new_background(
+            outbox,
+            NewBackground {
+                id,
+                tool_use_id,
+                kind,
+                title,
+                subagent_type,
+                description: None,
+            },
+        );
+    }
+
+    fn start_new_background(&mut self, outbox: &mut Outbox, new: NewBackground) {
         self.background.push(BackgroundItem {
-            id,
-            tool_use_id,
-            kind,
+            id: new.id,
+            tool_use_id: new.tool_use_id,
+            kind: new.kind,
             state: BackgroundState::Running,
-            title,
+            title: new.title,
             started_at: now_ms(),
             ended_at: None,
             exit_code: None,
             url: None,
             output_file: None,
-            subagent_type,
+            subagent_type: new.subagent_type,
             model: None,
             tool_uses: 0,
             steps: Vec::new(),
             result: None,
             task_id: None,
+            description: new.description,
         });
         self.touch_background(outbox, self.background.len() - 1);
     }
@@ -11084,5 +11129,42 @@ mod command_tests {
             assert_eq!(item.kind, BackgroundKind::Process, "swap {swap}");
             assert!(item.is_running(), "swap {swap}: {:?}", item.state);
         }
+    }
+
+    #[test]
+    fn the_description_of_a_command_arrives_at_its_background_item() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "cargo test".to_owned(),
+                description: Some("Tests laufen lassen".to_owned()),
+            },
+        );
+        assert_eq!(state.background[0].title, "cargo test");
+        assert_eq!(
+            state.background[0].description.as_deref(),
+            Some("Tests laufen lassen")
+        );
+    }
+
+    #[test]
+    fn an_old_item_without_the_new_fields_still_loads() {
+        let json = r#"{"id":"a","toolUseId":"t","kind":"command","state":"completed","title":"ls","startedAt":1.0,"endedAt":null,"exitCode":0,"url":null,"outputFile":null,"subagentType":null,"model":null,"toolUses":0,"steps":[],"result":null}"#;
+        let item: BackgroundItem = serde_json::from_str(json).expect("alter Eintrag liest");
+        assert_eq!(item.task_id, None);
+        assert_eq!(item.description, None);
+        let entry =
+            r#"{"kind":"tool","seq":0,"toolUseId":"t","tool":"Bash","target":"ls","state":"done"}"#;
+        let entry: ChatEntry = serde_json::from_str(entry).expect("alter Eintrag liest");
+        assert!(matches!(
+            entry,
+            ChatEntry::Tool {
+                description: None,
+                ..
+            }
+        ));
     }
 }

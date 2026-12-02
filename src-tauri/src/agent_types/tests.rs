@@ -1500,3 +1500,28 @@ fn proposal_answer_command_is_class_c_with_session_id() {
         }]
     );
 }
+
+#[test]
+fn the_commands_paragraph_goes_to_claude_and_endpoints_but_not_to_codex() {
+    let modes = [
+        ("Claude", spawn_options(None, None), true),
+        ("Endpunkt", spawn_options(Some(backend()), None), true),
+        (
+            "Codex",
+            spawn_options(None, Some(PathBuf::from("codex"))),
+            false,
+        ),
+    ];
+    for (name, options, expected) in modes {
+        let mut command = processes::command(&options.exe);
+        common_args(&mut command, &options, "auto");
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let has_paragraph = args
+            .iter()
+            .any(|arg: &String| arg.contains("Shell-Befehle: Gib bei jedem Bash"));
+        assert_eq!(has_paragraph, expected, "{name}");
+    }
+}

@@ -57,9 +57,14 @@ pub struct BackgroundItem {
     /// Höchstens die letzten 200; ältere fallen weg.
     pub steps: Vec<SubagentStep>,
     pub result: Option<String>,
-    /// Vorgang der Kommandozeile zu einem Befehl; bei Prozess und Subagent steht er in `id`.
+    // Vorgang der Kommandozeile zu einem Befehl; bei Prozess und Subagent steht er in `id`.
     #[serde(default)]
+    #[ts(optional)]
     pub task_id: Option<String>,
+    // Was der Befehl bewirkt, in den Worten des Agenten; `title` bleibt der Befehl.
+    #[serde(default)]
+    #[ts(optional)]
+    pub description: Option<String>,
 }
 
 impl BackgroundItem {

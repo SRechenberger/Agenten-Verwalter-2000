@@ -176,6 +176,10 @@ pub struct AwaitedScript {
     pub started_at: f64,
     /// Zahl der laufenden Einträge, ab 1.
     pub count: u32,
+    // Befehlsbeschreibung des ältesten laufenden Eintrags, wenn es eine gibt.
+    #[serde(default)]
+    #[ts(optional)]
+    pub description: Option<String>,
 }
 
 /// Was `chat_send` mit einer eigenen Nachricht getan hat (Taiga-Story 190): an den Agenten gesendet oder

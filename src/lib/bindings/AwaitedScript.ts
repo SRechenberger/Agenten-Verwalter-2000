@@ -12,4 +12,4 @@ startedAt: number,
 /**
  * Zahl der laufenden Einträge, ab 1.
  */
-count: number, };
+count: number, description?: string, };
