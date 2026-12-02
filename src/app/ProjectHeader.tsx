@@ -59,7 +59,9 @@ export function ProjectHeader({
 }: ProjectHeaderProps): ReactElement {
   const [now, setNow] = useState<number>(() => Date.now());
   const urgent: SessionSummary | null = mostUrgent(sessions);
-  const scriptNow: number = useNow(urgent !== null && urgent.awaitedScript !== null);
+  const scriptNow: number = useNow(
+    urgent !== null && (urgent.awaitedScript !== null || urgent.activity !== undefined),
+  );
   const isTicking: boolean = sessions.some(
     (session: SessionSummary) => session.runningSince !== null,
   );

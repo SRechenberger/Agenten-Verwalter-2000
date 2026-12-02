@@ -334,7 +334,7 @@ impl SessionRegistry {
                 None,
                 None,
             );
-            persist(&session, &mut state, &outbox);
+            persist(&session, &mut state, &mut outbox);
             queued
         });
         if let Err(error) = queued {

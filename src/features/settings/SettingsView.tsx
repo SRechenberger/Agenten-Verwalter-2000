@@ -364,6 +364,18 @@ export function SettingsView({
             />
           </SettingRow>
         );
+      case 'activityPlacement':
+        return (
+          <SettingRow id={id}>
+            <ReaderPlacementSegment
+              target="activity"
+              value={current.activityPlacement}
+              onChange={(placement): void => {
+                save({ kind: 'activityPlacement', value: placement }).catch(() => undefined);
+              }}
+            />
+          </SettingRow>
+        );
       case 'sounds':
         return (
           <SettingRow id={id}>

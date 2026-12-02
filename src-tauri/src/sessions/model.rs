@@ -6,6 +6,7 @@ use crate::endpoints::model::EndpointChoice;
 
 use crate::agents::event::{ChatEntry, Effort, Mode, ModelId, SessionRef};
 use crate::prompt_cache::model::PromptCache;
+use crate::runs::model::{RunProgress, RunStatus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +69,18 @@ pub struct SessionSummary {
     pub awaited_script: Option<AwaitedScript>,
     /// Warum die Session pausiert ist (ADR 051); nur im Speicher, `None` bei jeder anderen Pause.
     pub pause_reason: Option<PauseReason>,
+    // Der älteste laufende Vordergrund-Befehl des Hauptagenten; nur im Speicher, `None` ohne.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub running_command: Option<RunStatus>,
+    // Beginn des Denkens, ms seit 1970; `None`, sobald etwas anderes kommt; nur im Speicher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thinking_since: Option<f64>,
+    // Laufende Subagenten und Skripte; `None`, wenn beides 0 ist; nur im Speicher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub activity: Option<ActivityCount>,
     /// Umsetzung, deren Station diese Session ist (ADR 048); die Sidebar zeigt sie nicht als Zeile.
     pub station_of: Option<String>,
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048).
@@ -169,6 +182,17 @@ pub struct SessionOverlap {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ActivityCount {
+    /// Laufende Einträge der Art Subagent.
+    pub agents: u32,
+    /// Laufende Befehle und Prozesse ohne Adresse.
+    pub scripts: u32,
+    /// Start des ältesten gezählten Eintrags, ms seit der Epoche.
+    pub since: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct AwaitedScript {
     /// Befehl des ältesten laufenden Eintrags.
     pub title: String,
@@ -176,6 +200,20 @@ pub struct AwaitedScript {
     pub started_at: f64,
     /// Zahl der laufenden Einträge, ab 1.
     pub count: u32,
+    // Befehlsbeschreibung des ältesten laufenden Eintrags, wenn es eine gibt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    // Schätzung des ältesten laufenden Eintrags, Millisekunden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expected_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress: Option<RunProgress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_line: Option<String>,
 }
 
 /// Was `chat_send` mit einer eigenen Nachricht getan hat (Taiga-Story 190): an den Agenten gesendet oder

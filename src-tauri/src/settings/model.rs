@@ -33,8 +33,8 @@ pub enum NotePlacement {
     Tab,
 }
 
-/// Eine der neun Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
-/// mit Breite, dazu `DashboardReaderHeight` mit einer Höhe.
+/// Eine der zehn Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
+/// mit Breite, dazu `DashboardReaderHeight` und `ActivityHeight` mit einer Höhe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum PanelId {
@@ -56,6 +56,8 @@ pub enum PanelId {
     ImplementationTimeline,
     /// Höhe des Lesebereichs des Dashboards, wenn er unter dem Postfach steht.
     DashboardReaderHeight,
+    /// Höhe des Bereichs „Aktivität“, wenn er unter dem Chat steht.
+    ActivityHeight,
 }
 
 /// Gezogene Breite je Leiste in Pixeln; `None` = Standardbreite der Oberfläche.
@@ -71,6 +73,7 @@ pub struct PanelWidths {
     pub dashboard_reader: Option<u32>,
     pub implementation_timeline: Option<u32>,
     pub dashboard_reader_height: Option<u32>,
+    pub activity_height: Option<u32>,
 }
 
 /// Wo der Lesebereich des Dashboards steht (ADR 056): rechts neben dem Postfach oder darunter.
@@ -207,6 +210,10 @@ pub struct Settings {
     pub collapsed_panels: Vec<PanelId>,
     /// Wo der Lesebereich des Dashboards steht (ADR 056).
     pub dashboard_reader_placement: ReaderPlacement,
+    /// Wo der Bereich „Aktivität“ steht: rechts neben dem Chat oder darunter (ADR 085).
+    pub activity_placement: ReaderPlacement,
+    /// Der Bereich „Aktivität“ ist offen; er öffnet sich nie von selbst (ADR 085).
+    pub activity_open: bool,
     // Tonsignal bei neuen Karten (ADR 088); gilt je Gerät.
     pub sounds: SoundSettings,
 }
@@ -322,6 +329,12 @@ pub enum SettingsChange {
     },
     DashboardReaderPlacement {
         value: ReaderPlacement,
+    },
+    ActivityPlacement {
+        value: ReaderPlacement,
+    },
+    ActivityOpen {
+        value: bool,
     },
     /// `collapsed: false` löscht den Schlüssel; die gezogene Breite bleibt unberührt.
     PanelCollapsed {

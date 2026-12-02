@@ -54,3 +54,7 @@ Meilenstein 2b ergänzt die Eingabeleiste um Anhänge (Knopf `+`, Hineinziehen, 
 - Plugin- und eingebaute Skills fehlen im `/`-Menü.
 - Ein Wechsel des Denkaufwands startet den Agenten neu und unterbricht laufende Hintergrundprozesse; M2b schützt nicht davor.
 - Ob ein angehaltener oder unterbrochener Dev-Server als verwaister Prozess weiterläuft, prüft die Smoke-Abnahme.
+
+## Nachtrag (ADR 085, Taiga 290)
+
+Das Hintergrund-Panel dieser Entscheidung wird durch den Bereich „Aktivität“ abgelöst; die Daten (`BackgroundItem`) bleiben, ihre Darstellung beschreibt [ADR 085](085-aktivitaet.md).

@@ -5,7 +5,7 @@ import { Popover } from '@/components/Popover';
 import { INQUIRY_MARK, INQUIRY_MARK_TITLE } from '@/app/sidebarMarks';
 import { StatusIcon } from '@/components/StatusIcon';
 import { TwinFoldersIcon } from '@/components/TwinFoldersIcon';
-import { formatDuration } from '@/features/background/backgroundLabels';
+import { activityLabel } from '@/features/background/activityTexts';
 import { useNow } from '@/features/background/useNow';
 import { compactPhaseOf, waitingCountText } from '@/features/chat/compactTexts';
 import { messageWaitShort, messageWaitText } from '@/features/queue/queueTexts';
@@ -59,8 +59,9 @@ export function SidebarItem({
   const [isMenuOpen, setIsMenuOpen] = useState<boolean>(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState<boolean>(false);
   const hasOverlap: boolean = useOverlapStore((state) => session.id in state.overlaps);
-  const now: number = useNow(status === 'script');
+  const now: number = useNow(status === 'script' || session.activity !== undefined);
   const waitingCount: number = useWaitingCount(session.id);
+  const activityText: string | null = activityLabel(session, now);
 
   if (isRenaming) {
     return (
@@ -79,7 +80,7 @@ export function SidebarItem({
     <div className="sidebar-item">
       <button
         type="button"
-        className={`sidebar-item__button${isActive ? ' sidebar-item__button--active' : ''}`}
+        className={`sidebar-item__button${isActive ? ' sidebar-item__button--active' : ''}${activityText !== null ? ' sidebar-item__button--two-lines' : ''}`}
         aria-current={isActive ? 'page' : undefined}
         onClick={onSelect}
         onDoubleClick={onStartRename}
@@ -92,10 +93,20 @@ export function SidebarItem({
           <StatusIcon status={status} size={10} />
         </span>
         <span className="sidebar-item__number">#{session.number}</span>
-        <span
-          className={`sidebar-item__name${session.unread ? ' sidebar-item__name--unread' : ''}`}
-        >
-          {session.name}
+        <span className="sidebar-item__text">
+          <span
+            className={`sidebar-item__name${session.unread ? ' sidebar-item__name--unread' : ''}`}
+          >
+            {session.name}
+          </span>
+          {activityText !== null && (
+            <span
+              className="sidebar-item__activity"
+              title={session.awaitedScript?.title ?? activityText}
+            >
+              {activityText}
+            </span>
+          )}
         </span>
         <SessionProviderMark session={session} isMini />
         {session.inquiryOf !== null && (
@@ -111,11 +122,6 @@ export function SidebarItem({
             title="Master: leitet die Umsetzung unter ihr"
           >
             ◆
-          </span>
-        )}
-        {status === 'script' && session.awaitedScript !== null && (
-          <span className="sidebar-item__clock" title={session.awaitedScript.title}>
-            {formatDuration(now - session.awaitedScript.startedAt)}
           </span>
         )}
         {compactPhaseOf(session) !== null && (

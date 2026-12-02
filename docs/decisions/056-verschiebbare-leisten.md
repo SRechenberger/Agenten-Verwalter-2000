@@ -65,3 +65,13 @@ Im Dashboard lassen sich Ordnerspalte und Lesebereich unabhängig einklappen, un
 | Leiste | `PanelId` | Standard | Minimum | Griff an |
 |---|---|---|---|---|
 | Lesebereich des Dashboards (unten) | `dashboardReaderHeight` | 320 | 200 | oberer Kante |
+
+## Nachtrag: Höhe des Bereichs „Aktivität“ (ADR 085, Taiga 290)
+
+`PanelId::ActivityHeight` (`activityHeight`, Schlüssel `panel_width.activity_height`) ist nach `dashboardReaderHeight` die zweite Leiste mit einer Höhe: der Bereich „Aktivität“ unter dem Chat. Sie läuft über `PanelWidths`, `usePanelWidth` und `PANEL_BOUNDS`; der Griff (`axis="y"`) sitzt an der oberen Kante, die Füllfläche ist der Inhalt der Session (`app__session-body`, Mindesthöhe 160 px).
+
+| Leiste | `PanelId` | Standard | Minimum | Griff an |
+|---|---|---|---|---|
+| Bereich „Aktivität“ (unten) | `activityHeight` | 260 | 140 | oberer Kante |
+
+Rechts neben dem Chat behält der Bereich die Breite `background` (440 px, mindestens 320 px).

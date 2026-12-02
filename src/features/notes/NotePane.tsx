@@ -8,9 +8,9 @@ import { useSendTarget } from '@/features/notes/useSendTarget';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
 import { focusTerminal } from '@/features/terminal/terminalInstances';
 import type { TerminalInfo } from '@/lib/bindings/TerminalInfo';
+import { setActivityOpen } from '@/lib/activityArea';
 import { commandErrorText } from '@/lib/errors';
 import { writeTerminal } from '@/lib/terminal';
-import { useBackgroundStore } from '@/stores/background';
 import { useSettingsStore } from '@/stores/settings';
 import { useTerminalStore } from '@/stores/terminal';
 import './NotePane.css';
@@ -96,9 +96,13 @@ export function NotePane({ projectId, onError }: NotePaneProps): ReactElement {
         setSendError(null);
         select(projectId, terminalId);
         if (!isDockOpen) {
-          // Rechts teilen sich Dock und Hintergrund-Panel den Platz (wie beim Knopf >_).
-          if (useSettingsStore.getState().settings?.terminalPlacement === 'right') {
-            useBackgroundStore.getState().close();
+          // In derselben Lage teilen sich Dock und Bereich „Aktivität“ den Platz (wie beim Knopf >_).
+          const settings = useSettingsStore.getState().settings;
+          if (
+            settings?.activityOpen === true &&
+            settings.terminalPlacement === settings.activityPlacement
+          ) {
+            setActivityOpen(false);
           }
           toggleDock();
         }

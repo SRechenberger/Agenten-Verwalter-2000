@@ -59,4 +59,12 @@ collapsedPanels: Array<PanelId>,
 /**
  * Wo der Lesebereich des Dashboards steht (ADR 056).
  */
-dashboardReaderPlacement: ReaderPlacement, sounds: SoundSettings, };
+dashboardReaderPlacement: ReaderPlacement, 
+/**
+ * Wo der Bereich „Aktivität“ steht: rechts neben dem Chat oder darunter (ADR 085).
+ */
+activityPlacement: ReaderPlacement, 
+/**
+ * Der Bereich „Aktivität“ ist offen; er öffnet sich nie von selbst (ADR 085).
+ */
+activityOpen: boolean, sounds: SoundSettings, };

@@ -2,12 +2,14 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::runs::model::RunProgress;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum BackgroundKind {
     /// Bash-Aufruf des Hauptagenten im Vordergrund.
     Command,
-    /// Bash mit `run_in_background`.
+    /// Bash mit `run_in_background` oder ein Vordergrund-Befehl nach seinem Zeitlimit.
     Process,
     /// Aufruf des Werkzeugs `Agent`.
     Subagent,
@@ -31,6 +33,10 @@ pub enum BackgroundState {
 pub struct SubagentStep {
     pub tool: String,
     pub target: String,
+    // Textschritt: der Zwischentext des Subagenten (höchstens 2000 Zeichen); dann sind `tool` und `target` leer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -57,11 +63,42 @@ pub struct BackgroundItem {
     /// Höchstens die letzten 200; ältere fallen weg.
     pub steps: Vec<SubagentStep>,
     pub result: Option<String>,
+    // Vorgang der Kommandozeile zu einem Befehl; bei Prozess und Subagent steht er in `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub task_id: Option<String>,
+    // Was der Befehl bewirkt, in den Worten des Agenten; `title` bleibt der Befehl.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    // Schätzung der Dauer beim Start, aus früheren Läufen; Millisekunden.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expected_ms: Option<f64>,
+    // Fortschritt, solange der Befehl läuft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress: Option<RunProgress>,
+    // Letzte Ausgabezeile, höchstens 160 Zeichen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_line: Option<String>,
 }
 
 impl BackgroundItem {
     pub fn is_running(&self) -> bool {
         self.state == BackgroundState::Running
+    }
+
+    /// Gehört der Vorgang `task_id` zu diesem Eintrag — als eigene `id` oder als Vorgang eines
+    /// Befehls, auch eines, der in den Hintergrund gewandert ist.
+    pub fn matches_task(&self, task_id: &str) -> bool {
+        self.id == task_id || self.task_id.as_deref() == Some(task_id)
+    }
+
+    /// Die Kennung, unter der die Kommandozeile den Vorgang führt.
+    pub fn task_ref(&self) -> &str {
+        self.task_id.as_deref().unwrap_or(&self.id)
     }
 }
 

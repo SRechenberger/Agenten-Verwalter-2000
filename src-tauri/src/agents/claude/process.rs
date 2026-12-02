@@ -391,6 +391,11 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     if let Some(dir) = &opts.scratchpad {
         prompts.push(scratchpad_prompt(dir));
     }
+    // Hinter dem Scratchpad, damit dessen Satz vorn bleibt. Codex nimmt den Absatz nicht: Es kennt
+    // weder `description` noch die Fortschrittszeilen.
+    if opts.codex_exe.is_none() {
+        prompts.push(commands_prompt());
+    }
     if let Some(dir) = &opts.artifacts {
         let has_tools = opts.verwalter_mcp.is_some() && opts.codex_exe.is_none();
         prompts.push(artifacts_prompt(
@@ -511,6 +516,19 @@ fn model_arg(opts: &SpawnOptions) -> &str {
         Some(backend) => backend.model.as_str(),
         None => opts.model.cli_id(),
     }
+}
+
+/// Ohne die Vorgabe zeigt der Verwalter den rohen Shell-Befehl und kann bei langen Läufen keinen
+/// Fortschritt lesen: die `description` ist der Text, den der Benutzer statt des Befehls sieht, die
+/// Zeilen `[n/m] …` sind die Quelle des Fortschritts (ADR 066).
+fn commands_prompt() -> String {
+    "Shell-Befehle: Gib bei jedem Bash- und PowerShell-Aufruf `description` an — auf Deutsch, \
+     höchstens acht Wörter, was der Befehl bewirkt, nicht wie (z. B. „Prüfkette laufen lassen“, \
+     „Git-Status prüfen“). Der Benutzer sieht diese Zeile statt des Befehls. Skripte und \
+     Schleifen, die du selbst schreibst und die länger als ein paar Sekunden laufen, geben je \
+     Schritt eine Zeile `[<erledigt>/<gesamt>] <was gerade läuft>` auf der Standardausgabe aus, \
+     sofort geschrieben und nicht gepuffert; der Verwalter zeigt daraus den Fortschritt."
+        .to_owned()
 }
 
 /// Ohne die Vorgabe erfindet jeder Agent seine eigene Ablage (`%TEMP%\<ticket>`, `_scratch\` im

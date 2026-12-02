@@ -33,6 +33,7 @@ pub mod remote;
 pub mod repositories;
 pub mod retro;
 pub mod review;
+pub mod runs;
 pub mod session_tools;
 pub mod sessions;
 pub mod settings;
@@ -124,6 +125,21 @@ fn start_remote(
     Ok(())
 }
 
+/// Füllt das Laufzeit-Gedächtnis einmalig aus den alten Hintergrund-Einträgen. Ein Fehler geht
+/// ins Protokoll, die App startet weiter.
+fn start_runs_backfill(database: Arc<Database>) {
+    let spawned = std::thread::Builder::new()
+        .name("runs-backfill".to_owned())
+        .spawn(move || {
+            if let Err(error) = database.with(runs::backfill::run) {
+                eprintln!("Laufzeit-Gedächtnis nicht übernommen: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("Laufzeit-Gedächtnis nicht übernommen: {error}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -144,6 +160,7 @@ pub fn run() {
                 Ok(_) => {}
                 Err(error) => eprintln!("Umzug auf den Endpunkt „LM Studio“ gescheitert: {error}"),
             }
+            start_runs_backfill(Arc::clone(&database));
             // Die bisherige Grenze „Gleichzeitige Agenten max.“ wird die Grenze von Claude (ADR 083).
             if let Err(error) = settings::migrate_provider_limits(&database) {
                 eprintln!("Umzug der Grenze je Anbieter gescheitert: {error}");

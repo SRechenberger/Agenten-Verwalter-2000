@@ -323,6 +323,10 @@ pub enum ChatEntry {
         // Zeitpunkt der Anlage in ms seit 1970; Einträge von vorher haben das Feld nicht.
         #[serde(default)]
         at: Option<f64>,
+        // Was der Befehl bewirkt (Bash, PowerShell); Einträge von vorher haben das Feld nicht.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        description: Option<String>,
     },
     Todos {
         seq: u32,
@@ -549,6 +553,8 @@ pub enum AgentEvent {
         slash_commands: Option<Vec<String>>,
     },
     Text(String),
+    /// Der Agent beginnt zu denken; der Gedankengang selbst folgt erst als `Thinking`.
+    ThinkingStarted,
     Thinking {
         text: String,
         seconds: u32,
@@ -557,6 +563,8 @@ pub enum AgentEvent {
         tool_use_id: String,
         tool: String,
         target: String,
+        /// `description` der Eingabe bei Bash und PowerShell.
+        description: Option<String>,
         /// Ungekürzte Werte von `file_path`, `notebook_path`, `path` und `command` aus der Eingabe
         /// des Werkzeugs; daraus ordnet die Session Ticket-Worktrees zu.
         used_paths: Vec<String>,
@@ -661,11 +669,22 @@ pub enum AgentEvent {
     CommandStarted {
         tool_use_id: String,
         command: String,
+        description: Option<String>,
     },
     CommandFinished {
         tool_use_id: String,
         output: String,
         exit_code: Option<i32>,
+    },
+    /// Vorgang der Kommandozeile zu einem laufenden Vordergrund-Befehl.
+    CommandTask {
+        tool_use_id: String,
+        task_id: String,
+    },
+    /// Ein Vordergrund-Befehl hat sein Zeitlimit überschritten und wandert in den Hintergrund.
+    CommandBackgrounded {
+        tool_use_id: String,
+        task_id: String,
     },
     /// Ein Bash- oder PowerShell-Aufruf mit `git` im Befehl ist beendet — vom Hauptagenten oder
     /// einem Subagenten, nicht im Hintergrund. Zeiten in Millisekunden seit 1970, gemessen beim
@@ -680,6 +699,8 @@ pub enum AgentEvent {
         kind: TaskKind,
         title: String,
         subagent_type: Option<String>,
+        /// Beschreibung eines Prozesses, wenn sie neben dem Befehl als Titel steht.
+        description: Option<String>,
     },
     /// Die Datei, in die ein Hintergrundprozess seine Ausgabe schreibt.
     TaskOutputFile {

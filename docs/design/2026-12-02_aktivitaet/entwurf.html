@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aktivität · Entwurf (Taiga 290, 295)</title>
+<style>
+/* Token-Namen wie src/styles/theme.css; die Werte sind die dortigen. Seite und Rahmen haben je ein eigenes Schema. */
+:root, .frame.light {
+  --color-bg-base: #ffffff; --color-bg-sidebar: #f8f8f8; --color-bg-surface: #ffffff;
+  --color-bg-hover: #f0f0f0; --color-bg-selected: #e4e6f1;
+  --color-border-subtle: #e5e5e5; --color-border: #cecece;
+  --color-fg-primary: #3c3c3c; --color-fg-secondary: #555555; --color-fg-muted: #6e6e6e;
+  --color-accent: #c4572f; --color-accent-subtle: color-mix(in srgb, #c4572f 10%, transparent); --color-accent-text: #a8461f;
+  --color-status-running: #2563eb; --color-status-waiting: #a86a00;
+  --color-status-error: #d23b33; --color-status-error-subtle: #fdeceb;
+  --color-status-paused: #6e6e6e; --color-status-completed: #16803c; --color-status-script: #7c3aed;
+  --term-bg: #f5f5f5;
+  color-scheme: light;
+}
+:root[data-theme="dark"], .frame.dark {
+  --color-bg-base: #1f1f1f; --color-bg-sidebar: #181818; --color-bg-surface: #252526;
+  --color-bg-hover: #2e2e30; --color-bg-selected: #37373d;
+  --color-border-subtle: #2b2b2b; --color-border: #3c3c3c;
+  --color-fg-primary: #d4d4d4; --color-fg-secondary: #b0b0b0; --color-fg-muted: #8f8f8f;
+  --color-accent: #e0825c; --color-accent-subtle: color-mix(in srgb, #e0825c 16%, transparent); --color-accent-text: #eea283;
+  --color-status-running: #5b9dff; --color-status-waiting: #f2b33d;
+  --color-status-error: #f47067; --color-status-error-subtle: color-mix(in srgb, #f47067 11%, transparent);
+  --color-status-paused: #8f8f8f; --color-status-completed: #4cc38a; --color-status-script: #a78bfa;
+  --term-bg: #181818;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg-base: #1f1f1f; --color-bg-sidebar: #181818; --color-bg-surface: #252526;
+    --color-bg-hover: #2e2e30; --color-bg-selected: #37373d;
+    --color-border-subtle: #2b2b2b; --color-border: #3c3c3c;
+    --color-fg-primary: #d4d4d4; --color-fg-secondary: #b0b0b0; --color-fg-muted: #8f8f8f;
+    --color-accent: #e0825c; --color-accent-subtle: color-mix(in srgb, #e0825c 16%, transparent); --color-accent-text: #eea283;
+    --color-status-running: #5b9dff; --color-status-waiting: #f2b33d;
+    --color-status-error: #f47067; --color-status-error-subtle: color-mix(in srgb, #f47067 11%, transparent);
+    --color-status-paused: #8f8f8f; --color-status-completed: #4cc38a; --color-status-script: #a78bfa;
+    --term-bg: #181818;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg-sidebar); color: var(--color-fg-primary); font: 13px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+.mono, code { font-family: 'Cascadia Code', 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 12px; }
+.page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 19px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 15px; margin: 30px 0 6px; font-weight: 600; }
+h3 { font-size: 11px; margin: 14px 0 4px; letter-spacing: .05em; text-transform: uppercase; color: var(--color-fg-muted); font-weight: 600; }
+p { margin: 4px 0; color: var(--color-fg-secondary); max-width: 900px; }
+.dec { margin: 10px 0 0; padding: 0; list-style: none; max-width: 980px; }
+.dec li { padding: 4px 0 4px 10px; border-left: 2px solid var(--color-border); margin: 4px 0; color: var(--color-fg-secondary); }
+.dec li.new { border-left-color: var(--color-accent); }
+.dec b { color: var(--color-fg-primary); }
+
+/* Steuerung */
+.ctl { display: flex; flex-wrap: wrap; gap: 14px 22px; margin: 16px 0 12px; align-items: center; }
+.ctl .grp { display: flex; align-items: center; gap: 6px; }
+.ctl .lbl { font-size: 11px; color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .05em; }
+.seg { display: inline-flex; border: 1px solid var(--color-border); border-radius: 2px; overflow: hidden; }
+.seg button { border: 0; background: var(--color-bg-surface); color: var(--color-fg-secondary); font: inherit; font-size: 12px; padding: 2px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--color-border); }
+.seg button.on { background: var(--color-accent-subtle); color: var(--color-accent-text); font-weight: 600; }
+
+/* Rahmen der App */
+.frames { display: grid; gap: 16px; }
+.frames.all { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.frames.all .frame { zoom: .58; }
+.cap { font-size: 12px; color: var(--color-fg-muted); margin: 0 0 4px; }
+.frame { position: relative; height: 640px; display: flex; border: 1px solid var(--color-border); background: var(--color-bg-base); color: var(--color-fg-primary); overflow: hidden; font-size: 13px; }
+.side { width: 220px; flex: none; background: var(--color-bg-sidebar); border-right: 1px solid var(--color-border-subtle); padding: 10px 0; display: flex; flex-direction: column; gap: 1px; }
+.side .brand { font-weight: 600; padding: 0 12px 10px; font-size: 12.5px; }
+.side .grp { padding: 8px 12px 2px; font-size: 11px; color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .05em; }
+.sitem { padding: 4px 12px 5px 22px; position: relative; cursor: default; }
+.sitem.sel { background: var(--color-bg-selected); }
+.sitem .dot { position: absolute; left: 10px; top: 10px; width: 7px; height: 7px; border-radius: 50%; }
+.sitem .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sitem .s { font-size: 11.5px; color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sitem .s.run { color: var(--color-status-running); }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hdr { height: 38px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--color-border-subtle); }
+.hdr .name { font-weight: 600; }
+.hdr .proj { color: var(--color-fg-muted); font-size: 12px; }
+.hdr .sp { flex: 1; }
+.hbtn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 2px; background: none; color: var(--color-fg-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.hbtn:hover { background: var(--color-bg-hover); }
+.hbtn.on { background: var(--color-bg-selected); color: var(--color-fg-primary); }
+.hbtn .cnt { min-width: 16px; padding: 0 4px; border-radius: 2px; background: var(--color-status-running); color: #fff; font-size: 10.5px; font-weight: 600; text-align: center; line-height: 15px; }
+.chat { flex: 1; min-height: 0; overflow: auto; padding: 14px 22px 8px; }
+.msg { margin: 0 0 10px; max-width: 720px; }
+.msg.user { padding-left: 10px; border-left: 2px solid var(--color-border); color: var(--color-fg-secondary); }
+.tool { font-size: 12px; color: var(--color-fg-muted); margin: 2px 0; }
+.bline { display: flex; align-items: center; gap: 6px; padding: 3px 6px; margin: 2px -6px; cursor: pointer; font-size: 12.5px; border-radius: 2px; white-space: nowrap; overflow: hidden; }
+.bline:hover { background: var(--color-bg-hover); }
+.bline .d { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.bline .k { font-weight: 600; }
+.bline .ty { color: var(--color-fg-muted); }
+.bline .ti { overflow: hidden; text-overflow: ellipsis; }
+.bline .m { color: var(--color-fg-muted); flex: none; }
+.work { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 22px; font-size: 12.5px; color: var(--color-fg-secondary); white-space: nowrap; overflow: hidden; }
+.work .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--color-status-running); animation: pulse 1.4s ease-in-out infinite; flex: none; }
+.work .todo { color: var(--color-fg-primary); }
+.work .tl { overflow: hidden; text-overflow: ellipsis; }
+.work .esc { color: var(--color-fg-muted); flex: none; }
+@keyframes pulse { 50% { opacity: .35; } }
+.composer { flex: none; margin: 4px 22px 14px; border: 1px solid var(--color-border); border-radius: 2px; padding: 9px 10px; color: var(--color-fg-muted); font-size: 12.5px; }
+
+/* Bereich Aktivität */
+.area { display: flex; flex-direction: column; background: var(--color-bg-base); min-width: 0; min-height: 0; }
+.area.right { width: 400px; flex: none; border-left: 1px solid var(--color-border); }
+.area.bottom { height: 250px; flex: none; border-top: 1px solid var(--color-border); }
+.grip { flex: none; background: transparent; }
+.area.right > .grip { position: absolute; }
+.ahead { height: 34px; flex: none; display: flex; align-items: center; padding: 0 4px 0 8px; border-bottom: 1px solid var(--color-border-subtle); gap: 2px; }
+.tab { border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--color-fg-secondary); padding: 0 8px; height: 33px; cursor: pointer; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 5px; }
+.tab.on { color: var(--color-fg-primary); border-bottom-color: var(--color-accent); font-weight: 600; }
+.tab .n { font-size: 10.5px; color: var(--color-fg-muted); font-weight: 600; }
+.ahead .sp { flex: 1; }
+.ibtn { width: 26px; height: 26px; display: inline-grid; place-items: center; border: 0; background: none; border-radius: 2px; color: var(--color-fg-muted); cursor: pointer; }
+.ibtn:hover { background: var(--color-bg-hover); color: var(--color-fg-primary); }
+.list { flex: 1; min-height: 0; overflow: auto; }
+.sec { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--color-fg-muted); padding: 8px 12px 3px; }
+.card { position: relative; padding: 7px 12px 8px 14px; border-bottom: 1px solid var(--color-border-subtle); cursor: pointer; }
+.card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--stripe); }
+.card:hover { background: var(--color-bg-hover); }
+.card.exp { background: var(--color-bg-surface); cursor: default; }
+.card.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 40% { box-shadow: inset 0 0 0 2px var(--color-accent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+.r1 { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.r1 .kind { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--stripe); }
+.r1 .meta { color: var(--color-fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.r1 .sp { flex: 1; }
+.r1 .clock { font-variant-numeric: tabular-nums; color: var(--color-fg-secondary); font-size: 12px; }
+.r1 .clock.err { color: var(--color-status-error); font-weight: 600; }
+.purpose { font-weight: 600; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd { color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
+.last { color: var(--color-fg-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; margin-top: 2px; }
+.last.err { color: var(--color-status-error); }
+.url { color: var(--color-accent-text); font-size: 12px; margin-top: 2px; }
+.tick { margin-top: 3px; }
+.tick div { display: flex; gap: 8px; font-size: 11.5px; color: var(--color-fg-muted); white-space: nowrap; overflow: hidden; }
+.tick div:last-child { color: var(--color-fg-secondary); }
+.tick .tn { width: 38px; flex: none; color: var(--color-fg-secondary); }
+.tick .tt { overflow: hidden; text-overflow: ellipsis; }
+.res { margin-top: 3px; color: var(--color-fg-secondary); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.meter { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.bar { flex: 1; height: 4px; background: var(--color-border-subtle); position: relative; overflow: hidden; border-radius: 1px; max-width: 240px; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--color-status-script); }
+.bar.est i { background: repeating-linear-gradient(90deg, var(--color-status-script) 0 6px, color-mix(in srgb, var(--color-status-script) 55%, transparent) 6px 9px); }
+.meter .pct { font-size: 11.5px; color: var(--color-fg-secondary); font-variant-numeric: tabular-nums; }
+/* aufgeklappt */
+.steps { margin: 8px 0 4px; border-left: 1px solid var(--color-border-subtle); }
+.step { display: flex; gap: 8px; font-size: 12px; padding: 1px 0 1px 8px; white-space: nowrap; }
+.step .at { width: 34px; flex: none; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; text-align: right; }
+.step .tn { width: 40px; flex: none; color: var(--color-fg-secondary); font-weight: 600; }
+.step .tt { overflow: hidden; text-overflow: ellipsis; color: var(--color-fg-secondary); }
+.stext { margin: 3px 0 5px 50px; padding-left: 8px; border-left: 2px solid var(--color-border); font-size: 12.5px; color: var(--color-fg-primary); white-space: normal; }
+.result { margin: 6px 0 2px; padding-left: 8px; border-left: 2px solid var(--color-status-completed); font-size: 12.5px; }
+.result b { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-fg-muted); }
+.out { margin: 8px 0 4px; background: var(--term-bg); border: 1px solid var(--color-border-subtle); padding: 6px 8px; max-height: 150px; overflow: auto; white-space: pre; font-size: 11.5px; line-height: 1.45; color: var(--color-fg-secondary); }
+.follow { font-size: 11px; color: var(--color-fg-muted); }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.acts button { font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 2px; background: var(--color-bg-base); color: var(--color-fg-secondary); cursor: pointer; }
+.acts button:hover { background: var(--color-bg-hover); }
+.acts button.warn { color: var(--color-status-error); }
+.dock { flex: none; background: var(--term-bg); display: flex; flex-direction: column; font-size: 12px; }
+.dock.bottom { height: 200px; border-top: 1px solid var(--color-border); }
+.dock.right { width: 360px; border-left: 1px solid var(--color-border); }
+.dock .dh { height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-bottom: 1px solid var(--color-border-subtle); color: var(--color-fg-secondary); }
+.dock .dh b { color: var(--color-fg-primary); }
+.dock pre { margin: 0; padding: 8px 10px; color: var(--color-fg-secondary); }
+.plain { padding: 14px; color: var(--color-fg-muted); }
+
+/* Variantenlisten unter dem Rahmen */
+.rows { border: 1px solid var(--color-border-subtle); background: var(--color-bg-base); max-width: 980px; }
+.rows .row { display: grid; grid-template-columns: 210px 1fr; gap: 12px; padding: 7px 12px; border-bottom: 1px solid var(--color-border-subtle); align-items: center; }
+.rows .row:last-child { border-bottom: 0; }
+.rows .row > span:first-child { color: var(--color-fg-muted); font-size: 12px; }
+.rows .work { padding: 0; }
+.wsub { display: block; font-size: 11.5px; color: var(--color-fg-muted); margin: 2px 0 0 14px; }
+table.words { border-collapse: collapse; font-size: 12.5px; }
+table.words td { padding: 2px 16px 2px 0; border-bottom: 1px solid var(--color-border-subtle); }
+@media (max-width: 760px) { .frames.all { grid-template-columns: 1fr; } .frame { zoom: .5; } .rows .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Bereich „Aktivität“ · Entwurf</h1>
+  <p>Grundlage für Taiga 290 (Live-Karten statt Hintergrund-Panel) und 295 (Arbeitszeile nennt das Werkzeug). Entwurf A aus der Runde vom 27.11., jetzt in einem eigenen Bereich rechts neben oder unter dem Chat. Farben nur über die Tokens aus <code>theme.css</code>, Stil flach (2-px-Linie links, Haarlinien, Ecken 2 px). Klickbar: die Kopfzeilenknöpfe „Aktivität“ und „Terminal“, die Zeilen im Chat (springen zur Karte), die Karten (auf- und zuklappen) und die Reiter. Die Lage stellt oben die Einstellung um.</p>
+  <ul class="dec">
+    <li><b>E1–E4</b> wie in der Story: eigener Bereich, ersetzt das Hintergrund-Panel, Zeile im Chat bleibt und springt zur Karte, geht nur von Hand auf, Zustand gespeichert, Zahl der laufenden Einträge am Knopf.</li>
+    <li class="new"><b>Planung · Terminal-Dock:</b> In derselben Lage schließt das eine das andere, wie heute rechts, jetzt auch unten. Liegen sie verschieden (etwa Aktivität rechts, Terminal unten), sind beide offen. Probier es mit „Terminal“ in der Kopfzeile.</li>
+    <li class="new"><b>Planung · Arbeitszeile:</b> Die aktive Todo-Zeile steht vorn, das Werkzeug ergänzt sie dahinter, gedämpft. Ohne Todo steht das Werkzeug allein. Ohne Werkzeugdaten bleibt der heutige Text.</li>
+    <li class="new"><b>Planung · Lage:</b> Nur in den Einstellungen, wie der Lesebereich des Dashboards: „Aktivität: rechts / unter dem Chat“. Unten liegt der Bereich unter Chat und Eingabefeld, nur in der Ansicht der Session. Breite und Höhe lassen sich ziehen und bleiben gespeichert, ebenso offen oder zu (Standard: zu).</li>
+    <li class="new"><b>Planung · Seitenleiste:</b> Skripte sind laufende Befehle und Prozesse ohne Adresse. Ein Server mit Adresse zählt nicht mit, weil er dauerhaft läuft; so hält es heute schon „wartet auf Skript“.</li>
+  </ul>
+
+  <div class="ctl" id="ctl"></div>
+  <div class="frames" id="frames"></div>
+
+  <h2>Arbeitszeile (295)</h2>
+  <p>Wechselt höchstens alle 4 Sekunden. Die Uhr beim Denken und beim Skript zählt weiter, der Text darum herum steht still.</p>
+  <div class="rows" id="work"></div>
+  <h3>Wörter je Werkzeug</h3>
+  <table class="words" id="words"></table>
+
+  <h2>Seitenleiste (E5)</h2>
+  <p>Unter dem Titel der Session. Die Uhr ist die des ältesten laufenden Eintrags. Läuft nichts, bleibt die Anzeige wie heute.</p>
+  <div class="rows" id="side"></div>
+</div>
+
+<script>
+const S = {
+  placement: 'right', scheme: 'light', open: true, dock: false, dockAt: 'bottom',
+  tab: 'activity', all: false, exp: new Set(['a1']), flash: null,
+};
+try {
+  const t = document.documentElement.getAttribute('data-theme');
+  if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) S.scheme = 'dark';
+} catch (e) { /* ohne Schema hell */ }
+if (location.hash === '#alle') S.all = true;
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Einträge der Session; Zeiten in Sekunden seit Start bzw. Dauer.
+const ITEMS = [
+  { id: 'a1', kind: 'agent', state: 'running', type: 'Explore', model: 'haiku', title: 'Untersuche die Upstream-Commits zu „Befehle verstehen“', clock: '1:42', calls: 14,
+    steps: [
+      ['0:00', 'Read', 'docs/planning/2026-11-17_befehle-verstehen/README.md'],
+      ['text', 'Der Plan hat fünf Phasen. Ich sehe mir zuerst an, was Phase 1 am Übersetzer ändert.'],
+      ['0:04', 'Bash', 'git show 530f2980 --stat'],
+      ['0:09', 'Read', 'src-tauri/src/agents/claude/translate.rs'],
+      ['text', 'translate.rs liest task_updated noch nicht. Das ist der Kern von Phase 1, dazu kommen CommandTask und CommandBackgrounded.'],
+      ['0:31', 'Grep', 'SubagentText in src-tauri/src'],
+      ['0:52', 'Read', 'src-tauri/src/sessions/registry.rs'],
+      ['1:20', 'Grep', 'MAX_SUBAGENT_STEPS'],
+      ['1:38', 'Bash', 'git show 5a261a2c -- src-tauri/src/db/migrations.rs'],
+    ] },
+  { id: 'a2', kind: 'agent', state: 'running', type: 'Plan', model: 'opus', title: 'Entwirf die Reihenfolge der Lanes', clock: '0:38', calls: 6,
+    steps: [['0:02', 'Read', 'AGENTS.md'], ['0:15', 'Read', 'docs/code-map.md'], ['0:36', 'Glob', 'src/features/background/*.tsx']] },
+  { id: 's1', kind: 'script', state: 'running', purpose: 'Rust-Tests der Bibliothek ausführen', cmd: 'cargo test --lib 2>&1 | tail -40', clock: '0:48', est: { pct: 58, left: 'noch ~0:35', measured: false },
+    last: 'test sessions::registry::tests::subagent_text_step_is_truncated ... ok',
+    out: 'running 412 tests\ntest background::model::tests::old_entry_without_text_loads ... ok\ntest runs::normalize::tests::strips_redirects ... ok\ntest runs::tests::median_of_last_five ... ok\ntest sessions::registry::tests::steps_share_limit ... ok\ntest sessions::registry::tests::subagent_text_step ... ok\ntest sessions::registry::tests::subagent_text_step_is_truncated ... ok' },
+  { id: 's2', kind: 'script', state: 'running', purpose: 'Abhängigkeiten installieren', cmd: 'pnpm install --frozen-lockfile', clock: '0:12', est: null,
+    last: 'Progress: resolved 812, reused 790, downloaded 0, added 0' },
+  { id: 'v1', kind: 'server', state: 'running', purpose: 'Entwicklungsserver starten', cmd: 'pnpm tauri dev -- --port 1421', clock: '6:03', url: 'http://localhost:1421',
+    last: 'VITE v6.3.5  ready in 412 ms' },
+  { id: 's3', kind: 'script', state: 'failed', purpose: 'Typprüfung und Lint', cmd: 'pnpm check', clock: 'nach 1:02', exit: 1,
+    last: 'src/features/activity/ActivityCard.tsx(41,7): error TS2322: Type \'string | null\' is not assignable to type \'string\'.' },
+  { id: 'a3', kind: 'agent', state: 'done', type: 'general-purpose', model: 'opus', title: 'Prüfe die Liste der Migrationen', clock: '4:12', calls: 37,
+    result: 'Die letzte Migration auf dev ist 047_station_endpoints. Upstreams 021_command_runs bekommt beim Abgleich die nächste freie Nummer und kommt ans Ende der Liste; Spalten und Indizes passen ohne Änderung.',
+    steps: [['0:00', 'Read', 'src-tauri/src/db/migrations.rs'], ['text', 'Die Liste ist positionsgebunden; eine Nummer darf nur einmal vorkommen.'], ['0:40', 'Bash', 'git log --oneline origin/dev -- src-tauri/src/db/migrations'], ['3:58', 'Read', 'src-tauri/src/db/migrations/047_station_endpoints.sql']] },
+  { id: 's4', kind: 'script', state: 'done', purpose: 'Format prüfen', cmd: 'pnpm format:check', clock: '0:09', last: 'All matched files use Prettier code style!' },
+  { id: 'a4', kind: 'agent', state: 'stopped', type: 'Explore', model: 'haiku', title: 'Suche alte Einträge ohne Text', clock: '0:31', calls: 4, result: null, steps: [['0:00', 'Grep', 'SubagentStep']] },
+];
+const RUNNING = ITEMS.filter((i) => i.state === 'running');
+const KIND = { agent: 'Agent', script: 'Skript', server: 'Server' };
+const STATE_WORD = { done: 'fertig', failed: 'fehlgeschlagen', stopped: 'angehalten' };
+
+function stripe(i) {
+  if (i.state === 'failed') return 'var(--color-status-error)';
+  if (i.state === 'done') return 'var(--color-status-completed)';
+  if (i.state === 'stopped') return 'var(--color-status-paused)';
+  return i.kind === 'agent' ? 'var(--color-status-running)' : 'var(--color-status-script)';
+}
+function clockText(i) {
+  if (i.state === 'running') return i.est ? `${i.clock} · ${i.est.left}` : i.clock;
+  if (i.kind === 'agent') return `${STATE_WORD[i.state]} · ${i.clock} · ${i.calls} Aufrufe`;
+  if (i.state === 'failed') return `Exit ${i.exit} · ${i.clock}`;
+  return `${STATE_WORD[i.state]} · ${i.clock}`;
+}
+function card(i) {
+  const exp = S.exp.has(i.id);
+  let h = `<div class="card${exp ? ' exp' : ''}${S.flash === i.id ? ' flash' : ''}" data-card="${i.id}" style="--stripe:${stripe(i)}">`;
+  const meta = i.kind === 'agent' ? `${esc(i.type)} · ${esc(i.model)}` : '';
+  h += `<div class="r1"><span class="kind">${KIND[i.kind]}</span><span class="meta">${meta}</span><span class="sp"></span><span class="clock${i.state === 'failed' ? ' err' : ''}">${esc(clockText(i))}</span></div>`;
+  if (i.kind === 'agent') {
+    h += `<div class="purpose">${esc(i.title)}</div>`;
+    if (!exp && i.state === 'running') {
+      h += `<div class="tick">${i.steps.filter((s) => s[0] !== 'text').slice(-3).map((s) => `<div><span class="tn">${s[1]}</span><span class="tt mono">${esc(s[2])}</span></div>`).join('')}</div>`;
+    }
+    if (!exp && i.state !== 'running' && i.result) h += `<div class="res">${esc(i.result)}</div>`;
+    if (exp) {
+      h += `<div class="steps">${i.steps.map((s) => s[0] === 'text'
+        ? `<div class="stext">${esc(s[1])}</div>`
+        : `<div class="step"><span class="at">${s[0]}</span><span class="tn">${s[1]}</span><span class="tt mono">${esc(s[2])}</span></div>`).join('')}</div>`;
+      if (i.result) h += `<div class="result"><b>Ergebnis</b>${esc(i.result)}</div>`;
+      h += `<div class="acts">${i.state === 'running' ? '<button class="warn">Anhalten</button>' : ''}<button>Ausgabe kopieren</button><button>Im Chat besprechen</button></div>`;
+    }
+  } else {
+    h += `<div class="purpose">${esc(i.purpose)}</div><div class="cmd mono">${esc(i.cmd)}</div>`;
+    if (i.url) h += `<div class="url">→ ${esc(i.url)}</div>`;
+    if (i.est) h += `<div class="meter"><span class="bar${i.est.measured ? '' : ' est'}"><i style="width:${i.est.pct}%"></i></span><span class="pct">${i.est.pct} %</span></div>`;
+    if (!exp && i.last) h += `<div class="last mono${i.state === 'failed' ? ' err' : ''}">${esc(i.last)}</div>`;
+    if (exp) {
+      h += `<div class="out mono">${esc(i.out || i.last)}</div>`;
+      if (i.state === 'running') h += '<div class="follow">folgt dem Ende · lädt nach, solange es läuft</div>';
+      h += `<div class="acts">${i.state === 'running' ? '<button class="warn">Beenden</button>' : ''}${i.url ? '<button>Im Browser öffnen</button>' : ''}<button>Ausgabe kopieren</button><button>Im Chat besprechen</button></div>`;
+    }
+  }
+  return h + '</div>';
+}
+function area() {
+  const tabs = [['activity', 'Aktivität', RUNNING.length], ['scratch', 'Scratchpad', 0], ['side', 'Nebenfragen', 1]];
+  let h = `<aside class="area ${S.placement}" aria-label="Aktivität der Session"><div class="ahead">`;
+  h += tabs.map(([k, l, n]) => `<button class="tab${S.tab === k ? ' on' : ''}" data-tab="${k}">${l}${n ? `<span class="n">${n}</span>` : ''}</button>`).join('');
+  h += '<span class="sp"></span>';
+  h += '<button class="ibtn" data-act="close" title="Aktivität schließen" aria-label="Aktivität schließen"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></div>';
+  if (S.tab === 'activity') {
+    h += `<div class="list"><div class="sec">Läuft · ${RUNNING.length}</div>${RUNNING.map(card).join('')}`;
+    h += `<div class="sec">Fertig</div>${ITEMS.filter((i) => i.state !== 'running').map(card).join('')}</div>`;
+  } else if (S.tab === 'scratch') {
+    h += '<div class="plain">Scratchpad wie heute: Dateiliste links bzw. oben, Vorschau daneben.</div>';
+  } else {
+    h += '<div class="plain">Nebenfragen wie heute.</div>';
+  }
+  return h + '</aside>';
+}
+function dock() {
+  return `<div class="dock ${S.dockAt}"><div class="dh"><b>Terminal</b><span>bash · Agenten-Verwalter-2000</span></div><pre class="mono">$ git status -sb\n## feat/aktivitaet...origin/dev\n$ ▌</pre></div>`;
+}
+function chat() {
+  const line = (i) => {
+    const color = stripe(i);
+    if (i.kind === 'agent') return `<div class="bline" data-jump="${i.id}"><span class="d" style="background:${color}"></span><span class="k">Agent</span><span class="ty">${esc(i.type)}</span><span class="ti">${esc(i.title)}</span><span class="m">· läuft · ${i.calls} Aufrufe</span></div>`;
+    return `<div class="bline" data-jump="${i.id}"><span class="d" style="background:${color}"></span><span class="k">${KIND[i.kind]}</span><span class="ti">${esc(i.purpose)}</span><span class="m">· läuft${i.url ? ' · ' + esc(i.url) : ''}</span></div>`;
+  };
+  const by = (id) => ITEMS.find((i) => i.id === id);
+  return `<div class="chat">
+    <div class="msg user">Übernimm „Befehle verstehen“ ohne Skins und prüf vorher, welche Migration frei ist.</div>
+    <div class="msg">Ich lasse zwei Agenten parallel suchen und starte den Entwicklungsserver.</div>
+    ${line(by('v1'))}${line(by('a1'))}${line(by('a2'))}
+    <div class="tool">✓ Read · src-tauri/src/background/model.rs</div>
+    <div class="msg">Während die Agenten suchen, laufen die Tests der Bibliothek.</div>
+    ${line(by('s1'))}${line(by('s2'))}
+  </div>
+  <div class="work"><span class="pulse"></span><span class="tl"><span class="todo">Tests für die Textschritte schreiben</span> · <span>Liest src-tauri/src/sessions/registry.rs … · 12 Aufrufe</span></span><span class="esc">· Esc unterbricht</span></div>
+  <div class="composer">Nachricht an Claude …</div>`;
+}
+function sidebar() {
+  return `<aside class="side"><div class="brand">Agenten Verwalter 2000</div><div class="grp">0.82.0 · Aktivität</div>
+    <div class="sitem sel"><span class="dot" style="background:var(--color-status-running)"></span><div class="t">Befehle verstehen übernehmen</div><div class="s run">2 Agenten · 2 Skripte · 1:42</div></div>
+    <div class="sitem"><span class="dot" style="background:var(--color-status-script)"></span><div class="t">Review Lane Kern</div><div class="s">1 Skript · 0:41</div></div>
+    <div class="sitem"><span class="dot" style="background:var(--color-status-completed)"></span><div class="t">Planung</div><div class="s">fertig · 08:12</div></div></aside>`;
+}
+function header() {
+  const n = RUNNING.length;
+  const act = `<button class="hbtn${S.open ? ' on' : ''}" data-act="toggle" title="Aktivität ein- und ausblenden"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M1.5 7h2.5l1.5-4 3 8 1.5-4h2.5"/></svg>Aktivität${n ? `<span class="cnt">${n}</span>` : ''}</button>`;
+  const term = `<button class="hbtn${S.dock ? ' on' : ''}" data-act="dock" title="Terminal ein- und ausblenden"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="1.5" y="2" width="11" height="10"/><path d="M4 6l2 1.5L4 9M7.5 9.5h2.5"/></svg>Terminal</button>`;
+  return `<div class="hdr"><span class="name">Befehle verstehen übernehmen</span><span class="proj">0.82.0 · Aktivität</span><span class="sp"></span><button class="hbtn">Chat</button><button class="hbtn">Changes</button>${act}${term}</div>`;
+}
+function frame(placement, scheme) {
+  const saved = S.placement; S.placement = placement;
+  const showArea = S.open;
+  const showDock = S.dock;
+  let main = `<div class="main"><div class="content">${header()}${chat()}</div>`;
+  if (showArea && placement === 'bottom') main += area();
+  if (showDock && S.dockAt === 'bottom') main += dock();
+  main += '</div>';
+  let h = `<div class="frame ${scheme}">${sidebar()}${main}`;
+  if (showDock && S.dockAt === 'right') h += dock();
+  if (showArea && placement === 'right') h += area();
+  h += '</div>';
+  S.placement = saved;
+  return h;
+}
+function seg(label, key, opts) {
+  return `<span class="grp"><span class="lbl">${label}</span><span class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-val="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span></span>`;
+}
+function render() {
+  document.getElementById('ctl').innerHTML =
+    seg('Ansicht', 'all', [[false, 'Einzeln'], [true, 'Alle vier']]) +
+    seg('Einstellung Aktivität', 'placement', [['right', 'Rechts'], ['bottom', 'Unter dem Chat']]) +
+    seg('Schema', 'scheme', [['light', 'Hell'], ['dark', 'Dunkel']]) +
+    seg('Terminal-Dock liegt', 'dockAt', [['bottom', 'Unten'], ['right', 'Rechts']]);
+  const fr = document.getElementById('frames');
+  fr.className = 'frames' + (S.all ? ' all' : '');
+  if (S.all) {
+    fr.innerHTML = [['right', 'light'], ['right', 'dark'], ['bottom', 'light'], ['bottom', 'dark']]
+      .map(([p, s]) => `<div><p class="cap">${p === 'right' ? 'Rechts' : 'Unten'} · ${s === 'light' ? 'hell' : 'dunkel'}</p>${frame(p, s)}</div>`).join('');
+  } else {
+    fr.innerHTML = frame(S.placement, S.scheme);
+  }
+}
+// Regel aus der Planung: In derselben Lage schließt das eine das andere.
+function toggleArea() { if (!S.open && S.dock && S.dockAt === S.placement) S.dock = false; S.open = !S.open; }
+function toggleDock() { if (!S.dock && S.open && S.dockAt === S.placement) S.open = false; S.dock = !S.dock; }
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-set],[data-act],[data-tab],[data-jump],[data-card]');
+  if (!t) return;
+  if (t.dataset.set) {
+    const v = t.dataset.val; S[t.dataset.set] = v === 'true' ? true : v === 'false' ? false : v;
+    if ((t.dataset.set === 'dockAt' || t.dataset.set === 'placement') && S.dock && S.open && S.dockAt === S.placement) S.dock = false;
+  } else if (t.dataset.act === 'toggle') toggleArea();
+  else if (t.dataset.act === 'dock') toggleDock();
+  else if (t.dataset.act === 'close') S.open = false;
+  else if (t.dataset.tab) S.tab = t.dataset.tab;
+  else if (t.dataset.jump) {
+    const id = t.dataset.jump;
+    if (!S.open && S.dock && S.dockAt === S.placement) S.dock = false;
+    S.open = true; S.tab = 'activity'; S.flash = id; render();
+    const el = document.querySelector(`[data-card="${id}"]`); if (el) el.scrollIntoView({ block: 'nearest' });
+    setTimeout(() => { S.flash = null; }, 1700);
+    return;
+  } else if (t.dataset.card) {
+    if (e.target.closest('button')) return;
+    const id = t.dataset.card; if (S.exp.has(id)) S.exp.delete(id); else S.exp.add(id);
+  }
+  render();
+});
+render();
+
+// Arbeitszeile
+const W = [
+  ['Todo und Werkzeug', '<span class="todo">Tests für die Textschritte schreiben</span> · <span>Liest src/app/App.tsx … · 12 Aufrufe</span>'],
+  ['Werkzeug ohne Todo', 'Liest src/app/App.tsx … · 12 Aufrufe'],
+  ['Ein Aufruf', 'Durchsucht SubagentText … · 1 Aufruf'],
+  ['Denken', '<span class="todo">Tests für die Textschritte schreiben</span> · <span>Denkt nach … · 14 s</span>'],
+  ['Befehl im Vordergrund, mit Schätzung', '<span class="todo">Tests für die Textschritte schreiben</span> · <span>Rust-Tests der Bibliothek ausführen … · 0:48 · noch ~0:35</span> <span class="bar est" style="display:inline-block;width:80px;vertical-align:middle"><i style="width:58%"></i></span>', 'test sessions::registry::tests::steps_share_limit ... ok'],
+  ['Befehl ohne Schätzung', 'Abhängigkeiten installieren … · 0:12', 'Progress: resolved 812, reused 790'],
+  ['Ohne Werkzeugdaten', 'Claude arbeitet …'],
+];
+document.getElementById('work').innerHTML = W.map(([k, v, sub]) => `<div class="row"><span>${k}</span><div><div class="work"><span class="pulse"></span><span class="tl">${v}</span><span class="esc">· Esc unterbricht</span></div>${sub ? `<span class="wsub mono">${sub}</span>` : ''}</div></div>`).join('');
+const WORDS = [['Read', 'Liest <Ziel> …'], ['Grep, Glob', 'Durchsucht <Ziel> …'], ['Edit, Write, NotebookEdit', 'Bearbeitet <Ziel> …'], ['Bash, PowerShell', '<Beschreibung> …, ohne Beschreibung: Führt <Befehl> aus …'], ['WebSearch, WebFetch', 'Sucht im Web nach <Ziel> …'], ['Agent, Task', 'Unteragent: <Ziel> …'], ['andere, auch MCP', 'Arbeitet mit <Ziel> …'], ['Denken', 'Denkt nach … · n s']];
+document.getElementById('words').innerHTML = WORDS.map(([a, b]) => `<tr><td class="mono">${a}</td><td>${esc(b)}</td></tr>`).join('') + '<tr><td colspan="2" style="color:var(--color-fg-muted)">Texte aus Upstream (036b5741, 2e548245). Fehlt das Ziel, steht der Name des Werkzeugs. Zahl der Aufrufe seit der letzten Nachricht des Nutzers. Die Sekunden beim Denken gibt es nur mit der Kommandozeile von Claude; Endpunkte und Codex zeigen das Werkzeug, aber kein Denken.</td></tr>';
+const SIDE = [
+  ['Ein Agent', '1 Agent · 0:38'], ['Ein Skript', '1 Skript · 0:41'], ['Mehrere (der Server zählt nicht)', '2 Agenten · 2 Skripte · 1:42'],
+  ['Skript mit Schätzung, allein', '1 Skript · noch ~0:35'], ['Nichts läuft', 'wie heute, etwa „arbeitet“ oder „wartet auf dich“'],
+];
+document.getElementById('side').innerHTML = SIDE.map(([k, v]) => `<div class="row"><span>${k}</span><span style="color:var(--color-status-running)">${v}</span></div>`).join('');
+</script>
+</body>
+</html>
