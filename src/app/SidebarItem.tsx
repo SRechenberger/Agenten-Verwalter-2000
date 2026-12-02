@@ -80,7 +80,7 @@ export function SidebarItem({
     <div className="sidebar-item">
       <button
         type="button"
-        className={`sidebar-item__button${isActive ? ' sidebar-item__button--active' : ''}`}
+        className={`sidebar-item__button${isActive ? ' sidebar-item__button--active' : ''}${activityText !== null ? ' sidebar-item__button--two-lines' : ''}`}
         aria-current={isActive ? 'page' : undefined}
         onClick={onSelect}
         onDoubleClick={onStartRename}
@@ -93,10 +93,20 @@ export function SidebarItem({
           <StatusIcon status={status} size={10} />
         </span>
         <span className="sidebar-item__number">#{session.number}</span>
-        <span
-          className={`sidebar-item__name${session.unread ? ' sidebar-item__name--unread' : ''}`}
-        >
-          {session.name}
+        <span className="sidebar-item__text">
+          <span
+            className={`sidebar-item__name${session.unread ? ' sidebar-item__name--unread' : ''}`}
+          >
+            {session.name}
+          </span>
+          {activityText !== null && (
+            <span
+              className="sidebar-item__activity"
+              title={session.awaitedScript?.title ?? activityText}
+            >
+              {activityText}
+            </span>
+          )}
         </span>
         <SessionProviderMark session={session} isMini />
         {session.inquiryOf !== null && (
@@ -112,14 +122,6 @@ export function SidebarItem({
             title="Master: leitet die Umsetzung unter ihr"
           >
             ◆
-          </span>
-        )}
-        {activityText !== null && (
-          <span
-            className="sidebar-item__clock"
-            title={session.awaitedScript?.title ?? activityText}
-          >
-            {activityText}
           </span>
         )}
         {compactPhaseOf(session) !== null && (

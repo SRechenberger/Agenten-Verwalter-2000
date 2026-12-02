@@ -5,6 +5,7 @@ import {
   cardClock,
   cardCommand,
   cardKindLabel,
+  cardMeta,
   cardPurpose,
   cardResult,
   cardRun,
@@ -113,6 +114,14 @@ const cases: Case[] = [
     name: 'without_a_description_the_command_is_the_purpose_and_is_not_repeated',
     actual: () => [cardPurpose(item({})), cardCommand(item({}))],
     expected: ['cargo test --lib', null],
+  },
+  {
+    name: 'the_model_shows_as_its_family_and_an_unknown_id_stays_as_it_is',
+    actual: () => [
+      cardMeta(item({ kind: 'subagent', subagentType: 'Explore', model: 'claude-haiku-4-5' })),
+      cardMeta(item({ kind: 'subagent', subagentType: 'Explore', model: 'gpt-5' })),
+    ],
+    expected: ['Explore · haiku', 'Explore · gpt-5'],
   },
   {
     name: 'the_ticker_shows_the_last_three_tool_steps_and_skips_text_steps',

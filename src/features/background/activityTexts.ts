@@ -57,10 +57,16 @@ export function cardCommand(item: BackgroundItem): string | null {
   return item.kind === 'subagent' || item.description === undefined ? null : item.title;
 }
 
-/** `<Typ> · <Modell>` des Agenten; leer bei Skripten und Servern. */
+/** `claude-haiku-4-5` → `haiku`; jede andere Modell-ID bleibt, wie sie ist. */
+export function modelShortName(model: string): string {
+  const match = /^claude-([a-z]+)-/.exec(model);
+  return match === null ? model : match[1];
+}
+
+/** `<Typ> · <Modell>` des Agenten (Modell als Kurzname); leer bei Skripten und Servern. */
 export function cardMeta(item: BackgroundItem): string {
   return item.kind === 'subagent'
-    ? `${item.subagentType ?? 'Agent'} · ${item.model ?? 'unbekannt'}`
+    ? `${item.subagentType ?? 'Agent'} · ${item.model === null ? 'unbekannt' : modelShortName(item.model)}`
     : '';
 }
 
