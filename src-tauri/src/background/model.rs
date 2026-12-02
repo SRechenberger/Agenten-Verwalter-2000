@@ -34,7 +34,7 @@ pub struct SubagentStep {
     pub tool: String,
     pub target: String,
     // Textschritt: der Zwischentext des Subagenten (höchstens 2000 Zeichen); dann sind `tool` und `target` leer.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text: Option<String>,
 }
@@ -64,23 +64,23 @@ pub struct BackgroundItem {
     pub steps: Vec<SubagentStep>,
     pub result: Option<String>,
     // Vorgang der Kommandozeile zu einem Befehl; bei Prozess und Subagent steht er in `id`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub task_id: Option<String>,
     // Was der Befehl bewirkt, in den Worten des Agenten; `title` bleibt der Befehl.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub description: Option<String>,
     // Schätzung der Dauer beim Start, aus früheren Läufen; Millisekunden.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expected_ms: Option<f64>,
     // Fortschritt, solange der Befehl läuft.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub progress: Option<RunProgress>,
     // Letzte Ausgabezeile, höchstens 160 Zeichen.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_line: Option<String>,
 }

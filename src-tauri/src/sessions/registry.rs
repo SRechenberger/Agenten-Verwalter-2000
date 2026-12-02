@@ -11660,6 +11660,52 @@ mod summary_tests {
     }
 
     #[test]
+    fn unset_optional_activity_fields_are_left_out_of_the_json_not_sent_as_null() {
+        let session = session(Some("p"), state());
+        let summary = serde_json::to_value(summarize(&session, &session.lock())).expect("json");
+        for key in ["activity", "runningCommand", "thinkingSince"] {
+            assert!(summary.get(key).is_none(), "{key} fehlt statt null");
+        }
+        let item = BackgroundItem {
+            id: "a".to_owned(),
+            tool_use_id: "t".to_owned(),
+            kind: BackgroundKind::Subagent,
+            state: BackgroundState::Running,
+            title: "x".to_owned(),
+            started_at: 0.0,
+            ended_at: None,
+            exit_code: None,
+            url: None,
+            output_file: None,
+            subagent_type: None,
+            model: None,
+            tool_uses: 0,
+            steps: vec![SubagentStep {
+                tool: String::new(),
+                target: String::new(),
+                text: None,
+            }],
+            result: None,
+            task_id: None,
+            description: None,
+            expected_ms: None,
+            progress: None,
+            last_line: None,
+        };
+        let json = serde_json::to_value(&item).expect("json");
+        for key in [
+            "taskId",
+            "description",
+            "expectedMs",
+            "progress",
+            "lastLine",
+        ] {
+            assert!(json.get(key).is_none(), "{key} fehlt statt null");
+        }
+        assert!(json["steps"][0].get("text").is_none());
+    }
+
+    #[test]
     fn a_live_reading_alone_yields_a_changed_summary() {
         let session = session(Some("p"), state());
         let state = session.lock();

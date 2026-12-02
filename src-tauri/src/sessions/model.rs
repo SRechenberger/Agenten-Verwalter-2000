@@ -70,15 +70,15 @@ pub struct SessionSummary {
     /// Warum die Session pausiert ist (ADR 051); nur im Speicher, `None` bei jeder anderen Pause.
     pub pause_reason: Option<PauseReason>,
     // Der älteste laufende Vordergrund-Befehl des Hauptagenten; nur im Speicher, `None` ohne.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub running_command: Option<RunStatus>,
     // Beginn des Denkens, ms seit 1970; `None`, sobald etwas anderes kommt; nur im Speicher.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub thinking_since: Option<f64>,
     // Laufende Subagenten und Skripte; `None`, wenn beides 0 ist; nur im Speicher.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub activity: Option<ActivityCount>,
     /// Umsetzung, deren Station diese Session ist (ADR 048); die Sidebar zeigt sie nicht als Zeile.
@@ -201,17 +201,17 @@ pub struct AwaitedScript {
     /// Zahl der laufenden Einträge, ab 1.
     pub count: u32,
     // Befehlsbeschreibung des ältesten laufenden Eintrags, wenn es eine gibt.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub description: Option<String>,
     // Schätzung des ältesten laufenden Eintrags, Millisekunden.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expected_ms: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub progress: Option<RunProgress>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_line: Option<String>,
 }

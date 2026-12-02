@@ -19,7 +19,7 @@ Herkunft: Upstream-ADR 066, die Commits 530f2980, 2e548245, 5a261a2c und 52e2262
 
 ## Zwischentexte
 
-Taiga 290, Entscheidung E6. Ein Zwischentext eines Subagenten (`AgentEvent::SubagentText`) bleibt wie bisher sein `result` und wird zusätzlich ein Schritt: `SubagentStep { tool: "", target: "", text: Some(…) }`. Der Text ist an einer Zeichengrenze auf 2000 Zeichen gekürzt und trägt dann „…“; `result` bleibt ungekürzt. Text- und Werkzeugschritte teilen sich die Grenze von 200 Schritten (`MAX_SUBAGENT_STEPS`), die ältesten fallen weg. `text` ist `#[serde(default)]` und in TypeScript optional; ältere gespeicherte Schritte laden ohne.
+Taiga 290, Entscheidung E6. Ein Zwischentext eines Subagenten (`AgentEvent::SubagentText`) bleibt wie bisher sein `result` und wird zusätzlich ein Schritt: `SubagentStep { tool: "", target: "", text: Some(…) }`. Der Text ist an einer Zeichengrenze auf 2000 Zeichen gekürzt und trägt dann „…“; `result` bleibt ungekürzt. Text- und Werkzeugschritte teilen sich die Grenze von 200 Schritten (`MAX_SUBAGENT_STEPS`), die ältesten fallen weg. `text` ist `#[serde(default, skip_serializing_if = "Option::is_none")]` und in TypeScript optional; ältere gespeicherte Schritte laden ohne.
 
 ## Denken
 
@@ -36,6 +36,10 @@ Taiga 290, Entscheidung E5. `SessionSummary.activity` (`ActivityCount { agents, 
 ## Laufanzeige
 
 Taiga 290. `src/features/runs/` trägt, was `zeile` und `bereich` gemeinsam brauchen; Quelle ist Upstream f165b68f ohne Skins, ohne Figur (`rider`) und ohne `AwaitedScriptLine`. `runTexts.ts` ist rein (nur Typ-Importe): `runView(run: RunInput, now)` liefert `RunView { elapsedSeconds, fraction, kind, progressLabel, valueLabel, restLabel, expectedLabel, lastLine }` in der Form von V-L, `kind` ist `measured` (gemeldeter Fortschritt, Rest aus dem bisherigen Tempo), `estimated` (Schätzung des Laufzeit-Gedächtnisses, Balken höchstens 95 %), `overdue` (über der Schätzung, Balken voll, keine Restdauer) oder `none` (weder Schätzung noch Fortschritt: kein Balken, keine Prozentangabe, nur die laufende Uhr). `runClockLabel` ist leer vor 5 s (`LONGRUN_AFTER_MS`), danach `noch <Rest>`, der Fortschritt oder `m:ss`; `formatMinutes` ist jetzt exportiert und ersetzt das Upstream-`skins/formatElapsed`. `useRunView` zeigt einen Lauf erst ab 2 s (`RUN_VISIBLE_AFTER_MS`, geprüft als `runVisible(startedAt, now)` in `runTexts.ts`: sichtbar ab genau 2000 ms) und tickt über `features/background/useNow`. `RunMeter` zeichnet gemessen voll, geschätzt schraffiert, überzogen schraffiert in `--color-status-waiting`. Die Form von `RunView` weicht nicht von V-L ab.
+
+## Typen (V-A)
+
+Neue optionale Felder tragen `#[ts(optional)]` und `#[serde(default, skip_serializing_if = "Option::is_none")]`; ohne `skip_serializing_if` kommt `None` als `null` an, entgegen den Bindings (`feld?: T`), und `=== undefined` greift nicht.
 
 ## Bereich
 
