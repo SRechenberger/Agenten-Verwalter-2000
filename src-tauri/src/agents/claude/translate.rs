@@ -342,8 +342,8 @@ impl Translator {
 
     /// Ein Vordergrund-Befehl, der sein Zeitlimit überschreitet, läuft als Hintergrundprozess
     /// weiter. Ab hier gilt er als Vorgang: sein Werkzeug-Ergebnis beendet ihn nicht mehr, sondern
-    /// liefert nur die Ausgabedatei. Kam das Ergebnis schon vorher, hat es den Befehl beendet; die
-    /// Session-Seite macht ihn dann wieder laufend.
+    /// liefert nur die Ausgabedatei. Kam das Ergebnis schon vorher, beendet es den Befehl nur, wenn es
+    /// nicht den Wechsel mit dem eigenen Vorgang meldet (der Vorgang ist ab `task_started` bekannt).
     fn task_updated(&mut self, system: SystemLine) -> Vec<AgentEvent> {
         let is_backgrounded = system
             .patch
@@ -516,10 +516,22 @@ impl Translator {
                 failed,
             });
             let text = result_text(content.as_ref());
+            let own_task =
+                self.foreground_tasks
+                    .iter()
+                    .find_map(|(task, call): (&String, &String)| {
+                        (*call == tool_use_id).then_some(task)
+                    });
             let is_background_bash = match self.bash_calls.get(&tool_use_id) {
-                // Zeitlimit: der Befehl läuft weiter, das Ergebnis meldet nur den Wechsel. Der Aufruf
-                // bleibt gemerkt; `task_updated` macht ihn zum Vorgang.
-                Some(call) if !call.background && moved_to_background(&text) => true,
+                // Zeitlimit: der Befehl läuft weiter, das Ergebnis meldet nur den Wechsel mit dem
+                // eigenen Vorgang. Der Aufruf bleibt gemerkt; `task_updated` macht ihn zum Vorgang.
+                Some(call)
+                    if !call.background
+                        && own_task
+                            .is_some_and(|task: &String| moved_to_background(&text, task)) =>
+                {
+                    true
+                }
                 Some(call) if !call.background => {
                     self.bash_calls.remove(&tool_use_id);
                     events.push(command_finished(tool_use_id.clone(), &text, failed));
@@ -864,9 +876,10 @@ fn command_finished(tool_use_id: String, text: &str, failed: bool) -> AgentEvent
 }
 
 /// Das Ergebnis eines Vordergrund-Befehls, der sein Zeitlimit überschritten hat: „… was moved to the
-/// background (ID: <task_id>) …“. Kein Ende: der Befehl läuft als Hintergrundprozess weiter.
-fn moved_to_background(text: &str) -> bool {
-    text.contains(MOVED_TO_BACKGROUND_MARKER)
+/// background (ID: <task_id>) …“ mit dem Vorgang dieses Aufrufs. Kein Ende: der Befehl läuft als
+/// Hintergrundprozess weiter. Ein Ergebnis, das den Satz nur zitiert (`grep`), zählt nicht.
+fn moved_to_background(text: &str, task_id: &str) -> bool {
+    text.contains(&format!("{MOVED_TO_BACKGROUND_MARKER}{task_id})"))
 }
 
 /// Aus „… Output is being written to: <Datei>“ im sofortigen Ergebnis eines Hintergrund-Aufrufs.
@@ -1170,6 +1183,37 @@ mod tests {
                 "{name}: der Wechsel kommt an"
             );
         }
+    }
+
+    fn bash_result_after(task_started: &str, result: &str) -> Vec<AgentEvent> {
+        let mut translator = Translator::default();
+        let mut events = translator.handle_line(&bash_line(r#"{"command":"grep -rn x ."}"#));
+        events.extend(translator.handle_line(task_started));
+        events.extend(translator.handle_line(&format!(
+            r#"{{"type":"user","message":{{"content":[{{"tool_use_id":"t1","type":"tool_result","content":"{result}"}}]}}}}"#
+        )));
+        events
+    }
+
+    fn finished(events: &[AgentEvent]) -> bool {
+        events
+            .iter()
+            .any(|event: &AgentEvent| matches!(event, AgentEvent::CommandFinished { .. }))
+    }
+
+    #[test]
+    fn a_result_quoting_the_time_limit_sentence_without_a_task_ends_the_command() {
+        let events = bash_result_after("{}", "M = was moved to the background (ID: ");
+        assert!(finished(&events));
+    }
+
+    #[test]
+    fn a_result_quoting_the_time_limit_sentence_of_another_task_ends_the_command() {
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"d","is_backgrounded":false,"task_type":"local_bash"}"#;
+        let events = bash_result_after(started, "x was moved to the background (ID: other) y");
+        assert!(finished(&events));
+        let own = bash_result_after(started, "x was moved to the background (ID: b1) y");
+        assert!(!finished(&own));
     }
 
     #[test]

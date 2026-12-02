@@ -2897,16 +2897,7 @@ impl SessionRegistry {
             app,
             &session,
             |state: &mut SessionState, outbox: &mut Outbox| {
-                let task_ref: Option<String> = state
-                    .background
-                    .iter()
-                    .find(|item: &&BackgroundItem| {
-                        item.id == item_id
-                            && item.kind != BackgroundKind::Command
-                            && item.is_running()
-                    })
-                    .map(|item: &BackgroundItem| item.task_ref().to_owned());
-                let Some(task_ref) = task_ref else {
+                let Some(task_ref) = state.stop_target(item_id) else {
                     return Err(CommandError::Internal("Eintrag läuft nicht".to_owned()));
                 };
                 state.send_control(outbox, stop_task(&task_ref))
@@ -4701,9 +4692,21 @@ impl SessionState {
         self.watch_run(outbox, index);
     }
 
-    /// Der Befehl läuft nach seinem Zeitlimit als Prozess weiter. Kam sein Werkzeug-Ergebnis schon
-    /// vorher, hat es ihn beendet — er wird deshalb wieder laufend. Ein unterbrochener bleibt
-    /// unterbrochen.
+    /// Der laufende Eintrag, den „Anhalten“ trifft, als Vorgang des Agenten; ein Befehl im
+    /// Vordergrund hat keinen.
+    fn stop_target(&self, item_id: &str) -> Option<String> {
+        self.background
+            .iter()
+            .find(|item: &&BackgroundItem| {
+                item.id == item_id && item.kind != BackgroundKind::Command && item.is_running()
+            })
+            .map(|item: &BackgroundItem| item.task_ref().to_owned())
+    }
+
+    /// Der Befehl läuft nach seinem Zeitlimit als Prozess weiter. Kam sein Werkzeug-Ergebnis vor
+    /// diesem Wechsel und hat ihn nicht gemeldet, hat es ihn beendet — er wird deshalb wieder
+    /// laufend (ein Ergebnis mit dem Wechsel des eigenen Vorgangs beendet ihn nicht). Ein
+    /// unterbrochener bleibt unterbrochen.
     fn background_command(&mut self, outbox: &mut Outbox, tool_use_id: &str, task_id: String) {
         let Some(index) = self.background_index(|item: &BackgroundItem| {
             item.id == tool_use_id && item.state != BackgroundState::Interrupted
@@ -11423,14 +11426,16 @@ mod command_tests {
     fn a_command_moved_to_the_background_is_stopped_by_its_task() {
         let mut state = state();
         let mut outbox = Outbox::default();
-        state.apply_event(
-            &mut outbox,
-            AgentEvent::CommandStarted {
-                tool_use_id: "t1".to_owned(),
-                command: "make".to_owned(),
-                description: None,
-            },
-        );
+        for id in ["t1", "t2"] {
+            state.apply_event(
+                &mut outbox,
+                AgentEvent::CommandStarted {
+                    tool_use_id: id.to_owned(),
+                    command: "make".to_owned(),
+                    description: None,
+                },
+            );
+        }
         state.apply_event(
             &mut outbox,
             AgentEvent::CommandBackgrounded {
@@ -11438,14 +11443,12 @@ mod command_tests {
                 task_id: "task9".to_owned(),
             },
         );
-        let item = &state.background[0];
-        assert_eq!(item.id, "t1");
-        assert_ne!(
-            item.kind,
-            BackgroundKind::Command,
-            "stop_background nimmt ihn"
+        assert_eq!(
+            state.stop_target("t1").as_deref(),
+            Some("task9"),
+            "angehalten wird der Vorgang"
         );
-        assert_eq!(item.task_ref(), "task9", "angehalten wird der Vorgang");
+        assert_eq!(state.stop_target("t2"), None, "ein Befehl im Vordergrund");
     }
 
     #[test]
