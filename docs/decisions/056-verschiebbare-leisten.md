@@ -21,12 +21,12 @@ Die vier festen Leisten — Seitenleiste (Vorhaben), Dateibaum der Changes, List
 - **Kein festes Maximum, aber nie breiter als das Fenster:** eine Leiste darf genau den Platz ihrer Füllfläche übernehmen (der flexible Nachbar im selben Elternelement, markiert mit `data-resize-fill`). Obergrenze beim Ziehen = Breite der Leiste plus Breite der Füllfläche minus deren `min-width`, gelesen beim Anfassen.
 - **Fenster wird kleiner:** reine CSS-Regel. Leisten haben `flex-shrink: 1` und `min-width`, Füllflächen `flex: 1 1 0; min-width: 0` — die Füllfläche schrumpft zuerst auf null (hat sie ein eigenes `min-width`, wie die Liste des Dashboards mit 320 px, nur bis dahin), danach die Leisten bis zu ihrem Minimum. Die gespeicherte Breite bleibt unverändert und gilt wieder, wenn das Fenster wächst.
 
-| Leiste | `PanelId` | Standard | Minimum | Griff an |
-|---|---|---|---|---|
-| Seitenleiste | `sidebar` | 256 | 200 | rechter Kante |
-| Dateibaum der Changes | `changesTree` | 360 | 240 | rechter Kante |
-| Liste der Artefakte | `artifactsList` | 300 | 220 | rechter Kante |
-| Hintergrund-Leiste | `background` | 440 | 320 | linker Kante |
+| Leiste                | `PanelId`       | Standard | Minimum | Griff an      |
+| --------------------- | --------------- | -------- | ------- | ------------- |
+| Seitenleiste          | `sidebar`       | 256      | 200     | rechter Kante |
+| Dateibaum der Changes | `changesTree`   | 360      | 240     | rechter Kante |
+| Liste der Artefakte   | `artifactsList` | 300      | 220     | rechter Kante |
+| Hintergrund-Leiste    | `background`    | 440      | 320     | linker Kante  |
 
 ## Konsequenzen
 
@@ -62,6 +62,16 @@ Im Dashboard lassen sich Ordnerspalte und Lesebereich unabhängig einklappen, un
 - **Filter bei eingeklappter Ordnerspalte (P3):** Der Filter bleibt aktiv; die Kopfzeile nennt „Ordner: <Name>“ mit dem Namen aus der Ordnerspalte (`folderName` in `postfach.ts`). Bei „Alles“ steht kein Hinweis.
 - **Aufbau „untereinander“:** Die Ordnerspalte bleibt links; rechts davon steht eine Spalte (`postfach__rightcol`, Füllfläche der Ordner-Spalte) mit der Liste oben (Mindesthöhe 160 px), dem Griff mit `axis="y"` und dem Lesebereich unten. Tastatur, Auswahl, Aufklappen (▾) und Mehrfachauswahl sind in jeder Anordnung gleich; bei eingeklapptem Lesebereich ist das Aufklappen in der Liste der Weg zum Lesen (P6).
 
-| Leiste | `PanelId` | Standard | Minimum | Griff an |
-|---|---|---|---|---|
-| Lesebereich des Dashboards (unten) | `dashboardReaderHeight` | 320 | 200 | oberer Kante |
+| Leiste                             | `PanelId`               | Standard | Minimum | Griff an     |
+| ---------------------------------- | ----------------------- | -------- | ------- | ------------ |
+| Lesebereich des Dashboards (unten) | `dashboardReaderHeight` | 320      | 200     | oberer Kante |
+
+## Nachtrag: Höhe des Bereichs „Aktivität“ (ADR 085, Taiga 290)
+
+`PanelId::ActivityHeight` (`activityHeight`, Schlüssel `panel_width.activity_height`) ist nach `dashboardReaderHeight` die zweite Leiste mit einer Höhe: der Bereich „Aktivität“ unter dem Chat. Sie läuft über `PanelWidths`, `usePanelWidth` und `PANEL_BOUNDS`; der Griff (`axis="y"`) sitzt an der oberen Kante, die Füllfläche ist der Inhalt der Session (`app__session-body`, Mindesthöhe 160 px).
+
+| Leiste                      | `PanelId`        | Standard | Minimum | Griff an     |
+| --------------------------- | ---------------- | -------- | ------- | ------------ |
+| Bereich „Aktivität“ (unten) | `activityHeight` | 260      | 140     | oberer Kante |
+
+Rechts neben dem Chat behält der Bereich die Breite `background` (440 px, mindestens 320 px).

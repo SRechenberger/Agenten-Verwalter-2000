@@ -11,7 +11,7 @@ interface BackgroundLineProps {
   item: BackgroundItem;
 }
 
-/** Verlaufszeile eines Subagenten oder Hintergrundprozesses; ein Klick öffnet das Panel auf diesem Eintrag. */
+/** Verlaufszeile eines Subagenten oder Hintergrundprozesses; ein Klick blendet den Bereich „Aktivität“ ein und springt zu diesem Eintrag. */
 export function BackgroundLine({ sessionId, item }: BackgroundLineProps): ReactElement {
   const openItem = useBackgroundStore((state) => state.openItem);
 
@@ -21,7 +21,7 @@ export function BackgroundLine({ sessionId, item }: BackgroundLineProps): ReactE
         <>
           <span className="background-line__name">Agent</span>
           <span className="background-line__type">{item.subagentType ?? UNKNOWN_TYPE}</span>
-          <span className="background-line__title">{item.title}</span>
+          <span className="background-line__title">{item.description ?? item.title}</span>
           <span className="background-line__meta">
             · {stateLabel(item.state)} · {String(item.toolUses)} Aufrufe
           </span>
@@ -32,7 +32,7 @@ export function BackgroundLine({ sessionId, item }: BackgroundLineProps): ReactE
       <>
         <span className="background-line__name">Bash</span>
         <span className="background-line__note">im Hintergrund</span>
-        <span className="background-line__command">{item.title}</span>
+        <span className="background-line__command">{item.description ?? item.title}</span>
         {item.url !== null && <span className="background-line__url">→ {item.url}</span>}
       </>
     );
@@ -42,7 +42,7 @@ export function BackgroundLine({ sessionId, item }: BackgroundLineProps): ReactE
     <button
       type="button"
       className="background-line"
-      title="Im Hintergrund-Panel öffnen"
+      title="Blendet den Bereich „Aktivität“ ein und springt zu diesem Eintrag"
       onClick={(): void => {
         openItem(sessionId, item);
       }}

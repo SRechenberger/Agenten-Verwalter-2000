@@ -5,6 +5,8 @@ import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
 const STORAGE_KEY = 'verwalter.panelWidths';
 const COLLAPSED_STORAGE_KEY = 'verwalter.collapsedPanels';
 const READER_PLACEMENT_STORAGE_KEY = 'verwalter.dashboardReaderPlacement';
+const ACTIVITY_PLACEMENT_STORAGE_KEY = 'verwalter.activityPlacement';
+const ACTIVITY_OPEN_STORAGE_KEY = 'verwalter.activityOpen';
 
 interface PanelBounds {
   /** Standardbreite in Pixeln. */
@@ -131,5 +133,33 @@ export function readRememberedReaderPlacement(): ReaderPlacement {
     return localStorage.getItem(READER_PLACEMENT_STORAGE_KEY) === 'bottom' ? 'bottom' : 'right';
   } catch {
     return 'right';
+  }
+}
+
+/** Spiegel von Lage und Zustand des Bereichs „Aktivität“, gelesen beim ersten Rendern, damit er beim Start weder springt noch von selbst aufgeht. */
+export function rememberActivity(placement: ReaderPlacement, isOpen: boolean): void {
+  try {
+    localStorage.setItem(ACTIVITY_PLACEMENT_STORAGE_KEY, placement);
+    localStorage.setItem(ACTIVITY_OPEN_STORAGE_KEY, isOpen ? '1' : '0');
+  } catch (reason: unknown) {
+    console.error('Lage des Bereichs Aktivität nicht gemerkt', reason);
+  }
+}
+
+/** Ein unbekannter oder fehlender Wert gilt als `right`. */
+export function readRememberedActivityPlacement(): ReaderPlacement {
+  try {
+    return localStorage.getItem(ACTIVITY_PLACEMENT_STORAGE_KEY) === 'bottom' ? 'bottom' : 'right';
+  } catch {
+    return 'right';
+  }
+}
+
+/** Ein unbekannter oder fehlender Wert gilt als zu. */
+export function readRememberedActivityOpen(): boolean {
+  try {
+    return localStorage.getItem(ACTIVITY_OPEN_STORAGE_KEY) === '1';
+  } catch {
+    return false;
   }
 }

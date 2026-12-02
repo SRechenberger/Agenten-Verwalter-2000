@@ -25,6 +25,10 @@
     }
   }
 
+  &--flash {
+    animation: background-row-flash 1.6s ease-out;
+  }
+
   &--current,
   &--current:hover {
     background: var(--color-bg-selected);
@@ -102,5 +106,15 @@
     &--muted {
       color: var(--color-fg-muted);
     }
+  }
+}
+
+@keyframes background-row-flash {
+  from {
+    box-shadow: inset 0 0 0 2px var(--color-accent);
+  }
+
+  to {
+    box-shadow: inset 0 0 0 2px transparent;
   }
 }

@@ -10,7 +10,7 @@ import { Sidebar } from '@/app/Sidebar';
 import { useAppUpdateCheck } from '@/features/appupdate/useAppUpdate';
 import { useEnvironmentCheck } from '@/features/environment/useEnvironment';
 import { ArchiveDialog } from '@/features/archive/ArchiveDialog';
-import { BackgroundPanel } from '@/features/background/BackgroundPanel';
+import { ActivityArea } from '@/features/background/ActivityArea';
 import { countRunning, indexByToolUseId } from '@/features/background/backgroundItems';
 import { useSessionBackground } from '@/features/background/useSessionBackground';
 import { IMPLEMENTATION_ARTIFACTS_HEADING } from '@/features/artifacts/artifactTexts';
@@ -89,7 +89,13 @@ import { providerOf, type Provider } from '@/lib/provider';
 import { usePanelCollapsed } from '@/lib/usePanelCollapsed';
 import { usePanelWidth } from '@/lib/usePanelWidth';
 import { useArtifactsStore } from '@/stores/artifacts';
-import { useBackgroundStore } from '@/stores/background';
+import {
+  setActivityOpen,
+  toggleActivityOpen,
+  useActivityOpen,
+  useActivityPlacement,
+} from '@/lib/activityArea';
+import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
 import { useImplementationStore } from '@/stores/implementation';
 import { useReviewStore } from '@/stores/review';
 import {
@@ -156,8 +162,8 @@ export function App(): ReactElement {
   const openSettings = useSessionsStore((state) => state.openSettings);
   const openDashboard = useSessionsStore((state) => state.openDashboard);
   const [isArchiveOpen, setIsArchiveOpen] = useState<boolean>(false);
-  const isBackgroundOpen: boolean = useBackgroundStore((state) => state.isOpen);
-  const toggleBackground = useBackgroundStore((state) => state.toggle);
+  const isActivityOpen: boolean = useActivityOpen();
+  const activityPlacement: ReaderPlacement = useActivityPlacement();
   const {
     overview: settingsOverview,
     error: settingsError,
@@ -190,6 +196,7 @@ export function App(): ReactElement {
   const sidebarCollapsed = usePanelCollapsed('sidebar');
   const toggleSidebar = sidebarCollapsed.toggle;
   const backgroundWidth = usePanelWidth('background');
+  const activityHeight = usePanelWidth('activityHeight');
   useVoiceModel();
   useRetroProgress();
   // Die Abfrage beim Start füllt den Store; der Punkt an „Einstellungen“ liest ihn.
@@ -469,26 +476,17 @@ export function App(): ReactElement {
   const isTerminalOpen: boolean = useTerminalStore((state) => state.isOpen);
   const isTerminalMaximized: boolean = useTerminalStore((state) => state.isMaximized);
   const toggleTerminalOpen = useTerminalStore((state) => state.toggle);
-  const closeTerminalDock = useTerminalStore((state) => state.close);
-  const closeBackground = useBackgroundStore((state) => state.close);
   const isDockShown: boolean = isTerminalOpen && terminalProjectId !== null;
   const isDockFilling: boolean =
     isDockShown && isTerminalMaximized && terminalPlacement === 'bottom';
 
-  // Rechts teilen sich Dock und Hintergrund-Panel den Platz: das eine schließt das andere.
+  // Liegen Dock und Bereich „Aktivität“ in derselben Lage, teilen sie sich den Platz: das eine schließt das andere.
   const handleToggleTerminal = useCallback((): void => {
-    if (!isTerminalOpen && terminalPlacement === 'right') {
-      closeBackground();
+    if (!isTerminalOpen && terminalPlacement === activityPlacement) {
+      setActivityOpen(false);
     }
     toggleTerminalOpen();
-  }, [isTerminalOpen, terminalPlacement, closeBackground, toggleTerminalOpen]);
-
-  function handleToggleBackground(): void {
-    if (!isBackgroundOpen && terminalPlacement === 'right') {
-      closeTerminalDock();
-    }
-    toggleBackground();
-  }
+  }, [isTerminalOpen, terminalPlacement, activityPlacement, toggleTerminalOpen]);
 
   useEffect(() => {
     if (terminalProjectId === null) {
@@ -901,9 +899,9 @@ export function App(): ReactElement {
             changes={changes}
             gitStatus={gitStatus}
             artifactCount={artifactCount}
-            runningBackgroundCount={countRunning(backgroundItems)}
-            isBackgroundOpen={isBackgroundOpen}
-            onToggleBackground={handleToggleBackground}
+            runningActivityCount={countRunning(backgroundItems)}
+            isActivityOpen={isActivityOpen}
+            onToggleActivity={toggleActivityOpen}
             terminalCount={runningTerminalCount}
             isTerminalOpen={isTerminalOpen}
             onToggleTerminal={handleToggleTerminal}
@@ -932,7 +930,29 @@ export function App(): ReactElement {
           <SessionActionError sessionId={currentSession.id} />
           {isClaude && <UsageAlertBar />}
           <OverlapBar sessionId={currentSession.id} projectId={homeIdOf(currentSession)} />
-          {renderSessionBody(currentSession)}
+          <div className="app__session-split">
+            <div className="app__session-body" data-resize-fill>
+              {renderSessionBody(currentSession)}
+            </div>
+            {isActivityOpen && activityPlacement === 'bottom' && (
+              <>
+                <ResizeHandle
+                  edge="start"
+                  axis="y"
+                  label="Höhe der Aktivität"
+                  {...activityHeight.handleProps}
+                />
+                <ActivityArea
+                  key={currentSession.id}
+                  placement="bottom"
+                  size={activityHeight.width}
+                  session={currentSession}
+                  background={background}
+                  error={backgroundError}
+                />
+              </>
+            )}
+          </div>
         </Fragment>
       );
     }
@@ -987,16 +1007,17 @@ export function App(): ReactElement {
         <WaitingJumpNotice text={waitingNotice} />
       </main>
       {isDockShown && terminalPlacement === 'right' && renderTerminalDock()}
-      {isBackgroundOpen && visibleSession !== null && (
+      {isActivityOpen && activityPlacement === 'right' && visibleSession !== null && (
         <>
           <ResizeHandle
             edge="start"
-            label="Breite des Hintergrunds"
+            label="Breite der Aktivität"
             {...backgroundWidth.handleProps}
           />
-          <BackgroundPanel
+          <ActivityArea
             key={visibleSession.id}
-            width={backgroundWidth.width}
+            placement="right"
+            size={backgroundWidth.width}
             session={visibleSession}
             background={background}
             error={backgroundError}

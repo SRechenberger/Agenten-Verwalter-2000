@@ -1,6 +1,6 @@
 # 085 — Aktivität: Befehle verstehen, Zwischentexte, Denken und Zählung
 
-**Status:** Abschnitte „Befehle verstehen“, „Zwischentexte“, „Denken“, „Zählung“, „Einstellungen“ und „Laufanzeige“ umgesetzt (Taiga 290, 295, Task 376; Migration 048 als Platzhalter, die Nummer setzt der Abgleich) · **Datum:** 2026-12-02
+**Status:** Abschnitte „Befehle verstehen“, „Zwischentexte“, „Denken“, „Zählung“, „Einstellungen“, „Laufanzeige“ und „Bereich“ umgesetzt (Taiga 290, 295, Task 376, 378; Migration 048 als Platzhalter, die Nummer setzt der Abgleich) · **Datum:** 2026-12-02
 
 ## Kontext
 
@@ -36,3 +36,14 @@ Taiga 290, Entscheidung E5. `SessionSummary.activity` (`ActivityCount { agents, 
 ## Laufanzeige
 
 Taiga 290. `src/features/runs/` trägt, was `zeile` und `bereich` gemeinsam brauchen; Quelle ist Upstream f165b68f ohne Skins, ohne Figur (`rider`) und ohne `AwaitedScriptLine`. `runTexts.ts` ist rein (nur Typ-Importe): `runView(run: RunInput, now)` liefert `RunView { elapsedSeconds, fraction, kind, progressLabel, valueLabel, restLabel, expectedLabel, lastLine }` in der Form von V-L, `kind` ist `measured` (gemeldeter Fortschritt, Rest aus dem bisherigen Tempo), `estimated` (Schätzung des Laufzeit-Gedächtnisses, Balken höchstens 95 %), `overdue` (über der Schätzung, Balken voll, keine Restdauer) oder `none` (weder Schätzung noch Fortschritt: kein Balken, keine Prozentangabe, nur die laufende Uhr). `runClockLabel` ist leer vor 5 s (`LONGRUN_AFTER_MS`), danach `noch <Rest>`, der Fortschritt oder `m:ss`; `formatMinutes` ist jetzt exportiert und ersetzt das Upstream-`skins/formatElapsed`. `useRunView` zeigt einen Lauf erst ab 2 s (`RUN_VISIBLE_AFTER_MS`, geprüft als `runVisible(startedAt, now)` in `runTexts.ts`: sichtbar ab genau 2000 ms) und tickt über `features/background/useNow`. `RunMeter` zeichnet gemessen voll, geschätzt schraffiert, überzogen schraffiert in `--color-status-waiting`. Die Form von `RunView` weicht nicht von V-L ab.
+
+## Bereich
+
+Taiga 290, Entscheidungen E1–E3 und P1, P3, P5; Station Rahmen. Der Bereich „Aktivität“ (`features/background/ActivityArea`) ersetzt das Hintergrund-Panel. Er hat die Reiter Aktivität, Scratchpad und Nebenfragen (`BACKGROUND_TABS` im Store `stores/background.ts`; Scratchpad und Nebenfragen unverändert).
+
+- **Offen oder zu** ist die Einstellung `activity_open` (Standard zu), nicht mehr ein Flüchtigkeits-Zustand im Store. `lib/activityArea.ts` schaltet sie sofort im Settings-Store um und speichert danach; ein Spiegel in `localStorage` (`rememberActivity` in `panelWidths.ts`) lässt den ersten Aufbau nicht springen. Nur der Knopf „Aktivität“ in der Kopfzeile und der Sprung aus der Chat-Zeile öffnen den Bereich; beim Start bleibt er zu (Critical Rule 1).
+- **Lage (P3)** steht nur in den Einstellungen (Darstellung, „Aktivität“, `activity_placement`), mit demselben Segment wie der Lesebereich des Dashboards. Rechts gilt der heutige Platz mit `usePanelWidth('background')`. Unten bildet `App.tsx` um den Inhalt der Session eine Spalte (`app__session-split`: Inhalt als `data-resize-fill`, `ResizeHandle axis="y"`, darunter der Bereich mit `usePanelWidth('activityHeight')`); der Inhalt steht auch bei zugemachtem Bereich in diesem Rahmen, damit das Einblenden ihn nicht neu aufbaut.
+- **Dock (P1):** Liegen Bereich und Terminal-Dock in derselben Lage, schließt das Öffnen des einen das andere (rechts wie bisher, jetzt auch unten); in verschiedenen Lagen sind beide offen. Wechselt eine der beiden Lagen auf die des anderen, schließt das Dock (`closeDockIfSharing`).
+- **Knopf (P5):** „Aktivität“ statt „Hintergrund“; die Zahl ist `countRunning` (alle laufenden Einträge, ein Server zählt hier mit).
+- **Sprung (E3):** Ein Klick auf die Zeile im Chat (`BackgroundLine`, zeigt jetzt die Beschreibung statt des Befehls, Upstream 2e548245) öffnet den Bereich, wählt „Aktivität“, wählt den Eintrag (die Liste scrollt zu ihm) und hebt ihn 1,6 s mit einem Rahmen in Akzentfarbe hervor (`highlight` im Store).
+- **Reiter Aktivität (Rahmen):** zeigt vorerst Zeilen (`BackgroundRow`) in der Reihenfolge der Story: laufende oben (älteste zuerst), fertige darunter nach Ende absteigend (`splitActivity`). `ProcessesTab` und `SubagentsTab` sind entfallen; ihre Knöpfe und Hilfen leben im Detail (`ProcessDetail`, `SubagentDetail`) und ziehen in der Station Karten in die Karte um. Textschritte der Subagenten (E6) stehen im Detail als eigene Zeilen.

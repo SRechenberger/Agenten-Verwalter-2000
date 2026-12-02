@@ -14,6 +14,8 @@ interface BackgroundRowProps {
   /** Einzug links in Pixeln; Ordner im Scratchpad-Baum rücken ein. */
   indent: number;
   isCurrent: boolean;
+  /** Kurz hervorgehoben nach dem Sprung aus dem Chat. */
+  isHighlighted?: boolean;
   /** `null`: Zeile ist nicht wählbar (Ordner). */
   onPick: (() => void) | null;
 }
@@ -28,6 +30,7 @@ export function BackgroundRow({
   rightTone,
   indent,
   isCurrent,
+  isHighlighted = false,
   onPick,
 }: BackgroundRowProps): ReactElement {
   const content: ReactElement = (
@@ -56,7 +59,7 @@ export function BackgroundRow({
   return (
     <button
       type="button"
-      className={`background-row background-row--pickable${isCurrent ? ' background-row--current' : ''}`}
+      className={`background-row background-row--pickable${isCurrent ? ' background-row--current' : ''}${isHighlighted ? ' background-row--flash' : ''}`}
       style={style}
       aria-current={isCurrent}
       onClick={onPick}

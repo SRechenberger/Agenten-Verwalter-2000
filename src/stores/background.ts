@@ -1,33 +1,39 @@
 import { create } from 'zustand';
+import { setActivityOpen } from '@/lib/activityArea';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
 
-export const BACKGROUND_TABS = ['processes', 'subagents', 'scratchpad', 'side'] as const;
+export const BACKGROUND_TABS = ['activity', 'scratchpad', 'side'] as const;
 export type BackgroundTab = (typeof BACKGROUND_TABS)[number];
 
-/** Gewählter Eintrag je Reiter: Eintrags-ID (Prozesse, Subagenten, Nebenfragen) bzw. relativer Pfad (Scratchpad). */
+/** Gewählter Eintrag je Reiter: Eintrags-ID (Aktivität, Nebenfragen) bzw. relativer Pfad (Scratchpad). */
 export interface BackgroundSelection {
-  processes: string | null;
-  subagents: string | null;
+  activity: string | null;
   scratchpad: string | null;
   side: string | null;
 }
 
 const NO_SELECTION: BackgroundSelection = {
-  processes: null,
-  subagents: null,
+  activity: null,
   scratchpad: null,
   side: null,
 };
 
+/** Wie lange der Rahmen der angesprungenen Karte steht (die CSS-Animation dauert gleich lang). */
+const HIGHLIGHT_MS = 1600;
+
+/** Der Eintrag, der nach einem Sprung aus dem Chat kurz hervorgehoben wird. */
+export interface ActivityHighlight {
+  sessionId: string;
+  id: string;
+}
+
 interface BackgroundState {
-  isOpen: boolean;
   tab: BackgroundTab;
   selections: Record<string, BackgroundSelection>;
-  toggle: () => void;
-  close: () => void;
+  highlight: ActivityHighlight | null;
   showTab: (tab: BackgroundTab) => void;
   select: (sessionId: string, tab: BackgroundTab, id: string) => void;
-  /** Öffnet das Panel im passenden Reiter mit genau diesem Eintrag gewählt. */
+  /** Blendet den Bereich ein (nur auf diesen Klick hin), wählt „Aktivität“ und diesen Eintrag und hebt ihn hervor. */
   openItem: (sessionId: string, item: BackgroundItem) => void;
 }
 
@@ -41,16 +47,10 @@ function withSelection(
   return { ...selections, [sessionId]: { ...current, [tab]: id } };
 }
 
-export const useBackgroundStore = create<BackgroundState>((set) => ({
-  isOpen: false,
-  tab: 'processes',
+export const useBackgroundStore = create<BackgroundState>((set, get) => ({
+  tab: 'activity',
   selections: {},
-  toggle: (): void => {
-    set((state: BackgroundState) => ({ isOpen: !state.isOpen }));
-  },
-  close: (): void => {
-    set({ isOpen: false });
-  },
+  highlight: null,
   showTab: (tab: BackgroundTab): void => {
     set({ tab });
   },
@@ -60,11 +60,17 @@ export const useBackgroundStore = create<BackgroundState>((set) => ({
     }));
   },
   openItem: (sessionId: string, item: BackgroundItem): void => {
-    const tab: BackgroundTab = item.kind === 'subagent' ? 'subagents' : 'processes';
+    const highlight: ActivityHighlight = { sessionId, id: item.id };
     set((state: BackgroundState) => ({
-      isOpen: true,
-      tab,
-      selections: withSelection(state.selections, sessionId, tab, item.id),
+      tab: 'activity',
+      selections: withSelection(state.selections, sessionId, 'activity', item.id),
+      highlight,
     }));
+    setActivityOpen(true);
+    setTimeout(() => {
+      if (get().highlight === highlight) {
+        set({ highlight: null });
+      }
+    }, HIGHLIGHT_MS);
   },
 }));

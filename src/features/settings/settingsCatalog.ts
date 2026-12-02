@@ -105,6 +105,12 @@ const ENTRY_DATA = {
     label: 'Lesebereich im Dashboard',
     info: 'Wo der Lesebereich des Dashboards steht: rechts neben dem Postfach oder unter dem Postfach. Die Höhe unter dem Postfach ziehst du am Griff über dem Lesebereich.',
   },
+  activityPlacement: {
+    category: 'general',
+    section: 'Darstellung',
+    label: 'Aktivität',
+    info: 'Wo der Bereich „Aktivität“ steht: rechts neben dem Chat oder unter dem Chat. Ein- und ausblenden mit dem Knopf „Aktivität“ in der Kopfzeile der Session; er öffnet sich nie von selbst. Liegen Bereich und Terminal in derselben Lage, ist nur eines offen. Breite bzw. Höhe ziehst du am Griff.',
+  },
   operatingMode: {
     category: 'agent',
     section: 'Agent',
