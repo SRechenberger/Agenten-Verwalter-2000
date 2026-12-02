@@ -45,15 +45,18 @@ export function useSkinPack(id: string): SkinPackState {
     setLoadError(null);
   }
 
+  /** Läuft in `queueRef` wie jede Änderung, damit ein Nachladen nie neben einer Änderung läuft. */
   const reload = useEffectEvent((): void => {
-    getSkin(id)
-      .then(adopt)
-      .catch((reason: unknown) => {
+    queueRef.current = queueRef.current.then(async (): Promise<void> => {
+      try {
+        adopt(await getSkin(id));
+      } catch (reason: unknown) {
         console.error('Theme nicht ladbar', reason);
         packRef.current = null;
         setPack(null);
         setLoadError(commandErrorText(reason));
-      });
+      }
+    });
   });
 
   useEffect(() => {

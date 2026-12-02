@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { SkinPack } from '@/lib/bindings/SkinPack';
 import { getSkin, onSkinsChanged } from '@/lib/skins';
@@ -28,9 +28,17 @@ export function useActiveSkins(): void {
   const areLoaded: boolean = useSettingsStore((state) => state.settings !== null);
   const styleId: string | null = useSettingsStore((state) => state.settings?.skinStyle ?? null);
 
+  const requestRef = useRef<number>(0);
+
+  /** Nur die zuletzt gestartete Ladung wirkt; eine ältere, die später eintrifft, wird verworfen. */
   const reload = useEffectEvent((): void => {
+    requestRef.current += 1;
+    const request: number = requestRef.current;
     loadPack(styleId)
       .then((style: SkinPack | null) => {
+        if (requestRef.current !== request) {
+          return;
+        }
         applySkinStyle(style);
         useSkinsStore.getState().setActiveStyle(style);
       })
