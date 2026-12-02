@@ -11,6 +11,8 @@ import {
 import { MasterPicker } from '@/features/implementation/MasterPicker';
 import { SwitchProviderDialog } from '@/features/implementation/SwitchProviderDialog';
 import { implementationIcon } from '@/features/implementation/stationLive';
+import { PencilIcon } from '@/features/notes/PencilIcon';
+import { useNotePlacement } from '@/features/notes/useNotePlacement';
 import { stateLabel } from '@/features/implementation/stationState';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
@@ -68,11 +70,14 @@ export function ImplementationHeader({
   isLocked,
   run,
 }: ImplementationHeaderProps): ReactElement {
+  // Die Umsetzung eines Sprints hat kein Vorhaben und damit keine Notiz.
+  const notePlacement = useNotePlacement(sprint === undefined ? implementation.projectId : null);
   const views: readonly ImplementationViewKind[] = IMPLEMENTATION_VIEWS.filter(
     (view: ImplementationViewKind) =>
       view === 'flow' ||
       (view === 'changes' && hasChanges) ||
-      (view === 'artifacts' && artifactCount > 0),
+      (view === 'artifacts' && artifactCount > 0) ||
+      (view === 'note' && notePlacement === 'tab'),
   );
   const activeLanes: number = activeLaneCount(implementation);
   return (
@@ -139,6 +144,7 @@ export function ImplementationHeader({
               onShowView(view);
             }}
           >
+            {view === 'note' && <PencilIcon />}
             {VIEW_LABEL[view]}
             {view === 'changes' && changesCount !== null && changesCount > 0 && (
               <span className="session-header__tab-count">{formatCount(changesCount)}</span>

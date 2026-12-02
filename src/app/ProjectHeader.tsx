@@ -5,6 +5,8 @@ import { formatRuntime } from '@/app/SessionHeader';
 import { StatusIcon } from '@/components/StatusIcon';
 import { formatCount } from '@/features/changes/changesScope';
 import { useNow } from '@/features/background/useNow';
+import { PencilIcon } from '@/features/notes/PencilIcon';
+import { useNotePlacement } from '@/features/notes/useNotePlacement';
 import { ProjectPrioritySegment } from '@/features/projects/ProjectPrioritySegment';
 import { mostUrgent } from '@/features/projects/projectStatus';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
@@ -20,6 +22,7 @@ const VIEW_LABEL: Record<ProjectView, string> = {
   overview: 'Übersicht',
   changes: 'Changes',
   artifacts: 'Artefakte',
+  note: 'Notiz',
 };
 
 interface ProjectHeaderProps {
@@ -84,12 +87,15 @@ export function ProjectHeader({
       (session.runningSince === null ? 0 : Math.max(0, now - session.runningSince)),
     0,
   );
-  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt.
+  const notePlacement = useNotePlacement(project.id);
+  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
+  // „Notiz“ nur mit der Einstellung „Als Reiter oben“ und bei einem eigenen Vorhaben.
   const views: readonly ProjectView[] = PROJECT_VIEWS.filter(
     (view: ProjectView) =>
       view === 'overview' ||
       (view === 'changes' && project.repositoryNames.length > 0) ||
-      (view === 'artifacts' && artifactCount > 0),
+      (view === 'artifacts' && artifactCount > 0) ||
+      (view === 'note' && notePlacement === 'tab'),
   );
   const implementationsText: string | null = headerImplementationsText(
     urgent === null ? null : headerStatus(urgent),
@@ -135,6 +141,7 @@ export function ProjectHeader({
               onShowView(view);
             }}
           >
+            {view === 'note' && <PencilIcon />}
             {VIEW_LABEL[view]}
             {view === 'changes' && changesCount !== null && changesCount > 0 && (
               <span className="session-header__tab-count">{formatCount(changesCount)}</span>
