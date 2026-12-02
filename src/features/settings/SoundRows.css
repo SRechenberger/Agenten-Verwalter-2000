@@ -135,7 +135,7 @@
   }
 
   &__hint {
-    color: var(--color-fg-muted);
+    color: var(--color-status-waiting);
     font-size: var(--font-size-xs);
   }
 

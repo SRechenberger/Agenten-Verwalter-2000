@@ -125,7 +125,13 @@ export function SoundThemeEditor({ packId }: SoundThemeEditorProps): ReactElemen
     if (pack === null || data === null || sounds === undefined) {
       return;
     }
-    const choice = soundOf(kind, sounds, { packId: pack.id, data });
+    // Die feste Wahl dieser Art aus „Töne je Art“ bleibt draußen: ▶ spielt den Ton dieser Zeile.
+    const entry = sounds.kinds[kind];
+    const own: SoundSettings =
+      entry === undefined
+        ? sounds
+        : { ...sounds, kinds: { ...sounds.kinds, [kind]: { ...entry, sound: null } } };
+    const choice = soundOf(kind, own, { packId: pack.id, data });
     setNote(null);
     playSound(choice.source, choice.volume)
       .then((sentence: string | null) => {

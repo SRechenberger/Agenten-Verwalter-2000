@@ -169,7 +169,8 @@ Entwurf: [`docs/design/2026-12-02_klangthemen/entwurf.html`](../design/2026-12-0
 - **Editor je Art (`SoundThemeEditor`):** Auswahl „Standard (<Ton>)“, fünf eingebaute Töne, „Eigene Datei“ (nur wählbar, wenn eine Datei
   gesetzt ist; sonst „Datei …“ mit Dateidialog WAV, OGG, MP3); ✕ entfernt die Datei; wählt man einen eingebauten Ton, während eine Datei
   gesetzt ist, entfernt die Oberfläche erst die Datei und speichert dann. Pegel mit `SoundRange`, gespeichert beim Loslassen. ▶ spielt den Ton
-  des bearbeiteten Pakets; liefert `sound_play` einen Satz (Rückfall), steht er als Hinweis unter der Zeile, bis die Zeile wieder gespielt
+  dieser Zeile des bearbeiteten Pakets (die feste Wahl der Art aus „Töne je Art“ bleibt dabei draußen; Schalter, Gesamtlautstärke und
+  Lautstärke der Art gelten); liefert `sound_play` einen Satz (Rückfall), steht er als Hinweis unter der Zeile, bis die Zeile wieder gespielt
   oder geändert wird. Sätze des Kerns stehen unter der Zeile.
 - **„Töne je Art“ (E9):** erste Auswahl „wie Klangthema“ (`null`) mit grauem Zusatz, was gerade klingt (Name des Tons oder „eigene
   Datei“), dann die fünf Töne als feste Wahl; eine feste Wahl wird nicht mehr gestrichen, weil sie dem Standard gleicht. Alle Auswahlfelder

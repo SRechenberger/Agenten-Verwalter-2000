@@ -195,11 +195,10 @@ export function SoundKindsRow({ sounds, save }: SoundKindsRowProps): ReactElemen
               const enabled: boolean = entry?.enabled ?? standard.enabled;
               const sound: BuiltinSound | null = entry?.sound ?? null;
               // Was gerade klingt, wenn die Art dem Klangthema folgt.
-              const themeTone = activeSound?.data.tones[kind];
+              const followed = soundOf(kind, { ...sounds, kinds: {} }, activeSound).source;
               const following: string =
-                themeTone?.file !== undefined
-                  ? 'eigene Datei'
-                  : SOUND_LABEL[themeTone?.builtin ?? standard.sound];
+                followed.kind === 'pack' ? 'eigene Datei' : SOUND_LABEL[followed.id];
+              const nowId = `sound-kinds-now-${kind}`;
               const volume: number = entry?.volume ?? 100;
               const label: string = KIND_LABEL[kind];
               return [
@@ -226,6 +225,7 @@ export function SoundKindsRow({ sounds, save }: SoundKindsRowProps): ReactElemen
                       className="sound-kinds__select"
                       value={sound ?? ''}
                       aria-label={`${label}: Ton`}
+                      aria-describedby={sound === null ? nowId : undefined}
                       onChange={(event): void => {
                         setPlayNote(null);
                         change(kind, {
@@ -241,7 +241,11 @@ export function SoundKindsRow({ sounds, save }: SoundKindsRowProps): ReactElemen
                         </option>
                       ))}
                     </select>
-                    {sound === null && <span className="sound-kinds__now">{following}</span>}
+                    {sound === null && (
+                      <span id={nowId} className="sound-kinds__now">
+                        {following}
+                      </span>
+                    )}
                   </td>
                   <td>
                     <SoundRange

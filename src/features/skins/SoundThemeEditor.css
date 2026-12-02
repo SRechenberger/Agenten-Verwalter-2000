@@ -59,8 +59,13 @@
     min-height: 24px;
   }
 
+  /* Schmaler als in „Töne je Art“: mit dem vollen Dateinamen bleibt die Zeile sonst nicht im Bereich. */
+  .sound-range__input {
+    width: 112px;
+  }
+
   &__name {
-    max-width: 56px;
+    max-width: 104px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -86,7 +91,7 @@
   }
 
   &__hint {
-    color: var(--color-fg-muted);
+    color: var(--color-status-waiting);
     font-size: var(--font-size-xs);
   }
 }
