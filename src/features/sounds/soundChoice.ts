@@ -1,6 +1,6 @@
 // Welcher Ton zu einer neuen Dashboard-Karte klingt (ADR 088, Taiga 367): Standard je Art, Auswahl, Erkennen neuer
-// Karten und Sperre. Reine Funktionen; Taiga 368 schiebt in `resolveSound` das Klangthema ein. Importiert nur Typen:
-// `pnpm selftest` fährt `soundChoice.selftest.ts` direkt mit Node.
+// Karten und Sperre. Reine Funktionen; Taiga 368 schiebt in `soundOf` (hinter `resolveSound`) das Klangthema
+// ein. Importiert nur Typen: `pnpm selftest` fährt `soundChoice.selftest.ts` direkt mit Node.
 import type { BuiltinSound } from '../../lib/bindings/BuiltinSound.ts';
 import type { DashboardTask } from '../../lib/bindings/DashboardTask.ts';
 import type { DashboardTaskKind } from '../../lib/bindings/DashboardTaskKind.ts';

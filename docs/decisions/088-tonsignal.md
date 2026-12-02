@@ -114,4 +114,4 @@ das Probehören gemeinsam nutzen; `useDashboard` hält den Stempel, die Sperre u
 - Neue Einstellung `sounds` (Schlüssel-Wert, JSON), neuer Befehl `sound_play` (`LocalOnly`), Modul `src-tauri/src/sounds/`,
   Ordner `src-tauri/sounds/` und `src/features/sounds/`, Abschnitt „Töne“ in den Einstellungen.
 - `DashboardTaskKind` ist jetzt `Ord` (Schlüssel einer `BTreeMap`); `tierOfKind` in `postfach.ts` trägt die Zuordnung Art → Stufe.
-- Taiga 368 ergänzt `SoundSource` und `resolveSound`; `sound: None` meint dann „wie Klangthema“.
+- Taiga 368 ergänzt `SoundSource` und schiebt in `soundOf` (hinter `resolveSound`) das Klangthema ein; `sound: None` meint dann „wie Klangthema“.
