@@ -24,6 +24,7 @@ import { EnvironmentLinksRow } from '@/features/environment/EnvironmentLinksRow'
 import { EnvironmentMirrorRow } from '@/features/environment/EnvironmentMirrorRow';
 import { MasterDirRow } from '@/features/environment/MasterDirRow';
 import { useEnvironmentCheck } from '@/features/environment/useEnvironment';
+import { ThemesRow } from '@/features/skins/ThemesRow';
 import { RemoteConnectRow } from '@/features/remote/RemoteConnectRow';
 import { RemoteDevicesRow } from '@/features/remote/RemoteDevicesRow';
 import { RemoteEnabledRow } from '@/features/remote/RemoteEnabledRow';
@@ -326,6 +327,8 @@ export function SettingsView({
             />
           </SettingRow>
         );
+      case 'themes':
+        return <ThemesRow settings={current} save={save} />;
       case 'terminalPlacement':
         return (
           <SettingRow id={id}>

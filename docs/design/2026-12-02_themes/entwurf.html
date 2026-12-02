@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf Themes (#316)</title>
+<style>
+:root {
+  --bg-base: #ffffff; --bg-sidebar: #f8f8f8; --bg-surface: #ffffff; --bg-hover: #f0f0f0;
+  --border-subtle: #e5e5e5; --border: #cecece; --fg: #3c3c3c; --fg2: #555555; --muted: #6e6e6e;
+  --accent: #c4572f; --accent-text: #a8461f; --accent-subtle: color-mix(in srgb, #c4572f 10%, transparent);
+  --on-accent: #ffffff; --danger: #c0392b; --radius-flat: 2px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg-base: #1f1f1f; --bg-sidebar: #181818; --bg-surface: #252526; --bg-hover: #2e2e30;
+  --border-subtle: #2b2b2b; --border: #3c3c3c; --fg: #d4d4d4; --fg2: #b0b0b0; --muted: #8f8f8f;
+  --accent: #e0825c; --accent-text: #eea283; --accent-subtle: color-mix(in srgb, #e0825c 16%, transparent);
+  --on-accent: #1a0c05; --danger: #e57373; color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-base: #1f1f1f; --bg-sidebar: #181818; --bg-surface: #252526; --bg-hover: #2e2e30;
+    --border-subtle: #2b2b2b; --border: #3c3c3c; --fg: #d4d4d4; --fg2: #b0b0b0; --muted: #8f8f8f;
+    --accent: #e0825c; --accent-text: #eea283; --accent-subtle: color-mix(in srgb, #e0825c 16%, transparent);
+    --on-accent: #1a0c05; --danger: #e57373; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg-base); color: var(--fg); font: 13px/1.45 system-ui, sans-serif; }
+.page { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.lead { color: var(--muted); margin: 0 0 24px; }
+h2 { font-size: 14px; margin: 32px 0 8px; }
+.note { color: var(--fg2); margin: 0 0 12px; max-width: 72ch; }
+.frame { display: grid; grid-template-columns: 180px 1fr; border: 1px solid var(--border); background: var(--bg-base); min-width: 0; }
+.nav { background: var(--bg-sidebar); border-right: 1px solid var(--border-subtle); padding: 12px 8px; }
+.nav div { padding: 4px 8px; color: var(--fg2); border-radius: var(--radius-flat); }
+.nav .on { background: var(--accent-subtle); color: var(--accent-text); }
+.content { padding: 16px 20px; min-width: 0; }
+.section { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; }
+.row { display: grid; grid-template-columns: 200px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); align-items: center; }
+.row .label { color: var(--fg); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-flat); overflow: hidden; }
+.seg span { padding: 2px 10px; color: var(--fg2); }
+.seg .on { background: var(--accent); color: var(--on-accent); }
+.stack { padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
+.stack .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.info { color: var(--muted); font-size: 12px; margin: 2px 0 8px; max-width: 70ch; }
+.btn { font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--border); background: var(--bg-surface); color: var(--fg); border-radius: var(--radius-flat); cursor: default; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.danger { color: var(--danger); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: grid; grid-template-columns: 16px 64px 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--border-subtle); min-height: 30px; }
+.list li:last-child { border-bottom: 1px solid var(--border-subtle); }
+.radio { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--muted); }
+.radio.on { border: 4px solid var(--accent); }
+.sw { display: flex; height: 14px; border: 1px solid var(--border); }
+.sw i { flex: 1; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark { font-size: 11px; color: var(--accent-text); margin-left: 6px; }
+.actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.back { color: var(--accent-text); margin: 0 0 10px; }
+.field { display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center; margin: 0 0 6px; }
+input[type=text] { font: inherit; padding: 2px 6px; border: 1px solid var(--border); border-radius: 0; background: var(--bg-surface); color: var(--fg); width: 100%; max-width: 320px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 8px 0 4px; }
+.col h3 { font-size: 12px; margin: 0 0 6px; color: var(--fg2); font-weight: 600; }
+.color { display: grid; grid-template-columns: 110px 22px 80px 1fr; gap: 6px; align-items: center; padding: 2px 0; }
+.color .chip { width: 22px; height: 16px; border: 1px solid var(--border); }
+.color code { font-size: 12px; color: var(--fg2); }
+.warn { font-size: 11px; color: var(--danger); }
+.files { margin-top: 12px; }
+.file { display: grid; grid-template-columns: 120px 72px 1fr; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border-subtle); }
+.thumb { width: 72px; height: 40px; border: 1px solid var(--border); background: repeating-linear-gradient(45deg, var(--bg-hover) 0 6px, var(--bg-base) 6px 12px); display: grid; place-items: center; font-size: 10px; color: var(--muted); }
+.ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+input[type=range] { width: 140px; accent-color: var(--accent); }
+.pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cap { font-size: 11px; color: var(--muted); margin: 4px 0 0; }
+.legend { border-left: 2px solid var(--accent); padding: 4px 10px; color: var(--fg2); margin: 8px 0 0; max-width: 80ch; }
+@media (max-width: 760px) {
+  .frame { grid-template-columns: 1fr; }
+  .nav { display: none; }
+  .row { grid-template-columns: 1fr; }
+  .cols, .pairs { grid-template-columns: 1fr; }
+  .list li { grid-template-columns: 16px 48px 1fr; }
+  .list li .actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .color { grid-template-columns: 100px 22px 1fr; }
+  .color .warn { grid-column: 1 / -1; }
+  .file { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Entwurf: Themes in den Einstellungen (Taiga #316)</h1>
+  <p class="lead">Flacher Stil des Forks. Ort: Einstellungen › Allgemein › Darstellung, unter „Farbschema“. Der Entwurf folgt dem Farbschema dieser Seite (hell/dunkel).</p>
+
+  <h2>1 · Liste (Zeile „Themes“, volle Breite wie „Endpunkte“)</h2>
+  <p class="note">„Standard“ steht immer oben und heißt: kein Theme, die eingebauten Farben. Ein Klick auf eine Zeile aktiviert sie (Punkt). Die Farbstreifen zeigen den Satz des aktuellen Farbschemas: Grund, Seitenleiste, Akzent, Schrift.</p>
+  <div class="frame">
+    <div class="nav"><div class="on">Allgemein</div><div>Agent</div><div>Skills &amp; Umgebung</div><div>App</div></div>
+    <div class="content">
+      <p class="section">Darstellung</p>
+      <div class="row"><span class="label">Farbschema</span><span class="seg"><span>Hell</span><span class="on">Dunkel</span><span>System</span></span></div>
+      <div class="stack">
+        <div class="head"><span class="label">Themes</span><span class="actions"><button class="btn" title="Neues Theme mit den eingebauten Farben anlegen" aria-label="Neues Theme">＋ Theme</button><button class="btn" title="Theme aus einer ZIP-Datei importieren" aria-label="Theme importieren">Importieren …</button></span></div>
+        <p class="info">Ein Theme setzt Farben je hell und dunkel, zwei Hintergrundbilder und das Fenster-Symbol. Das Farbschema bleibt deine Wahl. Themes gelten nur auf diesem Rechner.</p>
+        <ul class="list">
+          <li><span class="radio"></span><span class="sw"><i style="background:#1f1f1f"></i><i style="background:#181818"></i><i style="background:#e0825c"></i><i style="background:#d4d4d4"></i></span><span class="name">Standard</span><span class="actions"></span></li>
+          <li><span class="radio on"></span><span class="sw"><i style="background:#14202b"></i><i style="background:#0e1720"></i><i style="background:#4fb3bf"></i><i style="background:#d9e4ec"></i></span><span class="name">Nordsee<span class="mark">aktiv</span></span><span class="actions"><button class="btn" title="Theme bearbeiten" aria-label="Nordsee bearbeiten">Bearbeiten</button><button class="btn" title="Theme als ZIP-Datei speichern" aria-label="Nordsee exportieren">Exportieren …</button><button class="btn danger" title="Theme löschen" aria-label="Nordsee löschen">Löschen</button></span></li>
+          <li><span class="radio"></span><span class="sw"><i style="background:#2a1f2d"></i><i style="background:#221826"></i><i style="background:#d08bd6"></i><i style="background:#ece0ee"></i></span><span class="name">Lavendel (2)</span><span class="actions"><button class="btn" aria-label="Lavendel (2) bearbeiten" title="Theme bearbeiten">Bearbeiten</button><button class="btn" title="Theme als ZIP-Datei speichern" aria-label="Lavendel (2) exportieren">Exportieren …</button><button class="btn danger" title="Theme löschen" aria-label="Lavendel (2) löschen">Löschen</button></span></li>
+        </ul>
+        <p class="cap">Löschen fragt in einem Dialog nach (wie bei Endpunkten). Ein abgelehnter Import nennt den Grund in einem Satz unter der Liste, z. B. „Das Paket enthält eine fremde Datei: notes.txt.“</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>2 · Editor (Unteransicht der Einstellungen, nicht modal)</h2>
+  <p class="note">„Bearbeiten“ öffnet den Editor an Stelle der Liste. Änderungen speichern sofort. Ist das Theme aktiv, färbt sich die App beim Bearbeiten mit. Je Farbsatz sieben Farben, wie Upstream; alle anderen Tokens leitet das Theme ab oder lässt sie eingebaut (siehe Plan, Entscheidung D5).</p>
+  <div class="frame">
+    <div class="nav"><div class="on">Allgemein</div><div>Agent</div><div>Skills &amp; Umgebung</div><div>App</div></div>
+    <div class="content">
+      <p class="back">← Themes</p>
+      <div class="field"><span>Name</span><input type="text" value="Nordsee" aria-label="Name des Themes"></div>
+      <div class="cols">
+        <div class="col"><h3>Hell</h3>
+          <div class="color"><span>Grund</span><span class="chip" style="background:#f7fafc"></span><code>#f7fafc</code><span></span></div>
+          <div class="color"><span>Seitenleiste</span><span class="chip" style="background:#eaf1f5"></span><code>#eaf1f5</code><span></span></div>
+          <div class="color"><span>Fläche</span><span class="chip" style="background:#ffffff"></span><code>#ffffff</code><span></span></div>
+          <div class="color"><span>Rand</span><span class="chip" style="background:#c9d6df"></span><code>#c9d6df</code><span></span></div>
+          <div class="color"><span>Schrift</span><span class="chip" style="background:#23323d"></span><code>#23323d</code><span></span></div>
+          <div class="color"><span>Schrift gedämpft</span><span class="chip" style="background:#5f7482"></span><code>#5f7482</code><span></span></div>
+          <div class="color"><span>Akzent</span><span class="chip" style="background:#9ad1d8"></span><code>#9ad1d8</code><span class="warn">Kontrast zum Grund 1,6 : 1</span></div>
+        </div>
+        <div class="col"><h3>Dunkel</h3>
+          <div class="color"><span>Grund</span><span class="chip" style="background:#14202b"></span><code>#14202b</code><span></span></div>
+          <div class="color"><span>Seitenleiste</span><span class="chip" style="background:#0e1720"></span><code>#0e1720</code><span></span></div>
+          <div class="color"><span>Fläche</span><span class="chip" style="background:#1b2a36"></span><code>#1b2a36</code><span></span></div>
+          <div class="color"><span>Rand</span><span class="chip" style="background:#2c3d4a"></span><code>#2c3d4a</code><span></span></div>
+          <div class="color"><span>Schrift</span><span class="chip" style="background:#d9e4ec"></span><code>#d9e4ec</code><span></span></div>
+          <div class="color"><span>Schrift gedämpft</span><span class="chip" style="background:#8aa0ae"></span><code>#8aa0ae</code><span></span></div>
+          <div class="color"><span>Akzent</span><span class="chip" style="background:#4fb3bf"></span><code>#4fb3bf</code><span></span></div>
+        </div>
+      </div>
+      <p class="cap">Feld = natives <code>&lt;input type="color"&gt;</code> plus Hex-Text. Ein Hinweis erscheint, wenn Schrift oder Akzent zu wenig Kontrast zum Grund haben (Upstream <code>contrast.ts</code>); speichern geht trotzdem.</p>
+      <div class="files">
+        <div class="file"><span>Bild Seitenleiste</span><span class="thumb">PNG</span><span class="ctl"><button class="btn" title="Bild wählen (PNG, GIF, WebP, höchstens 2 MiB)" aria-label="Bild der Seitenleiste wählen">Wählen …</button><button class="btn" title="Bild entfernen" aria-label="Bild der Seitenleiste entfernen">Entfernen</button><label>Deckkraft <input type="range" min="0" max="60" value="20" aria-label="Deckkraft Seitenleiste"> 20 %</label></span></div>
+        <div class="file"><span>Bild Inhalt</span><span class="thumb">—</span><span class="ctl"><button class="btn" title="Bild wählen (PNG, GIF, WebP, höchstens 2 MiB)" aria-label="Bild des Inhalts wählen">Wählen …</button><label>Deckkraft <input type="range" min="0" max="60" value="10" aria-label="Deckkraft Inhalt"> 10 %</label></span></div>
+        <div class="file"><span>Fenster-Symbol</span><span class="thumb">ICO</span><span class="ctl"><button class="btn" title="Symbol wählen (PNG oder ICO)" aria-label="Fenster-Symbol wählen">Wählen …</button><button class="btn" title="Symbol entfernen; das eingebaute gilt wieder" aria-label="Fenster-Symbol entfernen">Entfernen</button></span></div>
+      </div>
+      <p class="cap">Deckkraft höchstens 60 % (Upstream), damit Text lesbar bleibt. Ohne Symbol oder bei einem Fehler gilt das eingebaute Symbol.</p>
+    </div>
+  </div>
+
+  <h2>3 · Wirkung in der App</h2>
+  <p class="note">Hintergrundbilder liegen unter Seitenleiste und Inhalt (<code>background-size: cover</code>, mittig), in der eingestellten Deckkraft. Flächen mit eigenem Grund (Terminal, Dialoge, Popover) bleiben deckend. Popover aus Seitenleiste und Kopf liegen über allen Flächen.</p>
+  <div class="pairs">
+    <div class="frame" style="grid-template-columns:120px 1fr;height:150px;position:relative;overflow:hidden">
+      <div class="nav" style="position:relative;background:#0e1720;color:#d9e4ec">
+        <div style="position:absolute;inset:0;opacity:.2;background:radial-gradient(circle at 30% 70%,#4fb3bf,transparent 60%)"></div>
+        <div style="position:relative;color:#d9e4ec">Vorhaben A</div><div style="position:relative;color:#8aa0ae">Vorhaben B</div>
+      </div>
+      <div class="content" style="position:relative;background:#14202b;color:#d9e4ec">
+        <div style="position:absolute;inset:0;opacity:.1;background:linear-gradient(135deg,#4fb3bf,transparent 70%)"></div>
+        <div style="position:relative">Chat …</div>
+        <div style="position:relative;margin-top:8px"><span class="btn" style="background:#4fb3bf;border-color:#4fb3bf;color:#111111">Senden</span></div>
+      </div>
+    </div>
+    <div class="legend">Kontingent-Popover der Seitenleiste ragt in den Chat und liegt darüber: <code>.sidebar</code> bekommt <code>position: relative; isolation: isolate; z-index: 1</code> (Upstream 13fcded4), <code>.app__main</code> <code>isolation: isolate</code>. Die Lane prüft jedes Popover und Menü aus Seitenleiste und Kopf.</div>
+  </div>
+</div>
+</body>
+</html>

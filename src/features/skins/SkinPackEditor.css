@@ -1,0 +1,22 @@
+.skin-pack-editor {
+  display: grid;
+  gap: var(--space-xl);
+
+  &__back {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+  }
+
+  &__hint {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-fg-muted);
+  }
+
+  &__error {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-status-error);
+  }
+}

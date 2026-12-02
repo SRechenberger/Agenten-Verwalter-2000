@@ -83,6 +83,10 @@ Vor jedem `user-select` steht `-webkit-user-select` mit demselben Wert, denn Web
 user-select: none;
 ```
 
+## Hintergrundbild eines Themes und Stapelkontext
+
+`.sidebar` und `.app__main` tragen `position: relative` und `isolation: isolate`; `.sidebar` zusätzlich `z-index: 1`, damit ein Popover, das aus der Seitenleiste in den Chat ragt, nicht hinter dessen Inhalt fällt. Das Hintergrundbild (`SkinBackdrop`, `z-index: -1`) liegt darin hinter dem Inhalt und vor der eigenen Farbe des Elternknotens. Wer in diesen Flächen eine deckende Fläche aus `--color-bg-base` malt, verdeckt das Bild dort; ein neues Popover in der Seitenleiste braucht dafür nichts, eines mit eigenem Scroll-Vorfahren `detached` ([ADR 086](../decisions/086-themes-und-paket-kern.md), Abschnitt „Oberfläche“).
+
 ## Anti-Patterns
 
 - ❌ Utility-Klassen im JSX (`className="px-8 flex text-sm"`) → BEM-Klasse + CSS

@@ -1,0 +1,31 @@
+.opacity-field {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 200px) 48px;
+  align-items: center;
+  gap: var(--space-xl);
+  padding-bottom: var(--space-md);
+  font-size: var(--font-size-sm);
+
+  &__label {
+    color: var(--color-fg-secondary);
+  }
+
+  &__input {
+    width: 100%;
+    accent-color: var(--color-accent);
+  }
+
+  &__value {
+    color: var(--color-fg-muted);
+  }
+}
+
+@media (max-width: 575px) {
+  .opacity-field {
+    grid-template-columns: 1fr 48px;
+
+    &__label {
+      grid-column: 1 / -1;
+    }
+  }
+}
