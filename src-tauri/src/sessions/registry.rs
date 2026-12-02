@@ -111,6 +111,7 @@ mod queue;
 mod remote;
 mod restore;
 mod retro;
+mod run_watch;
 mod session_tools;
 mod sprint;
 mod sprint_freedoms;
@@ -507,6 +508,8 @@ struct SessionState {
     /// die Ausgabe laufender Vordergrund-Befehle nach `<task_id>.output`. Nicht dokumentiert, nur
     /// im Speicher.
     cli_tasks_dir: Option<PathBuf>,
+    /// Einträge, deren Ausgabedatei gerade ein Wächter liest (`run_watch`); höchstens einer je Eintrag.
+    watched_runs: HashSet<String>,
     /// Ordner `.artefakte` des Vorhabens, gesetzt bei jedem Agent-Start; daran erkennt `apply_event`
     /// Artefakte.
     artifacts_dir: Option<PathBuf>,
@@ -727,6 +730,12 @@ struct Outbox {
     entries: Vec<ChatEntry>,
     summary_dirty: bool,
     summary: Option<SessionSummary>,
+    /// Fortschritt oder letzte Zeile eines laufenden Eintrags hat sich geändert: nur die Oberfläche
+    /// erfährt es, gespeichert wird nichts.
+    live_changed: bool,
+    /// Neu zu beobachtende Ausgabedateien als (ID des Eintrags, Datei); die Wächter starten nach
+    /// dem Freigeben der Sperre.
+    run_watches: Vec<(String, String)>,
     /// IDs neu gestarteter Einträge der Art Befehl oder Prozess; `persist` schätzt ihre Dauer.
     run_starts: Vec<String>,
     /// Erfolgreiche Läufe als (Befehl, Dauer ms, Ende ms) fürs Laufzeit-Gedächtnis.
@@ -3225,6 +3234,7 @@ impl SessionState {
             background: Vec::new(),
             scratchpad_dir: None,
             cli_tasks_dir: None,
+            watched_runs: HashSet::new(),
             artifacts_dir: None,
             ticket_roots: Vec::new(),
             ticket_worktrees: Vec::new(),
@@ -4404,6 +4414,7 @@ impl SessionState {
                 }) {
                     self.background[index].output_file = Some(path);
                     self.touch_background(outbox, index);
+                    self.watch_run(outbox, index);
                 }
             }
             AgentEvent::TaskProgress { task_id, tool_uses } => {
@@ -4632,6 +4643,7 @@ impl SessionState {
             item.output_file = output_file;
         }
         self.touch_background(outbox, index);
+        self.watch_run(outbox, index);
     }
 
     /// Der Befehl läuft nach seinem Zeitlimit als Prozess weiter. Kam sein Werkzeug-Ergebnis schon
@@ -4650,6 +4662,54 @@ impl SessionState {
         item.ended_at = None;
         item.exit_code = None;
         self.touch_background(outbox, index);
+        // Gleiche ID, gleiche Datei: ein laufender Wächter liest einfach weiter.
+        self.watch_run(outbox, index);
+    }
+
+    /// Startet nach dem Freigeben der Sperre einen Wächter für die Ausgabedatei des Eintrags, wenn
+    /// er läuft, die Datei kennt und noch keiner ihn beobachtet.
+    fn watch_run(&mut self, outbox: &mut Outbox, index: usize) {
+        let Some(item) = self.background.get(index) else {
+            return;
+        };
+        let Some(file) = item
+            .output_file
+            .clone()
+            .filter(|_: &String| item.is_running())
+        else {
+            return;
+        };
+        if self.watched_runs.insert(item.id.clone()) {
+            outbox.run_watches.push((item.id.clone(), file));
+        }
+    }
+
+    /// Übernimmt den Stand eines Wächters. `false`: der Eintrag läuft nicht mehr, der Wächter
+    /// endet. Der Stand liegt nur im Speicher; gespeichert wird er mit der nächsten anderen
+    /// Änderung des Eintrags, spätestens an seinem Ende.
+    fn apply_live_run(
+        &mut self,
+        outbox: &mut Outbox,
+        item_id: &str,
+        reading: run_watch::LiveReading,
+    ) -> bool {
+        let Some(item) = self
+            .background
+            .iter_mut()
+            .find(|item: &&mut BackgroundItem| item.id == item_id && item.is_running())
+        else {
+            self.watched_runs.remove(item_id);
+            return false;
+        };
+        let Some((progress, last_line)) = reading else {
+            return true;
+        };
+        if item.progress != progress || item.last_line != last_line {
+            item.progress = progress;
+            item.last_line = last_line;
+            outbox.live_changed = true;
+        }
+        true
     }
 
     /// Nur ein laufender Eintrag endet: ein unterbrochener bleibt unterbrochen, auch wenn der
@@ -5295,6 +5355,9 @@ fn update<R>(
     if !windows.is_empty() {
         commit_scan::schedule(Arc::clone(session), windows);
     }
+    for (item_id, file) in std::mem::take(&mut outbox.run_watches) {
+        run_watch::schedule(app.clone(), Arc::clone(session), item_id, file);
+    }
     // Die Session-Sperre ist hier frei: Der Durchgang nimmt seine Sperren selbst. Die Haken einer
     // Station lassen ihn selbst laufen.
     if (outbox.turn_completed || outbox.slots_changed)
@@ -5346,7 +5409,7 @@ fn changed_summary(
     state: &SessionState,
     outbox: &Outbox,
 ) -> Option<SessionSummary> {
-    (outbox.summary_dirty && !session.deleted.load(Ordering::SeqCst))
+    ((outbox.summary_dirty || outbox.live_changed) && !session.deleted.load(Ordering::SeqCst))
         .then(|| summarize(session, state))
 }
 
@@ -11182,6 +11245,7 @@ mod tests {
 mod command_tests {
     use super::*;
     use crate::agents::claude::translate::Translator;
+    use crate::runs::model::{ProgressUnit, RunProgress};
 
     const FOREGROUND: &str = include_str!("../agents/claude/testdata/vordergrund.jsonl");
     const TIMEOUT: &str = include_str!("../agents/claude/testdata/zeitlimit.jsonl");
@@ -11329,5 +11393,76 @@ mod command_tests {
         );
         assert_eq!(outbox.run_records.len(), 1);
         assert!(outbox.summary_dirty);
+    }
+
+    fn running_process(state: &mut SessionState, outbox: &mut Outbox) {
+        state.apply_event(
+            outbox,
+            AgentEvent::TaskStarted {
+                task_id: "b1".to_owned(),
+                tool_use_id: "t1".to_owned(),
+                kind: TaskKind::Process,
+                title: "make".to_owned(),
+                subagent_type: None,
+                description: None,
+            },
+        );
+        state.apply_event(
+            outbox,
+            AgentEvent::TaskOutputFile {
+                tool_use_id: "t1".to_owned(),
+                path: "out.output".to_owned(),
+            },
+        );
+    }
+
+    #[test]
+    fn a_process_with_an_output_file_gets_exactly_one_watcher() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        assert_eq!(
+            outbox.run_watches,
+            vec![("b1".to_owned(), "out.output".to_owned())]
+        );
+        // Derselbe Eintrag ein zweites Mal (etwa nach dem Wechsel in den Hintergrund): kein zweiter.
+        state.watch_run(&mut outbox, 0);
+        assert_eq!(outbox.run_watches.len(), 1);
+    }
+
+    #[test]
+    fn a_live_reading_marks_the_summary_only_when_it_changed() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        let reading = || {
+            Some((
+                Some(RunProgress {
+                    done: 1,
+                    total: 4,
+                    unit: ProgressUnit::Count,
+                }),
+                Some("[1/4]".to_owned()),
+            ))
+        };
+        assert!(state.apply_live_run(&mut outbox, "b1", reading()));
+        assert!(outbox.live_changed);
+        outbox.live_changed = false;
+        assert!(state.apply_live_run(&mut outbox, "b1", reading()));
+        assert!(!outbox.live_changed, "gleicher Stand meldet nichts");
+        // Eine fehlende Datei lässt den Stand stehen.
+        assert!(state.apply_live_run(&mut outbox, "b1", None));
+        assert!(!outbox.live_changed);
+        assert_eq!(state.background[0].last_line.as_deref(), Some("[1/4]"));
+    }
+
+    #[test]
+    fn the_watcher_of_an_ended_entry_stops_and_clears_its_mark() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        state.background[0].state = BackgroundState::Completed;
+        assert!(!state.apply_live_run(&mut outbox, "b1", None));
+        assert!(!state.watched_runs.contains("b1"));
     }
 }
