@@ -57,8 +57,11 @@ Wie in ADR 086 vorgesehen ändern sich nur `skins/kinds.rs`, `skins/model.rs`, `
 `pack_id` und `file` müssen einfache Namen sein (`is_plain_file_name`: kein `/`, `\`, `:`, nicht `.` oder `..`), sonst wird nichts
 gelesen. Die Datei liegt in `<Datenordner>/skins/<pack_id>/<file>`; gelesen werden höchstens 1 MiB plus ein Byte (auch ein
 MP3 mit großem ID3-Block bleibt in der Grenze). Das Format gilt nach dem Dateikopf (`sniff`) und muss in `formats(Sound)` stehen.
-`symphonia` dekodiert; die Kanäle werden gemittelt, bei 5 s endet das Dekodieren und der Rest fällt weg. Scheitert ein Schritt,
-spielt der Kern `fallback` und `sound_play` liefert einen Satz mit Dateiname und Grund; nur ein Gerät, das sich nicht öffnen
+`symphonia` dekodiert; die Kanäle werden gemittelt, bei 5 s endet das Dekodieren und der Rest fällt weg. Die Abtastrate
+steht im Dateikopf und ist bei OGG nicht durch die Dateigröße begrenzt: eine Rate von 4 GHz mit vielen winzigen Paketen ließe
+`Rate × 5` Abtastwerte (Hunderte MB) anwachsen. Darum gilt höchstens 192 kHz (`MAX_RATE`); eine höhere Rate ist ein Fehler
+„ihre Abtastrate ist höher als 192 kHz“, und es klingt der Rückfall. Damit hält `Rate × 5` den Speicher bei höchstens 960 000
+Werten. Scheitert ein Schritt, spielt der Kern `fallback` und `sound_play` liefert einen Satz mit Dateiname und Grund; nur ein Gerät, das sich nicht öffnen
 lässt, ist ein Fehler.
 
 ## ZIP-Format der Art `sound`
@@ -116,8 +119,8 @@ Kern, src-tauri/src/sounds/mod.rs, Befehl in commands/sounds.rs (Klasse LocalOnl
   }
   #[tauri::command] sound_play(source: SoundSource, volume: f32) -> Result<Option<String>, CommandError>
       // Pack: liest <Datenordner>/skins/<pack_id>/<file>; pack_id und file nur einfache Namen (is_plain_file_name),
-      //   höchstens 1 MiB, Format per sniff ∈ formats(Sound), dekodiert mit symphonia, Kanäle zu mono gemittelt,
-      //   höchstens 5 s. Scheitert einer dieser Schritte: spielt `fallback` und liefert Some(Satz mit Dateiname und Grund).
+      //   höchstens 1 MiB, Format per sniff ∈ formats(Sound), dekodiert mit symphonia, Abtastrate höchstens 192 kHz,
+      //   Kanäle zu mono gemittelt, höchstens 5 s. Scheitert einer dieser Schritte: spielt `fallback` und liefert Some(Satz mit Dateiname und Grund).
       // Sonst Ok(None). Gerät lässt sich nicht öffnen → Err (wie bisher). volume wie bisher auf 0..=1 geklemmt.
 
 Oberfläche, src/features/sounds/soundChoice.ts (reine Funktionen, Selbsttest soundChoice.selftest.ts):

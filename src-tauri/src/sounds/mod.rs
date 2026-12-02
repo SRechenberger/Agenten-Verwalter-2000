@@ -31,6 +31,10 @@ const TAIL: Duration = Duration::from_millis(200);
 /// Ein Ton aus einer Datei dauert höchstens so lange; danach schneidet der Kern ab (ADR 089, E8).
 const MAX_SECONDS: usize = 5;
 
+/// Höchste Abtastrate einer Datei. Die Rate steht im Dateikopf; ohne Grenze hielte `Rate × MAX_SECONDS` den
+/// Speicher bei einer unsinnigen Rate nicht (ADR 089).
+const MAX_RATE: u32 = 192_000;
+
 // Woher ein Ton kommt: ein eingebauter oder eine Datei im Ordner eines Klangthemas; scheitert die Datei,
 // spielt `fallback`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -147,6 +151,12 @@ fn decode_file(bytes: Vec<u8>, format: FileFormat) -> Result<(Vec<f32>, u32), St
         let channels = decoded.spec().channels().count().max(1);
         if rate == 0 {
             rate = decoded.spec().rate();
+            if rate > MAX_RATE {
+                return Err(format!(
+                    "ihre Abtastrate ist höher als {} kHz",
+                    MAX_RATE / 1000
+                ));
+            }
         }
         interleaved.resize(decoded.samples_interleaved(), 0.0);
         decoded.copy_to_slice_interleaved(&mut interleaved);
@@ -659,6 +669,50 @@ mod tests {
             assert_eq!((mono, rate), bell(), "{pack_id:?} / {file:?}");
             assert!(note.is_some(), "{pack_id:?} / {file:?}");
         }
+    }
+
+    /// `tone.ogg` mit anderer Rate im Vorbis-Kopf (erste Seite, Paket ab Byte 28; Rate ab Paket-Byte 12) und neu
+    /// berechneter Prüfsumme der Seite (CRC-32 nach Ogg: Polynom 0x04C11DB7, ohne Spiegelung, Prüfsummenfeld null).
+    fn ogg_with_rate(rate: u32) -> Vec<u8> {
+        let mut bytes = OGG.to_vec();
+        let page_len = 27
+            + usize::from(bytes[26])
+            + bytes[27..27 + usize::from(bytes[26])]
+                .iter()
+                .map(|segment| usize::from(*segment))
+                .sum::<usize>();
+        let head = 27 + usize::from(bytes[26]);
+        bytes[head + 12..head + 16].copy_from_slice(&rate.to_le_bytes());
+        bytes[22..26].fill(0);
+        let crc = bytes[..page_len].iter().fold(0_u32, |crc, byte| {
+            (0..8).fold(crc ^ (u32::from(*byte) << 24), |crc, _| {
+                if crc & 0x8000_0000 != 0 {
+                    (crc << 1) ^ 0x04C1_1DB7
+                } else {
+                    crc << 1
+                }
+            })
+        });
+        bytes[22..26].copy_from_slice(&crc.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn an_ogg_with_the_rate_192000_plays_the_file() {
+        let root = Root::new("rate-192000");
+        root.put("question.ogg", &ogg_with_rate(192_000));
+        let (mono, rate, note) = root.play("pack", "question.ogg");
+        assert_eq!((rate, note), (192_000, None));
+        assert!(mono.len() > 5_000);
+    }
+
+    #[test]
+    fn an_ogg_with_a_rate_above_192_khz_plays_the_fallback_with_a_sentence() {
+        let root = Root::new("rate-4-ghz");
+        root.put("question.ogg", &ogg_with_rate(4_000_000_000));
+        let (mono, rate, note) = root.play("pack", "question.ogg");
+        assert_eq!((mono, rate), bell());
+        assert!(note.expect("Satz").contains("192 kHz"));
     }
 
     #[test]
