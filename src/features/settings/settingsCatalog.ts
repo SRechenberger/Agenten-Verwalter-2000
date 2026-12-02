@@ -93,6 +93,12 @@ const ENTRY_DATA = {
     label: 'Farbschema',
     info: 'System folgt der Windows-Einstellung für hell oder dunkel.',
   },
+  themes: {
+    category: 'general',
+    section: 'Darstellung',
+    label: 'Themes',
+    info: 'Ein Theme setzt die Farben der App je für hell und dunkel, zwei Hintergrundbilder (Seitenleiste und Inhalt) und das Symbol des Fensters. Das Farbschema bleibt deine Wahl. „Standard“ stellt die eingebauten Farben her. Themes lassen sich als ZIP-Datei exportieren und importieren und gelten nur auf diesem Rechner.',
+  },
   terminalPlacement: {
     category: 'general',
     section: 'Darstellung',

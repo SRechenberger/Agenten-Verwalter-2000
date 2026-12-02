@@ -9,12 +9,14 @@ use tauri::AppHandle;
 
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::settings as setting_rows;
+use crate::db::skins as skin_rows;
 use crate::db::{Database, enum_from_text, enum_to_text};
 use crate::error::CommandError;
 use crate::filesystem::workspace::{WORKSPACES_DIR, data_dir, home_dir};
 use crate::remote::server::DEFAULT_PORT as DEFAULT_REMOTE_PORT;
 use crate::session_tools::model::SelfRelease;
 use crate::skills::{self, model::SkillKind, model::SkillOrigin};
+use crate::skins::kinds::SkinKind;
 use model::{
     ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings,
     SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement,
@@ -32,6 +34,7 @@ pub(crate) const KEY_DEFAULT_ENDPOINT: &str = "default_endpoint";
 const KEY_DEFAULT_CODEX_MODEL: &str = "default_codex_model";
 const KEY_MASTER_DIR: &str = "master_dir";
 const KEY_MARK_UNSOURCED: &str = "mark_unsourced";
+const KEY_SKIN_STYLE: &str = "skin_style";
 const KEY_DEFAULT_SELF_RELEASE: &str = "default_self_release";
 const KEY_DEFAULT_AUTO_RESUME: &str = "default_auto_resume";
 /// Leer = unbegrenzt; fehlt der Schlüssel, gilt der Standard (ADR 068).
@@ -135,6 +138,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     default_codex_model: None,
     master_dir: None,
     mark_unsourced: true,
+    skin_style: None,
     default_self_release: SelfRelease::OFF,
     default_auto_resume: false,
     max_agents: Some(4),
@@ -166,6 +170,48 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     sounds: SoundSettings::DEFAULT,
 };
 
+/// Die gespeicherte ID eines Pakets der Art `kind`; `None`, wenn nichts gewählt ist oder das Paket
+/// fehlt oder eine andere Art hat. Der gespeicherte Text bleibt unberührt: gibt es das Paket wieder,
+/// gilt es wieder. Artneutral: #368 nimmt den Schlüssel `skin_sound` mit `SkinKind::Sound`.
+fn active_skin(
+    database: &Database,
+    stored: &HashMap<String, String>,
+    key: &str,
+    kind: SkinKind,
+) -> Result<Option<String>, CommandError> {
+    let Some(id) = stored
+        .get(key)
+        .map(|text: &String| text.trim())
+        .filter(|text: &&str| !text.is_empty())
+    else {
+        return Ok(None);
+    };
+    let found: Option<String> = database.with(|connection| skin_rows::kind_of(connection, id))?;
+    Ok((found.as_deref() == Some(kind.text())).then(|| id.to_owned()))
+}
+
+/// Schreibt die Wahl eines Pakets; eine ID, die es nicht gibt oder die zu einer anderen Art gehört,
+/// wird mit einem Satz abgelehnt. Leer oder `None` schaltet ab.
+fn write_skin_choice(
+    connection: &rusqlite::Connection,
+    key: &str,
+    kind: SkinKind,
+    id: Option<&str>,
+) -> Result<(), CommandError> {
+    let Some(id) = id.map(str::trim).filter(|text: &&str| !text.is_empty()) else {
+        return setting_rows::write(connection, key, "");
+    };
+    match skin_rows::kind_of(connection, id)? {
+        None => Err(CommandError::Skin(
+            "Dieses Paket gibt es nicht (mehr).".to_owned(),
+        )),
+        Some(found) if found != kind.text() => Err(CommandError::Skin(
+            "Dieses Paket gehört zu einer anderen Art.".to_owned(),
+        )),
+        Some(_) => setting_rows::write(connection, key, id),
+    }
+}
+
 pub fn load(database: &Database) -> Result<Settings, CommandError> {
     let stored: HashMap<String, String> =
         database.with(|connection| setting_rows::read_all(connection))?;
@@ -192,6 +238,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_MARK_UNSOURCED)
             .and_then(|text: &String| text.parse::<bool>().ok())
             .unwrap_or(DEFAULT_SETTINGS.mark_unsourced),
+        skin_style: active_skin(database, &stored, KEY_SKIN_STYLE, SkinKind::Style)?,
         default_self_release: stored
             .get(KEY_DEFAULT_SELF_RELEASE)
             .and_then(|text: &String| serde_json::from_str(text).ok())
@@ -382,6 +429,14 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             }
             SettingsChange::MarkUnsourced { value } => {
                 setting_rows::write(&transaction, KEY_MARK_UNSOURCED, &value.to_string())?;
+            }
+            SettingsChange::SkinStyle { value } => {
+                write_skin_choice(
+                    &transaction,
+                    KEY_SKIN_STYLE,
+                    SkinKind::Style,
+                    value.as_deref(),
+                )?;
             }
             SettingsChange::DefaultSelfRelease { value } => {
                 let text = serde_json::to_string(&value)

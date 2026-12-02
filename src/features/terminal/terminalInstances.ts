@@ -9,6 +9,7 @@ import type { ProjectAccess } from '@/lib/bindings/ProjectAccess';
 import { attachTerminal, detachTerminal, resizeTerminal, writeTerminal } from '@/lib/terminal';
 import { useProjectAccessStore } from '@/stores/projectAccess';
 import { useSettingsStore } from '@/stores/settings';
+import { useSkinsStore } from '@/stores/skins';
 
 const FONT_SIZE = 13;
 const SCROLLBACK_LINES = 5000;
@@ -237,6 +238,13 @@ function applyThemeToAll(): void {
 // Einmal beim Laden des Moduls: der Farbschema-Wechsel (Einstellung oder Windows) färbt alle Instanzen um.
 useSettingsStore.subscribe((state, previous) => {
   if (state.settings?.colorScheme !== previous.settings?.colorScheme) {
+    applyThemeToAll();
+  }
+});
+// Ein anderes Theme (oder ein geänderter Farbsatz des aktiven) färbt sie ebenso um (ADR 086, E14). Die
+// Farben liest `terminalTheme()` aus den Tokens, die `useActiveSkins` kurz zuvor gesetzt hat.
+useSkinsStore.subscribe((state, previous) => {
+  if (state.activeStyle !== previous.activeStyle) {
     applyThemeToAll();
   }
 });

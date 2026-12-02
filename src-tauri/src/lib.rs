@@ -38,6 +38,7 @@ pub mod sessions;
 pub mod settings;
 pub mod side;
 pub mod skills;
+pub mod skins;
 pub mod sounds;
 pub mod sourcing;
 pub mod sprints;
@@ -148,6 +149,10 @@ pub fn run() {
                 eprintln!("Umzug der Grenze je Anbieter gescheitert: {error}");
             }
             attachments::clear_staging(app.handle());
+            // Themes (ADR 086): liegengebliebene Importordner und nicht verwiesene Dateien aufräumen, dann
+            // das Fenster-Symbol des aktiven Themes setzen.
+            skins::cleanup_on_start(&database, &skins::skins_root(&data_dir(app.handle())?));
+            skins::icon::apply_with(app.handle(), &database);
             let remote = Arc::new(RemoteControl::restore(&database)?);
             let registry =
                 SessionRegistry::restore(app.handle(), Arc::clone(&database), Arc::clone(&remote))?;
@@ -377,6 +382,16 @@ pub fn run() {
             commands::terminal::terminal_close,
             commands::settings::settings_load,
             commands::settings::settings_update,
+            commands::skins::skins_list,
+            commands::skins::skins_get,
+            commands::skins::skins_create,
+            commands::skins::skins_rename,
+            commands::skins::skins_save,
+            commands::skins::skins_set_file,
+            commands::skins::skins_remove_file,
+            commands::skins::skins_delete,
+            commands::skins::skins_export,
+            commands::skins::skins_import,
             commands::agent_types::agent_types_list,
             commands::agent_types::agent_type_create,
             commands::agent_types::agent_type_update,

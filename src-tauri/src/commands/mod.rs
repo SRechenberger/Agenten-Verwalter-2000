@@ -29,6 +29,7 @@ pub mod sessions;
 pub mod settings;
 pub mod side;
 pub mod skills;
+pub mod skins;
 pub mod sounds;
 pub mod sprints;
 pub mod tempo;

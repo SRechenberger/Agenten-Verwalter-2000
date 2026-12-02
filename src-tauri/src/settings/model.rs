@@ -162,6 +162,9 @@ pub struct Settings {
     pub master_dir: Option<String>,
     /// Ob der Verlauf Angaben ohne Fundstelle unterstreicht (ADR 036); der Core ermittelt sie immer.
     pub mark_unsourced: bool,
+    // ID des aktiven Themes (ADR 086); `None` = die Farben der App. Eine ID, die fehlt oder zu einer
+    // anderen Art gehört, liest `load` als `None`.
+    pub skin_style: Option<String>,
     /// Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
     pub default_self_release: SelfRelease,
     // „Automatisch fortsetzen“, das eine neue Umsetzung übernimmt; bestehende bleiben unverändert
@@ -257,6 +260,10 @@ pub enum SettingsChange {
     },
     MarkUnsourced {
         value: bool,
+    },
+    // `None` oder ein leerer Text schaltet das Theme ab.
+    SkinStyle {
+        value: Option<String>,
     },
     DefaultSelfRelease {
         value: SelfRelease,
