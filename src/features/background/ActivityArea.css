@@ -18,7 +18,7 @@
     min-height: 140px;
     border-top: 1px solid var(--color-border-subtle);
 
-    /* Die Liste gibt Platz ab, damit das Detail in der niedrigen Zeile nicht herausfällt. */
+    /* Das Scratchpad gibt der Liste Platz ab, damit das Detail in der niedrigen Zeile nicht herausfällt. */
     & .panel-layout__list {
       flex-shrink: 1;
       max-height: 40%;
@@ -109,4 +109,10 @@
     color: var(--color-status-error);
     font-size: var(--font-size-xs);
   }
+}
+
+.activity-tab {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
 }

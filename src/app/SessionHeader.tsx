@@ -92,7 +92,9 @@ export function SessionHeader({
   const isLocked: boolean = useProjectLocked(session.projectId);
   const messageWait: number | null = useMessageWait(session.id);
   const reviewCount: number = useReviewStore((state) => state.collected[session.id]?.length ?? 0);
-  const scriptNow: number = useNow(session.awaitedScript !== null);
+  const scriptNow: number = useNow(
+    session.awaitedScript !== null || session.activity !== undefined,
+  );
   const isTicking: boolean = session.runningSince !== null;
 
   useEffect(() => {
