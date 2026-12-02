@@ -271,6 +271,9 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "repository_remove",
             "settings_load",
             "settings_update",
+            // Notiz im Vorhaben (ADR 087): liegt auf diesem Rechner, ein Gast sieht sie nicht.
+            "note_read",
+            "note_write",
             "agent_types_list",
             "agent_type_create",
             "agent_type_update",
@@ -316,6 +319,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "voice_model_status",
             "voice_model_download",
             "voice_model_cancel_download",
+            // Tonsignal (ADR 088): Ein Gast spielt auf seinem eigenen Rechner.
+            "sound_play",
             "voice_start",
             "voice_stop",
             "voice_cancel",

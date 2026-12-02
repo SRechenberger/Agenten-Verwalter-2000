@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup Notiz im Vorhaben</title>
+<style>
+:root {
+  --bg-base: #ffffff; --bg-page: #f8f8f8; --bg-hover: #f0f0f0; --border: #e4e4e4;
+  --fg: #3a3a3a; --fg-2: #555; --fg-muted: #777; --accent: #c4572f;
+  --accent-subtle: color-mix(in srgb, #c4572f 10%, transparent); --accent-text: #a8461f;
+  --term-bg: #ffffff; --term-fg: #2a2a2a; --error: #b3261e; --disabled: #aaa;
+  --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg-base: #1f1f1f; --bg-page: #181818; --bg-hover: #2d2d2d; --border: #333;
+    --fg: #dcdcdc; --fg-2: #bdbdbd; --fg-muted: #9a9a9a; --accent: #e0825c;
+    --accent-subtle: color-mix(in srgb, #e0825c 16%, transparent); --accent-text: #eaa283;
+    --term-bg: #1f1f1f; --term-fg: #e6e6e6; --error: #f2817a; --disabled: #666;
+  }
+}
+:root[data-theme="dark"] {
+  --bg-base: #1f1f1f; --bg-page: #181818; --bg-hover: #2d2d2d; --border: #333;
+  --fg: #dcdcdc; --fg-2: #bdbdbd; --fg-muted: #9a9a9a; --accent: #e0825c;
+  --accent-subtle: color-mix(in srgb, #e0825c 16%, transparent); --accent-text: #eaa283;
+  --term-bg: #1f1f1f; --term-fg: #e6e6e6; --error: #f2817a; --disabled: #666;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px 48px; background: var(--bg-page); color: var(--fg);
+  font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+main { max-width: 980px; margin: 0 auto; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 32px 0 6px; }
+p.lead, p.note { color: var(--fg-2); margin: 0 0 10px; max-width: 72ch; }
+.frame { border: 1px solid var(--border); background: var(--bg-base); }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 34px;
+  padding: 0 10px; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
+.tab { display: flex; align-items: center; height: 24px; padding: 0 4px 0 8px; border-radius: 6px;
+  color: var(--fg-2); white-space: nowrap; font-size: 13px; }
+.tab.active { background: var(--bg-hover); color: var(--fg); }
+.tab .x { margin-left: 6px; color: var(--fg-muted); padding: 0 3px; }
+.tab.note { color: var(--accent-text); gap: 5px; }
+.tab.note.active { background: var(--accent-subtle); }
+.tab.note svg, .pen svg, .htab svg { width: 14px; height: 14px; }
+.btn { font: inherit; font-size: 12px; color: var(--fg-2); background: none; border: 1px solid var(--border);
+  border-radius: 2px; padding: 2px 8px; }
+.btn.icon { width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border: none; font-size: 16px; }
+.pen { color: var(--accent-text); }
+.actions { display: flex; gap: 8px; }
+.hint { flex: 1; min-width: 0; color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notebar { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px;
+  border-bottom: 1px solid var(--border); font-size: 12px; }
+.send { color: var(--fg); }
+.send kbd { font: 11px var(--mono); color: var(--fg-muted); margin-left: 6px; }
+.status { color: var(--fg-muted); }
+textarea { display: block; width: 100%; height: 150px; resize: none; border: 0; outline: 0; margin: 0;
+  padding: 8px 10px; font: 13px/1.5 var(--mono); color: var(--term-fg); background: var(--term-bg); white-space: pre; overflow: auto; }
+.term { height: 150px; padding: 8px 10px; font: 13px/1.5 var(--mono); color: var(--term-fg); background: var(--term-bg); }
+.term .cur { background: var(--term-fg); color: var(--term-bg); }
+.callouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 24px;
+  margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--fg-2); }
+.callouts b { color: var(--fg); font-weight: 600; }
+.header { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+.htab { display: flex; gap: 5px; align-items: center; height: 28px; padding: 0 10px; color: var(--fg-2); font-size: 13px;
+  border-bottom: 2px solid transparent; }
+.htab.active { color: var(--fg); border-bottom-color: var(--accent); }
+.title { font-weight: 600; margin-right: 14px; }
+.settings { padding: 10px 14px; }
+.srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.srow:last-child { border-bottom: 0; }
+.sec { font-size: 12px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+.info { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--fg-muted);
+  color: var(--fg-muted); font-size: 10px; margin-left: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+.seg span { padding: 3px 10px; font-size: 12px; color: var(--fg-2); }
+.seg span.on { background: var(--accent-subtle); color: var(--accent-text); }
+.tooltip { font-size: 12px; color: var(--fg-muted); margin-top: 6px; }
+.disabled { color: var(--disabled); border-color: var(--border); }
+.badge { font-size: 11px; color: var(--fg-muted); border: 1px solid var(--border); border-radius: 2px; padding: 0 5px; margin-left: 6px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Notiz im Vorhaben (Taiga 296, ADR 087)</h1>
+<p class="lead">Übernahme von Upstream-ADR 074. Maße und Stil kommen aus dem vorhandenen Terminal-Dock (34 px Leiste, Reiter 24 px, flache Knöpfe). Neu sind nur der Notiz-Reiter, die Notiz-Leiste, der Stift-Knopf, ein Reiter oben und eine Zeile in den Einstellungen.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="pen" viewBox="0 0 16 16"><path d="M11.3 2.3a1.5 1.5 0 0 1 2.1 0l.3.3a1.5 1.5 0 0 1 0 2.1L6 12.4 2.5 13.5l1.1-3.5 7.7-7.7Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+</svg>
+
+<h2>1 · Dock, Notiz gewählt (Standard „Im Terminal-Dock“)</h2>
+<div class="frame">
+  <div class="bar">
+    <div class="tabs">
+      <div class="tab note active"><svg><use href="#pen"/></svg>Notiz<span class="x" title="Notiz ausblenden — die Datei bleibt erhalten">×</span></div>
+      <div class="tab">bash 1<span class="x">×</span></div>
+      <div class="tab">bash 2<span class="x">×</span></div>
+      <button class="btn icon" title="Neues Terminal im Arbeitsordner des Vorhabens">+</button>
+    </div>
+    <div class="actions"><button class="btn">Maximieren</button><button class="btn">Ausblenden</button></div>
+  </div>
+  <div class="notebar">
+    <button class="btn send" title="Markierte Zeile bzw. Zeile unter dem Cursor ins Terminal schreiben, ohne Enter (Strg+Enter) — in bash 2">Ins Terminal<kbd>Strg+Enter</kbd></button>
+    <span class="status">Gespeichert</span>
+  </div>
+  <textarea spellcheck="false" wrap="off" placeholder="Befehle zusammenbauen, Token ergänzen … — wird automatisch gespeichert, Agenten sehen diese Notiz nicht.">gh auth login --with-token &lt;&lt;&lt; "ghp_…"
+curl -H "Authorization: Bearer $TOKEN" https://api.example.org/v1/status
+# Taiga-Token für den Probelauf
+export TAIGA_TOKEN=…</textarea>
+</div>
+<ul class="callouts">
+  <li><b>Reiter „Notiz“</b> ganz links, Stift (14 px) und Akzentfarbe, aktiv mit <code>--color-accent-subtle</code>. Terminal-Reiter bleiben wie sie sind.</li>
+  <li><b>Selbstspeichern</b> 500 ms nach dem letzten Tastendruck und beim Verlassen. Rechts steht „Speichert …“ oder „Gespeichert“, ein Fehler steht in der Fehlerzeile des Docks.</li>
+  <li><b>Ins Terminal</b> schickt die Auswahl bzw. die Zeile unter dem Cursor ohne Enter an das gewählte laufende Terminal (sonst an das zuletzt erstellte). Danach hat dieses Terminal den Fokus.</li>
+  <li><b>Gesperrt</b> mit Titel: „Nur eine Zeile — mehrere Zeilen würden einzeln ausgeführt“, „Leere Zeile“, „Kein laufendes Terminal — im Dock mit + eines starten“.</li>
+</ul>
+
+<h2>2 · Dock, Notiz ausgeblendet</h2>
+<div class="frame">
+  <div class="bar">
+    <div class="tabs">
+      <div class="tab">bash 1<span class="x">×</span></div>
+      <div class="tab active">bash 2<span class="x">×</span></div>
+      <button class="btn icon" title="Neues Terminal im Arbeitsordner des Vorhabens">+</button>
+      <button class="btn icon pen" title="Notiz einblenden" aria-label="Notiz einblenden"><svg><use href="#pen"/></svg></button>
+    </div>
+    <div class="actions"><button class="btn">Maximieren</button><button class="btn">Ausblenden</button></div>
+  </div>
+  <div class="term">~/.verwalter/workspaces/3f2a9c1e $ gh auth status<br>~/.verwalter/workspaces/3f2a9c1e $ <span class="cur">&nbsp;</span></div>
+</div>
+<p class="note">× blendet nur den Reiter aus, die Datei bleibt. Der Stift neben + blendet ihn wieder ein und wählt ihn. Nach einem Neustart ist der Reiter wieder da, denn ausgeblendet wird nur im Speicher.</p>
+
+<h2>3 · Einstellung „Als Reiter oben“</h2>
+<div class="two">
+  <div class="frame">
+    <div class="header">
+      <span class="title">Notiz im Vorhaben</span>
+      <span class="htab">Chat</span><span class="htab">Changes</span><span class="htab">Artefakte</span>
+      <span class="htab active"><svg><use href="#pen"/></svg>Notiz</span>
+    </div>
+    <div class="notebar">
+      <button class="btn send">Ins Terminal<kbd>Strg+Enter</kbd></button>
+      <span class="status">Speichert …</span>
+    </div>
+    <textarea spellcheck="false" wrap="off">ssh deploy@host "systemctl restart verwalter"</textarea>
+  </div>
+  <div class="frame settings">
+    <div class="sec">Allgemein · Darstellung</div>
+    <div class="srow"><span>Terminal<span class="info">i</span></span><span class="seg"><span class="on">Unten</span><span>Rechts</span></span></div>
+    <div class="srow"><span>Notiz<span class="info" title="Wo die Notiz des Vorhabens erscheint. Sie liegt im Datenordner des Verwalters, außerhalb jedes Arbeitsordners; Agenten und Gäste sehen sie nicht.">i</span></span><span class="seg"><span>Im Terminal-Dock</span><span class="on">Als Reiter oben</span></span></div>
+    <div class="tooltip">ⓘ „Wo die Notiz des Vorhabens erscheint. Sie liegt im Datenordner des Verwalters, außerhalb jedes Arbeitsordners; Agenten und Gäste sehen sie nicht.“</div>
+  </div>
+</div>
+<p class="note">Der Reiter „Notiz“ steht als letzter in den Kopfzeilen von Session, Vorhaben-Übersicht und Umsetzung und ist immer sichtbar. Das Dock zeigt dann weder Notiz-Reiter noch Stift. Wird zurück auf „Im Terminal-Dock“ gestellt, springt eine offene Notiz oben auf Chat, Übersicht bzw. Ablauf. Der Ablageort ist fest: <code>&lt;Datenordner&gt;/notizen/&lt;Vorhaben-ID&gt;.txt</code>, unter Linux <code>~/.verwalter/notizen</code>.</p>
+
+<h2>4 · Gast: Vorhaben eines anderen Rechners</h2>
+<div class="frame">
+  <div class="bar">
+    <div class="tabs">
+      <div class="tab active">bash 1<span class="x">×</span></div>
+      <button class="btn icon">+</button>
+    </div>
+    <small class="hint">Läuft auf werkbank, im Ordner des Vorhabens</small>
+    <div class="actions"><button class="btn">Maximieren</button><button class="btn">Ausblenden</button></div>
+  </div>
+  <div class="term">werkbank:~/.verwalter/workspaces/3f2a9c1e $ <span class="cur">&nbsp;</span></div>
+</div>
+<p class="note">Bei einem fremden Vorhaben gibt es keinen Notiz-Reiter, keinen Stift und keinen Reiter „Notiz“ oben, und die Oberfläche ruft <code>note_read</code>/<code>note_write</code> nicht auf. Im Kern sind beide Befehle <code>LocalOnly</code>: Ein Gast wird abgelehnt, nichts geht an den Host.</p>
+</main>
+</body>
+</html>

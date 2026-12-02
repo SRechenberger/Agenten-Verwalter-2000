@@ -24,6 +24,8 @@ import {
   implementationAnchor,
   implementationArtifacts,
 } from '@/features/implementation/implementationArtifacts';
+import { NoteView } from '@/features/notes/NoteView';
+import { useNotePlacement } from '@/features/notes/useNotePlacement';
 import { ImplementationView as ImplementationMain } from '@/features/implementation/ImplementationView';
 import { StationTrail } from '@/features/implementation/StationTrail';
 import { useInquiry } from '@/features/implementation/useInquiry';
@@ -406,6 +408,20 @@ export function App(): ReactElement {
   const isArtifactsView: boolean = isOverview
     ? !isImplementation && projectView === 'artifacts' && artifactCount > 0
     : !isMainReplaced && activeView === 'artifacts' && artifactCount > 0;
+  // Die Notiz oben gehört dem Vorhaben der Übersicht bzw. der Session. Ohne Vorhaben (Sprint), bei einem Vorhaben
+  // eines anderen Rechners und ohne die Einstellung „Als Reiter oben“ fällt ein gemerkter Reiter „Notiz“ zurück.
+  // Die Umsetzung entscheidet das selbst (`ImplementationView`).
+  const noteProjectId: string | null = isMainReplaced
+    ? null
+    : isOverview
+      ? (overviewProject?.id ?? null)
+      : (currentSession?.projectId ?? null);
+  const isNoteOffered: boolean = useNotePlacement(noteProjectId) === 'tab';
+  const isNoteTab: boolean =
+    isNoteOffered &&
+    (isOverview
+      ? !isImplementation && projectView === 'note'
+      : shownSprint === undefined && activeView === 'note');
   // Die Umsetzung liest ihre Changes über eine ihrer Sessions; das Vorhaben über die neueste.
   const anchorSession: SessionSummary | null = useMemo(
     () =>
@@ -528,7 +544,9 @@ export function App(): ReactElement {
   // Strg+; öffnet die Nebenfrage der Session, deren Chat gerade vor der Eingabeleiste steht. Auf deutscher
   // Tastatur liegt das Semikolon auf Umschalt+Komma: `shiftKey` darf die Abfrage nicht ausschließen.
   const chatSessionId: string | null =
-    visibleSession !== null && !isChangesView && !isArtifactsView ? visibleSession.id : null;
+    visibleSession !== null && !isChangesView && !isArtifactsView && !isNoteTab
+      ? visibleSession.id
+      : null;
   // Die Nebenfrage fragt den Anbieter der Session ab: mit Endpunkt der Endpunkt, sonst die Betriebsart, in
   // der sie läuft (bei einem Host die seine).
   const chatProvider: Provider = providerOf(
@@ -732,6 +750,9 @@ export function App(): ReactElement {
   }
 
   function projectViewShown(): ProjectView {
+    if (isNoteTab) {
+      return 'note';
+    }
     if (isArtifactsView) {
       return 'artifacts';
     }
@@ -742,6 +763,9 @@ export function App(): ReactElement {
     project: ProjectSummary,
     latestSession: SessionSummary,
   ): ReactElement {
+    if (isNoteTab) {
+      return <NoteView projectId={project.id} />;
+    }
     if (isArtifactsView && artifacts !== null) {
       return (
         <ArtifactsView
@@ -780,6 +804,9 @@ export function App(): ReactElement {
   }
 
   function sessionViewShown(): SessionView {
+    if (isNoteTab) {
+      return 'note';
+    }
     if (isArtifactsView) {
       return 'artifacts';
     }
@@ -787,6 +814,9 @@ export function App(): ReactElement {
   }
 
   function renderSessionBody(session: SessionSummary): ReactElement {
+    if (isNoteTab && session.projectId !== null) {
+      return <NoteView projectId={session.projectId} />;
+    }
     if (isArtifactsView && artifacts !== null) {
       return (
         <ArtifactsView

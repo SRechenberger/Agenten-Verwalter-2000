@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { useRemoteChanged } from '@/features/remote/useRemoteChanged';
+import { pickSignal, stampOf, type CardStamp } from '@/features/sounds/soundChoice';
 import { loadDashboard, onDashboardSeen } from '@/lib/dashboard';
 import { onImplementationChanged, onImplementationRemoved } from '@/lib/implementation';
 import { onProjectGroupsChanged } from '@/lib/projectGroups';
 import { onProjectChanged } from '@/lib/projects';
 import { onSessionChanged } from '@/lib/sessions';
+import { playSound } from '@/lib/sounds';
+import { useSettingsStore } from '@/stores/settings';
+import type { DashboardView } from '@/lib/bindings/DashboardView';
 import { useDashboardStore } from '@/stores/dashboard';
 
 /** Die Ereignisse kommen in Schüben; so lange wartet die Abfrage danach. */
@@ -24,6 +28,36 @@ export function useDashboard(): () => void {
     isDirty: false,
   });
 
+  // Tonsignal (ADR 088): der Stempel des letzten Stands; `null` für den ersten Stand und den ersten nach
+  // `remote://changed` (nur Basis, kein Ton), dazu der Zeitpunkt des letzten gespielten Tons.
+  const signal = useRef<{
+    stamp: CardStamp | null;
+    lastPlayedAt: number | null;
+    /** Zählt die `remote://changed`; ein Stand, dessen Abfrage davor begann, ist nur Basis. */
+    generation: number;
+  }>({ stamp: null, lastPlayedAt: null, generation: 0 });
+
+  /** Spielt den Ton zum neuen Stand und erneuert den Stempel, auch wenn nichts klingt. */
+  const signalFor = useCallback((view: DashboardView, generation: number): void => {
+    if (generation !== signal.current.generation) {
+      signal.current.stamp = null;
+      return;
+    }
+    const sounds = useSettingsStore.getState().settings?.sounds;
+    const now = Date.now();
+    const hit =
+      sounds === undefined
+        ? null
+        : pickSignal(signal.current.stamp, view.tasks, sounds, now, signal.current.lastPlayedAt);
+    signal.current.stamp = stampOf(view.tasks);
+    if (hit !== null) {
+      signal.current.lastPlayedAt = now;
+      playSound(hit.source, hit.volume).catch((reason: unknown) => {
+        console.warn('Tonsignal nicht gespielt', reason);
+      });
+    }
+  }, []);
+
   const refresh = useCallback((): void => {
     const state: { isLoading: boolean; isDirty: boolean } = loading.current;
     function load(): void {
@@ -32,8 +66,12 @@ export function useDashboard(): () => void {
         return;
       }
       state.isLoading = true;
+      const generation = signal.current.generation;
       loadDashboard()
-        .then(setView)
+        .then((view: DashboardView) => {
+          setView(view);
+          signalFor(view, generation);
+        })
         .catch((reason: unknown) => {
           console.error('Dashboard nicht ladbar', reason);
         })
@@ -46,9 +84,14 @@ export function useDashboard(): () => void {
         });
     }
     load();
-  }, [setView]);
+  }, [setView, signalFor]);
 
-  useRemoteChanged(refresh);
+  // Nach Verbinden, Neuverbinden, Übernahme und Ende einer Freigabe ist der nächste Stand wieder nur Basis (D5).
+  useRemoteChanged(() => {
+    signal.current.stamp = null;
+    signal.current.generation += 1;
+    refresh();
+  });
 
   useEffect(() => {
     refresh();

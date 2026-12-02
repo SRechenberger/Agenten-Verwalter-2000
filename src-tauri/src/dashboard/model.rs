@@ -11,7 +11,7 @@ use crate::sessions::model::{PauseReason, SessionStatus};
 
 // Die Art einer Karte; die Reihenfolge der Varianten ist nicht die Reihenfolge der Ansicht
 // (`mod.rs`, `level`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum DashboardTaskKind {
     Question,

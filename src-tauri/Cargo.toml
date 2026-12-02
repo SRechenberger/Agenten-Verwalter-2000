@@ -31,6 +31,8 @@ tauri-plugin-dialog = "2"
 base64 = "0.22"
 parakeet-rs = "0.4.3"
 cpal = "0.18"
+# Töne des Tonsignals lesen (ADR 088); die Tests der Wiedergabe lesen die WAV-Dateien damit auch.
+hound = "3"
 ureq = "3"
 sha2 = "0.11"
 regex = "1"
@@ -49,9 +51,6 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem
 [target.'cfg(unix)'.dependencies]
 # Prozessgruppen der Agenten beenden (`processes::signal_group`, ADR 074).
 libc = "0.2.189"
-
-[dev-dependencies]
-hound = "3"
 
 [lints.clippy]
 unwrap_used = "deny"

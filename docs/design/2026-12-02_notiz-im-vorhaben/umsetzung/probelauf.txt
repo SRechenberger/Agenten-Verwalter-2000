@@ -1,0 +1,52 @@
+Probelauf ui-3 · Notiz im Vorhaben (Taiga 296, ADR 087) · Mi 2. Dez 09:55:00 UTC 2026
+Echte App aus dem Worktree (pnpm tauri dev), Linux, Xvfb :61, Vite 1461 mit --strictPort, Wegwerf-HOME mit
+gesäter Datenbank (Vorhaben Notiz mit Session und Umsetzung, Vorhaben Gast, Sprint S; kein Git, kein Agent).
+Klicks und Tasten per XTEST, Zustand und Zeitstempel über einen Treiber im Vite-Server des Probelaufs; die
+Aufrufe note_read/note_write protokolliert eine Transformation nur im Probelauf (Worktree unverändert).
+Bilder hell und dunkel in diesem Ordner, Mockup gerendert als mockup-light.png / mockup-dark.png.
+
+K1 Dock
+  Reiter „Notiz“ ganz links, Stift-SVG 14x14 aria-hidden, Text rgb(168,70,31) = --color-accent-text (#a8461f),
+  aktiv Hintergrund --color-accent-subtle; dunkel #eea283 / 16 %. Terminal-Reiter unverändert.
+  textarea.note-pane__text: --font-mono, wrap=off, spellcheck=false, autocorrect=off, autocapitalize=off,
+  Platzhalter „Befehle zusammenbauen, Token ergänzen … — wird automatisch gespeichert, Agenten sehen diese Notiz nicht.“
+  Neustart: Text getippt, 2 s gewartet, Fenster per WM_DELETE_WINDOW geschlossen, neu gestartet (gleiches HOME):
+  Text da (23-nach-neustart-text-da-hell.png), <HOME>/.verwalter/notizen/<ID>.txt enthält ihn.
+  Nur berichtet: „QQQ“ getippt (letztes input 1796205071178), Fenster 277 ms später geschlossen: kein note_write,
+  die Datei endet ohne „QQQ“ → Eingaben der letzten 500 ms gehen beim Schließen des Fensters verloren.
+K2 Selbstspeichern
+  Letzter Tastendruck 1796204656777 → note_write 1796204657278 (501 ms); Status „Speichert …“ ab 1. Taste, „Gespeichert“ danach.
+  Sofort beim Wechsel auf Terminal (pointerdown 1796204678793 = write 1796204678793), beim Ausblenden ×
+  (1796204684120 = 1796204684120), beim Vorhabenwechsel (Klick 703318, write 703321, Projekt-ID des alten Vorhabens,
+  sein Text), Session→Umsetzung (717022/717022) und Umsetzung→Session (721431/721432): Text in Feld und Datei vollständig.
+  8 note_write im ersten Lauf, keine zwei überlappend für dasselbe Vorhaben.
+K3 Ausblenden
+  × Titel „Notiz ausblenden — die Datei bleibt erhalten“; danach Stift-Knopf neben + (title/aria-label „Notiz einblenden“),
+  blendet ein und wählt (selected=note). Ausblenden fällt auf das zuletzt gewählte Terminal zurück. Nach Neustart Reiter wieder da.
+  Leeres Vorhaben öffnet beim Aufklappen des Docks weiter automatisch ein Terminal (auch nach Schließen aller Terminals).
+K4 Einstellung
+  Allgemein › Darstellung, Zeile „Notiz“ direkt hinter „Terminal“, Segment „Im Terminal-Dock“ / „Als Reiter oben“,
+  ⓘ-Titel wörtlich wie Mockup. Suche „notiz“ zeigt genau diese Zeile.
+K5 Reiter oben
+  Kopfzeilen: Session „Chat Notiz“, Übersicht „Übersicht Notiz“, Umsetzung „Ablauf Notiz“; Klick zeigt die Notiz als
+  Hauptfläche desselben Vorhabens (gleicher Text). Dock ohne Notiz-Reiter und ohne Stift; Dock, das zuletzt die Notiz
+  zeigte, zeigt bash 4 (zuletzt erstellt). Zurück auf „Im Terminal-Dock“ bei aktivem Reiter „Notiz“: Session → Chat,
+  Übersicht → Übersicht, Umsetzung → Ablauf, ohne Klick.
+K6 Sprint
+  Sprint S: Kopfzeile nur „Ablauf“, kein Reiter „Notiz“.
+K7 Ins Terminal
+  Zwei Terminals, bash 1 gewählt, dann Reiter „Notiz“: Titel „… (Strg+Enter) — in bash 1“; Klick → bash 1 zeigt
+  „echo erste zeile“ ohne Ausführung, bash 1 gewählt, Fokus xterm-helper-textarea; Tippen „ und weiter“ landet in bash 1;
+  bash 2 leer. Strg+Enter (bash 2 zuletzt gewählt): Zeile 2 in bash 2, kein Umbruch in der Notiz, kein keydown-Enter
+  an window/document. Auswahl „ zeile“ wird allein gesendet. Gesperrt mit Titel: mehrzeilige Auswahl („Nur eine Zeile —
+  mehrere Zeilen würden einzeln ausgeführt“, Strg+Enter ändert den Text nicht), leere Zeile („Leere Zeile“), nur
+  beendetes Terminal („Kein laufendes Terminal — im Dock mit + eines starten“). Reiter oben mit zugeklapptem Dock:
+  Strg+Enter öffnet das Dock, Terminal hat den Fokus, Tippen landet dort.
+K8 Gast
+  Vorhaben Gast per project://changed auf remote (Probe-Host) gesetzt, vorher gemerkt: Dock-Reiter 'note' und Kopf-Reiter
+  'note'. Danach: Kopf „Chat“ (Übersicht „Übersicht“), Dock „bash 1 + Läuft auf Probe-Host …“, kein Notiz-Reiter, kein
+  Stift, keine textarea; 0 note_read/note_write für das Vorhaben seit dem Ereignis. Am Host mit mitlesendem Gast
+  (shared, Gast-Laptop): Notiz bleibt sichtbar, Ins Terminal gesperrt „Ein Gast steuert das Terminal — Eingabe gesperrt“.
+K9 Kein Agent sieht sie
+  find <HOME>/.verwalter/workspaces <HOME>/.verwalter/sprints -name '*.txt' → leer; Datei nur unter <HOME>/.verwalter/notizen.
+  DOM (alle Ansichten, Titel): 0 Treffer für „notizen“ und „<ID>.txt“.

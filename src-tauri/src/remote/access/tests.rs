@@ -123,6 +123,23 @@ fn commands_that_never_come_from_a_guest_are_refused_even_for_the_holder() {
 }
 
 #[test]
+fn a_guest_may_neither_read_nor_write_a_note() {
+    let control = held_by_a();
+    for command in ["note_read", "note_write"] {
+        assert_eq!(
+            check_call(
+                command,
+                json!({ "projectId": PROJECT }),
+                Actor::Guest("a"),
+                &control,
+            ),
+            Err(Denied::NotAllowed),
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn the_holder_may_call_read_and_write_commands_through_each_id_kind() {
     let control = held_by_a();
     for (command, payload) in [

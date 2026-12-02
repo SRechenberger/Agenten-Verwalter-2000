@@ -59,6 +59,7 @@ use verwalter_lib::{
         McpAction, McpActionError, McpAuthWait, McpChangedEvent, McpServer, McpServerStatus,
         SessionMcp,
     },
+    notes::model::{NoteSaved, NoteText},
     notices::model::{Denial, Notice},
     projects::model::{ProjectCreated, ProjectGroup, ProjectPriority, ProjectSummary},
     prompt_cache::model::PromptCache,
@@ -79,13 +80,14 @@ use verwalter_lib::{
         SessionStatus, SessionSummary, WaitingMessage, WaitsFor,
     },
     settings::model::{
-        ColorScheme, OperatingMode, PanelId, PanelWidths, Settings, SettingsChange,
-        SettingsOverview, TerminalPlacement,
+        BuiltinSound, ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, Settings,
+        SettingsChange, SettingsOverview, SoundKindOverride, SoundSettings, TerminalPlacement,
     },
     side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage},
     skills::model::{SkillInfo, SkillKind, SkillOrigin, SkillRef, SkillUse},
     skins::kinds::{PackFile, SkinData, SkinKind},
     skins::model::{SkinPack, StyleColors, StyleData},
+    sounds::SoundSource,
     sprints::model::{Sprint, SprintCreated, SprintInput, SprintPatch},
     tempo::{
         TempoChangedEvent, TempoMinute, TempoScope, TempoSessionRate, TempoSnapshot, TempoTotals,
@@ -240,8 +242,15 @@ fn main() -> Result<(), ts_rs::ExportError> {
     SideQuestion::export_all(&cfg)?;
     SideChangedEvent::export_all(&cfg)?;
     ColorScheme::export_all(&cfg)?;
+    BuiltinSound::export_all(&cfg)?;
+    SoundKindOverride::export_all(&cfg)?;
+    SoundSettings::export_all(&cfg)?;
+    SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;
+    NotePlacement::export_all(&cfg)?;
+    NoteText::export_all(&cfg)?;
+    NoteSaved::export_all(&cfg)?;
     PanelId::export_all(&cfg)?;
     PanelWidths::export_all(&cfg)?;
     CodexModel::export_all(&cfg)?;

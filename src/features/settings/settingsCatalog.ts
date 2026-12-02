@@ -16,7 +16,7 @@ export interface SettingsCategory {
 
 /** In der Reihenfolge der Leiste. */
 export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
-  { id: 'general', label: 'Allgemein', summary: 'Konto · Darstellung' },
+  { id: 'general', label: 'Allgemein', summary: 'Konto · Darstellung · Töne' },
   {
     id: 'agent',
     label: 'Agent',
@@ -105,11 +105,35 @@ const ENTRY_DATA = {
     label: 'Terminal',
     info: 'Wo das Terminal neben dem Chat erscheint: unten unter der Ansicht oder als Spalte rechts. Ein- und ausblenden mit dem Knopf >_ oder Strg+Ö.',
   },
+  notePlacement: {
+    category: 'general',
+    section: 'Darstellung',
+    label: 'Notiz',
+    info: 'Wo die Notiz des Vorhabens erscheint. Sie liegt im Datenordner des Verwalters, außerhalb jedes Arbeitsordners; Agenten und Gäste sehen sie nicht.',
+  },
   dashboardReaderPlacement: {
     category: 'general',
     section: 'Darstellung',
     label: 'Lesebereich im Dashboard',
     info: 'Wo der Lesebereich des Dashboards steht: rechts neben dem Postfach oder unter dem Postfach. Die Höhe unter dem Postfach ziehst du am Griff über dem Lesebereich.',
+  },
+  sounds: {
+    category: 'general',
+    section: 'Töne',
+    label: 'Töne',
+    info: 'Spielt einen Ton, sobald eine neue Karte im Dashboard erscheint, auch bei minimiertem Fenster. Höchstens ein Ton je 3 Sekunden; kommen mehrere neue Karten auf einmal, gibt die dringendste klingende Karte den Ton. Der erste Stand nach dem Start und nach dem Verbinden mit einem Host klingt nicht. Gilt lokal je Gerät, auch für einen Gast.',
+  },
+  soundVolume: {
+    category: 'general',
+    section: 'Töne',
+    label: 'Gesamtlautstärke',
+    info: 'Gilt für alle Töne der App, 0 bis 100 % in Schritten von 5; die Lautstärke des Systems wirkt zusätzlich. Lokal je Gerät.',
+  },
+  soundKinds: {
+    category: 'general',
+    section: 'Töne',
+    label: 'Töne je Art',
+    info: 'Je Art der Karte: ein- oder ausschalten, den Ton wählen und die Lautstärke der Art relativ zur Gesamtlautstärke. ▶ spielt den Ton der Zeile in ihrer Lautstärke, auch wenn die Art oder „Töne“ aus ist. Gespeichert wird nur, was vom Standard abweicht; „Standard“ setzt alle Arten zurück. Lokal je Gerät.',
   },
   operatingMode: {
     category: 'agent',

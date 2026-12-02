@@ -23,6 +23,7 @@ pub mod git;
 pub mod implementation;
 pub mod mcp;
 pub mod mcp_access;
+pub mod notes;
 pub mod notices;
 pub mod processes;
 pub mod projects;
@@ -38,6 +39,7 @@ pub mod settings;
 pub mod side;
 pub mod skills;
 pub mod skins;
+pub mod sounds;
 pub mod sourcing;
 pub mod sprints;
 pub mod standalone;
@@ -369,6 +371,8 @@ pub fn run() {
             commands::implementation::implementation_accept_station,
             commands::implementation::implementation_mark_station_done,
             commands::implementation::implementation_return_station,
+            commands::notes::note_read,
+            commands::notes::note_write,
             commands::terminal::terminal_list,
             commands::terminal::terminal_open,
             commands::terminal::terminal_attach,
@@ -416,6 +420,7 @@ pub fn run() {
             commands::voice::voice_model_status,
             commands::voice::voice_model_download,
             commands::voice::voice_model_cancel_download,
+            commands::sounds::sound_play,
             commands::voice::voice_start,
             commands::voice::voice_stop,
             commands::voice::voice_cancel,
