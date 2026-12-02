@@ -6,6 +6,7 @@ use crate::endpoints::model::EndpointChoice;
 
 use crate::agents::event::{ChatEntry, Effort, Mode, ModelId, SessionRef};
 use crate::prompt_cache::model::PromptCache;
+use crate::runs::model::{RunProgress, RunStatus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +69,10 @@ pub struct SessionSummary {
     pub awaited_script: Option<AwaitedScript>,
     /// Warum die Session pausiert ist (ADR 051); nur im Speicher, `None` bei jeder anderen Pause.
     pub pause_reason: Option<PauseReason>,
+    // Der älteste laufende Vordergrund-Befehl des Hauptagenten; nur im Speicher, `None` ohne.
+    #[serde(default)]
+    #[ts(optional)]
+    pub running_command: Option<RunStatus>,
     /// Umsetzung, deren Station diese Session ist (ADR 048); die Sidebar zeigt sie nicht als Zeile.
     pub station_of: Option<String>,
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048).
@@ -180,6 +185,16 @@ pub struct AwaitedScript {
     #[serde(default)]
     #[ts(optional)]
     pub description: Option<String>,
+    // Schätzung des ältesten laufenden Eintrags, Millisekunden.
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_ms: Option<f64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub progress: Option<RunProgress>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub last_line: Option<String>,
 }
 
 /// Was `chat_send` mit einer eigenen Nachricht getan hat (Taiga-Story 190): an den Agenten gesendet oder

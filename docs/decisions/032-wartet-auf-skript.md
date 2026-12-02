@@ -21,3 +21,7 @@ Gibt der Agent seine Antwort ab, während ein Hintergrund-Befehl läuft, auf des
 
 - Ein Dev-Server ohne Adressausgabe hält die Sanduhr, bis er endet oder angehalten wird.
 - Jede Änderung eines Hintergrund-Prozesses schreibt die Session-Zeile neu und schickt eine neue Zusammenfassung an die Oberfläche.
+
+## Nachtrag (ADR 085, Taiga 290)
+
+„Wartet auf Skript“ trägt jetzt die Beschreibung des Befehls und, solange der Befehl läuft, Schätzung, Fortschritt und letzte Ausgabezeile (`AwaitedScript.description`, `expectedMs`, `progress`, `lastLine`); die Schätzung kommt aus dem Laufzeit-Gedächtnis. Was angezeigt wird, steht in ADR 085.

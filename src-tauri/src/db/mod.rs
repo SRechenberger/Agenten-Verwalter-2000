@@ -15,6 +15,7 @@ pub mod projects;
 pub mod prompt_templates;
 pub mod remote;
 pub mod repositories;
+pub mod runs;
 pub mod session_commits;
 pub mod session_files;
 pub mod session_inbox;

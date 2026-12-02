@@ -9,6 +9,7 @@ import type { ModelId } from "./ModelId";
 import type { PauseReason } from "./PauseReason";
 import type { PromptCache } from "./PromptCache";
 import type { QuestionRelay } from "./QuestionRelay";
+import type { RunStatus } from "./RunStatus";
 import type { SessionStatus } from "./SessionStatus";
 
 export type SessionSummary = { id: string, name: string, 
@@ -76,7 +77,7 @@ awaitedScript: AwaitedScript | null,
 /**
  * Warum die Session pausiert ist (ADR 051); nur im Speicher, `None` bei jeder anderen Pause.
  */
-pauseReason: PauseReason | null, 
+pauseReason: PauseReason | null, runningCommand?: RunStatus, 
 /**
  * Umsetzung, deren Station diese Session ist (ADR 048); die Sidebar zeigt sie nicht als Zeile.
  */
