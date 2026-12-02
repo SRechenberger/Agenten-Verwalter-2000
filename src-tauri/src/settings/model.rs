@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::dashboard::model::DashboardTaskKind;
 use crate::endpoints::model::EndpointChoice;
 use crate::session_tools::model::SelfRelease;
 
@@ -89,6 +92,56 @@ pub enum OperatingMode {
     Codex,
 }
 
+// Die fünf eingebauten Töne des Tonsignals (ADR 088); die WAV-Dateien liegen unter `src-tauri/sounds/`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BuiltinSound {
+    Bell,
+    Drop,
+    Knock,
+    Chirp,
+    Gong,
+}
+
+// Abweichung einer Art vom Standard (ADR 088); je Feld `None` = Standard der Art. `sound: None` heißt ab
+// Taiga 368 „wie Klangthema“.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundKindOverride {
+    pub enabled: Option<bool>,
+    pub sound: Option<BuiltinSound>,
+    pub volume: Option<u8>,
+}
+
+// Das Tonsignal bei einer neuen Dashboard-Karte (ADR 088, Taiga 367): `volume` ist die Gesamtlautstärke
+// 0 bis 100, `kinds` hält nur Arten mit Abweichung.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundSettings {
+    pub enabled: bool,
+    pub volume: u8,
+    pub kinds: BTreeMap<DashboardTaskKind, SoundKindOverride>,
+}
+
+impl SoundSettings {
+    /// Standard: Töne an, Gesamtlautstärke 70, keine Abweichung.
+    pub const DEFAULT: SoundSettings = SoundSettings {
+        enabled: true,
+        volume: 70,
+        kinds: BTreeMap::new(),
+    };
+
+    /// Klemmt jede Lautstärke auf 0 bis 100 und lässt Einträge ohne gesetztes Feld weg.
+    pub fn normalized(mut self) -> SoundSettings {
+        self.volume = self.volume.min(100);
+        self.kinds.retain(|_, entry: &mut SoundKindOverride| {
+            entry.volume = entry.volume.map(|volume: u8| volume.min(100));
+            *entry != SoundKindOverride::default()
+        });
+        self
+    }
+}
+
 /// Werte, die für die ganze App gelten. Modell und Denkaufwand gelten für jede neue Session, der
 /// Modus für die erste Session eines neuen Vorhabens (weitere Sessions erben ihn).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -151,6 +204,8 @@ pub struct Settings {
     pub collapsed_panels: Vec<PanelId>,
     /// Wo der Lesebereich des Dashboards steht (ADR 056).
     pub dashboard_reader_placement: ReaderPlacement,
+    // Tonsignal bei neuen Karten (ADR 088); gilt je Gerät.
+    pub sounds: SoundSettings,
 }
 
 /// Was die Einstellungsseite zeigt: die Werte und die Ordner, die sie nur anzeigt.
@@ -265,5 +320,9 @@ pub enum SettingsChange {
     PanelCollapsed {
         panel: PanelId,
         collapsed: bool,
+    },
+    // Ersetzt den ganzen Wert (ADR 088); der Kern klemmt die Lautstärken und lässt leere Einträge weg.
+    Sounds {
+        value: SoundSettings,
     },
 }

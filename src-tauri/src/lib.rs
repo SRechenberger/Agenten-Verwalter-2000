@@ -38,6 +38,7 @@ pub mod sessions;
 pub mod settings;
 pub mod side;
 pub mod skills;
+pub mod sounds;
 pub mod sourcing;
 pub mod sprints;
 pub mod standalone;
@@ -404,6 +405,7 @@ pub fn run() {
             commands::voice::voice_model_status,
             commands::voice::voice_model_download,
             commands::voice::voice_model_cancel_download,
+            commands::sounds::sound_play,
             commands::voice::voice_start,
             commands::voice::voice_stop,
             commands::voice::voice_cancel,

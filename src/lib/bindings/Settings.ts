@@ -10,6 +10,7 @@ import type { PanelId } from "./PanelId";
 import type { PanelWidths } from "./PanelWidths";
 import type { ReaderPlacement } from "./ReaderPlacement";
 import type { SelfRelease } from "./SelfRelease";
+import type { SoundSettings } from "./SoundSettings";
 import type { TerminalPlacement } from "./TerminalPlacement";
 
 /**
@@ -58,4 +59,4 @@ collapsedPanels: Array<PanelId>,
 /**
  * Wo der Lesebereich des Dashboards steht (ADR 056).
  */
-dashboardReaderPlacement: ReaderPlacement, };
+dashboardReaderPlacement: ReaderPlacement, sounds: SoundSettings, };

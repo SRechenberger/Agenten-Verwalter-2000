@@ -308,6 +308,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "voice_model_status",
             "voice_model_download",
             "voice_model_cancel_download",
+            // Tonsignal (ADR 088): Ein Gast spielt auf seinem eigenen Rechner.
+            "sound_play",
             "voice_start",
             "voice_stop",
             "voice_cancel",
