@@ -1,6 +1,6 @@
 # 085 — Aktivität: Befehle verstehen, Zwischentexte, Denken und Zählung
 
-**Status:** Abschnitte „Befehle verstehen“, „Zwischentexte“, „Denken“, „Zählung“ und „Einstellungen“ umgesetzt (Taiga 290, 295, Task 376; Migration 048 als Platzhalter, die Nummer setzt der Abgleich) · Abschnitt „Laufanzeige“ folgt · **Datum:** 2026-12-02
+**Status:** Abschnitte „Befehle verstehen“, „Zwischentexte“, „Denken“, „Zählung“ und „Einstellungen“ umgesetzt (Taiga 290, 295, Task 376; Migration 048 als Platzhalter, die Nummer setzt der Abgleich) · **Datum:** 2026-12-02
 
 ## Kontext
 
@@ -32,3 +32,7 @@ Taiga 290, Entscheidung E5. `SessionSummary.activity` (`ActivityCount { agents, 
 ## Einstellungen
 
 `Settings.activity_placement` (`ReaderPlacement`, Standard `Right`) und `Settings.activity_open` (Standard `false`) werden wie `dashboard_reader_placement` in der Tabelle `settings` gespeichert (`SettingsChange::ActivityPlacement`, `ActivityOpen`; die Befehle `settings_load` und `settings_update` bleiben `LocalOnly`). `PanelId::ActivityHeight` und `PanelWidths.activity_height` tragen die gezogene Höhe unter dem Chat (Schlüssel `panel_width.activity_height`, `panel_collapsed.activity_height`); die Grenzen stehen in `src/lib/panelWidths.ts` (Standard 260 px, mindestens 140 px). Der Bereich öffnet sich nie von selbst: `activity_open` ändert nur der Nutzer.
+
+## Laufanzeige
+
+Taiga 290. `src/features/runs/` trägt, was `zeile` und `bereich` gemeinsam brauchen; Quelle ist Upstream f165b68f ohne Skins, ohne Figur (`rider`) und ohne `AwaitedScriptLine`. `runTexts.ts` ist rein (nur Typ-Importe): `runView(run: RunInput, now)` liefert `RunView { elapsedSeconds, fraction, kind, progressLabel, valueLabel, restLabel, expectedLabel, lastLine }` in der Form von V-L, `kind` ist `measured` (gemeldeter Fortschritt, Rest aus dem bisherigen Tempo), `estimated` (Schätzung des Laufzeit-Gedächtnisses, Balken höchstens 95 %), `overdue` (über der Schätzung, Balken voll, keine Restdauer) oder `none` (weder Schätzung noch Fortschritt: kein Balken, keine Prozentangabe, nur die laufende Uhr). `runClockLabel` ist leer vor 5 s (`LONGRUN_AFTER_MS`), danach `noch <Rest>`, der Fortschritt oder `m:ss`; `formatMinutes` ist jetzt exportiert und ersetzt das Upstream-`skins/formatElapsed`. `useRunView` zeigt einen Lauf erst ab 2 s (`RUN_VISIBLE_AFTER_MS`) und tickt über `features/background/useNow`. `RunMeter` zeichnet gemessen voll, geschätzt schraffiert, überzogen schraffiert in `--color-status-waiting`. Die Form von `RunView` weicht nicht von V-L ab.
