@@ -99,7 +99,11 @@ fn full_level() -> u8 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SoundTone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub builtin: Option<BuiltinSound>,
     #[serde(default = "full_level")]
     pub level: u8,

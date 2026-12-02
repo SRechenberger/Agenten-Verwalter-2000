@@ -169,6 +169,8 @@ pub struct Settings {
     // anderen Art gehört, liest `load` als `None`.
     pub skin_style: Option<String>,
     // ID des aktiven Klangthemas (ADR 089); `None` = die eingebauten Töne. Wie `skin_style`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub skin_sound: Option<String>,
     /// Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
     pub default_self_release: SelfRelease,

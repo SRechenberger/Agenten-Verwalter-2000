@@ -67,8 +67,8 @@ Format 1 wie in ADR 086, mit dem Manifest `klang.json` und dem Ordner `toene/`:
 
 ```json
 { "format": 1, "kind": "sound", "name": "Mein Klangthema",
-  "data": { "tones": { "question": { "file": "question.ogg", "builtin": null, "level": 100 },
-                       "error": { "file": null, "builtin": "gong", "level": 50 } } } }
+  "data": { "tones": { "question": { "file": "question.ogg", "level": 100 },
+                       "error": { "builtin": "gong", "level": 50 } } } }
 ```
 
 Der Import legt jede Datei als `<Art>.<Endung>` ab (Endung aus dem Dateikopf, Name im Archiv ist gleichgültig) und trägt den
@@ -85,7 +85,8 @@ V-S Klangthemen (Taiga 368), auf dem Paket-Kern (ADR 086) und V-T (ADR 088)
 
 Kern, src-tauri/src/skins/model.rs (Bindings mit `pnpm bindings`):
   struct SoundTone { file: Option<String>, builtin: Option<BuiltinSound>, level: u8 }
-      // JSON camelCase; file vor builtin; beide None = Standardton der Art; level 0..=100, fehlt im JSON → 100
+      // JSON camelCase; file und builtin optional (fehlen im JSON, wenn None; TS `file?: string`, `builtin?: BuiltinSound`);
+      // file vor builtin; beide fehlen = Standardton der Art; level 0..=100, fehlt im JSON → 100
   struct SoundData { tones: BTreeMap<DashboardTaskKind, SoundTone> }
       // eine Art ohne Eintrag: Standardton der Art, Pegel 100
 
@@ -105,7 +106,7 @@ Kern, src-tauri/src/skins/kinds.rs:
   standard_data(Sound) = SoundData { tones: leer }
 
 Kern, Einstellung (settings/model.rs, settings/mod.rs):
-  Settings.skin_sound: Option<String>                 // Schlüssel "skin_sound"; Laden mit active_skin(…, SkinKind::Sound)
+  Settings.skin_sound: Option<String>                 // Schlüssel "skin_sound"; Laden mit active_skin(…, SkinKind::Sound); TS `skinSound?: string`
   SettingsChange::SkinSound { value: Option<String> }  // Schreiben mit write_skin_choice(…, SkinKind::Sound, …); None = „Standard“
 
 Kern, src-tauri/src/sounds/mod.rs, Befehl in commands/sounds.rs (Klasse LocalOnly, unverändert):

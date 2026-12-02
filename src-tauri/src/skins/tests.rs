@@ -1623,3 +1623,20 @@ fn a_new_sound_pack_has_no_tones_and_its_data_json_has_the_contract_shape() {
         json!({ "kind": "sound", "data": { "tones": {} } })
     );
 }
+
+#[test]
+fn a_tone_without_file_and_builtin_has_neither_key_in_its_json_and_reads_back() {
+    let bare = serde_json::to_value(SoundTone::standard()).expect("JSON");
+    assert_eq!(bare, json!({ "level": 100 }));
+    let read: SoundTone = serde_json::from_value(json!({})).expect("lesbar");
+    assert_eq!(read, SoundTone::standard());
+    let named = SoundTone {
+        file: Some("question.ogg".to_owned()),
+        builtin: Some(BuiltinSound::Gong),
+        level: 40,
+    };
+    assert_eq!(
+        serde_json::to_value(&named).expect("JSON"),
+        json!({ "file": "question.ogg", "builtin": "gong", "level": 40 })
+    );
+}
