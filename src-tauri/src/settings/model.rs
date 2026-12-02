@@ -22,6 +22,14 @@ pub enum TerminalPlacement {
     Right,
 }
 
+/// Wo die Notiz des Vorhabens erscheint (ADR 087): im Terminal-Dock oder als Reiter oben.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum NotePlacement {
+    Dock,
+    Tab,
+}
+
 /// Eine der neun Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
 /// mit Breite, dazu `DashboardReaderHeight` mit einer Höhe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -131,6 +139,8 @@ pub struct Settings {
     // absolute, vorhandene Ordner in kanonischer Schreibweise; Standard leer.
     pub artifact_folders: Vec<String>,
     pub terminal_placement: TerminalPlacement,
+    // Wo die Notiz des Vorhabens erscheint (ADR 087); Standard im Dock.
+    pub note_placement: NotePlacement,
     /// Gezogene Höhe des Terminal-Docks in Pixeln.
     pub terminal_height: u32,
     /// Gezogene Breite des Terminal-Docks in Pixeln.
@@ -233,6 +243,9 @@ pub enum SettingsChange {
     },
     TerminalPlacement {
         value: TerminalPlacement,
+    },
+    NotePlacement {
+        value: NotePlacement,
     },
     TerminalHeight {
         value: u32,

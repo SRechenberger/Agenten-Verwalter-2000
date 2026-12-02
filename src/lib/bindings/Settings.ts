@@ -4,6 +4,7 @@ import type { Effort } from "./Effort";
 import type { EndpointChoice } from "./EndpointChoice";
 import type { Mode } from "./Mode";
 import type { ModelId } from "./ModelId";
+import type { NotePlacement } from "./NotePlacement";
 import type { OperatingMode } from "./OperatingMode";
 import type { PanelId } from "./PanelId";
 import type { PanelWidths } from "./PanelWidths";
@@ -37,7 +38,7 @@ markUnsourced: boolean,
 /**
  * Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
  */
-defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, 
+defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, notePlacement: NotePlacement, 
 /**
  * Gezogene Höhe des Terminal-Docks in Pixeln.
  */

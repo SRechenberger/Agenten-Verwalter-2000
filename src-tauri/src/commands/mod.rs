@@ -19,6 +19,7 @@ pub mod file_links;
 pub mod git;
 pub mod implementation;
 pub mod mcp;
+pub mod notes;
 pub mod projects;
 pub mod prompt_templates;
 pub mod remote;
