@@ -8,3 +8,6 @@ Entscheidungen, die der Entwurf zeigt: E9 „wie Klangthema“ als leerer Wert d
 Liste, E4 Pegel je Ton.
 
 Die Belege der Umsetzung liegen unter `umsetzung/`.
+
+`beispiel-klangthema.zip` ist das Klangthema des Probelaufs (Rückfrage OGG, Blockiert MP3, Fehler WAV mit Pegel 50);
+`nachweis.md` beschreibt damit den Nachweis unter Linux und Windows.
