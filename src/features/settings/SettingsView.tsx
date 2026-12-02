@@ -34,6 +34,7 @@ import { useKnownRepositories } from '@/features/repositories/useKnownRepositori
 import { ColorSchemeSegment } from '@/features/settings/ColorSchemeSegment';
 import { SoundKindsRow, SoundVolumeRow } from '@/features/settings/SoundRows';
 import { ReaderPlacementSegment } from '@/features/settings/ReaderPlacementSegment';
+import { NotePlacementSegment } from '@/features/settings/NotePlacementSegment';
 import { TerminalPlacementSegment } from '@/features/settings/TerminalPlacementSegment';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
@@ -334,6 +335,17 @@ export function SettingsView({
               value={current.terminalPlacement}
               onChange={(placement): void => {
                 save({ kind: 'terminalPlacement', value: placement }).catch(() => undefined);
+              }}
+            />
+          </SettingRow>
+        );
+      case 'notePlacement':
+        return (
+          <SettingRow id={id}>
+            <NotePlacementSegment
+              value={current.notePlacement}
+              onChange={(placement): void => {
+                save({ kind: 'notePlacement', value: placement }).catch(() => undefined);
               }}
             />
           </SettingRow>

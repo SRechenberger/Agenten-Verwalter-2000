@@ -16,8 +16,8 @@ use crate::remote::server::DEFAULT_PORT as DEFAULT_REMOTE_PORT;
 use crate::session_tools::model::SelfRelease;
 use crate::skills::{self, model::SkillKind, model::SkillOrigin};
 use model::{
-    ColorScheme, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings, SettingsChange,
-    SettingsOverview, SoundSettings, TerminalPlacement,
+    ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings,
+    SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement,
 };
 
 const KEY_COLOR_SCHEME: &str = "color_scheme";
@@ -51,6 +51,7 @@ const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
 const KEY_ARTIFACT_FOLDERS: &str = "artifact_folders";
 const KEY_TERMINAL_PLACEMENT: &str = "terminal_placement";
+const KEY_NOTE_PLACEMENT: &str = "note_placement";
 const KEY_DASHBOARD_READER_PLACEMENT: &str = "dashboard_reader_placement";
 const KEY_SOUNDS: &str = "sounds";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
@@ -146,6 +147,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
     terminal_placement: TerminalPlacement::Bottom,
+    note_placement: NotePlacement::Dock,
     terminal_height: 260,
     terminal_width: 460,
     panel_widths: PanelWidths {
@@ -240,6 +242,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             KEY_TERMINAL_PLACEMENT,
             DEFAULT_SETTINGS.terminal_placement,
         ),
+        note_placement: stored_or(&stored, KEY_NOTE_PLACEMENT, DEFAULT_SETTINGS.note_placement),
         terminal_height: stored
             .get(KEY_TERMINAL_HEIGHT)
             .and_then(|text: &String| text.parse::<u32>().ok())
@@ -447,6 +450,9 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                 let text = serde_json::to_string(&value.normalized())
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
                 setting_rows::write(&transaction, KEY_SOUNDS, &text)?;
+            }
+            SettingsChange::NotePlacement { value } => {
+                setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;
             }
             SettingsChange::DashboardReaderPlacement { value } => {
                 setting_rows::write(
@@ -691,7 +697,8 @@ mod tests {
     use std::path::Path;
 
     use super::model::{
-        BuiltinSound, PanelId, ReaderPlacement, SettingsChange, SoundKindOverride, SoundSettings,
+        BuiltinSound, NotePlacement, PanelId, ReaderPlacement, SettingsChange, SoundKindOverride,
+        SoundSettings,
     };
     use super::update;
     use super::{load, migrate_provider_limits};
@@ -783,6 +790,26 @@ mod tests {
         let saved = update(&database, SettingsChange::Sounds { value }).expect("speichern");
         assert!(saved.sounds.kinds.is_empty());
         assert!(load(&database).expect("laden").sounds.kinds.is_empty());
+    }
+
+    #[test]
+    fn the_note_appears_in_the_dock_by_default_and_the_placement_survives_reload() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert_eq!(
+            load(&database).expect("laden").note_placement,
+            NotePlacement::Dock
+        );
+        update(
+            &database,
+            SettingsChange::NotePlacement {
+                value: NotePlacement::Tab,
+            },
+        )
+        .expect("speichern");
+        assert_eq!(
+            load(&database).expect("laden").note_placement,
+            NotePlacement::Tab
+        );
     }
 
     #[test]

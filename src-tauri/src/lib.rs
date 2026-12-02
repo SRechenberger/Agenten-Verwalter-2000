@@ -23,6 +23,7 @@ pub mod git;
 pub mod implementation;
 pub mod mcp;
 pub mod mcp_access;
+pub mod notes;
 pub mod notices;
 pub mod processes;
 pub mod projects;
@@ -365,6 +366,8 @@ pub fn run() {
             commands::implementation::implementation_accept_station,
             commands::implementation::implementation_mark_station_done,
             commands::implementation::implementation_return_station,
+            commands::notes::note_read,
+            commands::notes::note_write,
             commands::terminal::terminal_list,
             commands::terminal::terminal_open,
             commands::terminal::terminal_attach,
