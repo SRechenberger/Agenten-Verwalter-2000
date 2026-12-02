@@ -9,15 +9,17 @@ use tauri::AppHandle;
 
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::settings as setting_rows;
+use crate::db::skins as skin_rows;
 use crate::db::{Database, enum_from_text, enum_to_text};
 use crate::error::CommandError;
 use crate::filesystem::workspace::{WORKSPACES_DIR, data_dir, home_dir};
 use crate::remote::server::DEFAULT_PORT as DEFAULT_REMOTE_PORT;
 use crate::session_tools::model::SelfRelease;
 use crate::skills::{self, model::SkillKind, model::SkillOrigin};
+use crate::skins::kinds::SkinKind;
 use model::{
-    ColorScheme, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings, SettingsChange,
-    SettingsOverview, TerminalPlacement,
+    ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings,
+    SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement,
 };
 
 const KEY_COLOR_SCHEME: &str = "color_scheme";
@@ -32,6 +34,7 @@ pub(crate) const KEY_DEFAULT_ENDPOINT: &str = "default_endpoint";
 const KEY_DEFAULT_CODEX_MODEL: &str = "default_codex_model";
 const KEY_MASTER_DIR: &str = "master_dir";
 const KEY_MARK_UNSOURCED: &str = "mark_unsourced";
+const KEY_SKIN_STYLE: &str = "skin_style";
 const KEY_DEFAULT_SELF_RELEASE: &str = "default_self_release";
 const KEY_DEFAULT_AUTO_RESUME: &str = "default_auto_resume";
 /// Leer = unbegrenzt; fehlt der Schlüssel, gilt der Standard (ADR 068).
@@ -51,9 +54,11 @@ const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
 const KEY_ARTIFACT_FOLDERS: &str = "artifact_folders";
 const KEY_TERMINAL_PLACEMENT: &str = "terminal_placement";
+const KEY_NOTE_PLACEMENT: &str = "note_placement";
 const KEY_DASHBOARD_READER_PLACEMENT: &str = "dashboard_reader_placement";
 const KEY_ACTIVITY_PLACEMENT: &str = "activity_placement";
 const KEY_ACTIVITY_OPEN: &str = "activity_open";
+const KEY_SOUNDS: &str = "sounds";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
 const KEY_TERMINAL_WIDTH: &str = "terminal_width";
 const KEY_REMOTE_ENABLED: &str = "remote_enabled";
@@ -138,6 +143,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     default_codex_model: None,
     master_dir: None,
     mark_unsourced: true,
+    skin_style: None,
     default_self_release: SelfRelease::OFF,
     default_auto_resume: false,
     max_agents: Some(4),
@@ -150,6 +156,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
     terminal_placement: TerminalPlacement::Bottom,
+    note_placement: NotePlacement::Dock,
     terminal_height: 260,
     terminal_width: 460,
     panel_widths: PanelWidths {
@@ -168,7 +175,50 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     dashboard_reader_placement: ReaderPlacement::Right,
     activity_placement: ReaderPlacement::Right,
     activity_open: false,
+    sounds: SoundSettings::DEFAULT,
 };
+
+/// Die gespeicherte ID eines Pakets der Art `kind`; `None`, wenn nichts gewählt ist oder das Paket
+/// fehlt oder eine andere Art hat. Der gespeicherte Text bleibt unberührt: gibt es das Paket wieder,
+/// gilt es wieder. Artneutral: #368 nimmt den Schlüssel `skin_sound` mit `SkinKind::Sound`.
+fn active_skin(
+    database: &Database,
+    stored: &HashMap<String, String>,
+    key: &str,
+    kind: SkinKind,
+) -> Result<Option<String>, CommandError> {
+    let Some(id) = stored
+        .get(key)
+        .map(|text: &String| text.trim())
+        .filter(|text: &&str| !text.is_empty())
+    else {
+        return Ok(None);
+    };
+    let found: Option<String> = database.with(|connection| skin_rows::kind_of(connection, id))?;
+    Ok((found.as_deref() == Some(kind.text())).then(|| id.to_owned()))
+}
+
+/// Schreibt die Wahl eines Pakets; eine ID, die es nicht gibt oder die zu einer anderen Art gehört,
+/// wird mit einem Satz abgelehnt. Leer oder `None` schaltet ab.
+fn write_skin_choice(
+    connection: &rusqlite::Connection,
+    key: &str,
+    kind: SkinKind,
+    id: Option<&str>,
+) -> Result<(), CommandError> {
+    let Some(id) = id.map(str::trim).filter(|text: &&str| !text.is_empty()) else {
+        return setting_rows::write(connection, key, "");
+    };
+    match skin_rows::kind_of(connection, id)? {
+        None => Err(CommandError::Skin(
+            "Dieses Paket gibt es nicht (mehr).".to_owned(),
+        )),
+        Some(found) if found != kind.text() => Err(CommandError::Skin(
+            "Dieses Paket gehört zu einer anderen Art.".to_owned(),
+        )),
+        Some(_) => setting_rows::write(connection, key, id),
+    }
+}
 
 pub fn load(database: &Database) -> Result<Settings, CommandError> {
     let stored: HashMap<String, String> =
@@ -196,6 +246,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_MARK_UNSOURCED)
             .and_then(|text: &String| text.parse::<bool>().ok())
             .unwrap_or(DEFAULT_SETTINGS.mark_unsourced),
+        skin_style: active_skin(database, &stored, KEY_SKIN_STYLE, SkinKind::Style)?,
         default_self_release: stored
             .get(KEY_DEFAULT_SELF_RELEASE)
             .and_then(|text: &String| serde_json::from_str(text).ok())
@@ -246,6 +297,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             KEY_TERMINAL_PLACEMENT,
             DEFAULT_SETTINGS.terminal_placement,
         ),
+        note_placement: stored_or(&stored, KEY_NOTE_PLACEMENT, DEFAULT_SETTINGS.note_placement),
         terminal_height: stored
             .get(KEY_TERMINAL_HEIGHT)
             .and_then(|text: &String| text.parse::<u32>().ok())
@@ -288,6 +340,10 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_ACTIVITY_OPEN)
             .and_then(|text: &String| text.parse::<bool>().ok())
             .unwrap_or(DEFAULT_SETTINGS.activity_open),
+        sounds: stored
+            .get(KEY_SOUNDS)
+            .and_then(|text: &String| serde_json::from_str::<SoundSettings>(text).ok())
+            .map_or(SoundSettings::DEFAULT, SoundSettings::normalized),
     })
 }
 
@@ -392,6 +448,14 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             SettingsChange::MarkUnsourced { value } => {
                 setting_rows::write(&transaction, KEY_MARK_UNSOURCED, &value.to_string())?;
             }
+            SettingsChange::SkinStyle { value } => {
+                write_skin_choice(
+                    &transaction,
+                    KEY_SKIN_STYLE,
+                    SkinKind::Style,
+                    value.as_deref(),
+                )?;
+            }
             SettingsChange::DefaultSelfRelease { value } => {
                 let text = serde_json::to_string(&value)
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
@@ -454,6 +518,14 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             }
             SettingsChange::TerminalPlacement { value } => {
                 setting_rows::write(&transaction, KEY_TERMINAL_PLACEMENT, &enum_to_text(&value)?)?;
+            }
+            SettingsChange::Sounds { value } => {
+                let text = serde_json::to_string(&value.normalized())
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_SOUNDS, &text)?;
+            }
+            SettingsChange::NotePlacement { value } => {
+                setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;
             }
             SettingsChange::DashboardReaderPlacement { value } => {
                 setting_rows::write(
@@ -703,9 +775,13 @@ fn stored_or<T: DeserializeOwned>(stored: &HashMap<String, String>, key: &str, d
 mod tests {
     use std::path::Path;
 
-    use super::model::{PanelId, ReaderPlacement, SettingsChange};
+    use super::model::{
+        BuiltinSound, NotePlacement, PanelId, ReaderPlacement, SettingsChange, SoundKindOverride,
+        SoundSettings,
+    };
     use super::update;
     use super::{load, migrate_provider_limits};
+    use crate::dashboard::model::DashboardTaskKind;
     use crate::db::Database;
 
     fn collapse(database: &Database, panel: PanelId, collapsed: bool) {
@@ -714,6 +790,105 @@ mod tests {
             SettingsChange::PanelCollapsed { panel, collapsed },
         )
         .expect("speichern");
+    }
+
+    fn sounds_with(kind: DashboardTaskKind, entry: SoundKindOverride) -> SoundSettings {
+        SoundSettings {
+            enabled: false,
+            volume: 40,
+            kinds: [(kind, entry)].into(),
+        }
+    }
+
+    #[test]
+    fn a_missing_sounds_key_loads_the_defaults() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let sounds = load(&database).expect("laden").sounds;
+        assert!(sounds.enabled);
+        assert_eq!(sounds.volume, 70);
+        assert!(sounds.kinds.is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_sounds_value_loads_the_defaults() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        database
+            .with(|connection| crate::db::settings::write(connection, "sounds", "{kaputt"))
+            .expect("schreiben");
+        assert_eq!(
+            load(&database).expect("laden").sounds,
+            SoundSettings::DEFAULT
+        );
+    }
+
+    #[test]
+    fn sounds_survive_a_reload() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let value = sounds_with(
+            DashboardTaskKind::Error,
+            SoundKindOverride {
+                enabled: Some(true),
+                sound: Some(BuiltinSound::Gong),
+                volume: Some(30),
+            },
+        );
+        let saved = update(
+            &database,
+            SettingsChange::Sounds {
+                value: value.clone(),
+            },
+        )
+        .expect("speichern");
+        assert_eq!(saved.sounds, value);
+        assert_eq!(load(&database).expect("laden").sounds, value);
+    }
+
+    #[test]
+    fn a_volume_above_100_is_clamped_to_100() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let mut value = sounds_with(
+            DashboardTaskKind::Ready,
+            SoundKindOverride {
+                volume: Some(200),
+                ..SoundKindOverride::default()
+            },
+        );
+        value.volume = 250;
+        let saved = update(&database, SettingsChange::Sounds { value }).expect("speichern");
+        assert_eq!(saved.sounds.volume, 100);
+        assert_eq!(
+            saved.sounds.kinds[&DashboardTaskKind::Ready].volume,
+            Some(100)
+        );
+    }
+
+    #[test]
+    fn an_entry_without_a_set_field_is_dropped() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let value = sounds_with(DashboardTaskKind::Done, SoundKindOverride::default());
+        let saved = update(&database, SettingsChange::Sounds { value }).expect("speichern");
+        assert!(saved.sounds.kinds.is_empty());
+        assert!(load(&database).expect("laden").sounds.kinds.is_empty());
+    }
+
+    #[test]
+    fn the_note_appears_in_the_dock_by_default_and_the_placement_survives_reload() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert_eq!(
+            load(&database).expect("laden").note_placement,
+            NotePlacement::Dock
+        );
+        update(
+            &database,
+            SettingsChange::NotePlacement {
+                value: NotePlacement::Tab,
+            },
+        )
+        .expect("speichern");
+        assert_eq!(
+            load(&database).expect("laden").note_placement,
+            NotePlacement::Tab
+        );
     }
 
     #[test]

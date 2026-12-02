@@ -1,0 +1,42 @@
+.commit-field {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  min-width: 0;
+
+  &__label {
+    font-size: var(--font-size-sm);
+    color: var(--color-fg-primary);
+  }
+
+  &__input {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 320px;
+    min-width: 0;
+    padding: 2px var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: 0;
+    background: var(--color-bg-surface);
+    color: var(--color-fg-primary);
+    font: inherit;
+    font-size: var(--font-size-md);
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+
+    &[aria-invalid='true'] {
+      border-color: var(--color-status-error);
+    }
+  }
+
+  &__error {
+    grid-column: 2;
+    margin: 0;
+    font-size: var(--font-size-xs);
+    color: var(--color-status-error);
+  }
+}

@@ -271,6 +271,9 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "repository_remove",
             "settings_load",
             "settings_update",
+            // Notiz im Vorhaben (ADR 087): liegt auf diesem Rechner, ein Gast sieht sie nicht.
+            "note_read",
+            "note_write",
             "agent_types_list",
             "agent_type_create",
             "agent_type_update",
@@ -284,6 +287,17 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "prompt_template_create",
             "prompt_template_update",
             "prompt_template_delete",
+            // Themes (ADR 086): Pakete und Dateien liegen auf dem Gerät, ein Gast sieht sie nicht.
+            "skins_list",
+            "skins_get",
+            "skins_create",
+            "skins_rename",
+            "skins_save",
+            "skins_set_file",
+            "skins_remove_file",
+            "skins_delete",
+            "skins_export",
+            "skins_import",
             // Sprints (ADR 084): Ein Gast sieht keine Sessions ohne Vorhaben und keinen Sprint.
             "sprint_list",
             "sprint_create",
@@ -305,6 +319,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "voice_model_status",
             "voice_model_download",
             "voice_model_cancel_download",
+            // Tonsignal (ADR 088): Ein Gast spielt auf seinem eigenen Rechner.
+            "sound_play",
             "voice_start",
             "voice_stop",
             "voice_cancel",

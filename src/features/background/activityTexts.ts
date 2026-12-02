@@ -59,8 +59,7 @@ export function cardCommand(item: BackgroundItem): string | null {
 
 /** `claude-haiku-4-5` → `haiku`; jede andere Modell-ID bleibt, wie sie ist. */
 export function modelShortName(model: string): string {
-  const match = /^claude-([a-z]+)-/.exec(model);
-  return match === null ? model : match[1];
+  return /^claude-([a-z]+)-/.exec(model)?.[1] ?? model;
 }
 
 /** `<Typ> · <Modell>` des Agenten (Modell als Kurzname); leer bei Skripten und Servern. */

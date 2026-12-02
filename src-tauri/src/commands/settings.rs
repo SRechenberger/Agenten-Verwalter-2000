@@ -7,6 +7,7 @@ use crate::settings::{
     self,
     model::{Settings, SettingsChange, SettingsOverview},
 };
+use crate::skins;
 use crate::usage::UsageService;
 
 // `async`, damit Datenbank und Skill-Ordner nicht auf dem Haupt-Thread gelesen werden.
@@ -27,6 +28,7 @@ pub async fn settings_update(
     change: SettingsChange,
 ) -> Result<Settings, CommandError> {
     let changes_operating_mode = matches!(change, SettingsChange::OperatingMode { .. });
+    let changes_skin_style = matches!(change, SettingsChange::SkinStyle { .. });
     // Die Betriebsart zählt mit: Der Halt bei knappem Kontingent gilt nur in Claude.
     let changes_limit = matches!(
         change,
@@ -37,6 +39,10 @@ pub async fn settings_update(
             | SettingsChange::OperatingMode { .. }
     );
     let updated = settings::update(&database, change)?;
+    // Das Fenster-Symbol folgt dem gewählten Theme (ADR 086).
+    if changes_skin_style {
+        skins::icon::apply_with(&app, &database);
+    }
     // Eine höhere Grenze oder ein aufgehobener Halt lässt sofort nachrücken, eine niedrigere Grenze
     // beendet nichts (ADR 068).
     if changes_limit {

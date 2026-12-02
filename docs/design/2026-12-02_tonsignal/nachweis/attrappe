@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// Nachweis Tonsignal (Taiga 367): Attrappe der Claude-Kommandozeile für VERWALTER_CLAUDE_PATH. Spricht kein Modell an
+// und verbraucht kein Kontingent. Auf die erste Nachricht antwortet sie mit einer Zeile, wartet NACHWEIS_SEKUNDEN
+// (Standard 30) und stellt dann eine Rückfrage (AskUserQuestion): Im Dashboard erscheint die Karte „Rückfrage“.
+// Nach der Antwort endet der Zug. Ohne Endung, damit ESLint die Datei nicht prüft; ein ES-Modul.
+import crypto from 'node:crypto';
+import readline from 'node:readline';
+
+const args = process.argv.slice(2);
+const MODEL = 'claude-haiku-5-5';
+const seconds = Number(process.env.NACHWEIS_SEKUNDEN ?? 30);
+
+function emit(line) {
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+}
+function assistant(text) {
+  emit({
+    type: 'assistant',
+    parent_tool_use_id: null,
+    message: {
+      id: `m-${crypto.randomUUID()}`,
+      model: MODEL,
+      role: 'assistant',
+      usage: { input_tokens: 1, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      content: [{ type: 'text', text }],
+    },
+  });
+}
+function argAfter(name) {
+  const index = args.indexOf(name);
+  return index === -1 ? null : args[index + 1];
+}
+
+// Einmal-Aufrufe (Version, Konto, Druckmodus): die App kommt ohne Antwort zurecht.
+if (!args.includes('--input-format')) {
+  if (args.includes('--version')) {
+    console.log('2.1.310 (Attrappe Nachweis)');
+    process.exit(0);
+  }
+  process.exit(1);
+}
+const isSessionAgent = args.includes('--permission-prompt-tool');
+const sessionId = argAfter('--session-id') ?? argAfter('--resume') ?? 'ohne-id';
+let askId = null;
+let hasStarted = false;
+
+readline.createInterface({ input: process.stdin }).on('line', (raw) => {
+  let line;
+  try {
+    line = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (line.type === 'control_request') {
+    emit({ type: 'control_response', response: { subtype: 'error', request_id: line.request_id, error: 'Attrappe kennt das nicht' } });
+    return;
+  }
+  if (line.type === 'control_response' && line.response?.request_id === askId) {
+    askId = null;
+    assistant('Danke, der Nachweis ist fertig.');
+    emit({ type: 'result', subtype: 'success', is_error: false, result: 'Danke, der Nachweis ist fertig.' });
+    return;
+  }
+  if (line.type !== 'user' || !isSessionAgent || hasStarted) {
+    return;
+  }
+  hasStarted = true;
+  emit({ type: 'system', subtype: 'init', model: MODEL, session_id: sessionId, tools: [], mcp_servers: [] });
+  assistant(`Attrappe: In ${seconds} Sekunden kommt eine Rückfrage. Jetzt das Fenster minimieren und nicht klicken.`);
+  setTimeout(() => {
+    askId = `nachweis-${crypto.randomUUID()}`;
+    emit({
+      type: 'control_request',
+      request_id: askId,
+      request: {
+        subtype: 'can_use_tool',
+        tool_name: 'AskUserQuestion',
+        input: {
+          questions: [
+            {
+              question: 'Hörst du das Tonsignal?',
+              header: 'Nachweis',
+              multiSelect: false,
+              options: [
+                { label: 'Ja', description: 'Glocke gehört' },
+                { label: 'Nein', description: 'kein Ton' },
+              ],
+            },
+          ],
+        },
+      },
+    });
+  }, seconds * 1000);
+});

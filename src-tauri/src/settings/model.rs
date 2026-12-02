@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::dashboard::model::DashboardTaskKind;
 use crate::endpoints::model::EndpointChoice;
 use crate::session_tools::model::SelfRelease;
 
@@ -20,6 +23,14 @@ pub enum ColorScheme {
 pub enum TerminalPlacement {
     Bottom,
     Right,
+}
+
+/// Wo die Notiz des Vorhabens erscheint (ADR 087): im Terminal-Dock oder als Reiter oben.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum NotePlacement {
+    Dock,
+    Tab,
 }
 
 /// Eine der zehn Leisten, deren Größe die Oberfläche verschieben lässt (ADR 056): acht seitliche
@@ -84,6 +95,56 @@ pub enum OperatingMode {
     Codex,
 }
 
+// Die fünf eingebauten Töne des Tonsignals (ADR 088); die WAV-Dateien liegen unter `src-tauri/sounds/`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum BuiltinSound {
+    Bell,
+    Drop,
+    Knock,
+    Chirp,
+    Gong,
+}
+
+// Abweichung einer Art vom Standard (ADR 088); je Feld `None` = Standard der Art. `sound: None` heißt ab
+// Taiga 368 „wie Klangthema“.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundKindOverride {
+    pub enabled: Option<bool>,
+    pub sound: Option<BuiltinSound>,
+    pub volume: Option<u8>,
+}
+
+// Das Tonsignal bei einer neuen Dashboard-Karte (ADR 088, Taiga 367): `volume` ist die Gesamtlautstärke
+// 0 bis 100, `kinds` hält nur Arten mit Abweichung.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundSettings {
+    pub enabled: bool,
+    pub volume: u8,
+    pub kinds: BTreeMap<DashboardTaskKind, SoundKindOverride>,
+}
+
+impl SoundSettings {
+    /// Standard: Töne an, Gesamtlautstärke 70, keine Abweichung.
+    pub const DEFAULT: SoundSettings = SoundSettings {
+        enabled: true,
+        volume: 70,
+        kinds: BTreeMap::new(),
+    };
+
+    /// Klemmt jede Lautstärke auf 0 bis 100 und lässt Einträge ohne gesetztes Feld weg.
+    pub fn normalized(mut self) -> SoundSettings {
+        self.volume = self.volume.min(100);
+        self.kinds.retain(|_, entry: &mut SoundKindOverride| {
+            entry.volume = entry.volume.map(|volume: u8| volume.min(100));
+            *entry != SoundKindOverride::default()
+        });
+        self
+    }
+}
+
 /// Werte, die für die ganze App gelten. Modell und Denkaufwand gelten für jede neue Session, der
 /// Modus für die erste Session eines neuen Vorhabens (weitere Sessions erben ihn).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -104,6 +165,9 @@ pub struct Settings {
     pub master_dir: Option<String>,
     /// Ob der Verlauf Angaben ohne Fundstelle unterstreicht (ADR 036); der Core ermittelt sie immer.
     pub mark_unsourced: bool,
+    // ID des aktiven Themes (ADR 086); `None` = die Farben der App. Eine ID, die fehlt oder zu einer
+    // anderen Art gehört, liest `load` als `None`.
+    pub skin_style: Option<String>,
     /// Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
     pub default_self_release: SelfRelease,
     // „Automatisch fortsetzen“, das eine neue Umsetzung übernimmt; bestehende bleiben unverändert
@@ -134,6 +198,8 @@ pub struct Settings {
     // absolute, vorhandene Ordner in kanonischer Schreibweise; Standard leer.
     pub artifact_folders: Vec<String>,
     pub terminal_placement: TerminalPlacement,
+    // Wo die Notiz des Vorhabens erscheint (ADR 087); Standard im Dock.
+    pub note_placement: NotePlacement,
     /// Gezogene Höhe des Terminal-Docks in Pixeln.
     pub terminal_height: u32,
     /// Gezogene Breite des Terminal-Docks in Pixeln.
@@ -148,6 +214,8 @@ pub struct Settings {
     pub activity_placement: ReaderPlacement,
     /// Der Bereich „Aktivität“ ist offen; er öffnet sich nie von selbst (ADR 085).
     pub activity_open: bool,
+    // Tonsignal bei neuen Karten (ADR 088); gilt je Gerät.
+    pub sounds: SoundSettings,
 }
 
 /// Was die Einstellungsseite zeigt: die Werte und die Ordner, die sie nur anzeigt.
@@ -200,6 +268,10 @@ pub enum SettingsChange {
     MarkUnsourced {
         value: bool,
     },
+    // `None` oder ein leerer Text schaltet das Theme ab.
+    SkinStyle {
+        value: Option<String>,
+    },
     DefaultSelfRelease {
         value: SelfRelease,
     },
@@ -241,6 +313,9 @@ pub enum SettingsChange {
     TerminalPlacement {
         value: TerminalPlacement,
     },
+    NotePlacement {
+        value: NotePlacement,
+    },
     TerminalHeight {
         value: u32,
     },
@@ -265,5 +340,9 @@ pub enum SettingsChange {
     PanelCollapsed {
         panel: PanelId,
         collapsed: bool,
+    },
+    // Ersetzt den ganzen Wert (ADR 088); der Kern klemmt die Lautstärken und lässt leere Einträge weg.
+    Sounds {
+        value: SoundSettings,
     },
 }

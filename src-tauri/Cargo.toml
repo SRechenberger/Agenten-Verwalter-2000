@@ -19,7 +19,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "image-png", "image-ico"] }
 tauri-plugin-opener = "2"
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +31,8 @@ tauri-plugin-dialog = "2"
 base64 = "0.22"
 parakeet-rs = "0.4.3"
 cpal = "0.18"
+# Töne des Tonsignals lesen (ADR 088); die Tests der Wiedergabe lesen die WAV-Dateien damit auch.
+hound = "3"
 ureq = "3"
 sha2 = "0.11"
 regex = "1"
@@ -40,6 +42,8 @@ html2text = "0.17.1"
 jiff = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 portable-pty = "0.9.0"
+# Themes (ADR 086): Pakete als ZIP exportieren und streng geprüft importieren.
+zip = { version = "9.6.1", default-features = false, features = ["deflate"] }
 # Fernsteuerung (ADR 059): `ring` statt der Standardwahl `aws-lc-rs`, die unter Windows CMake verlangen kann.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
@@ -47,9 +51,6 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem
 [target.'cfg(unix)'.dependencies]
 # Prozessgruppen der Agenten beenden (`processes::signal_group`, ADR 074).
 libc = "0.2.189"
-
-[dev-dependencies]
-hound = "3"
 
 [lints.clippy]
 unwrap_used = "deny"
