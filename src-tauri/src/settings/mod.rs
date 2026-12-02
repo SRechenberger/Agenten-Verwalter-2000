@@ -17,7 +17,7 @@ use crate::session_tools::model::SelfRelease;
 use crate::skills::{self, model::SkillKind, model::SkillOrigin};
 use model::{
     ColorScheme, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings, SettingsChange,
-    SettingsOverview, TerminalPlacement,
+    SettingsOverview, SoundSettings, TerminalPlacement,
 };
 
 const KEY_COLOR_SCHEME: &str = "color_scheme";
@@ -52,6 +52,7 @@ const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 const KEY_ARTIFACT_FOLDERS: &str = "artifact_folders";
 const KEY_TERMINAL_PLACEMENT: &str = "terminal_placement";
 const KEY_DASHBOARD_READER_PLACEMENT: &str = "dashboard_reader_placement";
+const KEY_SOUNDS: &str = "sounds";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
 const KEY_TERMINAL_WIDTH: &str = "terminal_width";
 const KEY_REMOTE_ENABLED: &str = "remote_enabled";
@@ -160,6 +161,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     },
     collapsed_panels: Vec::new(),
     dashboard_reader_placement: ReaderPlacement::Right,
+    sounds: SoundSettings::DEFAULT,
 };
 
 pub fn load(database: &Database) -> Result<Settings, CommandError> {
@@ -270,6 +272,10 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             KEY_DASHBOARD_READER_PLACEMENT,
             DEFAULT_SETTINGS.dashboard_reader_placement,
         ),
+        sounds: stored
+            .get(KEY_SOUNDS)
+            .and_then(|text: &String| serde_json::from_str::<SoundSettings>(text).ok())
+            .map_or(SoundSettings::DEFAULT, SoundSettings::normalized),
     })
 }
 
@@ -436,6 +442,11 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             }
             SettingsChange::TerminalPlacement { value } => {
                 setting_rows::write(&transaction, KEY_TERMINAL_PLACEMENT, &enum_to_text(&value)?)?;
+            }
+            SettingsChange::Sounds { value } => {
+                let text = serde_json::to_string(&value.normalized())
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_SOUNDS, &text)?;
             }
             SettingsChange::DashboardReaderPlacement { value } => {
                 setting_rows::write(
@@ -679,9 +690,12 @@ fn stored_or<T: DeserializeOwned>(stored: &HashMap<String, String>, key: &str, d
 mod tests {
     use std::path::Path;
 
-    use super::model::{PanelId, ReaderPlacement, SettingsChange};
+    use super::model::{
+        BuiltinSound, PanelId, ReaderPlacement, SettingsChange, SoundKindOverride, SoundSettings,
+    };
     use super::update;
     use super::{load, migrate_provider_limits};
+    use crate::dashboard::model::DashboardTaskKind;
     use crate::db::Database;
 
     fn collapse(database: &Database, panel: PanelId, collapsed: bool) {
@@ -690,6 +704,85 @@ mod tests {
             SettingsChange::PanelCollapsed { panel, collapsed },
         )
         .expect("speichern");
+    }
+
+    fn sounds_with(kind: DashboardTaskKind, entry: SoundKindOverride) -> SoundSettings {
+        SoundSettings {
+            enabled: false,
+            volume: 40,
+            kinds: [(kind, entry)].into(),
+        }
+    }
+
+    #[test]
+    fn a_missing_sounds_key_loads_the_defaults() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let sounds = load(&database).expect("laden").sounds;
+        assert!(sounds.enabled);
+        assert_eq!(sounds.volume, 70);
+        assert!(sounds.kinds.is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_sounds_value_loads_the_defaults() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        database
+            .with(|connection| crate::db::settings::write(connection, "sounds", "{kaputt"))
+            .expect("schreiben");
+        assert_eq!(
+            load(&database).expect("laden").sounds,
+            SoundSettings::DEFAULT
+        );
+    }
+
+    #[test]
+    fn sounds_survive_a_reload() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let value = sounds_with(
+            DashboardTaskKind::Error,
+            SoundKindOverride {
+                enabled: Some(true),
+                sound: Some(BuiltinSound::Gong),
+                volume: Some(30),
+            },
+        );
+        let saved = update(
+            &database,
+            SettingsChange::Sounds {
+                value: value.clone(),
+            },
+        )
+        .expect("speichern");
+        assert_eq!(saved.sounds, value);
+        assert_eq!(load(&database).expect("laden").sounds, value);
+    }
+
+    #[test]
+    fn a_volume_above_100_is_clamped_to_100() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let mut value = sounds_with(
+            DashboardTaskKind::Ready,
+            SoundKindOverride {
+                volume: Some(200),
+                ..SoundKindOverride::default()
+            },
+        );
+        value.volume = 250;
+        let saved = update(&database, SettingsChange::Sounds { value }).expect("speichern");
+        assert_eq!(saved.sounds.volume, 100);
+        assert_eq!(
+            saved.sounds.kinds[&DashboardTaskKind::Ready].volume,
+            Some(100)
+        );
+    }
+
+    #[test]
+    fn an_entry_without_a_set_field_is_dropped() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let value = sounds_with(DashboardTaskKind::Done, SoundKindOverride::default());
+        let saved = update(&database, SettingsChange::Sounds { value }).expect("speichern");
+        assert!(saved.sounds.kinds.is_empty());
+        assert!(load(&database).expect("laden").sounds.kinds.is_empty());
     }
 
     #[test]

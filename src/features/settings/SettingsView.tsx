@@ -32,6 +32,7 @@ import { RemotePortRow } from '@/features/remote/RemotePortRow';
 import { RemoteStatusRow } from '@/features/remote/RemoteStatusRow';
 import { useKnownRepositories } from '@/features/repositories/useKnownRepositories';
 import { ColorSchemeSegment } from '@/features/settings/ColorSchemeSegment';
+import { SoundKindsRow, SoundVolumeRow } from '@/features/settings/SoundRows';
 import { ReaderPlacementSegment } from '@/features/settings/ReaderPlacementSegment';
 import { TerminalPlacementSegment } from '@/features/settings/TerminalPlacementSegment';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
@@ -348,6 +349,24 @@ export function SettingsView({
             />
           </SettingRow>
         );
+      case 'sounds':
+        return (
+          <SettingRow id={id}>
+            <Switch
+              checked={current.sounds.enabled}
+              label="Töne"
+              onChange={(checked: boolean): void => {
+                save({ kind: 'sounds', value: { ...current.sounds, enabled: checked } }).catch(
+                  () => undefined,
+                );
+              }}
+            />
+          </SettingRow>
+        );
+      case 'soundVolume':
+        return <SoundVolumeRow sounds={current.sounds} save={save} />;
+      case 'soundKinds':
+        return <SoundKindsRow sounds={current.sounds} save={save} />;
       case 'operatingMode':
         return (
           <SettingRow id={id}>
