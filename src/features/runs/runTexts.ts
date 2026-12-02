@@ -5,6 +5,11 @@ export const LONGRUN_AFTER_MS = 5000;
 /** Ab diesem Alter zeigt die Statuszeile den Lauf; vorher sieht sie aus wie bei jedem kurzen Befehl. */
 export const RUN_VISIBLE_AFTER_MS = 2000;
 
+/** Ob die Statuszeile einen Lauf zeigt: ab `RUN_VISIBLE_AFTER_MS` nach dem Start. */
+export function runVisible(startedAt: number, now: number): boolean {
+  return now - startedAt >= RUN_VISIBLE_AFTER_MS;
+}
+
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const REST_ROUND_SECONDS = 5;

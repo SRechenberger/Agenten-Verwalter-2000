@@ -8,6 +8,7 @@ import {
   runClockLabel,
   runView,
   RUN_VISIBLE_AFTER_MS,
+  runVisible,
 } from './runTexts.ts';
 import type { RunInput, RunView } from './runTexts.ts';
 
@@ -110,6 +111,11 @@ const cases: Case[] = [
     name: 'the_statusline_shows_a_run_only_from_two_seconds',
     actual: () => RUN_VISIBLE_AFTER_MS,
     expected: 2000,
+  },
+  {
+    name: 'a_run_is_visible_from_exactly_two_seconds',
+    actual: () => [runVisible(START, START + 1999), runVisible(START, START + 2000)],
+    expected: [false, true],
   },
 ];
 
