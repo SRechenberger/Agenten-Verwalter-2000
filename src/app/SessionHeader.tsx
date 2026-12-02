@@ -6,6 +6,8 @@ import { StatusIcon } from '@/components/StatusIcon';
 import { formatCount } from '@/features/changes/changesScope';
 import { compactPhaseLabel, compactPhaseOf } from '@/features/chat/compactTexts';
 import { GitBranchPill } from '@/features/git/GitBranchPill';
+import { PencilIcon } from '@/features/notes/PencilIcon';
+import { useNotePlacement } from '@/features/notes/useNotePlacement';
 import { useNow } from '@/features/background/useNow';
 import { RemoteGiveBack, RemoteHostBadge } from '@/features/remote/RemoteHeaderTools';
 import { RESUME_WAITS_LABEL, RESUME_WAITS_TITLE } from '@/features/queue/queueTexts';
@@ -39,6 +41,7 @@ const VIEW_LABEL: Record<SessionView, string> = {
   chat: 'Chat',
   changes: 'Changes',
   artifacts: 'Artefakte',
+  note: 'Notiz',
 };
 
 interface SessionHeaderProps {
@@ -115,12 +118,15 @@ export function SessionHeader({
     session.runningSince === null
       ? session.runningMs
       : session.runningMs + Math.max(0, now - session.runningSince);
-  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt.
+  const notePlacement = useNotePlacement(session.projectId);
+  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
+  // „Notiz“ nur mit der Einstellung „Als Reiter oben“ und bei einem eigenen Vorhaben.
   const views: readonly SessionView[] = SESSION_VIEWS.filter(
     (view: SessionView) =>
       view === 'chat' ||
       (view === 'changes' && session.repositoryCount > 0) ||
-      (view === 'artifacts' && artifactCount > 0),
+      (view === 'artifacts' && artifactCount > 0) ||
+      (view === 'note' && notePlacement === 'tab'),
   );
 
   const reviewTitle: string | undefined =
@@ -316,6 +322,7 @@ export function SessionHeader({
               onShowView(view);
             }}
           >
+            {view === 'note' && <PencilIcon />}
             {VIEW_LABEL[view]}
             {view === 'chat' && reviewCount > 0 && (
               <span className="session-header__tab-count session-header__tab-count--review">

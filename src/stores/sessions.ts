@@ -2,13 +2,13 @@ import { create } from 'zustand';
 import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { ModelId } from '@/lib/bindings/ModelId';
 
-export const SESSION_VIEWS = ['chat', 'changes', 'artifacts'] as const;
+export const SESSION_VIEWS = ['chat', 'changes', 'artifacts', 'note'] as const;
 export type SessionView = (typeof SESSION_VIEWS)[number];
 
-export const PROJECT_VIEWS = ['overview', 'changes', 'artifacts'] as const;
+export const PROJECT_VIEWS = ['overview', 'changes', 'artifacts', 'note'] as const;
 export type ProjectView = (typeof PROJECT_VIEWS)[number];
 
-export const IMPLEMENTATION_VIEWS = ['flow', 'changes', 'artifacts'] as const;
+export const IMPLEMENTATION_VIEWS = ['flow', 'changes', 'artifacts', 'note'] as const;
 export type ImplementationViewKind = (typeof IMPLEMENTATION_VIEWS)[number];
 
 export type RenameKind = 'session' | 'project' | 'implementation' | 'group';

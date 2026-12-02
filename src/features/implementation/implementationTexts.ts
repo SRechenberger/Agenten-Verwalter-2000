@@ -21,6 +21,7 @@ export const VIEW_LABEL: Record<ImplementationViewKind, string> = {
   flow: 'Ablauf',
   changes: 'Changes',
   artifacts: 'Artefakte',
+  note: 'Notiz',
 };
 
 export const REPORT_LABEL = 'Lagebericht';
