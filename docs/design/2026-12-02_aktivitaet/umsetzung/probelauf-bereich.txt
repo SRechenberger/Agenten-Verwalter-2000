@@ -28,3 +28,60 @@ background item {'description': None, 'expectedMs': None, 'progress': None, 'las
 
 == Einstellungen in der Datenbank beim Start (activity%/panel%):
 (leer)
+
+======================================================================
+Probelauf 2 (nach Fix-Runde 2), 2026-12-02 13:06-13:17 UTC
+Echte App (pnpm tauri dev), Port 1475 mit --strictPort, Xvfb :75, Wegwerf-HOME mit frischer Datenbank
+(5 Sessions, 300 geseedete fertige Einträge, Schätzung aus drei früheren Läufen von 280-320 s, keine Einstellung zum Bereich).
+Agent: Attrappe an Stelle der Kommandozeile claude (VERWALTER_CLAUDE_PATH), Szenarien KARTEN, EIN_AGENT, EIN_SKRIPT, FRAGE.
+Klicks per XTEST auf :75, Befehle und DOM-Proben über einen eingespritzten Vite-Treiber. Drei App-Starts auf derselben Datenbank.
+Bilder: bereich-2-*.png (1280x800; *-zoom.png vergrößerter Ausschnitt der Seitenleiste).
+
+== Leitung (session_list, background_load, Sessions ohne Aktivität, 300 geseedete Einträge)
+session Karten: activity, runningCommand, thinkingSince fehlen als Schlüssel (kein null)
+background item (Subagent): description, taskId, expectedMs, progress, lastLine fehlen; steps[0] = {tool, target}, kein text
+Oberfläche baut auf (#root 9881 Zeichen), kein Fehler im Vite-Log.
+
+== K1 Knopf, offen/zu, Neustart
+Erster Start ohne Einstellung: Bereich zu (.activity-area fehlt), auch nachdem die Szenarien Einträge starten.
+Klick auf den Knopf: Bereich rechts offen, aria-pressed true, Knopf zeigt 5 (= laufende Einträge inkl. Server), aria-label "Aktivität, 5 laufen".
+Neustart mit offen: offen (aria-pressed true). Neustart mit zu: zu (aria-pressed false).
+
+== K2 Lage und Maß
+Einstellung "Aktivität: rechts neben dem Chat / unter dem Chat" in Darstellung.
+Breite rechts 440 -> 540 gezogen, panelWidths.background = 540. Höhe unten 260 -> 380 gezogen, panelWidths.activityHeight = 380.
+Nach Neustart: unten 380, nach Umstellen auf rechts 540.
+
+== K3 P1
+rechts + Terminal unten: beide offen. Lage der Aktivität auf unten gestellt, Terminal unten offen: Terminal zu.
+unten + Terminal unten: Terminal öffnen schließt Aktivität, Aktivität öffnen schließt Terminal.
+unten + Terminal rechts: beide offen (hell und dunkel). Lage der Aktivität auf rechts gestellt, Terminal rechts offen: Terminal zu.
+rechts + Terminal rechts: Terminal öffnen schließt Aktivität, Aktivität öffnen schließt Terminal.
+
+== K4 Reiter
+Aktivität, Scratchpad (Pfad im Wegwerf-HOME, zwei Dateien gelistet), Nebenfragen (leer, Hinweis /btw).
+
+== K5 Karten (hell rechts, dunkel rechts und unten)
+laufender Agent: Ticker mit drei letzten Schritten; aufgeklappt alle Schritte mit Zwischentexten, Knopf Anhalten.
+fertiger Agent: "fertig · 0:06 · 4 Aufrufe", Ergebnis auf zwei Zeilen gekürzt.
+Skript mit Schätzung: "0:32 · noch ~4:25", Balken schraffiert, "üblich ~5:00"; nach Ablauf der Schätzung überzogen (Wartefarbe), ohne Restdauer.
+Skript ohne Schätzung: laufende Uhr, kein Prozent.
+fehlgeschlagenes Skript: "Exit 101 · 0:04" in Fehlerfarbe, letzte Zeile; aufgeklappt Ausgabe, Im Chat besprechen, Ausgabe kopieren.
+Server: Adresse http://localhost:5173/; aufgeklappt Im Browser öffnen, Beenden (nicht geklickt).
+aufgeklappte Ausgabe: output-pane gapToEnd 0, letzte Zeile [234] -> [239] nach 4 s, "folgt dem Ende · lädt nach".
+nach Neustart: unterbrochene Einträge grau, "unterbrochen · 6:28".
+
+== K6 Sprung (rechts hell und dunkel, unten dunkel)
+Klick auf "Bash im Hintergrund Baut die Oberfläche": Karte von top 1801 -> 706, Klasse activity-card--flash, Rahmen in Akzentfarbe.
+Liste wegscrollen (Karte top 2022), dieselbe Zeile noch einmal: Karte top 750 bzw. im Bild 686-797, wieder --flash.
+Unten: Liste weggescrollt (Agent-Karte top -542), Klick auf die Agent-Zeile: Karte top 465, --flash.
+
+== K7 Seitenleiste
+#2 "1 Agent · 2:00", #1 "2 Agenten · 2 Skripte · 2:00" (Server läuft, zählt nicht), #3 "1 Skript · noch ~3:00", #4 Rückfrage ohne Zählung.
+Befund: Die Zählung steht in der Zeile des Namens; der Name schrumpft (Breite sidebar-item__name: #1 0 px, #3 8 px "E", #2 46 px "Ein A...").
+
+== K8 300 Einträge
+frames=482 dauer=5.9s gap_median=12.0ms p95=18.0ms max=37.0ms ueber50ms=0 karten_im_dom_min=21 max=34 median=34
+
+== Aufräumen
+App-Gruppen und Xvfb-Gruppe über eigene PGIDs beendet, keine Attrappe mehr am Leben, :75 und 1475 frei.
