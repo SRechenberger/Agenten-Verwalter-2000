@@ -115,3 +115,10 @@ das Probehören gemeinsam nutzen; `useDashboard` hält den Stempel, die Sperre u
   Ordner `src-tauri/sounds/` und `src/features/sounds/`, Abschnitt „Töne“ in den Einstellungen.
 - `DashboardTaskKind` ist jetzt `Ord` (Schlüssel einer `BTreeMap`); `tierOfKind` in `postfach.ts` trägt die Zuordnung Art → Stufe.
 - Taiga 368 ergänzt `SoundSource` und schiebt in `soundOf` (hinter `resolveSound`) das Klangthema ein; `sound: None` meint dann „wie Klangthema“.
+
+## Nachtrag (Taiga 368, ADR 089)
+
+`SoundSource` hat jetzt die Variante `Pack { pack_id, file, fallback }` (eine Datei im Ordner eines Klangthemas), verliert damit `Copy`,
+und `sound_play` liefert `Result<Option<String>, CommandError>`: `Some(Satz)`, wenn die Datei nicht spielte und der Rückfall klang. Der
+Kern liest die Datei, dekodiert mit `symphonia` (höchstens 5 s, mono) und spielt sie wie die eingebauten Töne; `soundOf` schiebt das
+Klangthema dort ein, wo [D11](#entscheidungen-der-planung-0820-2026-12-02) es vorsah. Siehe [ADR 089](089-klangthemen.md).

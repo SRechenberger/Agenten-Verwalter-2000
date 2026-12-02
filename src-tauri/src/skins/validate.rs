@@ -2,7 +2,9 @@
 //! gespeichert wird nur, was die Prüfung ganz besteht.
 use std::path::Path;
 
-use super::model::{MAX_NAME_CHARS, MAX_OPACITY, StyleColors, StyleData};
+use super::model::{
+    MAX_LEVEL, MAX_NAME_CHARS, MAX_OPACITY, SoundData, SoundTone, StyleColors, StyleData,
+};
 
 /// Prüft und bereinigt (Farben klein geschrieben) ein Stilpaket.
 pub fn validate_style(data: &mut StyleData, dir: &Path) -> Result<(), String> {
@@ -16,6 +18,22 @@ pub fn validate_style(data: &mut StyleData, dir: &Path) -> Result<(), String> {
     for file in [&data.sidebar_image, &data.content_image, &data.icon] {
         validate_file_name(file.as_deref(), dir)?;
     }
+    Ok(())
+}
+
+/// Prüft und bereinigt ein Klangthema: Pegel höchstens 100, jede Datei im Paketordner; Einträge ohne
+/// Datei, ohne eingebauten Ton und mit Pegel 100 sagen nichts und entfallen.
+pub fn validate_sound(data: &mut SoundData, dir: &Path) -> Result<(), String> {
+    for tone in data.tones.values() {
+        if tone.level > MAX_LEVEL {
+            return Err(format!(
+                "Der Pegel eines Tons darf höchstens {MAX_LEVEL} sein."
+            ));
+        }
+        validate_file_name(tone.file.as_deref(), dir)?;
+    }
+    data.tones
+        .retain(|_, tone: &mut SoundTone| *tone != SoundTone::standard());
     Ok(())
 }
 

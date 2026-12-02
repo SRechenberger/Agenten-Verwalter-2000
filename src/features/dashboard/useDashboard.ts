@@ -9,6 +9,7 @@ import { onProjectChanged } from '@/lib/projects';
 import { onSessionChanged } from '@/lib/sessions';
 import { playSound } from '@/lib/sounds';
 import { useSettingsStore } from '@/stores/settings';
+import { useSkinsStore } from '@/stores/skins';
 import type { DashboardView } from '@/lib/bindings/DashboardView';
 import { useDashboardStore } from '@/stores/dashboard';
 
@@ -48,7 +49,14 @@ export function useDashboard(): () => void {
     const hit =
       sounds === undefined
         ? null
-        : pickSignal(signal.current.stamp, view.tasks, sounds, now, signal.current.lastPlayedAt);
+        : pickSignal(
+            signal.current.stamp,
+            view.tasks,
+            sounds,
+            now,
+            signal.current.lastPlayedAt,
+            useSkinsStore.getState().activeSound,
+          );
     signal.current.stamp = stampOf(view.tasks);
     if (hit !== null) {
       signal.current.lastPlayedAt = now;

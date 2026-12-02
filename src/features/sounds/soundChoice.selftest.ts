@@ -7,12 +7,15 @@ import {
   defaultSound,
   pickSignal,
   resolveSound,
+  soundOf,
   stampOf,
+  type SoundTheme,
   type SoundSource,
 } from './soundChoice.ts';
 import type { BuiltinSound } from '../../lib/bindings/BuiltinSound.ts';
 import type { DashboardTask } from '../../lib/bindings/DashboardTask.ts';
 import type { DashboardTaskKind } from '../../lib/bindings/DashboardTaskKind.ts';
+import type { SoundData } from '../../lib/bindings/SoundData.ts';
 import type { SoundSettings } from '../../lib/bindings/SoundSettings.ts';
 
 const KINDS: readonly DashboardTaskKind[] = [
@@ -76,7 +79,12 @@ function builtin(id: BuiltinSound): SoundSource {
 function signal(
   previous: readonly DashboardTask[] | null,
   tasks: readonly DashboardTask[],
-  options: { settings?: SoundSettings; now?: number; lastPlayedAt?: number | null } = {},
+  options: {
+    settings?: SoundSettings;
+    now?: number;
+    lastPlayedAt?: number | null;
+    theme?: SoundTheme | null;
+  } = {},
 ): string {
   const hit = pickSignal(
     previous === null ? null : stampOf(previous),
@@ -84,8 +92,17 @@ function signal(
     options.settings ?? DEFAULT,
     options.now ?? 100_000,
     options.lastPlayedAt ?? null,
+    options.theme ?? null,
   );
-  return hit === null ? 'kein Ton' : `${hit.kind}:${hit.source.id}:${String(hit.volume)}`;
+  if (hit === null) {
+    return 'kein Ton';
+  }
+  const sound = hit.source.kind === 'builtin' ? hit.source.id : hit.source.file;
+  return `${hit.kind}:${sound}:${String(hit.volume)}`;
+}
+
+function theme(tones: SoundData['tones']): SoundTheme {
+  return { packId: 'pk1', data: { tones } };
 }
 
 const OLD = [task('a', 'asks', 10)];
@@ -188,6 +205,70 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
         settings({ kinds: { question: { enabled: null, sound: 'gong', volume: null } } }),
       )?.source,
     expected: builtin('gong'),
+  },
+  {
+    name: 'a_fixed_choice_beats_the_sound_theme_and_plays_at_level_100',
+    actual: () =>
+      soundOf(
+        'question',
+        settings({ kinds: { question: { enabled: null, sound: 'gong', volume: null } } }),
+        theme({ question: { file: 'question.ogg', level: 50 } }),
+      ),
+    expected: { source: builtin('gong'), volume: 0.7 },
+  },
+  {
+    name: 'a_file_of_the_sound_theme_plays_as_pack_source_with_the_default_of_the_kind_as_fallback',
+    actual: () =>
+      soundOf('question', settings({}), theme({ question: { file: 'question.ogg', level: 100 } }))
+        .source,
+    expected: { kind: 'pack', packId: 'pk1', file: 'question.ogg', fallback: 'bell' },
+  },
+  {
+    name: 'a_builtin_tone_of_the_sound_theme_beats_the_default_sound',
+    actual: () =>
+      soundOf('question', settings({}), theme({ question: { builtin: 'chirp', level: 100 } }))
+        .source,
+    expected: builtin('chirp'),
+  },
+  {
+    name: 'a_tone_with_only_a_level_plays_the_default_sound_at_that_level',
+    actual: () => soundOf('asks', settings({ volume: 100 }), theme({ asks: { level: 40 } })),
+    expected: { source: builtin('drop'), volume: 0.4 },
+  },
+  {
+    name: 'a_kind_without_entry_in_the_sound_theme_plays_the_default_at_level_100',
+    actual: () => soundOf('asks', settings({ volume: 100 }), theme({})),
+    expected: { source: builtin('drop'), volume: 1 },
+  },
+  {
+    name: 'the_volume_is_the_product_of_total_kind_and_level',
+    actual: (): boolean => {
+      const choice = soundOf(
+        'question',
+        settings({ volume: 50, kinds: { question: { enabled: null, sound: null, volume: 40 } } }),
+        theme({ question: { level: 50 } }),
+      );
+      return Math.abs(choice.volume - 0.1) < 1e-9;
+    },
+    expected: true,
+  },
+  {
+    name: 'level_0_plays_nothing',
+    actual: () => resolveSound('question', settings({}), theme({ question: { level: 0 } })),
+    expected: null,
+  },
+  {
+    name: 'no_sound_theme_plays_the_default_like_before',
+    actual: () => soundOf('question', settings({}), null),
+    expected: soundOf('question', settings({})),
+  },
+  {
+    name: 'a_new_card_with_a_sound_theme_plays_a_pack_source',
+    actual: () =>
+      signal(OLD, [...OLD, task('b', 'question')], {
+        theme: theme({ question: { file: 'question.ogg', level: 100 } }),
+      }),
+    expected: 'question:question.ogg:0.7',
   },
   {
     name: 'the_lock_drops_a_sound_after_2999_ms',

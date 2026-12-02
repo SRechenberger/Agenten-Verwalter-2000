@@ -1,0 +1,60 @@
+Nachprüfung nach Fix-Runde 3 (Klangthemen, Taiga 368, ADR 089), Station ui-7, Linux, 2026-12-02 17:46 bis 17:50 UTC
+===================================================================================================================
+
+Umfang: nur K9 für „Töne je Art“ und den Editor. K1 bis K8, beispiel-klangthema.zip und nachweis.md aus dem
+Probelauf ui-3 (probelauf.txt) gelten weiter und sind nicht wiederholt.
+
+Diff der Fix-Runde 3 (gegen den Stand nach ui-3): src/features/settings/SoundRows.css (eine Regel
+`.sound-kinds .sound-range__input, .sound-theme .sound-range__input { width: 112px }`), SoundThemeEditor.css (die
+Sonderregel 112 px entfällt), dazu die Bilder toene-je-art-hell.png und -dunkel.png. Nur Breiten und Bilder.
+
+Aufbau (isoliert, wie ui-3/ui-6)
+- Debug-Build per `pnpm tauri dev` aus dem Worktree (Kern neu übersetzt), Vite 1451 mit --strictPort, Xvfb :51, twm
+  mit eigener twmrc, Fenster 1440 × 900 ohne Rahmen. Wegwerf-HOME mit Seed (Vorhaben „Klang“, 28 Sessions ohne Agent),
+  Agent = Attrappe; kein Kontingent, keine Tonausgabe nötig (keine Senke).
+- Beispiel-Klangthema aus beispiel-klangthema.zip per skins_import angelegt (Rückfrage OGG, Blockiert MP3, Fehler WAV
+  mit Pegel 50), aktiviert und zurück auf „Standard“ per SettingsChange skinSound; Editor über den Knopf
+  „Beispiel-Klangthema bearbeiten“, zurück über „← Klangthemen“; dunkel per colorScheme und Neuladen.
+- Messung per DOM im Fenster: Bereich = Rechteck von .settings-view__section des Abschnitts „Töne“; Tabelle =
+  table.sound-kinds bzw. table.sound-theme; dazu rechte Kante aller sichtbaren Nachfahren, scrollWidth, Breiten der
+  Auswahlen und Regler, Zeilenhöhen. Bilder mit `import -window root`, gescrollt per scrollIntoView({block: nearest})
+  (Kopfzeile bleibt bei y 0, Dokument unverschoben).
+- Kante im Bild: je waagerechte Haarlinie der letzte Bildpunkt gleicher Farbe (Skript über die Bilder). Zum Abgleich
+  des Fensterversatzes dieselbe Messung auf probelauf-k9-toene-je-art-ueberstand.png aus ui-3.
+
+Ergebnisse (Bereich je Fall 716 px, links 504, rechts 1220)
+                                      Tabelle   rechts      Nachfahren max.  über Bereich  Auswahl  Regler  Zeilen
+  Töne je Art, Standard, hell         716       1220        1220,05          keine         160      112     32/39
+  Töne je Art, Klangthema, hell       716       1220        1220,03          keine         160      112     32/39
+  Töne je Art, Klangthema, dunkel     716       1220        1220,03          keine         160      112     32/39
+  Töne je Art, Standard, dunkel       716       1220        1220,05          keine         160      112     32/39
+  Editor, Klangthema, hell            716,27    1220,27     1220,27          keine (<0,5)  164      112     32/39
+  Editor, Klangthema, dunkel          716,27    1220,27     1220,27          keine (<0,5)  164      112     32/39
+- scrollWidth der Tabelle je 716 = clientWidth; Dokument 1440 = Fenster (kein waagerechter Überlauf).
+- Regler der Gesamtlautstärke 140 px (unverändert).
+- Zusatz mit Klangthema: Rückfrage, Blockiert, Fehler „eigene Datei“, sonst Name des eingebauten Tons; mit Standard
+  nur eingebaute Namen.
+- Zeilenhöhen: die erste Messung direkt nach dem Laden ergab einmal 32,3/39,3 (vor dem Laden der Schrift), jede
+  folgende 32/39, mit und ohne Klangthema.
+- Editor 716,27 px: 0,27 px Rest aus Teilpixeln, unter einem Bildpunkt; im Bild enden die Linien an derselben
+  Spalte wie in „Töne je Art“ (siehe unten). ui-3 meldete den Editor gerundet mit 716 px.
+
+Kanten im Bild (letzte Spalte jeder Haarlinie, Bildspalte = Fenster + Rahmen von twm)
+  probelauf-2-toene-je-art-hell.png            22 Linien bei 1221
+  probelauf-2-toene-je-art-dunkel.png          22 Linien bei 1221
+  probelauf-2-toene-je-art-standard-dunkel.png 22 Linien bei 1221
+  probelauf-2-editor-hell.png                  23 Linien bei 1221
+  probelauf-2-editor-dunkel.png                23 Linien bei 1221
+  toene-je-art-hell.png (ui-6)                 23 Linien bei 1221
+  toene-je-art-dunkel.png (ui-6)               23 Linien bei 1221
+  probelauf-k9-toene-je-art-ueberstand.png     20 Linien bei 1225, 2 bei 1221 (Überstand 4 px vor der Fix-Runde)
+
+Bilder angesehen: toene-je-art-hell.png und -dunkel.png (ui-6) zeigen dasselbe wie dieser Lauf: „eigene Datei“
+in der Zeile, Auswahlfelder gleich breit, ▶ innerhalb, Haarlinien enden an der Abschnittskante. Die Bilder von ui-6
+sind 1600 × 1000 (ganzer Bildschirm mit schwarzem Rand), die von ui-7 1440 × 900 (Fenster).
+
+Urteil K9 („Töne je Art“ und Editor, hell und dunkel, Standard und Klangthema mit eigener Datei): belegt, Tabelle
+nicht breiter als der Bereich. Befunde 2 bis 6 aus ui-3 unverändert (Entscheid des Masters).
+
+Aufräumen: Host-, twm- und Xvfb-Prozessgruppe per eigener PGID beendet, danach keine Prozesse dieser Gruppen, Port
+1451 bis 1455 frei, :51 frei. Wegwerf-HOME und Bilder im Scratchpad der Station.

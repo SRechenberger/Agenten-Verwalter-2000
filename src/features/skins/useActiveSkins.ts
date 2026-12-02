@@ -14,21 +14,23 @@ async function loadPack(id: string | null): Promise<SkinPack | null> {
   try {
     return await getSkin(id);
   } catch (reason: unknown) {
-    console.error('Theme nicht ladbar', reason);
+    console.error('Paket nicht ladbar', reason);
     return null;
   }
 }
 
 /**
- * Hält das aktive Theme im Store und am Dokument: sobald die Einstellungen geladen sind, wenn die
+ * Hält das aktive Theme und das aktive Klangthema im Store und am Dokument: sobald die Einstellungen geladen sind, wenn die
  * Auswahl wechselt und bei jeder Änderung an Paketen (`skins://changed`). Vorher bleibt der
  * Spiegel aus `main.tsx` stehen. Einmal in `App` aufrufen.
  */
 export function useActiveSkins(): void {
   const areLoaded: boolean = useSettingsStore((state) => state.settings !== null);
   const styleId: string | null = useSettingsStore((state) => state.settings?.skinStyle ?? null);
+  const soundId: string | null = useSettingsStore((state) => state.settings?.skinSound ?? null);
 
   const requestRef = useRef<number>(0);
+  const soundRequestRef = useRef<number>(0);
 
   /** Nur die zuletzt gestartete Ladung wirkt; eine ältere, die später eintrifft, wird verworfen. */
   const reload = useEffectEvent((): void => {
@@ -45,13 +47,32 @@ export function useActiveSkins(): void {
       .catch((reason: unknown) => {
         console.error('Aktives Theme nicht ladbar', reason);
       });
+    // Das Klangthema hat seine eigene Sperre: nur Pakete der Art `sound`, sonst `null`.
+    soundRequestRef.current += 1;
+    const soundRequest: number = soundRequestRef.current;
+    loadPack(soundId)
+      .then((pack: SkinPack | null) => {
+        if (soundRequestRef.current !== soundRequest) {
+          return;
+        }
+        useSkinsStore
+          .getState()
+          .setActiveSound(
+            pack !== null && pack.data.kind === 'sound'
+              ? { packId: pack.id, data: pack.data.data }
+              : null,
+          );
+      })
+      .catch((reason: unknown) => {
+        console.error('Aktives Klangthema nicht ladbar', reason);
+      });
   });
 
   useEffect(() => {
     if (areLoaded) {
       reload();
     }
-  }, [areLoaded, styleId]);
+  }, [areLoaded, styleId, soundId]);
 
   useEffect(() => {
     const controller = new AbortController();

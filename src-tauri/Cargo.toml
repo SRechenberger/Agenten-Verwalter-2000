@@ -33,6 +33,8 @@ parakeet-rs = "0.4.3"
 cpal = "0.18"
 # Töne des Tonsignals lesen (ADR 088); die Tests der Wiedergabe lesen die WAV-Dateien damit auch.
 hound = "3"
+# Eigene Töne der Klangthemen lesen (ADR 089): WAV, OGG (Vorbis) und MP3, sonst nichts.
+symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "ogg", "vorbis", "mp3"] }
 ureq = "3"
 sha2 = "0.11"
 regex = "1"

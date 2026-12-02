@@ -1,0 +1,127 @@
+Probelauf Klangthemen (Taiga 368, ADR 089), Station ui-3, Linux, 2026-12-02 16:59 bis 17:19 UTC
+==================================================================================================
+
+Stand: Branch nach der Fix-Runde 2 (Lane ui), Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Wegwerf-HOME mit Seed: Vorhaben „Klang“, 28 erledigte Sessions ohne Agent (Q1…Q12, B1…B8, F1…F8), kein Klangthema.
+- Agent = Attrappe der Claude-Kommandozeile (kein Kontingent). Vor dem Minimieren bekommt jede benutzte Session
+  „attrappe:halt“ (Zug bleibt offen). Karten ohne Klick in die App:
+    Rückfrage  verwalter_notify_user mit questions per mcp-probe (Schlüssel der Session)
+    Blockiert  verwalter_notify_user kind blocked per mcp-probe, dann Zugende
+    Fehler     Zugende der Attrappe mit Fehler
+- Vite 1451 mit --strictPort, Xvfb :51, twm mit eigener twmrc; Fenster minimiert per XIconifyWindow (WM_STATE 3).
+- Ton auf eigene Null-Senke verwalter_klang_368 (module-null-sink), App mit PIPEWIRE_NODE; Strom der App mit
+  target.object = "verwalter_klang_368" (pactl list sink-inputs während K2). Durchgehende Aufnahme vom Monitor
+  (parec --latency-msec=50, s16le mono 44,1 kHz), Töne per Skript: Einsatz, Dauer, Spitze dBFS, Grundfrequenz.
+- Klicks, Auswahl, Regler und Dateidialoge (GTK) mit echten XTest-Ereignissen; der Treiber in der Seite liefert nur
+  Rechtecke von Elementen und protokolliert jeden neuen Stand des Dashboards mit document.visibilityState.
+
+Beispiel-Klangthema (beispiel-klangthema.zip): klang.json + toene/
+  question.ogg  440 Hz, 1,5 s, Spitze -3 dBFS, Pegel 100
+  blocked.mp3   660 Hz, 1,5 s, Spitze -3 dBFS (ID3v2-Kopf von ffmpeg), Pegel 100
+  error.wav     330 Hz, 1,5 s, Spitze -3 dBFS, Pegel 50
+Eingebaute Töne zum Vergleich (alle unter 1 s, Spitze -3 dBFS): Glocke 976 Hz 0,89 s, Tropfen 1369 Hz 0,34 s,
+Klopfen 168 Hz 0,38 s, Zirpen 3314 Hz 0,29 s, Gong 215 Hz 0,98 s.
+Erwartete Spitze: -3 dBFS + 20·log10(Gesamt 0,7 × Art 1,0 × Pegel) → Pegel 100: -6,10 dBFS, Pegel 50: -12,12 dBFS.
+
+Karten (alle bei minimiertem Fenster; erster Stand mit der Karte, vis = visibilityState)
+  Q1  Rückfrage +0,26 s hidden   B1 Blockiert +0,65 s hidden   F1 Fehler +0,59 s hidden   F2 Fehler +0,70 s hidden
+  Q2…Q10 Rückfrage je +0,24…0,28 s hidden; B2 Blockiert +0,53 s hidden
+
+K1 Import über den Dialog, aktivieren, neue Karten spielen die Dateien
+  Weg: „Importieren …“ geklickt, GTK-Dialog, Pfad getippt, Enter; Zeile „Beispiel-Klangthema“ geklickt (aktiv);
+       Dashboard, minimiert, Q1, B1, F1 im Abstand von 5 s.
+  Beleg: Paketordner skins/<id>/ mit question.ogg, blocked.mp3, error.wav (Bytes gleich den Dateien im ZIP),
+         Zeile in skin_packs (kind sound, Pegel 100/100/50), Einstellung skin_sound = <id>;
+         probelauf-k1-import.png, probelauf-k1-aktiv.png („wie Klangthema · eigene Datei“ bei Rückfrage und Blockiert).
+  Aufnahme: Q1 dur 1,500 s  440 Hz  -5,95 dBFS
+            B1 dur 1,500 s  660 Hz  -6,54 dBFS
+            F1 dur 1,499 s  330 Hz -12,12 dBFS
+  Erwartet: drei Dateitöne, 1,5 s, Frequenz der Datei. Tatsächlich: so. Urteil: belegt.
+  (Abweichung der Spitze bei OGG/MP3 um +0,15/-0,44 dB: verlustbehaftete Kodierung.)
+
+K2 Pegel
+  Weg: Editor, Regler „Fehler: Pegel“ per Klick ans rechte Ende (gespeichert beim Loslassen: level 100 in der
+       Datenbank), minimiert, F2.
+  Aufnahme: F1 (Pegel 50) -12,12 dBFS; F2 (Pegel 100) -6,10 dBFS → 6,02 dB tiefer bei Pegel 50.
+  Strom: target.object = "verwalter_klang_368". Urteil: belegt.
+
+K3 Feste Wahl vor Klangthema, „wie Klangthema“, „Standard“
+  Weg: „Töne je Art“, Auswahl Rückfrage per Klick (GTK-Liste) auf „Gong“ (sounds.kinds.question.sound = gong), Q2;
+       zurück auf „wie Klangthema“ (kinds leer), Q3; Klangthemen-Liste „Standard“ geklickt (skin_sound leer), Q4, B2.
+  Aufnahme: Q2 Gong   0,976 s  215 Hz -6,10 dBFS (feste Wahl, Pegel 100)
+            Q3 Datei  1,500 s  440 Hz -5,94 dBFS
+            Q4 Glocke 0,891 s  975 Hz -6,24 dBFS; B2 Tropfen 0,342 s 1368 Hz -6,10 dBFS
+  Bilder: probelauf-k3-gong-auswahl.png, probelauf-k3-standard.png. Urteil: belegt.
+
+K4 Kein Ton bei Schalter aus, Art aus, Gesamtlautstärke 0 (Klangthema wieder aktiv)
+  Weg: Schalter „Töne“ geklickt (enabled false), Q5; wieder an, Art Rückfrage aus (enabled false), Q6; Art an,
+       Gesamtlautstärke per Klick an den linken Rand (volume 0), Q8; danach per Tastatur zurück auf 70.
+  Gegenprobe: ein erster Klick am äußersten Rand traf den Regler nicht (volume blieb 70); die Karte Q7 klang
+       (440 Hz, -5,94 dBFS) und zeigt, dass alles wieder an war.
+  Aufnahme: Q5, Q6, Q8 je 5 s ohne Ton über -50 dBFS; jede Karte kam als neuer Stand (siehe oben). Urteil: belegt.
+
+K5 Datei fehlt
+  Weg: question.ogg im Paketordner des Wegwerf-HOME gelöscht; Editor, ▶ Rückfrage geklickt; dann minimiert, Q9.
+  Aufnahme: ▶ Glocke 0,891 s 975 Hz -6,24 dBFS; Q9 Glocke 0,891 s 973 Hz -6,23 dBFS.
+  Hinweis unter der Zeile (Wartefarbe): „Die Datei „question.ogg“ spielt nicht: die Datei fehlt oder ist nicht
+  lesbar. Es klingt der Standardton.“ (probelauf-k5-hinweis.png). Urteil: belegt.
+
+K6 Abgelehnte Importe (je über den Dialog)
+  abgelehnt-png    (PNG-Bytes als toene/question.wav):
+                   „Die Datei „toene/question.wav“ hat kein Format, das ein Paket enthalten darf.“
+  abgelehnt-notes  (fremde notes.txt):
+                   „Das Archiv enthält den unerwarteten Eintrag „notes.txt“: erlaubt sind nur klang.json und toene/<Datei>.“
+  abgelehnt-punkte (Eintrag toene/../error.wav):
+                   „Das Archiv enthält den unzulässigen Eintrag „toene/../error.wav“.“
+  Je danach: unter skins/ dieselben zwei Ordner wie vorher, kein .import-* unter .verwalter/, skin_packs 2 Zeilen.
+  Der erste Versuch für notes und punkte scheiterte im GTK-Dialog (Autovervollständigung verschluckte ein Zeichen
+  des getippten Pfads, Dialog zeigte „nicht gefunden“, die App bekam keinen Pfad); zweiter Versuch mit langsamerem
+  Tippen. Bilder probelauf-k6-*.png. Urteil: belegt.
+
+K7 Export, dann Import
+  Weg: „Exportieren …“ geklickt, GTK-Speicherdialog, absoluter Pfad im Scratchpad; Import dieser Datei über den Dialog.
+  Export: klang.json (format 1, kind sound, Pegel 100/100/100), toene/question.ogg, toene/blocked.mp3, toene/error.wav.
+  Ergebnis: „Beispiel-Klangthema (2)“, data gleich, die drei Dateien mit gleicher SHA-256 wie im ersten Paket
+  (blocked.mp3 2b039daa…, error.wav be845a84…, question.ogg adcc5c1b…). probelauf-k7-import-2.png. Urteil: belegt.
+
+K8 Datei von 8 s endet nach 5 s
+  Weg: Editor, ✕ bei Rückfrage, „Datei …“, GTK-Dialog, long8s.ogg (520 Hz, 8 s, 16 464 Bytes); minimiert, Q10.
+  Aufnahme: Q10 dur 5,000 s 520 Hz -5,80 dBFS. probelauf-k8-datei-8s.png. Urteil: belegt.
+
+K9 Liste und Editor hell und dunkel, mit dem Entwurf verglichen
+  Bilder: probelauf-k9-liste-hell/-dunkel.png, probelauf-k9-editor-hell/-dunkel.png (mit Hinweis des Rückfalls),
+  probelauf-k9-entwurf-hell/-dunkel.png (entwurf.html headless gerendert), probelauf-k9-toene-je-art-ueberstand.png.
+  Gemessen (DOM): Editor-Tabelle 716 px = Bereich; Auswahl 164 × 30, Knöpfe ▶/✕/„Datei …“ 22 px hoch, alle mit
+  Radius 2 px (--radius-flat); Zeilen 39 px; Hinweis in Wartefarbe hell und dunkel.
+  Wie im Entwurf: Ort der Zeile zwischen Gesamtlautstärke und „Töne je Art“, Liste „Standard“ oben mit „eingebaute
+  Töne“, „aktiv“, „n eigene Töne“, Bearbeiten/Exportieren/Löschen, Satz des abgelehnten Imports rot unter der Liste,
+  Editor ersetzt die Liste mit „← Klangthemen“, Spalten Art/Ton/Datei/Pegel, Stufen wie „Töne je Art“.
+  Abweichungen:
+  1 Tabelle „Töne je Art“ ist mit aktivem Klangthema 720 px breit, der Bereich 716 px: die Haarlinien ragen 4 px über
+    die Abschnittslinie hinaus (mit „Standard“ aktiv 716 px). Spalte „Ton“ 258 statt 238 px wegen „eigene Datei“.
+  2 Dunkel: nicht gewählte Optionsfelder der Liste sind weiße Scheiben, der Entwurf zeigt dunkle Ringe
+    (natives Radio mit accent-color; Stil unverändert von den Themes).
+  3 Knöpfe „+ Klangthema“, „Importieren …“, „Bearbeiten“, „Exportieren …“, „Löschen“: Radius 6 px
+    (settings-view__button, unverändert von den Themes); der Entwurf zeigt eckige Knöpfe.
+  4 Der graue Zusatz steht neben der Auswahl, nicht in ihr; eine feste Wahl zeigt keinen Zusatz „fest“, sondern
+    den Punkt „geändert“.
+  5 Editor: „← Klangthemen“ als umrandeter Knopf statt Akzent-Link; „Standard (Glocke)“ statt „Glocke · Standard“
+    (folgt dem Brief); Dateiname proportional statt Festbreite; Hinweis über die ganze Zeilenbreite und ohne Namen
+    des Standardtons (Entwurf: „… es klingt der Standardton (Tropfen).“).
+  6 Liste ohne die Hilfszeile „Ein Klick auf eine Zeile aktiviert sie. …“; Knöpfe in einer zweiten Zeile wie bei den
+    Themes.
+  Urteil: belegt mit Abweichungen; 1 ist ein kleiner Fehler im Code der Lane, 2 und 3 stammen aus dem
+  vorhandenen Stil, 4 bis 6 sind Gestaltung (Entscheid des Masters).
+
+Doku-Pflicht: docs/decisions/089-klangthemen.md Statuszeile und Klammer zu ▶ im Editor wie im Brief.
+
+Nachweis Linux (nachweis.md, Weg „Linux (bash)“), selbst durchlaufen bis auf das Hören
+  Frisches Wegwerf-HOME, `node …/2026-12-02_tonsignal/nachweis/seed`, NACHWEIS_SEKUNDEN=180, Attrappe aus dem Branch;
+  zur Isolation zusätzlich Vite 1451, Xvfb :51, PIPEWIRE_NODE (Anleitung nennt sie nicht).
+  Schritt 1–2: Import von docs/design/2026-12-02_klangthemen/beispiel-klangthema.zip über den Dialog, aktiviert.
+  Schritt 3: ▶ Rückfrage 440 Hz 1,499 s -5,95 dBFS; ▶ Blockiert 660 Hz 1,500 s -6,54 dBFS;
+             ▶ Fehler 330 Hz 1,499 s -12,12 dBFS.
+  Schritt 4: minimiert; Rückfrage 187 s nach dem Start, Stand hidden; Aufnahme 440 Hz 1,500 s -5,94 dBFS.
+  Windows-Weg ungeprüft (kein Windows-Rechner).

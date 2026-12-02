@@ -35,6 +35,7 @@ const KEY_DEFAULT_CODEX_MODEL: &str = "default_codex_model";
 const KEY_MASTER_DIR: &str = "master_dir";
 const KEY_MARK_UNSOURCED: &str = "mark_unsourced";
 const KEY_SKIN_STYLE: &str = "skin_style";
+const KEY_SKIN_SOUND: &str = "skin_sound";
 const KEY_DEFAULT_SELF_RELEASE: &str = "default_self_release";
 const KEY_DEFAULT_AUTO_RESUME: &str = "default_auto_resume";
 /// Leer = unbegrenzt; fehlt der Schlüssel, gilt der Standard (ADR 068).
@@ -144,6 +145,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     master_dir: None,
     mark_unsourced: true,
     skin_style: None,
+    skin_sound: None,
     default_self_release: SelfRelease::OFF,
     default_auto_resume: false,
     max_agents: Some(4),
@@ -180,7 +182,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
 
 /// Die gespeicherte ID eines Pakets der Art `kind`; `None`, wenn nichts gewählt ist oder das Paket
 /// fehlt oder eine andere Art hat. Der gespeicherte Text bleibt unberührt: gibt es das Paket wieder,
-/// gilt es wieder. Artneutral: #368 nimmt den Schlüssel `skin_sound` mit `SkinKind::Sound`.
+/// gilt es wieder. Artneutral: `skin_style` mit `SkinKind::Style`, `skin_sound` mit `SkinKind::Sound`.
 fn active_skin(
     database: &Database,
     stored: &HashMap<String, String>,
@@ -247,6 +249,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .and_then(|text: &String| text.parse::<bool>().ok())
             .unwrap_or(DEFAULT_SETTINGS.mark_unsourced),
         skin_style: active_skin(database, &stored, KEY_SKIN_STYLE, SkinKind::Style)?,
+        skin_sound: active_skin(database, &stored, KEY_SKIN_SOUND, SkinKind::Sound)?,
         default_self_release: stored
             .get(KEY_DEFAULT_SELF_RELEASE)
             .and_then(|text: &String| serde_json::from_str(text).ok())
@@ -453,6 +456,14 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     &transaction,
                     KEY_SKIN_STYLE,
                     SkinKind::Style,
+                    value.as_deref(),
+                )?;
+            }
+            SettingsChange::SkinSound { value } => {
+                write_skin_choice(
+                    &transaction,
+                    KEY_SKIN_SOUND,
+                    SkinKind::Sound,
                     value.as_deref(),
                 )?;
             }

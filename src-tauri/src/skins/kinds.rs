@@ -1,5 +1,5 @@
 //! Alles, was je Art eines Pakets verschieden ist (ADR 086, Abschnitt „Paket-Kern für weitere
-//! Arten“). Eine neue Art (#368: Klangthemen) ergänzt hier eine Variante in `SkinKind`, `SkinData`,
+//! Arten“). Eine neue Art (Taiga 368: Klangthemen, ADR 089) ergänzt hier eine Variante in `SkinKind`, `SkinData`,
 //! `PackFile` und `FileFormat`, eine `KindSpec` und den Zweig je Funktion unten (auch `formats`, die
 //! Formate, die ein Archiv der Art enthalten darf); `mod.rs`,
 //! `archive.rs`, `icon.rs`, die Befehle und die Tabelle bleiben unverändert. Kein Trait, keine
@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::model::StyleData;
+use super::model::{SoundData, SoundTone, StyleData};
 use super::validate;
+use crate::dashboard::model::DashboardTaskKind;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -18,10 +19,11 @@ use std::path::Path;
 #[serde(rename_all = "camelCase")]
 pub enum SkinKind {
     Style,
+    Sound,
 }
 
 impl SkinKind {
-    pub const ALL: [SkinKind; 1] = [SkinKind::Style];
+    pub const ALL: [SkinKind; 2] = [SkinKind::Style, SkinKind::Sound];
 
     /// Die Art zu einem gespeicherten Text; `None` bei einer Art, die dieser Verwalter nicht kennt.
     pub fn parse(text: &str) -> Option<SkinKind> {
@@ -31,6 +33,7 @@ impl SkinKind {
     pub fn text(self) -> &'static str {
         match self {
             SkinKind::Style => "style",
+            SkinKind::Sound => "sound",
         }
     }
 }
@@ -41,12 +44,14 @@ impl SkinKind {
 pub enum SkinData {
     // Im `Box`, weil ein Stilpaket mit seinen vierzehn Farben groß ist.
     Style(Box<StyleData>),
+    Sound(SoundData),
 }
 
 impl SkinData {
     pub fn kind(&self) -> SkinKind {
         match self {
             SkinData::Style(_) => SkinKind::Style,
+            SkinData::Sound(_) => SkinKind::Sound,
         }
     }
 
@@ -73,11 +78,17 @@ impl SkinData {
 
 // Eine Datei im Paketordner, nach ihrer Rolle benannt, nicht nach ihrem Namen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum PackFile {
     SidebarImage,
     ContentImage,
     Icon,
+    // Der Ton einer Art von Dashboard-Karte (Taiga 368); die Datei heißt `<Name der Art>.<Endung>`.
+    Sound { card_kind: DashboardTaskKind },
 }
 
 impl PackFile {
@@ -87,6 +98,7 @@ impl PackFile {
             PackFile::SidebarImage => "sidebar",
             PackFile::ContentImage => "content",
             PackFile::Icon => "icon",
+            PackFile::Sound { card_kind } => card_kind.name(),
         }
     }
 }
@@ -97,14 +109,20 @@ pub enum FileFormat {
     Gif,
     Webp,
     Ico,
+    Wav,
+    Ogg,
+    Mp3,
 }
 
 impl FileFormat {
-    pub const ALL: [FileFormat; 4] = [
+    pub const ALL: [FileFormat; 7] = [
         FileFormat::Png,
         FileFormat::Gif,
         FileFormat::Webp,
         FileFormat::Ico,
+        FileFormat::Wav,
+        FileFormat::Ogg,
+        FileFormat::Mp3,
     ];
 
     /// Das Format nach dem Dateikopf, nie nach dem Namen oder dem, was ein Server behauptet.
@@ -120,6 +138,17 @@ impl FileFormat {
         if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
             return Some(FileFormat::Webp);
         }
+        if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WAVE" {
+            return Some(FileFormat::Wav);
+        }
+        if bytes.starts_with(b"OggS") {
+            return Some(FileFormat::Ogg);
+        }
+        // MP3: ein ID3-Kopf oder gleich ein Rahmenkopf (elf Synchronisationsbits).
+        if bytes.starts_with(b"ID3") || matches!(bytes, [0xFF, second, ..] if second & 0xE0 == 0xE0)
+        {
+            return Some(FileFormat::Mp3);
+        }
         if bytes.starts_with(&ICO_SIGNATURE) {
             return Some(FileFormat::Ico);
         }
@@ -132,6 +161,9 @@ impl FileFormat {
             FileFormat::Gif => "gif",
             FileFormat::Webp => "webp",
             FileFormat::Ico => "ico",
+            FileFormat::Wav => "wav",
+            FileFormat::Ogg => "ogg",
+            FileFormat::Mp3 => "mp3",
         }
     }
 }
@@ -154,11 +186,21 @@ static STYLE_SPEC: KindSpec = KindSpec {
     max_file_bytes: 2 * MIB,
 };
 
+static SOUND_SPEC: KindSpec = KindSpec {
+    kind: SkinKind::Sound,
+    manifest: "klang.json",
+    files_dir: "toene",
+    max_file_bytes: MIB,
+};
+
 pub fn spec(kind: SkinKind) -> &'static KindSpec {
     match kind {
         SkinKind::Style => &STYLE_SPEC,
+        SkinKind::Sound => &SOUND_SPEC,
     }
 }
+
+const SOUND_FORMATS: &[FileFormat] = &[FileFormat::Wav, FileFormat::Ogg, FileFormat::Mp3];
 
 /// Welche Formate eine Datei in dieser Rolle haben darf. Das Fenster kann ein Symbol nur aus PNG
 /// oder ICO bauen.
@@ -168,6 +210,7 @@ pub fn allowed(file: &PackFile) -> &'static [FileFormat] {
             &[FileFormat::Png, FileFormat::Gif, FileFormat::Webp]
         }
         PackFile::Icon => &[FileFormat::Png, FileFormat::Ico],
+        PackFile::Sound { .. } => SOUND_FORMATS,
     }
 }
 
@@ -182,6 +225,7 @@ pub fn formats(kind: SkinKind) -> &'static [FileFormat] {
             FileFormat::Webp,
             FileFormat::Ico,
         ],
+        SkinKind::Sound => SOUND_FORMATS,
     }
 }
 
@@ -189,6 +233,7 @@ pub fn formats(kind: SkinKind) -> &'static [FileFormat] {
 pub fn validate_data(data: &mut SkinData, dir: &Path) -> Result<(), String> {
     match data {
         SkinData::Style(style) => validate::validate_style(style, dir),
+        SkinData::Sound(sound) => validate::validate_sound(sound, dir),
     }
 }
 
@@ -200,6 +245,11 @@ pub fn referenced_files(data: &SkinData) -> HashSet<String> {
             .into_iter()
             .flatten()
             .cloned()
+            .collect(),
+        SkinData::Sound(sound) => sound
+            .tones
+            .values()
+            .filter_map(|tone: &SoundTone| tone.file.clone())
             .collect(),
     }
 }
@@ -214,6 +264,17 @@ pub fn file_ref<'a>(
         (SkinData::Style(style), PackFile::SidebarImage) => Ok(&mut style.sidebar_image),
         (SkinData::Style(style), PackFile::ContentImage) => Ok(&mut style.content_image),
         (SkinData::Style(style), PackFile::Icon) => Ok(&mut style.icon),
+        (SkinData::Sound(sound), PackFile::Sound { card_kind }) => Ok(&mut sound
+            .tones
+            .entry(*card_kind)
+            .or_insert_with(SoundTone::standard)
+            .file),
+        (SkinData::Style(_), PackFile::Sound { .. }) => {
+            Err("Diese Rolle gehört zu einem Klangthema, nicht zu einem Theme.".to_owned())
+        }
+        (SkinData::Sound(_), _) => {
+            Err("Diese Rolle gehört zu einem Theme, nicht zu einem Klangthema.".to_owned())
+        }
     }
 }
 
@@ -226,6 +287,10 @@ pub fn pack_files(data: &SkinData) -> Vec<PackFile> {
             PackFile::ContentImage,
             PackFile::Icon,
         ],
+        SkinData::Sound(_) => DashboardTaskKind::ALL
+            .into_iter()
+            .map(|card_kind: DashboardTaskKind| PackFile::Sound { card_kind })
+            .collect(),
     }
 }
 
@@ -233,5 +298,6 @@ pub fn pack_files(data: &SkinData) -> Vec<PackFile> {
 pub fn standard_data(kind: SkinKind) -> SkinData {
     match kind {
         SkinKind::Style => SkinData::Style(Box::new(StyleData::standard())),
+        SkinKind::Sound => SkinData::Sound(SoundData::default()),
     }
 }

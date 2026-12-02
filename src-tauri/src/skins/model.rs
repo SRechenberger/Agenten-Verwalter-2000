@@ -1,9 +1,13 @@
 //! Typen eines Themes (Stilpaket, ADR 086), soweit sie nicht von der Art abhängen. Was je Art
 //! verschieden ist, steht in `kinds.rs`. Die Oberfläche bekommt die Typen über `pnpm bindings`.
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::kinds::SkinData;
+use crate::dashboard::model::DashboardTaskKind;
+use crate::settings::model::BuiltinSound;
 
 pub const MAX_NAME_CHARS: usize = 40;
 pub const MAX_OPACITY: u8 = 60;
@@ -82,6 +86,46 @@ impl StyleData {
             icon: None,
         }
     }
+}
+
+pub const MAX_LEVEL: u8 = 100;
+
+fn full_level() -> u8 {
+    MAX_LEVEL
+}
+
+// Der Ton einer Art im Klangthema (Taiga 368, V-S): eine Datei im Paketordner oder ein eingebauter Ton,
+// dazu der Pegel 0 bis 100. Die Datei geht vor dem eingebauten Ton; beide `None` = Standardton der Art.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundTone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub builtin: Option<BuiltinSound>,
+    #[serde(default = "full_level")]
+    pub level: u8,
+}
+
+impl SoundTone {
+    /// Ein Eintrag ohne Abweichung: Standardton der Art, Pegel 100.
+    pub fn standard() -> SoundTone {
+        SoundTone {
+            file: None,
+            builtin: None,
+            level: MAX_LEVEL,
+        }
+    }
+}
+
+// Die Daten eines Klangthemas: je Art höchstens ein Eintrag; eine Art ohne Eintrag spielt den Standardton
+// der Art mit Pegel 100.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundData {
+    pub tones: BTreeMap<DashboardTaskKind, SoundTone>,
 }
 
 // Ein Paket mit allen Daten. `dir` ist der absolute Ordner seiner Dateien.

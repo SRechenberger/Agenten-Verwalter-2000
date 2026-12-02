@@ -168,6 +168,10 @@ pub struct Settings {
     // ID des aktiven Themes (ADR 086); `None` = die Farben der App. Eine ID, die fehlt oder zu einer
     // anderen Art gehört, liest `load` als `None`.
     pub skin_style: Option<String>,
+    // ID des aktiven Klangthemas (ADR 089); `None` = die eingebauten Töne. Wie `skin_style`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub skin_sound: Option<String>,
     /// Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
     pub default_self_release: SelfRelease,
     // „Automatisch fortsetzen“, das eine neue Umsetzung übernimmt; bestehende bleiben unverändert
@@ -270,6 +274,10 @@ pub enum SettingsChange {
     },
     // `None` oder ein leerer Text schaltet das Theme ab.
     SkinStyle {
+        value: Option<String>,
+    },
+    // `None` oder ein leerer Text schaltet das Klangthema ab (Standard).
+    SkinSound {
         value: Option<String>,
     },
     DefaultSelfRelease {

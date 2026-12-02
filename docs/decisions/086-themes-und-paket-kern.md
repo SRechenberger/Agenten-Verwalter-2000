@@ -82,3 +82,9 @@ Entwurf: `docs/design/2026-12-02_themes/entwurf.html`. Die Oberfläche steht in 
 - Gelöscht wird endgültig; es gibt kein Rückgängig und keinen Papierkorb.
 - Die Dateien eines Pakets liegen im Asset-Bereich (`$HOME/.verwalter/**`); die Oberfläche lädt sie über `convertFileSrc`.
 - Weicht die App-Version von der des Pakets ab, entscheidet allein `format` im Manifest; eine höhere Zahl wird abgelehnt statt geraten.
+
+## Nachtrag (Taiga 368, ADR 089)
+
+Die Art `sound` ist umgesetzt, genau nach „Paket-Kern für weitere Arten“, mit einer Ausnahme: **Schritt 5 (CSP `media-src`) entfällt**,
+weil der Kern die Töne selbst spielt und die WebView keinen lädt. `mod.rs`, `archive.rs`, `icon.rs`, `db/skins.rs`, die Befehle und die
+Tabelle blieben unverändert; dazu kam `DashboardTaskKind::ALL` für die Rollen eines Klangpakets. Siehe [ADR 089](089-klangthemen.md).
