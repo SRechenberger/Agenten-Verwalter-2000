@@ -8,6 +8,7 @@ import type { ActivityGroups } from '@/features/background/backgroundItems';
 import { VirtualPanelList } from '@/features/background/VirtualPanelList';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
 import { useBackgroundStore } from '@/stores/background';
+import type { ActivityHighlight } from '@/stores/background';
 
 const ESTIMATED_CARD_HEIGHT = 72;
 
@@ -27,8 +28,8 @@ export function ActivityTab({ sessionId, items, now }: ActivityTabProps): ReactE
   const targetId: string | null = useBackgroundStore(
     (state) => state.selections[sessionId]?.activity ?? null,
   );
-  const highlightedId: string | null = useBackgroundStore((state) =>
-    state.highlight?.sessionId === sessionId ? state.highlight.id : null,
+  const highlight: ActivityHighlight | null = useBackgroundStore((state) =>
+    state.highlight?.sessionId === sessionId ? state.highlight : null,
   );
 
   function toggle(id: string): void {
@@ -67,7 +68,7 @@ export function ActivityTab({ sessionId, items, now }: ActivityTabProps): ReactE
             item={item}
             now={now}
             isOpen={openIds.has(item.id)}
-            isHighlighted={highlightedId === item.id}
+            highlight={highlight?.id === item.id ? highlight : null}
             onToggle={(): void => {
               toggle(item.id);
             }}
@@ -75,6 +76,7 @@ export function ActivityTab({ sessionId, items, now }: ActivityTabProps): ReactE
         )}
         estimateItem={(): number => ESTIMATED_CARD_HEIGHT}
         selectedKey={targetId}
+        jump={highlight}
       />
     </div>
   );

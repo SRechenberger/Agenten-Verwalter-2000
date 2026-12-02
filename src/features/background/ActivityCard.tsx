@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -24,6 +25,7 @@ import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
 import type { SubagentStep } from '@/lib/bindings/SubagentStep';
 import type { TextPreview } from '@/lib/bindings/TextPreview';
 import { useActionError } from '@/lib/useActionError';
+import type { ActivityHighlight } from '@/stores/background';
 import './ActivityCard.css';
 
 const TRUNCATED_NOTICE = 'Gekürzt — nur das Ende wird gezeigt.';
@@ -42,8 +44,8 @@ interface ActivityCardProps {
   item: BackgroundItem;
   now: number;
   isOpen: boolean;
-  /** Kurz hervorgehoben nach dem Sprung aus dem Chat. */
-  isHighlighted: boolean;
+  /** Kurz hervorgehoben nach dem Sprung aus dem Chat; jeder Klick ist ein neues Objekt und startet den Rahmen neu. */
+  highlight: ActivityHighlight | null;
   onToggle: () => void;
 }
 
@@ -54,7 +56,7 @@ export function ActivityCard({
   item,
   now,
   isOpen,
-  isHighlighted,
+  highlight,
   onToggle,
 }: ActivityCardProps): ReactElement {
   const tone = cardTone(item);
@@ -62,16 +64,26 @@ export function ActivityCard({
   const meta: string = cardMeta(item);
   const run: RunView | null = cardRun(item, now);
   const isFailed: boolean = item.state === 'failed';
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // Klickt man dieselbe Zeile noch einmal, während der Rahmen noch steht, läuft er von vorn.
+  useEffect(() => {
+    cardRef.current?.getAnimations().forEach((animation: Animation) => {
+      animation.currentTime = 0;
+    });
+  }, [highlight]);
 
   return (
     <div
-      className={`activity-card activity-card--${tone}${isOpen ? ' activity-card--open' : ''}${isHighlighted ? ' activity-card--flash' : ''}`}
+      ref={cardRef}
+      className={`activity-card activity-card--${tone}${isOpen ? ' activity-card--open' : ''}${highlight !== null ? ' activity-card--flash' : ''}`}
     >
       <button
         type="button"
         className="activity-card__head"
         aria-expanded={isOpen}
         title={isOpen ? 'Karte zuklappen' : 'Karte aufklappen'}
+        aria-label={isOpen ? 'Karte zuklappen' : 'Karte aufklappen'}
         onClick={onToggle}
       >
         <span className="activity-card__line">
@@ -164,6 +176,7 @@ function AgentBody({ sessionId, item }: { sessionId: string; item: BackgroundIte
             type="button"
             className="activity-card__action activity-card__action--danger"
             title="Hält den Subagenten an. Der Agent erfährt davon."
+            aria-label="Anhalten"
             disabled={isLocked}
             onClick={(): void => {
               run(() => stopBackgroundItem(sessionId, item.id));
@@ -176,6 +189,7 @@ function AgentBody({ sessionId, item }: { sessionId: string; item: BackgroundIte
             type="button"
             className="activity-card__action"
             title="Setzt einen Verweis in das Eingabefeld."
+            aria-label="Ergebnis im Chat besprechen"
             onClick={(): void => {
               mentionInChat(sessionId, `Subagent „${item.title}“`);
             }}
@@ -224,6 +238,7 @@ function ProcessBody({
             type="button"
             className="activity-card__action"
             title="Öffnet die Adresse im Standardbrowser."
+            aria-label="Im Browser öffnen"
             onClick={(): void => {
               run(() => openUrl(address));
             }}
@@ -236,6 +251,7 @@ function ProcessBody({
             type="button"
             className="activity-card__action activity-card__action--danger"
             title="Hält den Prozess an. Der Agent erfährt davon."
+            aria-label="Beenden"
             disabled={isLocked}
             onClick={(): void => {
               run(() => stopBackgroundItem(sessionId, item.id));
@@ -249,6 +265,7 @@ function ProcessBody({
               type="button"
               className="activity-card__action"
               title="Setzt einen Verweis in das Eingabefeld."
+              aria-label="Im Chat besprechen"
               onClick={(): void => {
                 mentionInChat(sessionId, mentionLabel(item.title));
               }}
@@ -259,6 +276,7 @@ function ProcessBody({
               type="button"
               className="activity-card__action"
               title="Kopiert die Ausgabe in die Zwischenablage."
+              aria-label={COPY_LABEL[copyFeedback.state]}
               disabled={output === null || output.missing}
               onClick={(): void => {
                 copyFeedback.copy(output?.text ?? '');

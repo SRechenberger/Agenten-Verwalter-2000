@@ -482,11 +482,11 @@ export function App(): ReactElement {
 
   // Liegen Dock und Bereich „Aktivität“ in derselben Lage, teilen sie sich den Platz: das eine schließt das andere.
   const handleToggleTerminal = useCallback((): void => {
-    if (!isTerminalOpen && terminalPlacement === activityPlacement) {
+    if (!isTerminalOpen && isActivityOpen && terminalPlacement === activityPlacement) {
       setActivityOpen(false);
     }
     toggleTerminalOpen();
-  }, [isTerminalOpen, terminalPlacement, activityPlacement, toggleTerminalOpen]);
+  }, [isTerminalOpen, isActivityOpen, terminalPlacement, activityPlacement, toggleTerminalOpen]);
 
   useEffect(() => {
     if (terminalProjectId === null) {

@@ -25,3 +25,5 @@ Gibt der Agent seine Antwort ab, während ein Hintergrund-Befehl läuft, auf des
 ## Nachtrag (ADR 085, Taiga 290)
 
 „Wartet auf Skript“ trägt jetzt die Beschreibung des Befehls und, solange der Befehl läuft, Schätzung, Fortschritt und letzte Ausgabezeile (`AwaitedScript.description`, `expectedMs`, `progress`, `lastLine`); die Schätzung kommt aus dem Laufzeit-Gedächtnis. Was angezeigt wird, steht in ADR 085.
+
+Seitenleiste und Kopfzeile: abgelöst durch [ADR 085](085-aktivitaet.md), Abschnitt „Karten und Seitenleiste“.
