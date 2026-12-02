@@ -152,3 +152,26 @@ Rust-Decoder, kein C, kein CMake. Die ID3v2-Köpfe, die ffmpeg einer MP3 voranst
 - Der Test `an_import_of_the_kind_sound_leaves_nothing_on_disk` aus ADR 086 hielt fest, dass 0.82.0 ein Klangpaket ablehnt;
   mit dieser Art ist er überholt und durch `an_import_of_the_kind_sound_with_ogg_mp3_and_wav_stores_each_file_under_its_card_kind` ersetzt (siehe Nachtrag in ADR 086); die Ablehnungen decken neue Tests ab.
 - Test-Töne liegen unter `src-tauri/sounds/testdata/` (selbst erzeugt, CC0; Befehle in `src-tauri/sounds/README.md`).
+
+## Oberfläche
+
+Entwurf: [`docs/design/2026-12-02_klangthemen/entwurf.html`](../design/2026-12-02_klangthemen/entwurf.html), Empfehlung A.
+
+- **Ort (E10):** Zeile „Klangthemen“ (`soundThemes`) im Abschnitt „Töne“ zwischen „Gesamtlautstärke“ und „Töne je Art“. Die Liste ist
+  `SkinPackList`, verallgemeinert um die Prop `kind`: Texte je Art, Farbstreifen nur bei `style`, bei `sound` der Zusatz „n eigene Töne“
+  und „eingebaute Töne“ an „Standard“. „Bearbeiten“ ersetzt die Liste durch den Editor („← Klangthemen“); `useSkinsStore` merkt dazu mit
+  `editingKind`, welche der beiden Zeilen den Editor zeigt.
+- **Aktives Klangthema:** `useActiveSkins` lädt das Paket der Einstellung `skinSound` in `useSkinsStore.activeSound` (eigene Sperre gegen
+  veraltete Antworten, nur Art `sound`, sonst `null`); `useDashboard` reicht es an `pickSignal`.
+- **Auflösung genau einmal:** `soundOf(kind, settings, theme)` in `soundChoice.ts`: feste Wahl (Pegel 100), sonst Ton des Klangthemas
+  (Datei → Quelle `pack` mit dem Standard der Art als Rückfall, sonst eingebauter Ton, sonst Standard), sonst Standard.
+  Lautstärke = Gesamtlautstärke × Lautstärke der Art × Pegel. Der Editor und „Töne je Art“ rufen dieselbe Funktion.
+- **Editor je Art (`SoundThemeEditor`):** Auswahl „Standard (<Ton>)“, fünf eingebaute Töne, „Eigene Datei“ (nur wählbar, wenn eine Datei
+  gesetzt ist; sonst „Datei …“ mit Dateidialog WAV, OGG, MP3); ✕ entfernt die Datei; wählt man einen eingebauten Ton, während eine Datei
+  gesetzt ist, entfernt die Oberfläche erst die Datei und speichert dann. Pegel mit `SoundRange`, gespeichert beim Loslassen. ▶ spielt den Ton
+  des bearbeiteten Pakets; liefert `sound_play` einen Satz (Rückfall), steht er als Hinweis unter der Zeile, bis die Zeile wieder gespielt
+  oder geändert wird. Sätze des Kerns stehen unter der Zeile.
+- **„Töne je Art“ (E9):** erste Auswahl „wie Klangthema“ (`null`) mit grauem Zusatz, was gerade klingt (Name des Tons oder „eigene
+  Datei“), dann die fünf Töne als feste Wahl; eine feste Wahl wird nicht mehr gestrichen, weil sie dem Standard gleicht. Alle Auswahlfelder
+  sind gleich breit (160 px). ▶ nimmt das aktive Klangthema.
+- **Löschen:** `SkinDeleteDialog` mit Prop `noun`; war das Klangthema aktiv, wird zuerst „Standard“ gespeichert.

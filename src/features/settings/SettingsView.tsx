@@ -24,6 +24,7 @@ import { EnvironmentLinksRow } from '@/features/environment/EnvironmentLinksRow'
 import { EnvironmentMirrorRow } from '@/features/environment/EnvironmentMirrorRow';
 import { MasterDirRow } from '@/features/environment/MasterDirRow';
 import { useEnvironmentCheck } from '@/features/environment/useEnvironment';
+import { SoundThemesRow } from '@/features/skins/SoundThemesRow';
 import { ThemesRow } from '@/features/skins/ThemesRow';
 import { RemoteConnectRow } from '@/features/remote/RemoteConnectRow';
 import { RemoteDevicesRow } from '@/features/remote/RemoteDevicesRow';
@@ -392,6 +393,8 @@ export function SettingsView({
         );
       case 'soundVolume':
         return <SoundVolumeRow sounds={current.sounds} save={save} />;
+      case 'soundThemes':
+        return <SoundThemesRow settings={current} save={save} />;
       case 'soundKinds':
         return <SoundKindsRow sounds={current.sounds} save={save} />;
       case 'operatingMode':

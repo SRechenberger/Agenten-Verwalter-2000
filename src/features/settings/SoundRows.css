@@ -81,7 +81,7 @@
   }
 
   &__select {
-    min-width: 150px;
+    width: 160px;
     padding: 1px var(--space-md);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-flat);
@@ -131,6 +131,17 @@
 
   &__error {
     color: var(--color-status-error);
+    font-size: var(--font-size-xs);
+  }
+
+  &__hint {
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  &__now {
+    margin-left: var(--space-sm);
+    color: var(--color-fg-muted);
     font-size: var(--font-size-xs);
   }
 }

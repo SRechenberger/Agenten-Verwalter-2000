@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Klangthemen – Entwurf (Taiga 368)</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--side:#f3f3f3;--surf:#f7f7f7;--sel:#e6e8f0;--bds:#ebebeb;--bd:#d4d4d4;--fg:#3c3c3c;--fg2:#5f5f5f;--fgm:#85858a;--acc:#c4572f;--onacc:#fff;--wait:#a86a00;--err:#d23b33;--r:2px;--font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#1f1f1f;--side:#181818;--surf:#252526;--sel:#37373d;--bds:#2b2b2b;--bd:#3c3c3c;--fg:#d4d4d4;--fg2:#b0b0b0;--fgm:#8f8f8f;--acc:#e0825c;--onacc:#1d130e;--wait:#f2b33d;--err:#f47067}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#1f1f1f;--side:#181818;--surf:#252526;--sel:#37373d;--bds:#2b2b2b;--bd:#3c3c3c;--fg:#d4d4d4;--fg2:#b0b0b0;--fgm:#8f8f8f;--acc:#e0825c;--onacc:#1d130e;--wait:#f2b33d;--err:#f47067}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--side);color:var(--fg);font:13px/1.45 var(--font)}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:15px;margin:0 0 4px}.lead{color:var(--fg2);margin:0 0 12px;max-width:860px}
+h3.v{font-size:13px;margin:22px 0 6px}
+.win{display:grid;grid-template-columns:180px minmax(0,1fr);background:var(--bg);border:1px solid var(--bd)}
+.nav{background:var(--side);border-right:1px solid var(--bds);padding:10px 8px}
+.nav div{padding:5px 10px;color:var(--fg2)}.nav .on{background:var(--sel);color:var(--fg)}
+.body{padding:8px 18px 16px;min-width:0;overflow-x:auto}
+h2{font-size:13px;margin:18px 0 4px;display:flex;align-items:center;gap:8px}
+h2 .btn{margin-left:auto}
+.row{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;align-items:center;padding:8px 0;border-top:1px solid var(--bds)}
+.stack{padding:8px 0;border-top:1px solid var(--bds)}
+.stack .head{display:flex;align-items:center;gap:8px}
+.stack .head .actions{margin-left:auto;display:flex;gap:6px}
+.info{color:var(--fgm);margin:2px 0 6px;max-width:760px}
+.i{display:inline-flex;width:16px;height:16px;border:1px solid var(--bd);border-radius:50%;font-size:10px;align-items:center;justify-content:center;color:var(--fgm);margin-left:6px}
+.sw{display:inline-block;width:30px;height:16px;border:1px solid var(--bd);border-radius:99px;position:relative;vertical-align:middle;background:var(--surf)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--fgm)}
+.sw.on{background:var(--acc);border-color:var(--acc)}.sw.on::after{left:16px;background:var(--onacc)}
+.rng{display:inline-flex;align-items:center;gap:8px}
+.rng i{display:inline-block;width:120px;height:3px;background:linear-gradient(90deg,var(--acc) var(--v),var(--bd) var(--v))}
+.rng b{font-weight:400;font-variant-numeric:tabular-nums;color:var(--fg2);min-width:36px}
+.btn{font:inherit;color:var(--fg);border:1px solid var(--bd);border-radius:var(--r);background:transparent;padding:1px 8px;cursor:default;white-space:nowrap}
+.btn.danger{color:var(--err)}
+.play{width:22px;height:20px;padding:0;font-size:10px;line-height:18px;text-align:center}
+.x{width:20px;height:20px;padding:0;line-height:18px;text-align:center}
+.sel{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;min-width:170px;border:1px solid var(--bd);border-radius:var(--r);padding:1px 8px;background:var(--bg)}
+.sel::after{content:"▾";color:var(--fgm);font-size:10px}
+.sel em{font-style:normal;color:var(--fgm)}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:grid;grid-template-columns:16px 1fr auto;gap:10px;align-items:center;padding:5px 0;border-top:1px solid var(--bds);min-height:30px}
+.list li:last-child{border-bottom:1px solid var(--bds)}
+.radio{width:12px;height:12px;border:1px solid var(--bd);border-radius:50%;display:inline-block}
+.radio.on{border:4px solid var(--acc)}
+.name small{color:var(--fgm);margin-left:8px}
+.mark{font-size:11px;color:var(--acc);margin-left:8px}
+.actions{display:flex;gap:6px}
+table{border-collapse:collapse;width:100%;margin-top:4px}
+th{font-size:11px;font-weight:600;color:var(--fgm);text-align:left;padding:4px 8px;border-bottom:1px solid var(--bd)}
+td{padding:4px 8px;border-bottom:1px solid var(--bds);vertical-align:middle;white-space:nowrap}
+tr.tier td{padding-top:10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--fgm);border-bottom:1px solid var(--bd)}
+tr.hint td{border-bottom:1px solid var(--bds);padding-top:0;color:var(--wait);white-space:normal}
+.cb{display:inline-block;width:14px;height:14px;border:1px solid var(--bd);border-radius:var(--r);vertical-align:-2px;text-align:center;line-height:12px;font-size:11px}
+.cb.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.file{color:var(--fg2)}.file code{font-size:12px}
+.back{color:var(--acc);margin:8px 0}
+.field{display:grid;grid-template-columns:120px 260px;gap:12px;align-items:center;margin:6px 0 10px}
+.field input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);padding:2px 6px}
+.err{color:var(--err);margin:6px 0 0}
+.notes{margin-top:12px;max-width:900px;color:var(--fg2)}
+.notes li{margin:3px 0}
+code{font-size:12px}
+.mini{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mini .win{grid-template-columns:120px minmax(0,1fr)}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--bd);border-radius:var(--r);color:var(--fgm)}
+.tag.rec{color:var(--acc);border-color:var(--acc)}
+@media (max-width:760px){.win{grid-template-columns:1fr}.nav{display:none}.row{grid-template-columns:1fr;gap:4px}.mini{grid-template-columns:1fr}.field{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Einstellungen › Allgemein › Töne › Klangthemen</h1>
+<p class="lead">Entwurf für Taiga 368. Ein Klangthema ist ein Paket der Art <code>sound</code> im Paket-Kern der Themes (ADR 086): je Art der Dashboard-Karte ein eingebauter Ton oder eine eigene Datei (WAV, OGG, MP3, höchstens 1 MiB), dazu ein Pegel je Ton. Schalter „Töne“, Gesamtlautstärke sowie Schalter und Lautstärke je Art bleiben beim Nutzer. Gespielt wird im Kern (ADR 088), nicht in der WebView.</p>
+
+<h3 class="v">1 · Liste im Abschnitt „Töne“ <span class="tag rec">Empfehlung A</span></h3>
+<div class="win">
+  <div class="nav"><div class="on">Allgemein</div><div>Agent</div><div>Skills &amp; Umgebung</div><div>App</div></div>
+  <div class="body">
+    <h2>Töne <button class="btn" title="Alle Arten auf ihren Standard zurücksetzen" aria-label="Alle Arten auf ihren Standard zurücksetzen">Standard</button></h2>
+    <div class="row"><div>Töne<span class="i">i</span></div><div><span class="sw on" role="switch" aria-checked="true" aria-label="Töne"></span></div></div>
+    <div class="row"><div>Gesamtlautstärke<span class="i">i</span></div><div class="rng" style="--v:70%"><i></i><b>70 %</b></div></div>
+    <div class="stack">
+      <div class="head"><span>Klangthemen<span class="i" title="Ein Klangthema setzt je Art einen Ton und seinen Pegel. Was du unter „Töne je Art“ fest wählst, geht vor. Klangthemen gelten nur auf diesem Rechner.">i</span></span>
+        <span class="actions"><button class="btn" title="Neues Klangthema mit den eingebauten Tönen anlegen" aria-label="Neues Klangthema">＋ Klangthema</button><button class="btn" title="Klangthema aus einer ZIP-Datei importieren" aria-label="Klangthema importieren">Importieren …</button></span></div>
+      <p class="info">Ein Klick auf eine Zeile aktiviert sie. „Standard“ sind die eingebauten Töne.</p>
+      <ul class="list">
+        <li><span class="radio"></span><span class="name">Standard <small>eingebaute Töne</small></span><span></span></li>
+        <li><span class="radio on"></span><span class="name">Büro leise<span class="mark">aktiv</span><small>3 eigene Töne</small></span><span class="actions"><button class="btn" aria-label="Büro leise bearbeiten" title="Bearbeiten">Bearbeiten</button><button class="btn" aria-label="Büro leise exportieren" title="Als ZIP exportieren">Exportieren …</button><button class="btn danger" aria-label="Büro leise löschen" title="Löschen">Löschen</button></span></li>
+        <li><span class="radio"></span><span class="name">Retro (2)<small>17 eigene Töne</small></span><span class="actions"><button class="btn" title="Bearbeiten" aria-label="Retro (2) bearbeiten">Bearbeiten</button><button class="btn" title="Als ZIP exportieren" aria-label="Retro (2) exportieren">Exportieren …</button><button class="btn danger" title="Löschen" aria-label="Retro (2) löschen">Löschen</button></span></li>
+      </ul>
+      <p class="err">Beispiel eines abgelehnten Imports: „Die Datei toene/rueckfrage.wav ist kein Ton im Format WAV, OGG oder MP3.“</p>
+    </div>
+
+    <table aria-label="Töne je Art">
+      <thead><tr><th></th><th>Art</th><th>Ton</th><th>Lautstärke der Art</th><th></th></tr></thead>
+      <tbody>
+        <tr class="tier"><td colspan="5">Hält einen Agenten an</td></tr>
+        <tr><td><span class="cb on">✓</span></td><td>Rückfrage</td><td><span class="sel">wie Klangthema <em>eigene Datei</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Rückfrage probehören">▶</button></td></tr>
+        <tr><td><span class="cb on">✓</span></td><td>Rechte-Abfrage</td><td><span class="sel">Gong <em>fest</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Rechte-Abfrage probehören">▶</button></td></tr>
+        <tr class="tier"><td colspan="5">Wartet auf dich</td></tr>
+        <tr><td><span class="cb on">✓</span></td><td>Blockiert</td><td><span class="sel">wie Klangthema <em>Tropfen</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Blockiert probehören">▶</button></td></tr>
+        <tr><td colspan="5"><small>… übrige Arten wie bisher; Auswahl: „wie Klangthema“ (leer, Standard), dann die fünf eingebauten Töne als feste Wahl.</small></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<h3 class="v">2 · Editor (ersetzt die Liste, „← Klangthemen“)</h3>
+<div class="win">
+  <div class="nav"><div class="on">Allgemein</div><div>Agent</div><div>Skills &amp; Umgebung</div><div>App</div></div>
+  <div class="body">
+    <p class="back">← Klangthemen</p>
+    <div class="field"><span>Name</span><input type="text" value="Büro leise" aria-label="Name des Klangthemas"></div>
+    <table aria-label="Töne des Klangthemas">
+      <thead><tr><th>Art</th><th>Ton</th><th>Datei</th><th>Pegel</th><th></th></tr></thead>
+      <tbody>
+        <tr class="tier"><td colspan="5">Hält einen Agenten an</td></tr>
+        <tr><td>Rückfrage</td><td><span class="sel">Eigene Datei</span></td><td class="file"><code>question.ogg</code> <button class="btn x" title="Datei entfernen; es gilt wieder der Standardton" aria-label="Datei der Rückfrage entfernen">✕</button></td><td class="rng" style="--v:80%"><i></i><b>80 %</b></td><td><button class="btn play" title="Probehören" aria-label="Rückfrage probehören">▶</button></td></tr>
+        <tr><td>Rechte-Abfrage</td><td><span class="sel">Glocke <em>Standard</em></span></td><td class="file"><button class="btn" title="Datei wählen (WAV, OGG oder MP3, höchstens 1 MiB)" aria-label="Datei für Rechte-Abfrage wählen">Datei …</button></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Rechte-Abfrage probehören">▶</button></td></tr>
+        <tr class="tier"><td colspan="5">Wartet auf dich</td></tr>
+        <tr><td>Blockiert</td><td><span class="sel">Eigene Datei</span></td><td class="file"><code>blocked.mp3</code> <button class="btn x" title="Datei entfernen; es gilt wieder der Standardton" aria-label="Datei von Blockiert entfernen">✕</button></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Blockiert probehören">▶</button></td></tr>
+        <tr class="hint"><td></td><td colspan="4">Die Datei blocked.mp3 fehlt oder ist unlesbar; es klingt der Standardton (Tropfen).</td></tr>
+        <tr><td>Fragt</td><td><span class="sel">Klopfen</span></td><td class="file"><button class="btn" title="Datei wählen (WAV, OGG oder MP3, höchstens 1 MiB)" aria-label="Datei für Fragt wählen">Datei …</button></td><td class="rng" style="--v:60%"><i></i><b>60 %</b></td><td><button class="btn play" title="Probehören" aria-label="Fragt probehören">▶</button></td></tr>
+        <tr><td colspan="5"><small>… alle 17 Arten, gruppiert nach den Stufen des Postfachs wie „Töne je Art“.</small></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<h3 class="v">3 · Verworfen: Liste unter „Darstellung“ neben den Themes <span class="tag">Variante B</span></h3>
+<div class="mini">
+  <div class="win"><div class="nav"><div class="on">Allgemein</div></div><div class="body"><h2>Darstellung</h2><div class="row"><div>Themes</div><div><small>Liste …</small></div></div><div class="row"><div>Klangthemen</div><div><small>Liste …</small></div></div><h2>Töne</h2><div class="row"><div>Töne je Art</div><div><small>…</small></div></div></div></div>
+  <p class="notes">B stellt die Geschwister nebeneinander, trennt Klangthemen aber von Gesamtlautstärke und „Töne je Art“, die sie überlagern. A hält alles, was klingt, in einem Abschnitt; empfohlen.</p>
+</div>
+
+<ul class="notes">
+  <li><b>Ton im Editor:</b> „Standard“ (Ton der Art, mit Namen), die fünf eingebauten Töne, „Eigene Datei“. „Datei …“ öffnet den Dateidialog (WAV, OGG, MP3); der Kern prüft den Dateikopf, nicht die Endung, und lehnt mit einem Satz ab. ✕ entfernt die Datei.</li>
+  <li><b>Pegel</b> 0 bis 100 % in Schritten von 5, gespeichert beim Loslassen wie die übrigen Regler. Wirksam: Gesamtlautstärke × Lautstärke der Art × Pegel.</li>
+  <li><b>▶ im Editor</b> spielt den Ton dieser Zeile in Gesamtlautstärke × Lautstärke der Art × Pegel, auch wenn „Töne“ oder die Art aus ist. Fehlt die Datei oder ist sie unlesbar, spielt der Kern den Standardton der Art, und die Zeile zeigt den Hinweis.</li>
+  <li><b>„wie Klangthema“</b> ist der leere Wert der Auswahl je Art. Der graue Zusatz nennt, was gerade klingt: den eingebauten Ton oder „eigene Datei“. Eine feste Wahl bleibt fest, auch wenn sie dem Standard der Art gleicht.</li>
+  <li><b>Liste:</b> „Standard“ oben, darunter die Klangthemen nach Name; Zusatz „n eigene Töne“. Import, Export und Löschen wie bei den Themes (Dialog beim Löschen; war das Klangthema aktiv, gilt danach „Standard“).</li>
+  <li>Flacher Stil: Haarlinien, eckige Knöpfe, kleine Knöpfe ändern die Zeilenhöhe nicht, jeder Knopf mit <code>title</code> und <code>aria-label</code>.</li>
+</ul>
+</main>
+</body>
+</html>

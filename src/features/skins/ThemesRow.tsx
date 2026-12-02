@@ -24,7 +24,9 @@ export function ThemesRow({ settings, save }: ThemesRowProps): ReactElement {
   // Die Liste zeigt nur Themes; Klangthemen haben ihre eigene Zeile.
   const packs: SkinPack[] | null =
     allPacks?.filter((pack: SkinPack) => styleOf(pack) !== null) ?? null;
-  const editingPackId: string | null = useSkinsStore((state) => state.editingPackId);
+  const editingPackId: string | null = useSkinsStore((state) =>
+    state.editingKind === 'style' ? state.editingPackId : null,
+  );
   const setEditingPackId = useSkinsStore((state) => state.setEditingPackId);
   // Eine gespeicherte ID, zu der es kein Theme gibt, gilt wie Standard.
   const activeId: string | null =
@@ -59,6 +61,7 @@ export function ThemesRow({ settings, save }: ThemesRowProps): ReactElement {
     <SettingRow id="themes" isWide>
       {editingPackId === null ? (
         <SkinPackList
+          kind="style"
           packs={packs}
           loadError={error}
           activeId={activeId}

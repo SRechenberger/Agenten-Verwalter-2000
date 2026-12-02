@@ -10,16 +10,19 @@ const TITLE_ID = 'skin-delete-title';
 
 interface SkinDeleteDialogProps {
   pack: SkinPack;
-  /** Hebt zuerst die Wahl auf, wenn das Theme aktiv ist; wirft bei einem Fehler. */
+  /** „Theme“ oder „Klangthema“. */
+  noun: string;
+  /** Hebt zuerst die Wahl auf, wenn das Paket aktiv ist; wirft bei einem Fehler. */
   onBeforeDelete: () => Promise<void>;
   /** Löscht Zeile und Ordner. */
   onDelete: () => Promise<void>;
   onClose: () => void;
 }
 
-/** „Theme löschen?“ nennt die Folge. Der Fokus beginnt bei „Abbrechen“. */
+/** „Theme löschen?“ (oder „Klangthema“) nennt die Folge. Der Fokus beginnt bei „Abbrechen“. */
 export function SkinDeleteDialog({
   pack,
+  noun,
   onBeforeDelete,
   onDelete,
   onClose,
@@ -34,8 +37,8 @@ export function SkinDeleteDialog({
       .then(onDelete)
       .then(onClose)
       .catch((reason: unknown) => {
-        console.error('Theme nicht gelöscht', reason);
-        setError(`Das Theme wurde nicht gelöscht: ${commandErrorText(reason)}`);
+        console.error(`${noun} nicht gelöscht`, reason);
+        setError(`Das ${noun} wurde nicht gelöscht: ${commandErrorText(reason)}`);
         setIsDeleting(false);
       });
   }
@@ -44,13 +47,14 @@ export function SkinDeleteDialog({
     <Dialog labelledBy={TITLE_ID} className="agent-type-delete" onClose={onClose}>
       <div className="agent-type-delete__header">
         <h3 id={TITLE_ID} className="agent-type-delete__title">
-          Theme „{pack.name}“ löschen?
+          {noun} „{pack.name}“ löschen?
         </h3>
       </div>
       <div className="agent-type-delete__body">
         <p className="agent-type-delete__text">
-          Das Theme samt seinen Bildern und dem Symbol wird endgültig gelöscht. Ist es aktiv, gelten
-          danach wieder die eingebauten Farben.
+          {pack.data.kind === 'sound'
+            ? 'Das Klangthema samt seinen Tondateien wird endgültig gelöscht. Ist es aktiv, klingen danach wieder die eingebauten Töne.'
+            : 'Das Theme samt seinen Bildern und dem Symbol wird endgültig gelöscht. Ist es aktiv, gelten danach wieder die eingebauten Farben.'}
         </p>
         {error !== null && (
           <p className="agent-type-delete__error" role="alert">
@@ -71,8 +75,8 @@ export function SkinDeleteDialog({
         <button
           type="button"
           className="settings-view__button agent-type-delete__danger"
-          title={`Theme „${pack.name}“ löschen`}
-          aria-label={`Theme „${pack.name}“ löschen`}
+          title={`${noun} „${pack.name}“ löschen`}
+          aria-label={`${noun} „${pack.name}“ löschen`}
           disabled={isDeleting}
           onClick={remove}
         >

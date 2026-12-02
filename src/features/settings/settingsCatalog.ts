@@ -135,6 +135,12 @@ const ENTRY_DATA = {
     label: 'Gesamtlautstärke',
     info: 'Gilt für alle Töne der App, 0 bis 100 % in Schritten von 5; die Lautstärke des Systems wirkt zusätzlich. Lokal je Gerät.',
   },
+  soundThemes: {
+    category: 'general',
+    section: 'Töne',
+    label: 'Klangthemen',
+    info: 'Ein Klangthema setzt je Art der Karte einen eingebauten Ton oder eine eigene Datei (WAV, OGG oder MP3, höchstens 1 MiB, gespielt höchstens 5 Sekunden) samt Pegel. Schalter „Töne“, Gesamtlautstärke sowie Schalter und Lautstärke je Art bleiben bei dir; wirksam ist Gesamtlautstärke × Lautstärke der Art × Pegel. Ein fester Ton einer Art geht dem Klangthema vor. „Standard“ stellt die eingebauten Töne her. Klangthemen lassen sich als ZIP-Datei exportieren und importieren und gelten nur auf diesem Rechner.',
+  },
   soundKinds: {
     category: 'general',
     section: 'Töne',

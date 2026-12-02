@@ -2,6 +2,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import type { ColorScheme } from '@/lib/bindings/ColorScheme';
+import type { SkinKind } from '@/lib/bindings/SkinKind';
 import type { SkinPack } from '@/lib/bindings/SkinPack';
 import type { StyleColors } from '@/lib/bindings/StyleColors';
 import type { StyleData } from '@/lib/bindings/StyleData';
@@ -15,15 +16,37 @@ import './SkinPackList.css';
 const ZIP_FILTERS = [{ name: 'ZIP', extensions: ['zip'] }];
 /** Zeichen, die ein Windows-Dateiname nicht trägt. */
 const FORBIDDEN_FILE_CHARS = /[\\/:*?"<>|]/g;
-const RADIO_NAME = 'skin-style';
+
+/** Die Texte je Art des Pakets: Themes und Klangthemen teilen sich die Liste. */
+const TEXTS: Record<
+  SkinKind,
+  { noun: string; plural: string; create: string; createTitle: string; standardNote: string | null }
+> = {
+  style: {
+    noun: 'Theme',
+    plural: 'Themes',
+    create: '＋ Theme',
+    createTitle: 'Neues Theme mit den eingebauten Farben anlegen',
+    standardNote: null,
+  },
+  sound: {
+    noun: 'Klangthema',
+    plural: 'Klangthemen',
+    create: '＋ Klangthema',
+    createTitle: 'Neues Klangthema mit den eingebauten Tönen anlegen',
+    standardNote: 'eingebaute Töne',
+  },
+};
 
 interface SkinPackListProps {
+  /** Welche Art die Liste zeigt; sie bestimmt Texte und Zusatz je Zeile. */
+  kind: SkinKind;
   packs: readonly SkinPack[] | null;
   loadError: string | null;
-  /** Die ID des aktiven Themes; `null` = Standard. */
+  /** Die ID des aktiven Pakets; `null` = Standard. */
   activeId: string | null;
   colorScheme: ColorScheme;
-  /** Wählt das Theme (`null` = Standard) und liefert, ob es gespeichert wurde. */
+  /** Wählt das Paket (`null` = Standard) und liefert, ob es gespeichert wurde. */
   onActivate: (id: string | null) => Promise<boolean>;
   /** Der Satz zu einem Anlegen oder Importieren, der unter der Liste steht. */
   onCreate: () => Promise<string | null>;
@@ -40,6 +63,7 @@ function isDark(colorScheme: ColorScheme): boolean {
 
 /** Die Liste der Themes: „Standard“ oben, darunter die Themes nach Name; Anlegen und Importieren stehen im Kopf der Zeile. */
 export function SkinPackList({
+  kind,
   packs,
   loadError,
   activeId,
@@ -48,6 +72,8 @@ export function SkinPackList({
   onCreate,
   onImport,
 }: SkinPackListProps): ReactElement {
+  const text = TEXTS[kind];
+  const radioName = `skin-${kind}`;
   const setEditingPackId = useSkinsStore((state) => state.setEditingPackId);
   const [toDelete, setToDelete] = useState<SkinPack | null>(null);
   /** Ein Satz zu Anlegen, Export und Import (Erfolg oder Ablehnung) unter der Liste. */
@@ -74,7 +100,7 @@ export function SkinPackList({
         });
       })
       .catch((reason: unknown) => {
-        console.error('Theme nicht exportiert', reason);
+        console.error(`${text.noun} nicht exportiert`, reason);
         say(commandErrorText(reason), true);
       });
   }
@@ -93,7 +119,7 @@ export function SkinPackList({
         });
       })
       .catch((reason: unknown) => {
-        console.error('Theme nicht importiert', reason);
+        console.error(`${text.noun} nicht importiert`, reason);
         say(commandErrorText(reason), true);
       });
   }
@@ -109,7 +135,21 @@ export function SkinPackList({
       .catch(() => undefined);
   }
 
-  function renderSwatches(pack: SkinPack): ReactElement {
+  /** Zusatz der Klangthemen: wie viele Töne eine eigene Datei haben. */
+  function ownTones(pack: SkinPack): string | null {
+    if (pack.data.kind !== 'sound') {
+      return null;
+    }
+    const count: number = Object.values(pack.data.data.tones).filter(
+      (tone) => tone.file !== undefined,
+    ).length;
+    return `${String(count)} eigene ${count === 1 ? 'Ton' : 'Töne'}`;
+  }
+
+  function renderSwatches(pack: SkinPack): ReactElement | null {
+    if (kind === 'sound') {
+      return null;
+    }
     const style: StyleData | null = styleOf(pack);
     if (style === null) {
       return <span className="skin-list__swatches skin-list__swatches--none" aria-hidden="true" />;
@@ -130,24 +170,27 @@ export function SkinPackList({
     id: string | null,
     label: string,
     swatches: ReactElement | null,
+    extra: string | null,
   ): ReactElement {
     return (
-      <label className="skin-list__pick">
+      <label className={`skin-list__pick${kind === 'sound' ? ' skin-list__pick--plain' : ''}`}>
         <input
           type="radio"
-          name={RADIO_NAME}
+          name={radioName}
           className="skin-list__radio"
           checked={activeId === id}
           onChange={(): void => {
             onActivate(id).catch(() => undefined);
           }}
         />
-        {swatches ?? (
-          <span className="skin-list__swatches skin-list__swatches--none" aria-hidden="true" />
-        )}
+        {kind === 'style' &&
+          (swatches ?? (
+            <span className="skin-list__swatches skin-list__swatches--none" aria-hidden="true" />
+          ))}
         <span className="skin-list__name">
           {label}
           {activeId === id && <span className="skin-list__mark">aktiv</span>}
+          {extra !== null && <span className="skin-list__extra">{extra}</span>}
         </span>
       </label>
     );
@@ -156,15 +199,15 @@ export function SkinPackList({
   function renderRow(pack: SkinPack): ReactElement {
     return (
       <li key={pack.id} className="skin-list__item">
-        {renderPick(pack.id, pack.name, renderSwatches(pack))}
+        {renderPick(pack.id, pack.name, renderSwatches(pack), ownTones(pack))}
         <span className="skin-list__actions">
           <button
             type="button"
             className="settings-view__button"
-            title="Theme bearbeiten"
+            title={`${text.noun} bearbeiten`}
             aria-label={`${pack.name} bearbeiten`}
             onClick={(): void => {
-              setEditingPackId(pack.id);
+              setEditingPackId(pack.id, kind);
             }}
           >
             Bearbeiten
@@ -172,7 +215,7 @@ export function SkinPackList({
           <button
             type="button"
             className="settings-view__button"
-            title="Theme als ZIP-Datei speichern"
+            title={`${text.noun} als ZIP-Datei speichern`}
             aria-label={`${pack.name} exportieren`}
             onClick={(): void => {
               exportPack(pack);
@@ -183,7 +226,7 @@ export function SkinPackList({
           <button
             type="button"
             className="settings-view__button skin-list__danger"
-            title="Theme löschen"
+            title={`${text.noun} löschen`}
             aria-label={`${pack.name} löschen`}
             onClick={(): void => {
               setToDelete(pack);
@@ -201,17 +244,17 @@ export function SkinPackList({
       <button
         type="button"
         className="settings-view__button"
-        title="Neues Theme mit den eingebauten Farben anlegen"
-        aria-label="Neues Theme"
+        title={text.createTitle}
+        aria-label={`Neues ${text.noun}`}
         onClick={createPack}
       >
-        ＋ Theme
+        {text.create}
       </button>
       <button
         type="button"
         className="settings-view__button"
-        title="Theme aus einer ZIP-Datei importieren"
-        aria-label="Theme importieren"
+        title={`${text.noun} aus einer ZIP-Datei importieren`}
+        aria-label={`${text.noun} importieren`}
         onClick={importPack}
       >
         Importieren …
@@ -223,11 +266,13 @@ export function SkinPackList({
     <div className="skin-list">
       <div className="skin-list__head">{toolbar}</div>
       {packs === null && loadError === null && (
-        <span className="skin-list__muted">Themes werden geladen …</span>
+        <span className="skin-list__muted">{text.plural} werden geladen …</span>
       )}
       {packs !== null && (
         <ul className="skin-list__list">
-          <li className="skin-list__item">{renderPick(null, 'Standard', null)}</li>
+          <li className="skin-list__item">
+            {renderPick(null, 'Standard', null, text.standardNote)}
+          </li>
           {packs.map(renderRow)}
         </ul>
       )}
@@ -242,6 +287,7 @@ export function SkinPackList({
       {toDelete !== null && (
         <SkinDeleteDialog
           pack={toDelete}
+          noun={text.noun}
           onBeforeDelete={async (): Promise<void> => {
             if (activeId === toDelete.id && !(await onActivate(null))) {
               throw new Error('Die Auswahl konnte nicht aufgehoben werden.');

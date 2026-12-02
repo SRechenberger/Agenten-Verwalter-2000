@@ -39,6 +39,16 @@
     cursor: pointer;
   }
 
+  &__pick--plain {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  &__extra {
+    margin-left: var(--space-lg);
+    font-size: var(--font-size-xs);
+    color: var(--color-fg-muted);
+  }
+
   &__radio {
     margin: 0;
     accent-color: var(--color-accent);
