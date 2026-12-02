@@ -116,3 +116,16 @@ Vergleich mit dem Entwurf (entwurf-hell.png, entwurf-dunkel.png, gerendert mit h
 - Abweichung ohne Eintrag im README: der Regler „Deckkraft“ steht in einer eigenen Zeile unter dem Bild statt rechts
   neben „Wählen … / Entfernen“.
 - Sonst wie Entwurf und README (Standard ohne Streifen, Knöpfe rechts über der Liste, nativer Farbwähler).
+
+Nachprüfung nach Fix-Runde 2 (ui-7), Mi 2. Dez 11:35 UTC 2026 — belegt
+Umfeld: wie oben (Xvfb :81, Vite 1481 --strictPort, Wegwerf-HOME im Scratchpad, VERWALTER_CLAUDE_PATH=/bin/false).
+Diff seit den Belegen oben: nur SkinPackList.css (`&__danger.settings-view__button`) und README (Satz zum Regler).
+Weg: Theme „Probe Theme“ über skins_create/skins_save, aktiviert und wieder „Standard“ über settings_update skinStyle,
+  Farbschema per Klick auf „Dunkel“ in Einstellungen › Darstellung; Knopf „Löschen“ bei 1143,409 (77×30).
+Beleg: f2-loeschen-{hell,dunkel}-{ohne,mit}-theme.png (Ausschnitt 700×260+620+250); Pixel genau --color-status-error im Knopf:
+  hell ohne Theme: color rgb(210,59,51) = #d23b33, 16 Pixel #d23b33, Grund #ffffff
+  hell mit Theme:  color rgb(210,59,51) = #d23b33, 16 Pixel #d23b33, Grund #eef6ff (Theme)
+  dunkel mit Theme:  color rgb(244,112,103) = #f47067, 12 Pixel #f47067, Grund #102a44 (Theme)
+  dunkel ohne Theme: color rgb(244,112,103) = #f47067, 12 Pixel #f47067, Grund #1f1f1f
+  Nachbarn „Bearbeiten“, „Exportieren …“, „＋ Theme“, „Importieren …“ bleiben rgb(176,176,176).
+Der Befund oben („Löschen“ grau) ist behoben.
