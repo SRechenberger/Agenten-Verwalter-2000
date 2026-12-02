@@ -20,6 +20,12 @@
   }
 }
 
+/* Schmaler als der Regler der Gesamtlautstärke: mit „eigene Datei“ neben der Auswahl bleibt die Tabelle sonst nicht im Bereich. */
+.sound-kinds .sound-range__input,
+.sound-theme .sound-range__input {
+  width: 112px;
+}
+
 .sound-kinds {
   width: 100%;
   border-collapse: collapse;
