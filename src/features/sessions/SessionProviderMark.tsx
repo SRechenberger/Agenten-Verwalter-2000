@@ -7,7 +7,8 @@ import {
 } from '@/features/remote/useOperatingMode';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { modelName } from '@/lib/labels';
-import { agentNameOf, providerOf } from '@/lib/provider';
+import { endpointDetail } from '@/features/endpoints/endpointTexts';
+import { agentNameOf, endpointOf, providerOf } from '@/lib/provider';
 import type { Provider } from '@/lib/provider';
 
 interface SessionProviderMarkProps {
@@ -34,12 +35,14 @@ export function SessionProviderMark({
   } else if (provider === 'codex') {
     model = session.codexModel ?? 'Standardmodell';
   }
+  const endpoint = endpointOf(endpoints, session.endpoint);
   return (
     <ProviderMark
       provider={provider}
       name={isMini ? undefined : agentNameOf(operatingMode, session.endpoint, endpoints)}
       model={model}
       isMini={isMini}
+      detail={endpoint === null ? undefined : endpointDetail(endpoint)}
     />
   );
 }

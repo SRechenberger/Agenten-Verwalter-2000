@@ -4,6 +4,7 @@ import type { ModelOption } from '@/lib/labels';
 import { Popover } from '@/components/Popover';
 import { ProviderMark } from '@/components/ProviderMark';
 import { SnowflakeIcon } from '@/components/SnowflakeIcon';
+import { endpointDetail, kindLabel } from '@/features/endpoints/endpointTexts';
 import type { Effort } from '@/lib/bindings/Effort';
 import type { Endpoint } from '@/lib/bindings/Endpoint';
 import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
@@ -85,7 +86,12 @@ export function ModelMenu<Id extends string>({
     return (
       <div key={endpoint.id} role="group" aria-label={endpoint.name}>
         <div className="model-menu__group">
-          <ProviderMark provider="endpoint" name={endpoint.name} />
+          <ProviderMark
+            provider="endpoint"
+            name={endpoint.name}
+            detail={endpointDetail(endpoint)}
+          />
+          <span className="model-menu__kind">{kindLabel(endpoint.kind)}</span>
         </div>
         {offeredModels(endpoint).map((model: EndpointModel) => {
           const isChecked: boolean =

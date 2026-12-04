@@ -340,6 +340,9 @@ impl ToolSet for ImplementationTools {
             CANCEL => cancel(call, &registry),
             other => Err(format!("Unbekanntes Werkzeug: {other}")),
         };
+        if matches!(call.name, CREATE | SET_PHASES | EDIT) && outcome.is_ok() {
+            registry.note_plan_tool_succeeded(call.app, call.session_id);
+        }
         outcome.unwrap_or_else(ToolResult::Err)
     }
 }

@@ -5,6 +5,8 @@ interface SelectButtonProps {
   /** Beschriftung der Zeile, für den Screenreader-Namen. */
   label: string;
   value: string;
+  /** Steht im Knopf statt des Textes `value`, etwa die Anbieter-Marke; `value` bleibt der Name für Screenreader. */
+  mark?: ReactNode;
   isOpen: boolean;
   onToggle: () => void;
   /** Das Menü; wird nur gerendert, solange `isOpen` gilt. */
@@ -15,6 +17,7 @@ interface SelectButtonProps {
 export function SelectButton({
   label,
   value,
+  mark,
   isOpen,
   onToggle,
   children,
@@ -29,7 +32,7 @@ export function SelectButton({
         aria-label={`${label}: ${value}`}
         onClick={onToggle}
       >
-        <span className="select-button__value">{value}</span>
+        <span className="select-button__value">{mark ?? value}</span>
         <svg
           width="12"
           height="12"
