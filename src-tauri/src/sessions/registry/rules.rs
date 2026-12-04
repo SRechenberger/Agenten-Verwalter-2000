@@ -92,6 +92,14 @@ pub(super) fn pending_hint(session: &Session, now: &Behavior) -> Option<String> 
         .flatten()
 }
 
+pub(super) fn known_rules(session: &Session) -> Option<Behavior> {
+    session
+        .database
+        .with(|connection| store::known_rules(connection, &session.id))
+        .ok()
+        .flatten()
+}
+
 pub(super) fn record_hint(session: &Session, hint: &str, now: &Behavior) {
     let _ = session
         .database
@@ -141,6 +149,7 @@ impl SessionRegistry {
             overrides,
             agent_type: rules.agent_type,
             pending_hint,
+            known_rules: known_rules(&session),
         })
     }
 

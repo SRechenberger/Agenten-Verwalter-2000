@@ -877,3 +877,16 @@ fn the_preview_of_a_new_session_carries_the_global_rules() {
     assert_eq!(part.origin, "global");
     assert_eq!(parts[0].title, "Kern der Anleitung");
 }
+
+#[test]
+fn known_rules_are_the_recorded_rules_and_missing_without_a_record() {
+    let database = world();
+    let known = |database: &Database| {
+        database
+            .with(|connection| store::known_rules(connection, "s"))
+            .expect("Regeln des Agenten")
+    };
+    assert_eq!(known(&database), None, "ohne Aufzeichnung fehlt das Feld");
+    start(&database);
+    assert_eq!(known(&database), Some(rules(&database)));
+}

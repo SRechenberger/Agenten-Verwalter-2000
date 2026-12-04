@@ -96,6 +96,15 @@ pub fn pending_hint(
         .and_then(|record: SystemPromptRecord| hint_text(&record.rules, now)))
 }
 
+/// Die Regeln, die der Agent kennt: die der Aufzeichnung. `None` ohne Aufzeichnung.
+pub fn known_rules(
+    connection: &Connection,
+    session_id: &str,
+) -> Result<Option<Behavior>, CommandError> {
+    Ok(behavior_rows::record(connection, session_id)?
+        .map(|record: SystemPromptRecord| record.rules))
+}
+
 /// Der Hinweis ging mit der Nachricht an den Agenten: Die Aufzeichnung kennt die neuen Regeln und
 /// führt den Hinweis unter „Seit dem Start“.
 pub fn record_hint(

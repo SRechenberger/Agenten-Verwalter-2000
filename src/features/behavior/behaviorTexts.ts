@@ -219,6 +219,20 @@ export function hintSummary(pendingHint: string): string {
   return pendingHint.split('\n').slice(1).join(' ');
 }
 
+/** „Regel → Wert“ je Regel, die sich seit dem Stand des Agenten geändert hat, in der Reihenfolge von `RULES`. */
+export function ruleChanges(known: Behavior, now: Behavior): string {
+  return RULES.filter(
+    (rule: RuleDef) => selectionOf(known, rule.key) !== selectionOf(now, rule.key),
+  )
+    .map((rule: RuleDef) => `${rule.label} → ${valueLabel(rule.key, now)}`)
+    .join(', ');
+}
+
+/** Hat sich Committen oder Pushen geändert? Dann startet der Agent neu, statt einen Hinweis zu bekommen. */
+export function locksChanged(known: Behavior, now: Behavior): boolean {
+  return known.commit !== now.commit || known.push !== now.push;
+}
+
 /** Zeile unter der Überschrift des Popovers; Teile ohne Wert entfallen. */
 export function sessionLine(
   stationName: string | undefined,

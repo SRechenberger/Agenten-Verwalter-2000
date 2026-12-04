@@ -8,8 +8,10 @@ import {
   inheritText,
   isEmptyOverrides,
   levelLabel,
+  locksChanged,
   projectValue,
   rememberBefore,
+  ruleChanges,
   selectionOf,
   sessionLine,
   valueLabel,
@@ -127,6 +129,26 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'hint_summary_drops_the_header_line',
     actual: () => hintSummary('⚙ Hinweis des Verwalters: Ab jetzt gilt für diese Session:\nA.\nB.'),
     expected: 'A. B.',
+  },
+  {
+    name: 'rule_changes_names_one_changed_rule_with_its_new_value',
+    actual: () => ruleChanges(GLOBAL, { ...GLOBAL, style: 'compact' }),
+    expected: 'Kommunikationsstil → kompakt',
+  },
+  {
+    name: 'rule_changes_lists_two_changes_in_rule_order',
+    actual: () => ruleChanges(GLOBAL, { ...GLOBAL, language: 'en', style: 'detailed' }),
+    expected: 'Kommunikationsstil → ausführlich, Sprache der Antworten → Englisch',
+  },
+  {
+    name: 'locks_changed_when_push_changes',
+    actual: () => locksChanged(GLOBAL, { ...GLOBAL, push: !GLOBAL.push }),
+    expected: true,
+  },
+  {
+    name: 'locks_unchanged_when_only_the_style_changes',
+    actual: () => locksChanged(GLOBAL, { ...GLOBAL, style: 'compact' }),
+    expected: false,
   },
   {
     name: 'session_line_of_a_station_names_station_type_and_project',

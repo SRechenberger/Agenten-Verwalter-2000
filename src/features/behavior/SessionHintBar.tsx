@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { hintSummary } from '@/features/behavior/behaviorTexts';
+import { hintSummary, locksChanged, ruleChanges } from '@/features/behavior/behaviorTexts';
 import { useSessionBehavior } from '@/features/behavior/useSessionBehavior';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { useSessionBehaviorStore } from '@/stores/sessionBehavior';
@@ -11,15 +11,19 @@ export function SessionHintBar({ session }: { session: SessionSummary }): ReactE
   const behavior = useSessionBehavior(session);
   const before = useSessionBehaviorStore((state) => state.before[session.id]);
   const setSession = useSessionBehaviorStore((state) => state.set);
-  if (behavior?.pendingHint === undefined) {
+  if (behavior?.pendingHint === undefined || behavior.knownRules === undefined) {
     return null;
   }
   return (
     <div className="behavior-hint-bar" role="status">
       <span className="behavior-hint-bar__text">
         {'Geändert für diese Session: '}
-        <b>{hintSummary(behavior.pendingHint)}</b>
-        {'. Geht als Hinweis mit deiner nächsten Nachricht an den Agenten.'}
+        <b title={hintSummary(behavior.pendingHint)}>
+          {ruleChanges(behavior.knownRules, behavior.effective.value)}
+        </b>
+        {locksChanged(behavior.knownRules, behavior.effective.value)
+          ? '. Der Agent startet mit deiner nächsten Nachricht neu und bekommt die neuen Regeln beim Start.'
+          : '. Geht als Hinweis mit deiner nächsten Nachricht an den Agenten.'}
       </span>
       {before !== undefined && (
         <button

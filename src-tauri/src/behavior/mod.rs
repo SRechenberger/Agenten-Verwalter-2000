@@ -323,6 +323,10 @@ pub struct SessionBehavior {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub pending_hint: Option<String>,
+    // Die Regeln, die der Agent kennt (Aufzeichnung samt Hinweisen seither), sonst fehlt das Feld.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub known_rules: Option<Behavior>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
