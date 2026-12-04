@@ -326,7 +326,8 @@ pub enum Released {
 /// Gibt den Worktree frei (Vertrag, „Freigeben“): Vor der Prüfung holt Git `origin`. Ist er nicht sicher
 /// und `force` falsch, geschieht nichts und `NotSafe` nennt Dateien und nicht gepushte Commits. Sonst
 /// wird gelöscht (`git worktree remove`, nötigenfalls `--force` für Ignoriertes, danach `prune`), den
-/// lokalen Branch nimmt nur ein gemergter Worktree ohne `force` mit (`branch -D`).
+/// lokalen Branch nimmt nur ein gemergter Worktree ohne `force` mit (`branch -D`). Ohne `force` prüft
+/// `remove_folder` den Ordner neu, bevor es nach einem gescheiterten `remove` zu `--force` greift.
 pub fn release(
     repository: &Path,
     path: &Path,
@@ -335,6 +336,18 @@ pub fn release(
     force: bool,
 ) -> Result<Released, CommandError> {
     let current = state(repository, path, branch, base, true);
+    delete_checked(repository, path, branch, base, force, &current)
+}
+
+/// Der Teil von `release` nach der Prüfung: `current` ist der Zustand, den `state` gemessen hat.
+fn delete_checked(
+    repository: &Path,
+    path: &Path,
+    branch: &str,
+    base: Option<&str>,
+    force: bool,
+    current: &WorktreeState,
+) -> Result<Released, CommandError> {
     if current.missing {
         let _ = git::worktree_prune(repository);
         return Ok(Released::Deleted {
@@ -343,10 +356,14 @@ pub fn release(
         });
     }
     if !force && !current.is_safe() {
-        return Ok(not_safe(path, branch, base, repository, &current));
+        return Ok(not_safe(path, branch, base, repository, current));
     }
+    // Die Messung kann Minuten dauern; was in der Zeit hineingeschrieben wird, fängt `remove_folder` ab.
     let freed = dir_size(path);
-    remove_folder(repository, path, force)?;
+    if !remove_folder(repository, path, force)? {
+        let now = state(repository, path, branch, base, false);
+        return Ok(not_safe(path, branch, base, repository, &now));
+    }
     let branch_deleted =
         !force && current.merged && git::delete_branch(repository, branch, true).is_ok();
     Ok(Released::Deleted {
@@ -356,16 +373,28 @@ pub fn release(
 }
 
 /// `git worktree remove`, bei einem Rest `--force`, bei einem Rest auch dann (Windows, zu langer Pfad)
-/// der Ordner selbst; danach `prune`.
-fn remove_folder(repository: &Path, path: &Path, force: bool) -> Result<(), CommandError> {
+/// der Ordner selbst; danach `prune`. Ohne `force` gilt der Rückfall nur für einen sauberen Ordner:
+/// Ist er nach dem gescheiterten `remove` schmutzig (jemand schrieb nach der Prüfung hinein),
+/// bleibt er stehen und das Ergebnis ist `false`. `true` heißt gelöscht.
+fn remove_folder(repository: &Path, path: &Path, force: bool) -> Result<bool, CommandError> {
     let removed = if force {
         git::worktree_remove_force(repository, path)
     } else {
         git::worktree_remove(repository, path)
-            .or_else(|_| git::worktree_remove_force(repository, path))
     };
     if removed.is_err() && path.exists() {
-        std::fs::remove_dir_all(path)?;
+        if !force
+            && git::status_porcelain(path).map_or(true, |lines: Vec<String>| !lines.is_empty())
+        {
+            return Ok(false);
+        }
+        if !force && git::worktree_remove_force(repository, path).is_ok() {
+            git::worktree_prune(repository)?;
+            return Ok(true);
+        }
+        if path.exists() {
+            std::fs::remove_dir_all(path)?;
+        }
     }
     git::worktree_prune(repository)?;
     if path.exists() {
@@ -374,7 +403,7 @@ fn remove_folder(repository: &Path, path: &Path, force: bool) -> Result<(), Comm
             path.display()
         )));
     }
-    Ok(())
+    Ok(true)
 }
 
 fn not_safe(
@@ -610,6 +639,53 @@ mod tests {
         assert_eq!(files, ["?? neu.txt"]);
         assert!(reason.contains("1 ungesicherte Dateien"));
         assert!(made.path.exists());
+    }
+
+    #[test]
+    fn a_file_written_after_the_check_keeps_the_worktree_and_the_branch() {
+        let fixture = fixture();
+        let made = created(&fixture, "feat/late");
+        commit_file(&made.path, "l.txt", "l\n");
+        git(&made.path, &["push", "-q", "origin", "feat/late"]);
+        let checked = state(&fixture.repo, &made.path, "feat/late", Some("dev"), true);
+        assert!(checked.is_safe());
+        std::fs::write(made.path.join("spaet.txt"), "s\n").expect("Datei");
+        let outcome = delete_checked(
+            &fixture.repo,
+            &made.path,
+            "feat/late",
+            Some("dev"),
+            false,
+            &checked,
+        )
+        .expect("Freigeben");
+        let Released::NotSafe { files, .. } = outcome else {
+            panic!("nicht sicher erwartet");
+        };
+        assert_eq!(files, ["?? spaet.txt"]);
+        assert!(made.path.join("spaet.txt").exists());
+        assert!(git_succeeds(
+            &fixture.repo,
+            &["rev-parse", "--verify", "-q", "feat/late"]
+        ));
+    }
+
+    #[test]
+    fn a_new_file_counts_although_git_is_configured_to_hide_untracked_files() {
+        let fixture = fixture();
+        let made = created(&fixture, "feat/hide");
+        git(
+            &fixture.repo,
+            &["config", "status.showUntrackedFiles", "no"],
+        );
+        std::fs::write(made.path.join("neu.txt"), "n\n").expect("Datei");
+        let current = state(&fixture.repo, &made.path, "feat/hide", Some("dev"), true);
+        assert_eq!(current.dirty_files, 1);
+        assert!(matches!(
+            released(&fixture, &made, "feat/hide", false),
+            Released::NotSafe { .. }
+        ));
+        assert!(made.path.join("neu.txt").exists());
     }
 
     #[test]

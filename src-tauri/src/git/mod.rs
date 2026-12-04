@@ -198,9 +198,13 @@ pub fn fetch_origin(dir: &Path) -> Result<(), CommandError> {
     run_write(dir, &args(&["fetch", "origin"])).map(|_| ())
 }
 
-/// Die Zeilen von `git status --porcelain`: geändert, gestaged und unversioniert, nicht ignoriert.
+/// Die Zeilen von `git status --porcelain`: geändert, gestaged und unversioniert (jede Datei einzeln,
+/// auch bei `status.showUntrackedFiles=no` in der Git-Konfiguration), nicht ignoriert.
 pub fn status_porcelain(dir: &Path) -> Result<Vec<String>, CommandError> {
-    let output = run_raw(dir, &args(&["status", "--porcelain"]))?;
+    let output = run_raw(
+        dir,
+        &args(&["status", "--porcelain", "--untracked-files=all"]),
+    )?;
     Ok(output
         .lines()
         .map(|line: &str| line.trim_end_matches('\r').to_owned())
@@ -239,7 +243,10 @@ pub fn log_oneline(dir: &Path, range: &str, limit: usize) -> Result<Vec<String>,
 /// Die Patch-ID (`git patch-id --stable`) des Gesamtdiffs `from..to` (Stand gegen Stand); `None` bei
 /// leerem Diff.
 pub fn range_patch_id(dir: &Path, from: &str, to: &str) -> Result<Option<String>, CommandError> {
-    let diff = run_raw(dir, &args(&["diff", from, to]))?;
+    let diff = run_raw(
+        dir,
+        &args(&["diff", "--no-color", "--no-ext-diff", from, to]),
+    )?;
     if diff.is_empty() {
         return Ok(None);
     }
