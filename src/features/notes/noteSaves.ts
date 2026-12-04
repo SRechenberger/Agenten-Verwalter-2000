@@ -64,13 +64,13 @@ export const FLUSH_LIMIT_MS = 2000;
 /** Schreibt alle ausstehenden Texte und wartet auf laufende Schreibvorgänge, höchstens `FLUSH_LIMIT_MS`.
  *  Wirft nie: Ein Fehler wird protokolliert, das Fenster schließt trotzdem. */
 export async function flushAllNotes(): Promise<void> {
-  const writes: Promise<void>[] = [];
+  const writes = new Set<Promise<void>>();
   for (const [projectId, text] of pending) {
-    writes.push(saveNote(projectId, text));
+    writes.add(saveNote(projectId, text));
   }
-  for (const [projectId, slot] of slots) {
-    if (slot.running !== null && !pending.has(projectId)) {
-      writes.push(slot.running);
+  for (const slot of slots.values()) {
+    if (slot.running !== null) {
+      writes.add(slot.running);
     }
   }
   const all: Promise<void> = Promise.allSettled(writes).then((results) => {

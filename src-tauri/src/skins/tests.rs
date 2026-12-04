@@ -788,7 +788,7 @@ fn saving_lowercases_colors_and_a_missing_file_reference_is_rejected() {
 }
 
 #[test]
-fn the_light_default_accent_reaches_four_and_a_half_to_one_with_white_text() {
+fn the_light_default_accent_is_the_darker_orange_a8461f() {
     assert_eq!(StyleData::standard().light.accent, "#a8461f");
 }
 
