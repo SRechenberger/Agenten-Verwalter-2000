@@ -211,8 +211,13 @@ Standard `write`). Gespeichert ist das Feld als JSON in `implementation_stations
   etwa `git -C <Ordner> commit -m "… worktree add …"`. Abhilfe: die Nachricht aus einer Datei (`commit -F`).
 - **Codex** schreibt in einem schreibbaren Ordner ohne Git auch in dessen innere Repositories. `writableRoots` kennt
   keine Ausnahmen darunter. Ein Haupt-Checkout fällt dagegen ganz heraus.
-- **Innere Repositories eines Haupt-Checkouts:** Ihre Worktrees liegen im Haupt-Checkout. Dessen Verbot gilt auch für
-  sie, denn in Claude Code schlägt ein Verbot jede Freigabe.
+- **Innere Repositories eines Haupt-Checkouts:** Ihre Worktrees lägen im Haupt-Checkout, und dessen Verbot gälte auch
+  für sie, denn in Claude Code schlägt ein Verbot jede Freigabe. Deshalb lehnen `worktree_request` und das Feld
+  `worktree` im Plan (`implementation_create`, `implementation_edit`, `implementation_set_phases`) einen solchen
+  Worktree ab, bevor ein Ordner, ein Branch oder eine Zeile entsteht: Der Nutzer legt ihn von Hand an oder hängt das
+  Repository als eigenes an.
+- **`worktree` lässt sich per `change` ersetzen, aber nicht entfernen.** Wer keinen Worktree mehr will, entfernt die
+  Station und legt sie neu an.
 - **Neue Regeln erst ab dem nächsten Zug:** Ein laufender Prozess behält seine Argumente. Die Nebenfrage liest die
   Regeln beim Fragen neu. Kam seit dem Start des Hauptprozesses ein Worktree dazu, weichen ihre Argumente bis zu
   dessen Neustart ab, und sie verfehlt dann seinen Prompt-Cache (ADR 044).

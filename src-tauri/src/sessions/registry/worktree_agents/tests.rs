@@ -10,7 +10,7 @@ use super::*;
 use crate::agents::claude::process::{SpawnOptions, common_args};
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::Database;
-use crate::implementation::model::StationState;
+use crate::implementation::model::{PhaseInput, PlanEdit, StationAddition, StationState};
 use crate::implementation::schedule;
 use crate::remote::RemoteControl;
 use crate::sessions::model::SessionStatus;
@@ -298,9 +298,9 @@ fn a_planned_worktree_is_created_when_the_station_starts() {
         Some(folder.to_string_lossy().as_ref()),
         "geplant vor dem Start"
     );
-    let started = registry
-        .prepare_station_worktree_with(None, &view, &station, &plenty)
-        .expect("Start");
+    let (started, changed) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert!(changed, "angelegt: worktrees://changed und neue Regeln");
+    let started = started.expect("Start");
     assert_eq!(started, WorktreeStart::Ready { created: true });
     let active = registry.active_worktrees("p").expect("aktive");
     assert_eq!(active.len(), 1);
@@ -365,9 +365,9 @@ fn a_station_waits_for_space_without_error() {
             .any(|(_, due)| due.id == "s"),
         "bereit vor dem Versuch"
     );
-    let started = registry
-        .prepare_station_worktree_with(None, &view, &station, &tiny)
-        .expect("ohne Fehler");
+    let (started, changed) = registry.prepare_station_worktree_with(&view, &station, &tiny);
+    assert!(!changed, "nichts angelegt");
+    let started = started.expect("ohne Fehler");
     assert_eq!(started, WorktreeStart::Waits);
     let (view, station) = station_view(&registry, "s");
     assert_eq!(
@@ -388,9 +388,9 @@ fn a_station_waits_for_space_without_error() {
     );
     assert!(registry.active_worktrees("p").expect("aktive").is_empty());
     // Der nächste Versuch mit Platz legt an und beendet das Warten.
-    let started = registry
-        .prepare_station_worktree_with(None, &view, &station, &plenty)
-        .expect("Start");
+    let (started, changed) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert!(changed, "angelegt: worktrees://changed und neue Regeln");
+    let started = started.expect("Start");
     assert_eq!(started, WorktreeStart::Ready { created: true });
     assert!(registry.stations_waiting_for_space("p").is_empty());
 }
@@ -426,9 +426,10 @@ fn a_writer_waits_while_another_station_writes_in_its_worktree() {
         })
         .expect("Schreiber");
     let (implementation, station) = station_view(&registry, "s");
-    let started = registry
-        .prepare_station_worktree_with(None, &implementation, &station, &plenty)
-        .expect("ohne Fehler");
+    let (started, changed) =
+        registry.prepare_station_worktree_with(&implementation, &station, &plenty);
+    assert!(!changed, "wartet auf den Schreiber, nichts angelegt");
+    let started = started.expect("ohne Fehler");
     assert_eq!(started, WorktreeStart::Waits);
     let (_, station) = station_view(&registry, "s");
     assert_eq!(
@@ -609,4 +610,266 @@ fn a_planned_folder_and_its_path_count_as_one_worktree() {
             .expect_err("Sprint"),
         IN_SPRINT
     );
+}
+
+/// Eine Agenten-Station ohne Vorgänger, die `repository`+`branch` mit `write` nennt.
+fn writer_on(repository: &str, branch: &str) -> StationInput {
+    StationInput {
+        stage: "Umsetzung".to_owned(),
+        after: Some(Vec::new()),
+        worktree: Some(StationWorktree {
+            repository: Some(repository.to_owned()),
+            branch: Some(branch.to_owned()),
+            ..StationWorktree::default()
+        }),
+        ..StationInput::default()
+    }
+}
+
+fn lane(stations: Vec<StationInput>) -> Vec<PhaseInput> {
+    vec![PhaseInput {
+        key: "a".to_owned(),
+        title: "A".to_owned(),
+        description: None,
+        wave: None,
+        stations,
+    }]
+}
+
+fn refusal(result: Result<impl std::fmt::Debug, CommandError>) -> String {
+    match result {
+        Err(CommandError::Implementation(sentence)) => sentence,
+        other => panic!("abgelehnt erwartet: {other:?}"),
+    }
+}
+
+/// `repo/inner`: ein inneres Repository im Haupt-Checkout der Wegwerf-Welt.
+fn with_inner_repository(fixture: &Fixture) -> PathBuf {
+    let inner = fixture.repo.join("inner");
+    fs::create_dir_all(&inner).expect("Ordner");
+    git(&inner, &["init", "-q", "-b", "dev"]);
+    inner
+}
+
+#[test]
+fn creating_two_unordered_writers_on_one_worktree_is_refused() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let sentence = refusal(registry.create_implementation(
+        "m",
+        "U",
+        "",
+        &lane(vec![
+            writer_on("repo", "feat/x"),
+            writer_on("repo", "feat/x"),
+        ]),
+    ));
+    assert_eq!(
+        sentence,
+        format!(
+            "Abgelehnt: a-2 und a-1 könnten gleichzeitig in {} schreiben. Ein Worktree hat zu jeder \
+             Zeit höchstens einen Schreiber. Ordne a-2 nach a-1 (after) oder nenne einen eigenen \
+             Worktree (worktree: {{ repository, branch }}).",
+            fixture.repo.with_file_name("repo-wt-feat-x").display()
+        )
+    );
+    assert!(
+        registry
+            .implementation_of_session("m")
+            .expect("Abfrage")
+            .is_none(),
+        "nichts angelegt"
+    );
+}
+
+#[test]
+fn an_edit_beside_a_started_writer_is_refused() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let view = registry
+        .create_implementation("m", "U", "", &lane(vec![writer_on("repo", "feat/x")]))
+        .expect("ein Schreiber");
+    registry
+        .database
+        .with(|connection| {
+            connection.execute_batch("UPDATE implementation_stations SET started_at = 2.0")?;
+            Ok(())
+        })
+        .expect("gestartet");
+    let view = registry.implementation_view(&view.id).expect("Umsetzung");
+    let parallel = PlanEdit {
+        add: vec![StationAddition {
+            lane: "a".to_owned(),
+            station: writer_on("repo", "feat/x"),
+        }],
+        ..PlanEdit::default()
+    };
+    let sentence = refusal(crate::implementation::edit::plan_of(
+        &registry, &view, &parallel,
+    ));
+    assert!(
+        sentence.starts_with("Abgelehnt: a-2 und a-1 könnten gleichzeitig in"),
+        "der gestartete Schreiber zählt: {sentence}"
+    );
+    let ordered = PlanEdit {
+        add: vec![StationAddition {
+            lane: "a".to_owned(),
+            station: StationInput {
+                after: Some(vec!["a-1".to_owned()]),
+                ..writer_on("repo", "feat/x")
+            },
+        }],
+        ..PlanEdit::default()
+    };
+    crate::implementation::edit::plan_of(&registry, &view, &ordered).expect("nach a-1");
+}
+
+#[test]
+fn creating_a_station_with_a_foreign_worktree_path_is_refused() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let foreign = StationInput {
+        stage: "Umsetzung".to_owned(),
+        worktree: Some(StationWorktree {
+            path: Some(
+                fixture
+                    .repo
+                    .with_file_name("fremd")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            ..StationWorktree::default()
+        }),
+        ..StationInput::default()
+    };
+    let sentence = refusal(registry.create_implementation("m", "U", "", &lane(vec![foreign])));
+    assert!(
+        sentence.contains(".worktree.path: ") && sentence.contains("kein aktiver Worktree"),
+        "{sentence}"
+    );
+}
+
+#[test]
+fn a_worktree_inside_a_main_checkout_is_refused() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let inner = with_inner_repository(&fixture);
+    let (answer, changed) =
+        registry.request_worktree_by_tool("p", "m", "repo/inner", "feat/i", None, &plenty);
+    assert!(!changed);
+    assert_eq!(
+        answer.expect_err("abgelehnt"),
+        format!(
+            "Ein Worktree von repo/inner läge im Haupt-Checkout {}, den kein Agent schreiben darf. Leg \
+             ihn dort von Hand an oder hänge das Repository als eigenes an.",
+            fixture.repo.display()
+        )
+    );
+    assert!(
+        !fixture.repo.join("inner-wt-feat-i").exists(),
+        "kein Ordner"
+    );
+    assert!(
+        git(&inner, &["branch", "--list", "feat/i"]).is_empty(),
+        "kein Branch"
+    );
+    assert!(
+        registry.active_worktrees("p").expect("aktive").is_empty(),
+        "keine Zeile"
+    );
+}
+
+#[test]
+fn a_planned_worktree_inside_a_main_checkout_is_refused() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    with_inner_repository(&fixture);
+    let sentence = refusal(registry.create_implementation(
+        "m",
+        "U",
+        "",
+        &lane(vec![writer_on("repo/inner", "feat/i")]),
+    ));
+    assert!(
+        sentence.ends_with(&format!(
+            ".worktree.repository: Ein Worktree von repo/inner läge im Haupt-Checkout {}, den kein \
+             Agent schreiben darf. Leg ihn dort von Hand an oder hänge das Repository als eigenes an.",
+            fixture.repo.display()
+        )),
+        "{sentence}"
+    );
+    // Auch eine Änderung des Plans legt ihn nicht fest.
+    let view = registry
+        .create_implementation("m", "U", "", &lane(vec![writer_on("repo", "feat/x")]))
+        .expect("Umsetzung");
+    let edit = PlanEdit {
+        change: vec![StationPatch {
+            id: "a-1".to_owned(),
+            worktree: writer_on("repo/inner", "feat/i").worktree,
+            ..StationPatch::default()
+        }],
+        ..PlanEdit::default()
+    };
+    let sentence = refusal(crate::implementation::edit::plan_of(
+        &registry, &view, &edit,
+    ));
+    assert!(sentence.contains("läge im Haupt-Checkout"), "{sentence}");
+    assert!(registry.active_worktrees("p").expect("aktive").is_empty());
+}
+
+#[test]
+fn a_removed_station_no_longer_waits() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    plan_with(&registry, r#"{"repository":"repo","branch":"feat/platz"}"#);
+    registry
+        .database
+        .with(|connection| {
+            connection.execute_batch(
+                "INSERT INTO implementation_stations (id, phase_id, position, stage, plan_id, worktree) \
+                 VALUES ('t', 'ph', 1, 'Umsetzung', 'b-1', '{\"repository\":\"repo\",\"branch\":\"feat/b\"}')",
+            )?;
+            Ok(())
+        })
+        .expect("zweite Station");
+    // So viel Platz gibt es nie: Nur das Entfernen beendet das Warten.
+    for (id, label) in [("s", "a-1 · Umsetzung"), ("t", "b-1 · Umsetzung")] {
+        registry.lock_station_waits().insert(
+            id.to_owned(),
+            StationWait::Space {
+                project_id: "p".to_owned(),
+                label: label.to_owned(),
+                parent: fixture.repo.clone(),
+                need_bytes: u64::MAX,
+                free_bytes: GB,
+            },
+        );
+    }
+    registry.recheck_station_waits();
+    let mut waiting = registry.stations_waiting_for_space("p");
+    waiting.sort();
+    assert_eq!(waiting, ["a-1 · Umsetzung", "b-1 · Umsetzung"]);
+    registry
+        .database
+        .with(|connection| {
+            connection.execute_batch("DELETE FROM implementation_stations WHERE id = 's'")?;
+            Ok(())
+        })
+        .expect("entfernt");
+    registry.recheck_station_waits();
+    assert_eq!(
+        registry.stations_waiting_for_space("p"),
+        ["b-1 · Umsetzung"]
+    );
+    registry
+        .database
+        .with(|connection| {
+            connection.execute_batch(
+                "UPDATE implementations SET cancelled_at = 3.0, finished_at = 3.0 WHERE id = 'i'",
+            )?;
+            Ok(())
+        })
+        .expect("abgebrochen");
+    registry.recheck_station_waits();
+    assert!(registry.stations_waiting_for_space("p").is_empty());
 }

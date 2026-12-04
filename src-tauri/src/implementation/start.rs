@@ -724,7 +724,7 @@ fn start_claimed(
         }
     };
     // ADR 093: Der Worktree aus dem Plan steht vor der Session fest; ihre Regeln lesen `worktree_id`.
-    match registry.prepare_station_worktree(Some(app), &view, station) {
+    match registry.prepare_station_worktree(app, &view, station) {
         Ok(WorktreeStart::Waits) => {
             announce(app, &registry.implementation_view(implementation_id)?);
             return Ok(false);

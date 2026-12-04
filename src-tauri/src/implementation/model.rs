@@ -341,6 +341,13 @@ impl StationWorktree {
     }
 }
 
+/// Der Satz, wenn eine Station, die keine Agenten-Station ist, `worktree` nennt (ADR 093).
+pub(crate) fn worktree_only_at_agents(field: &str) -> String {
+    format!(
+        "{field}.worktree: nur an Agenten-Stationen, nicht bei by \"{BY_USER}\", \"{BY_COMMAND}\", \"{BY_MESSAGE}\" oder kind \"{KIND_PROJECT}\""
+    )
+}
+
 /// Die Form des Feldes `worktree` (ADR 093): nur an Agenten-Stationen, genau eines von `path` (absolut) und
 /// `repository` mit `branch`, `base` nur dort. Ob der Ordner und das Repository zum Vorhaben gehören, prüft die
 /// Registry (`check_station_worktrees`).
@@ -349,9 +356,7 @@ fn check_worktree_field(field: &str, station: &StationInput) -> Result<(), Strin
         return Ok(());
     };
     if station.kind() != StationKind::Agent {
-        return Err(format!(
-            "{field}.worktree: nur an Agenten-Stationen, nicht bei by \"{BY_USER}\", \"{BY_COMMAND}\", \"{BY_MESSAGE}\" oder kind \"{KIND_PROJECT}\""
-        ));
+        return Err(worktree_only_at_agents(field));
     }
     match (&worktree.path, &worktree.repository, &worktree.branch) {
         (Some(path), None, None) => {

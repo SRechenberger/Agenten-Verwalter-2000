@@ -277,6 +277,31 @@ fn gb_bytes(bytes: f64) -> String {
     format!("{:.1}", bytes / 1e9)
 }
 
+/// Der Ablehnungssatz, wenn `folder` in einem Haupt-Checkout läge (Worktree eines inneren Repositorys): Dort
+/// darf kein Agent schreiben (ADR 093, „Grenzen“). Der Haupt-Checkout ist das äußerste Repository mit Git, das
+/// den Ordner enthält.
+fn inside_main_checkout(
+    repositories: &[WorktreeRepository],
+    name: &str,
+    folder: &Path,
+) -> Option<String> {
+    let folder = worktrees::normalized_dir(folder);
+    repositories
+        .iter()
+        .filter(|candidate: &&WorktreeRepository| {
+            candidate.has_git
+                && folder.starts_with(&format!("{}\\", worktrees::normalized_dir(&candidate.path)))
+        })
+        .min_by_key(|candidate: &&WorktreeRepository| candidate.path.components().count())
+        .map(|main: &WorktreeRepository| {
+            format!(
+                "Ein Worktree von {name} läge im Haupt-Checkout {}, den kein Agent schreiben darf. Leg ihn \
+                 dort von Hand an oder hänge das Repository als eigenes an.",
+                main.path.display()
+            )
+        })
+}
+
 impl SessionRegistry {
     fn lock_station_waits(&self) -> MutexGuard<'_, HashMap<String, StationWait>> {
         self.station_waits
@@ -306,6 +331,13 @@ impl SessionRegistry {
         base: Option<&str>,
         free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
     ) -> (Result<String, String>, bool) {
+        let repositories = self.worktree_repositories(project_id);
+        if let Ok(target) = find_repository(&repositories, repository)
+            && let Ok(folder) = managed::folder_for(&target.path, branch)
+            && let Some(refusal) = inside_main_checkout(&repositories, &target.name, &folder)
+        {
+            return (Err(refusal), false);
+        }
         match self.create_worktree_with(
             project_id,
             repository,
@@ -422,14 +454,25 @@ impl SessionRegistry {
         let repositories = self.worktree_repositories(project_id);
         for (field, spec) in &named {
             if let Some(path) = &spec.path {
-                let is_active = active.iter().any(|row: &WorktreeRow| {
+                let Some(row) = active.iter().find(|row: &&WorktreeRow| {
                     worktrees::same_repository(Path::new(&row.path), Path::new(path))
-                });
-                if !is_active {
+                }) else {
                     return Err(format!(
                         "{field}.worktree.path: {path} ist kein aktiver Worktree dieses Vorhabens \
                          (worktree_list)."
                     ));
+                };
+                let name = repositories
+                    .iter()
+                    .find(|candidate: &&WorktreeRepository| {
+                        worktrees::same_repository(&candidate.path, Path::new(&row.repository_path))
+                    })
+                    .map_or(
+                        row.repository_path.as_str(),
+                        |found: &WorktreeRepository| found.name.as_str(),
+                    );
+                if let Some(refusal) = inside_main_checkout(&repositories, name, Path::new(path)) {
+                    return Err(format!("{field}.worktree.path: {refusal}"));
                 }
             }
             if let (Some(repository), Some(branch)) = (&spec.repository, &spec.branch) {
@@ -442,8 +485,11 @@ impl SessionRegistry {
                         target.name
                     ));
                 }
-                managed::folder_for(&target.path, branch)
+                let folder = managed::folder_for(&target.path, branch)
                     .map_err(|error| format!("{field}.worktree.branch: {error}"))?;
+                if let Some(refusal) = inside_main_checkout(&repositories, &target.name, &folder) {
+                    return Err(format!("{field}.worktree.repository: {refusal}"));
+                }
             }
         }
         Ok(())
@@ -524,7 +570,8 @@ impl SessionRegistry {
     }
 
     /// Prüft jedes Warten neu, vor dem Sammeln eines Durchgangs: Ist Platz frei geworden oder schreibt die
-    /// andere Station nicht mehr, endet das Warten, und die Station bekommt wieder einen Countdown.
+    /// andere Station nicht mehr, endet das Warten, und die Station bekommt wieder einen Countdown. Eine
+    /// entfernte Station oder eine aus einer abgebrochenen Umsetzung wartet nicht mehr.
     pub(super) fn recheck_station_waits(&self) {
         let waits: Vec<(String, StationWait)> = self
             .lock_station_waits()
@@ -532,15 +579,21 @@ impl SessionRegistry {
             .map(|(id, wait): (&String, &StationWait)| (id.clone(), wait.clone()))
             .collect();
         for (station_id, wait) in waits {
-            let is_over = match &wait {
-                StationWait::Space {
-                    parent, need_bytes, ..
-                } => space::free_space(parent)
-                    .is_ok_and(|(free, _, _): SpaceReading| free >= *need_bytes),
-                StationWait::Writer { worktree_id, .. } => self
-                    .other_writer(*worktree_id, &station_id)
-                    .is_ok_and(|writer: Option<String>| writer.is_none()),
-            };
+            let may_start = self
+                .database
+                .with(|connection| implementation_rows::station_may_start(connection, &station_id))
+                // Ein Lesefehler lässt das Warten stehen; der nächste Durchgang sieht wieder nach.
+                .unwrap_or(true);
+            let is_over = !may_start
+                || match &wait {
+                    StationWait::Space {
+                        parent, need_bytes, ..
+                    } => space::free_space(parent)
+                        .is_ok_and(|(free, _, _): SpaceReading| free >= *need_bytes),
+                    StationWait::Writer { worktree_id, .. } => self
+                        .other_writer(*worktree_id, &station_id)
+                        .is_ok_and(|writer: Option<String>| writer.is_none()),
+                };
             if is_over {
                 let mut waits = self.lock_station_waits();
                 if waits.get(&station_id) == Some(&wait) {
@@ -552,23 +605,43 @@ impl SessionRegistry {
 
     /// Vor dem Start einer Station (ADR 093): löst `worktree` auf oder legt ihn an (`origin = plan`,
     /// `created_by` = Master), setzt `worktree_id` und meldet Warten ohne Fehler. `Err` ist ein Startfehler
-    /// mit Grund. `app` sendet `worktrees://changed` und neue Regeln nach jedem Anlegen, auch wenn nur das
-    /// Einrichten scheiterte.
+    /// mit Grund. Nach jedem Anlegen, auch wenn nur das Einrichten scheiterte, folgen `worktrees://changed`
+    /// und neue Regeln.
     pub fn prepare_station_worktree(
         &self,
-        app: Option<&AppHandle>,
+        app: &AppHandle,
         view: &ImplementationView,
         station: &StationView,
     ) -> Result<WorktreeStart, String> {
-        self.prepare_station_worktree_with(app, view, station, &space::free_space)
+        let (start, changed) =
+            self.prepare_station_worktree_with(view, station, &space::free_space);
+        if changed && let Some(project_id) = view.project_id.as_deref() {
+            emit_worktrees_changed(app, project_id);
+            self.refresh_worktree_rules(app, project_id);
+        }
+        start
     }
 
+    /// `prepare_station_worktree` ohne `app`: der Start und ob `create_worktree` lief (angelegt, schon da oder
+    /// nur das Einrichten gescheitert). Dann ruft der Aufrufer `emit_worktrees_changed` und
+    /// `refresh_worktree_rules`.
     pub(crate) fn prepare_station_worktree_with(
         &self,
-        app: Option<&AppHandle>,
         view: &ImplementationView,
         station: &StationView,
         free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
+    ) -> (Result<WorktreeStart, String>, bool) {
+        let mut changed = false;
+        let start = self.prepare_station_worktree_inner(view, station, free_space, &mut changed);
+        (start, changed)
+    }
+
+    fn prepare_station_worktree_inner(
+        &self,
+        view: &ImplementationView,
+        station: &StationView,
+        free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
+        changed: &mut bool,
     ) -> Result<WorktreeStart, String> {
         self.lock_station_waits().remove(&station.id);
         let Some(spec) = station.worktree.as_ref().map(StationWorktree::trimmed) else {
@@ -630,12 +703,7 @@ impl SessionRegistry {
                     view.master_session_id.as_deref(),
                     free_space,
                 );
-                if matches!(outcome, Ok(_) | Err(WorktreeError::SetupFailed { .. }))
-                    && let Some(app) = app
-                {
-                    emit_worktrees_changed(app, project_id);
-                    self.refresh_worktree_rules(app, project_id);
-                }
+                *changed = matches!(outcome, Ok(_) | Err(WorktreeError::SetupFailed { .. }));
                 match outcome {
                     Ok(created) => (created.view.id, created.details.is_some()),
                     Err(WorktreeError::NoSpace {

@@ -7,7 +7,8 @@ use super::check_single_writers;
 use crate::db::implementations::{ImplementationRow, PhaseRow, StationRow, StoredImplementation};
 use crate::implementation::edit::edited_plan;
 use crate::implementation::model::{
-    PhaseView, PlanEdit, StationAddition, StationInput, StationWorktree, validate_station,
+    PhaseView, PlanEdit, StationAddition, StationInput, StationPatch, StationWorktree,
+    validate_station,
 };
 use crate::implementation::{build_view, fix_stations, station_row};
 use crate::worktrees::model::WorktreeAccess;
@@ -160,6 +161,38 @@ fn a_command_station_cannot_name_a_worktree() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn an_edit_cannot_give_a_station_by_you_a_worktree() {
+    let phases = [PhaseView {
+        id: "phase".to_owned(),
+        key: "a".to_owned(),
+        title: "A".to_owned(),
+        description: String::new(),
+        wave: None,
+        mark: None,
+        stations: Vec::new(),
+    }];
+    let yours = StationInput {
+        stage: "Freigabe".to_owned(),
+        by: Some("you".to_owned()),
+        ..StationInput::default()
+    };
+    let rows = [station_row("phase", 0, "a-1".to_owned(), &yours)];
+    let edit = PlanEdit {
+        change: vec![StationPatch {
+            id: "a-1".to_owned(),
+            worktree: Some(spec(WorktreeAccess::Write)),
+            ..StationPatch::default()
+        }],
+        ..PlanEdit::default()
+    };
+    let error = edited_plan("implementation", &phases, &rows, &edit, &[]).expect_err("durch dich");
+    assert!(
+        error.starts_with("change[0].worktree: nur an Agenten-Stationen"),
+        "{error}"
+    );
 }
 
 #[test]

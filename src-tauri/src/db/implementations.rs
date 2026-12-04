@@ -1785,6 +1785,23 @@ pub fn working_in_worktree(
     Ok(rows)
 }
 
+/// `true`, solange die Station noch starten kann (ADR 093, Warten auf ihren Worktree): Sie besteht, ist weder
+/// gestartet noch fertig, und ihre Umsetzung läuft. Eine entfernte Station ist es nicht.
+pub fn station_may_start(connection: &Connection, station_id: &str) -> Result<bool, CommandError> {
+    let found: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM implementation_stations s \
+             JOIN implementation_phases p ON p.id = s.phase_id \
+             JOIN implementations i ON i.id = p.implementation_id \
+             WHERE s.id = ?1 AND s.started_at IS NULL AND s.completed_at IS NULL \
+             AND s.released_at IS NULL AND i.cancelled_at IS NULL AND i.finished_at IS NULL",
+            params![station_id],
+            |row: &Row<'_>| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
 /// `true`, wenn die Station der Session angenommen ist (`completed_at`, ADR 070); eine Session ohne Station ist es nicht.
 pub fn session_station_is_completed(
     connection: &Connection,

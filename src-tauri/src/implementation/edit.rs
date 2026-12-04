@@ -265,6 +265,10 @@ fn patch_row(
     patch: &StationPatch,
     types: &[AgentType],
 ) -> Result<(), String> {
+    // Auch eine Station „durch dich“ bekommt keinen Worktree: Ihre Art steht in der Zeile, nicht in `by`.
+    if patch.worktree.is_some() && row.kind != StationKind::Agent {
+        return Err(super::model::worktree_only_at_agents(field));
+    }
     let input = StationInput {
         stage: patch.stage.clone().unwrap_or_else(|| row.stage.clone()),
         model: patch.model.clone(),
@@ -382,7 +386,7 @@ fn patch_row(
     Ok(())
 }
 
-pub(super) fn plan_of(
+pub(crate) fn plan_of(
     registry: &SessionRegistry,
     view: &ImplementationView,
     edit: &PlanEdit,
