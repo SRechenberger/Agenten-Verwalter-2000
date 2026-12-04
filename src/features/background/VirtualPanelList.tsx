@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { itemRowKey } from '@/features/background/buildPanelRows';
@@ -50,6 +50,13 @@ export function VirtualPanelList<T>({
         item.index < targetIndex,
     }),
   });
+
+  // Das Element der Liste bekommt seine Ref erst nach den Layout-Effekten dieser Komponente: Bei einem Remount mit
+  // Daten und ohne weiteren Render bliebe die Liste leer (Wechsel auf „Scratchpad“ und zurück im Leerlauf).
+  const [, setIsMounted] = useState(false);
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
 
   const lastJump = useRef<object | null>(null);
   useEffect(() => {
