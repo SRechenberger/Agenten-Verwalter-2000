@@ -213,3 +213,36 @@ export function guideSummary(version: string, topicCount: number, addendumCount:
 function assertNever(value: never): never {
   throw new Error(`Regel ohne Zweig: ${String(value)}`);
 }
+
+/** Die Sätze eines Hinweises ohne dessen Kopfzeile, in einer Zeile: Inhalt der Hinweisleiste. */
+export function hintSummary(pendingHint: string): string {
+  return pendingHint.split('\n').slice(1).join(' ');
+}
+
+/** Zeile unter der Überschrift des Popovers; Teile ohne Wert entfallen. */
+export function sessionLine(
+  stationName: string | undefined,
+  agentType: string | undefined,
+  projectName: string,
+): string {
+  const parts: string[] = [];
+  if (agentType !== undefined) {
+    parts.push(`Station ${stationName ?? ''}`.trim(), `Typ ${agentType}`);
+  }
+  if (projectName !== '') {
+    parts.push(`Vorhaben ${projectName}`);
+  }
+  return parts.join(' · ');
+}
+
+/** Die Regeln des Vorhabens: sein Wert, sonst der globale, samt der Ebene, von der er kommt. */
+export function projectValue(
+  key: RuleKey,
+  global: Behavior,
+  project: BehaviorOverrides,
+): { selection: string; level: Level } {
+  const own: string = selectionOf(project, key);
+  return own === ''
+    ? { selection: selectionOf(global, key), level: 'global' }
+    : { selection: own, level: 'project' };
+}

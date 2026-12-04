@@ -81,3 +81,11 @@
     color: var(--color-fg-muted);
   }
 }
+
+.system-prompt-dialog__since {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-sm);
+}

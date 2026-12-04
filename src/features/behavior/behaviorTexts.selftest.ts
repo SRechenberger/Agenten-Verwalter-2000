@@ -4,10 +4,13 @@ import {
   RULES,
   chipText,
   guideSummary,
+  hintSummary,
   inheritText,
   isEmptyOverrides,
   levelLabel,
+  projectValue,
   selectionOf,
+  sessionLine,
   valueLabel,
   withGlobalSelection,
   withSelection,
@@ -118,6 +121,31 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'guide_summary_with_one_topic_is_singular',
     actual: () => guideSummary('0.83.0', 1, 0),
     expected: 'Mitgeliefert mit Version 0.83.0 · Kern und 1 Thema · 0 Ergänzung(en) von dir',
+  },
+  {
+    name: 'hint_summary_drops_the_header_line',
+    actual: () => hintSummary('⚙ Hinweis des Verwalters: Ab jetzt gilt für diese Session:\nA.\nB.'),
+    expected: 'A. B.',
+  },
+  {
+    name: 'session_line_of_a_station_names_station_type_and_project',
+    actual: () => sessionLine('anleitung-1', 'developer', '0.83.0'),
+    expected: 'Station anleitung-1 · Typ developer · Vorhaben 0.83.0',
+  },
+  {
+    name: 'session_line_of_a_plain_session_drops_station_and_type',
+    actual: () => sessionLine('Master', undefined, '0.83.0'),
+    expected: 'Vorhaben 0.83.0',
+  },
+  {
+    name: 'project_value_without_override_is_global',
+    actual: () => projectValue('push', GLOBAL, {}),
+    expected: { selection: 'true', level: 'global' },
+  },
+  {
+    name: 'project_value_with_false_override_wins_over_global',
+    actual: () => projectValue('push', GLOBAL, { push: false }),
+    expected: { selection: 'false', level: 'project' },
   },
 ];
 
