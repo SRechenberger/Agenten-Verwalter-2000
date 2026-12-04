@@ -57,8 +57,11 @@ interface FileViewerProps {
   onOverview: () => void;
 }
 
-/** Kilobyte oder Megabyte, je nach Größe. */
+/** Bytes, Kilobyte oder Megabyte, je nach Größe. */
 function sizeText(bytes: number): string {
+  if (bytes < BYTES_PER_KB) {
+    return `${formatCount(bytes)} B`;
+  }
   if (bytes >= BYTES_PER_MB) {
     return `${(bytes / BYTES_PER_MB).toFixed(1).replace('.', ',')} MB`;
   }
