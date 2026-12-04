@@ -1,0 +1,2 @@
+Scratchpad dieser Session: {dir}
+Lege alle Arbeitsdateien, die nicht ins Repository gehören — Entwürfe, Screenshots, Logs, Testausgaben, Hilfsskripte, Commit-Nachrichten —, ausschließlich in diesen Ordner oder seine Unterordner. Nicht nach %TEMP%, nicht in Scratch- oder Temp-Ordner eines Repositories und nicht ins Arbeitsverzeichnis. Der Benutzer sieht nur diesen Ordner; nenne Dateien daraus mit absolutem Pfad.

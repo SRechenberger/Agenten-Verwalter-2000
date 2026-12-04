@@ -314,6 +314,7 @@ fn agent_type(name: &str, stages: &[&str], pair: Option<(ModelId, Effort)>) -> A
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 
@@ -954,6 +955,7 @@ fn renaming_a_type_renames_the_agent_of_unstarted_stations_only() {
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     };
     database
         .with(|connection| {
@@ -9872,6 +9874,7 @@ fn add_long_type(database: &Database, prompt_units: usize) -> AgentTypeInput {
         prompt: "x".repeat(prompt_units),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     };
     database
         .with(|connection| agent_type_rows::insert(connection, "type", &input))

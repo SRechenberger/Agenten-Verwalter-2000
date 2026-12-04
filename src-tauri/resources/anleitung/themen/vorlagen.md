@@ -1,0 +1,4 @@
+- agent_type_get liest einen Agententyp vollständig (name). Die Übersicht aller Typen ohne Prompt-Text liefert implementation_agent_types.
+- agent_type_propose_create und agent_type_propose_update schlagen einen neuen oder geänderten Agententyp vor (bei update ist target der heutige Name). Gespeichert wird nichts: Der Nutzer sieht den Vorschlag in einem Kasten im Chat und übernimmt, bearbeitet oder verwirft ihn; das Werkzeug wartet so lange. Lies den Typ vor einem Update mit agent_type_get.
+- prompt_template_list liest alle Prompt-Vorlagen vollständig (Name, text, nameTemplate). prompt_template_propose_create und prompt_template_propose_update schlagen eine neue oder geänderte Vorlage vor, ebenfalls über einen Kasten; lies die Vorlage vor einem Update mit prompt_template_list.
+- Ein ungültiger Vorschlag kommt sofort zurück, eine Zeile je Fehler mit Feld und Meldung; dann gibt es keinen Kasten. Korrigiere ihn und schlag ihn erneut vor.

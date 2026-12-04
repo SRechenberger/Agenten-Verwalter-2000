@@ -25,6 +25,7 @@ use tauri::AppHandle;
 use crate::agent_types::tools::AgentTypeTools;
 use crate::artifacts::tools::ArtifactTools;
 use crate::filesystem::workspace::data_dir;
+use crate::guide::tools::GuideTools;
 use crate::implementation::tools::ImplementationTools;
 use crate::prompt_templates::tools::PromptTemplateTools;
 use crate::session_tools::tools::SessionTools;
@@ -59,6 +60,7 @@ pub fn tool_sets() -> Vec<Box<dyn ToolSet>> {
         Box::new(AgentTypeTools),
         Box::new(PromptTemplateTools),
         Box::new(SprintTools),
+        Box::new(GuideTools),
     ]
 }
 
@@ -109,12 +111,28 @@ impl McpAccess {
         kind: ProcessKind,
         session_tools: bool,
     ) -> Option<VerwalterMcp> {
+        self.write_config(session_id, kind, session_tools, session_tools)
+    }
+
+    /// Wie `config_for` für den Hauptprozess der Betriebsart Codex (ADR 092): Der Schlüssel sieht nur die
+    /// Sätze ohne `requires_claude`, steht aber wie bei Claude nur in der Umgebung des Prozesses.
+    pub fn config_for_codex(&self, session_id: &str) -> Option<VerwalterMcp> {
+        self.write_config(session_id, ProcessKind::Main, false, true)
+    }
+
+    fn write_config(
+        &self,
+        session_id: &str,
+        kind: ProcessKind,
+        session_tools: bool,
+        key_in_environment: bool,
+    ) -> Option<VerwalterMcp> {
         let key = self.key_for(Caller {
             session_id: session_id.to_owned(),
             kind,
             session_tools,
         });
-        let authorization = if session_tools {
+        let authorization = if key_in_environment {
             format!("{BEARER}${{{TOKEN_VARIABLE}}}")
         } else {
             format!("{BEARER}{key}")
@@ -128,7 +146,7 @@ impl McpAccess {
                 },
             },
         });
-        let file = if session_tools || kind == ProcessKind::Main {
+        let file = if key_in_environment || kind == ProcessKind::Main {
             self.config_file(session_id)
         } else {
             self.side_config_file(session_id)
@@ -140,7 +158,7 @@ impl McpAccess {
         match written {
             Ok(()) => Some(VerwalterMcp {
                 config: file,
-                token: session_tools.then_some(key),
+                token: key_in_environment.then_some(key),
             }),
             Err(error) => {
                 eprintln!("MCP-Zugang für {session_id} nicht geschrieben: {error}");

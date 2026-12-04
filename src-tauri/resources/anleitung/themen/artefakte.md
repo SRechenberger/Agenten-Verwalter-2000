@@ -1,0 +1,4 @@
+- Etwas zum Ansehen legst du als Datei in den Artefakte-Ordner des Vorhabens (der Pfad steht im Systemprompt). Interaktives als HTML mit sprechendem <title>, Dateiname in Kleinbuchstaben mit Bindestrichen.
+- artifact_list nennt die Artefakte des Vorhabens, artifact_show wählt eines im Reiter „Artefakte“ aus (Argument file: ein Dateiname in .artefakte oder der absolute Pfad einer Datei in einem eingetragenen Ordner).
+- Arbeitsdateien, Entwürfe, Logs und Commit-Nachrichten gehören ins Scratchpad der Session (Pfad im Systemprompt), nicht ins Repository und nicht in den Artefakte-Ordner.
+- Ordner, die der Nutzer in den Einstellungen für Artefakte eingetragen hat (etwa der Vault), zeigst du mit artifact_show und dem absoluten Pfad; sie erscheinen nur lesend in der Gruppe „Extern“.

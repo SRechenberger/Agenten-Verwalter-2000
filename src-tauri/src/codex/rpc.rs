@@ -23,6 +23,29 @@ const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// Fehlercode für Server-Anfragen, die der Übersetzer nicht beantworten kann.
 const METHOD_NOT_FOUND: i64 = -32601;
 
+/// Warum ein Aufruf scheiterte: Codex hat ihn mit einer Fehlerantwort abgelehnt, oder er kam nicht
+/// an (Zeitüberschreitung, Codex beendet, Schreibfehler).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallError {
+    Refused(String),
+    Other(String),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Refused(message) | Self::Other(message)) = self;
+        f.write_str(message)
+    }
+}
+
+impl CallError {
+    pub fn into_message(self) -> String {
+        match self {
+            Self::Refused(message) | Self::Other(message) => message,
+        }
+    }
+}
+
 /// Was der Lese-Thread an die Hauptschleife gibt.
 pub enum Incoming {
     /// Eine Anfrage von Codex, die eine Antwort braucht (`respond`/`respond_error`).
@@ -101,23 +124,40 @@ impl RpcClient {
 
     /// Schickt eine Anfrage und wartet höchstens `timeout` auf ihre Antwort.
     pub fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        self.call_typed(method, params, timeout)
+            .map_err(CallError::into_message)
+    }
+
+    /// Wie `call`, aber der Fehler sagt, ob Codex mit einer Fehlerantwort geantwortet hat.
+    pub fn call_typed(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, CallError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (sender, receiver) = mpsc::channel::<Result<Value, String>>();
         lock(&self.pending).insert(id, sender);
         if let Err(error) = self.write(&json!({ "id": id, "method": method, "params": params })) {
             lock(&self.pending).remove(&id);
-            return Err(format!("{method}: Codex nimmt nichts mehr an ({error})"));
+            return Err(CallError::Other(format!(
+                "{method}: Codex nimmt nichts mehr an ({error})"
+            )));
         }
         match receiver.recv_timeout(timeout) {
-            Ok(result) => result.map_err(|error: String| format!("{method}: {error}")),
+            Ok(result) => {
+                result.map_err(|error: String| CallError::Refused(format!("{method}: {error}")))
+            }
             Err(RecvTimeoutError::Timeout) => {
                 lock(&self.pending).remove(&id);
-                Err(format!(
+                Err(CallError::Other(format!(
                     "{method}: keine Antwort von Codex nach {} s",
                     timeout.as_secs()
-                ))
+                )))
             }
-            Err(RecvTimeoutError::Disconnected) => Err(format!("{method}: Codex wurde beendet")),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(CallError::Other(format!("{method}: Codex wurde beendet")))
+            }
         }
     }
 
