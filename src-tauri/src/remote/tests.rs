@@ -474,6 +474,19 @@ fn a_seen_mark_reaches_the_guest_that_holds_the_project_with_its_project_id() {
 }
 
 #[test]
+fn a_change_of_the_worktrees_reaches_the_guest_that_holds_the_project() {
+    use super::forward::{FORWARDED, Owner, project_in};
+    assert!(
+        FORWARDED.contains(&("worktrees://changed", Owner::Project)),
+        "{FORWARDED:?}"
+    );
+    assert_eq!(
+        project_in(Owner::Project, &json!({ "projectId": "p" })),
+        Some("p".to_owned())
+    );
+}
+
+#[test]
 fn a_change_of_the_agent_queue_reaches_every_connected_device_without_content() {
     use super::forward::{FORWARDED, Owner};
     assert!(

@@ -789,6 +789,114 @@ fn running_stations_keep_running_when_space_is_low() {
 }
 
 #[test]
+fn cleanup_does_not_tell_the_master_about_a_waiting_station() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    plan_with(&registry, r#"{"repository":"repo","branch":"feat/b"}"#);
+    registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/b",
+            None,
+            WorktreeOrigin::Plan,
+            Some("m"),
+            &free(3),
+        )
+        .expect_err("kein Platz");
+    registry.lock_station_waits().insert(
+        "s".to_owned(),
+        StationWait::Space {
+            project_id: "p".to_owned(),
+            label: "a-1 · Umsetzung".to_owned(),
+            parent: fixture.repo.clone(),
+            need_bytes: 10 * GB,
+            free_bytes: 3 * GB,
+        },
+    );
+    let (_, notices) = registry
+        .answer_disk_with("p", &DiskAnswer::Cleanup { items: Vec::new() }, &free(12))
+        .expect("Antwort");
+    assert!(
+        notices.is_empty(),
+        "die Station startet der Durchgang selbst"
+    );
+    assert!(
+        registry.space_refusals("p").is_empty(),
+        "erledigt ist sie trotzdem"
+    );
+}
+
+#[test]
+fn an_answer_in_one_project_does_not_postpone_the_check_of_the_others() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/z",
+            None,
+            WorktreeOrigin::Tool,
+            Some("m"),
+            &free(3),
+        )
+        .expect_err("kein Platz");
+    registry
+        .answer_disk_with("p", &DiskAnswer::Cleanup { items: Vec::new() }, &free(4))
+        .expect("Antwort");
+    let watch = registry.lock_disk_watch();
+    assert_eq!(
+        watch.last_check, None,
+        "nur der Durchgang über alle setzt den Takt"
+    );
+    assert_eq!(watch.pressure, (0, 0));
+}
+
+#[test]
+fn cleanup_keeps_a_refusal_that_arrives_during_the_measurement() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/x",
+            None,
+            WorktreeOrigin::Tool,
+            Some("m"),
+            &free(3),
+        )
+        .expect_err("kein Platz");
+    let late = Cell::new(false);
+    let probe = |_: &Path| {
+        if !late.replace(true) {
+            registry
+                .lock_worktree_refusals()
+                .entry("p".to_owned())
+                .or_default()
+                .push(SpaceRefusal {
+                    session_id: None,
+                    branch: "feat/late".to_owned(),
+                    need_bytes: 100 * GB,
+                    free_bytes: 3 * GB,
+                    volume: "v".to_owned(),
+                    parent: "/".to_owned(),
+                    at: NOW,
+                });
+        }
+        Ok((12 * GB, 500 * GB, "v".to_owned()))
+    };
+    registry.notices_after_cleanup("p", &probe);
+    let left: Vec<String> = registry
+        .space_refusals("p")
+        .into_iter()
+        .map(|refusal| refusal.branch)
+        .collect();
+    assert_eq!(left, ["feat/late"], "erledigt geht, Neues bleibt");
+}
+
+#[test]
 fn measuring_holds_no_lock_of_the_registry() {
     let fixture = fixture();
     let registry = registry_for(&fixture);
@@ -843,7 +951,7 @@ fn the_check_is_due_after_the_interval_or_when_a_refusal_or_wait_appears() {
     let registry = registry_for(&fixture);
     let interval = 5.0 * 60_000.0;
     assert!(registry.disk_check_due(NOW, interval), "noch nie gemessen");
-    registry.check_disks_with(Some("p"), false, &free(100));
+    registry.check_disks_with(None, false, &free(100));
     let measured_at = registry.lock_disk_watch().last_check.expect("gemessen");
     assert!(!registry.disk_check_due(measured_at + interval - 1.0, interval));
     assert!(registry.disk_check_due(measured_at + interval, interval));
@@ -862,7 +970,7 @@ fn the_check_is_due_after_the_interval_or_when_a_refusal_or_wait_appears() {
         registry.disk_check_due(measured_at + 1.0, interval),
         "eine neue Ablehnung"
     );
-    registry.check_disks_with(Some("p"), false, &free(100));
+    registry.check_disks_with(None, false, &free(100));
     let measured_at = registry.lock_disk_watch().last_check.expect("gemessen");
     assert!(!registry.disk_check_due(measured_at + 1.0, interval));
 }

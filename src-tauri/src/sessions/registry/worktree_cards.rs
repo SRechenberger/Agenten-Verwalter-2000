@@ -276,10 +276,14 @@ impl SessionRegistry {
             self.lock_disk_watch().retain_volumes(&project_id, &seen);
             checked.push(project_id);
         }
-        let pressure = self.pressure_now();
-        let mut watch = self.lock_disk_watch();
-        watch.last_check = Some(now);
-        watch.pressure = pressure;
+        // Nur der Durchgang über alle Vorhaben setzt den Takt: Die Antwort in einem Vorhaben darf die Karte eines
+        // anderen nicht verzögern.
+        if only.is_none() {
+            let pressure = self.pressure_now();
+            let mut watch = self.lock_disk_watch();
+            watch.last_check = Some(now);
+            watch.pressure = pressure;
+        }
         checked
     }
 
@@ -574,45 +578,56 @@ impl SessionRegistry {
         free_space: &dyn Fn(&Path) -> io::Result<SpaceReading>,
     ) -> Vec<SessionNotice> {
         let mut notices: Vec<SessionNotice> = Vec::new();
-        let mut keep: Vec<SpaceRefusal> = Vec::new();
+        let mut done: Vec<SpaceRefusal> = Vec::new();
+        let waits = self.space_waits(project_id);
+        let waiting = waiting_branches(&waits);
         for refusal in self.space_refusals(project_id) {
             let free = free_space(Path::new(&refusal.parent)).map(|(free, _, _)| free);
-            match free {
-                Ok(free) if free >= refusal.need_bytes => {
-                    if let Some(session_id) = &refusal.session_id
-                        && !notices
-                            .iter()
-                            .any(|notice| notice.session_id == *session_id)
-                    {
-                        notices.push(SessionNotice {
-                            session_id: session_id.clone(),
-                            text: format!(
-                                "Platz ist frei ({} GB). Fordere den Worktree erneut an.",
-                                space::gb_text(free)
-                            ),
-                        });
-                    }
-                }
-                _ => keep.push(refusal),
+            let Ok(free) = free else { continue };
+            if free < refusal.need_bytes {
+                continue;
             }
+            // Eine wartende Station startet der Durchgang der Warteschlange selbst: Der Master hört nichts.
+            if let Some(session_id) = &refusal.session_id
+                && !waiting.contains(refusal.branch.as_str())
+                && !notices
+                    .iter()
+                    .any(|notice| notice.session_id == *session_id)
+            {
+                notices.push(SessionNotice {
+                    session_id: session_id.clone(),
+                    text: format!(
+                        "Platz ist frei ({} GB). Fordere den Worktree erneut an.",
+                        space::gb_text(free)
+                    ),
+                });
+            }
+            done.push(refusal);
         }
+        // Nur die erledigten Einträge gehen: Was während der Messung dazukam, bleibt.
         let mut refusals = self.lock_worktree_refusals();
-        if keep.is_empty() {
-            refusals.remove(project_id);
-        } else {
-            refusals.insert(project_id.to_owned(), keep);
+        if let Some(list) = refusals.get_mut(project_id) {
+            list.retain(|refusal| !done.contains(refusal));
+            if list.is_empty() {
+                refusals.remove(project_id);
+            }
         }
         notices
     }
 }
 
+/// Die Branches, auf die eine wartende Station schon wartet.
+fn waiting_branches(waits: &[SpaceWait]) -> HashSet<&str> {
+    waits
+        .iter()
+        .filter_map(|wait| wait.branch.as_deref())
+        .collect()
+}
+
 /// Die Ablehnungen, die die Karte nennt: jeder Branch einmal (die jüngste), und keiner, auf den eine wartende
 /// Station des Vorhabens schon wartet.
 fn visible_refusals(refusals: &[SpaceRefusal], waits: &[SpaceWait]) -> Vec<SpaceRefusal> {
-    let waiting: HashSet<&str> = waits
-        .iter()
-        .filter_map(|wait| wait.branch.as_deref())
-        .collect();
+    let waiting = waiting_branches(waits);
     let mut kept: Vec<SpaceRefusal> = Vec::new();
     for refusal in refusals
         .iter()

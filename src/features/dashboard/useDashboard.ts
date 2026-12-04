@@ -8,6 +8,7 @@ import { onProjectGroupsChanged } from '@/lib/projectGroups';
 import { onProjectChanged } from '@/lib/projects';
 import { onSessionChanged } from '@/lib/sessions';
 import { playSound } from '@/lib/sounds';
+import { onWorktreesChanged } from '@/lib/worktrees';
 import { useSettingsStore } from '@/stores/settings';
 import { useSkinsStore } from '@/stores/skins';
 import type { DashboardView } from '@/lib/bindings/DashboardView';
@@ -17,7 +18,7 @@ import { useDashboardStore } from '@/stores/dashboard';
 const DEBOUNCE_MS = 500;
 
 /** Hält `useDashboardStore` aktuell; einmal in der App. Der Core rechnet die Karten; hier wird nur geladen:
- *  beim Start, nach den sechs Ereignissen, die einen Zustand dahinter ändern (dazu `dashboard://seen`, wenn der Host
+ *  beim Start, nach den sieben Ereignissen, die einen Zustand dahinter ändern (dazu `worktrees://changed`: Takt und Antworten ändern Karten, und `dashboard://seen`, wenn der Host
  *  oder ein Gast Karten als angesehen markiert), und nach `remote://changed`
  *  (beim Gast kommen die Karten gehaltener Host-Vorhaben dazu). Das Löschen einer Session sendet kein
  *  Ereignis, die App ruft dafür die zurückgegebene Funktion. */
@@ -131,6 +132,7 @@ export function useDashboard(): () => void {
     onProjectChanged(refreshSoon).then(keep).catch(reportError);
     onProjectGroupsChanged(refreshSoon).then(keep).catch(reportError);
     onDashboardSeen(refreshSoon).then(keep).catch(reportError);
+    onWorktreesChanged(refreshSoon).then(keep).catch(reportError);
     return (): void => {
       controller.abort();
       if (debounceTimer !== null) {
