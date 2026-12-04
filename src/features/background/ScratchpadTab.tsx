@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import { ExecutableLockHint } from '@/components/ExecutableLockHint';
 import { formatBytes } from '@/features/attachments/formatBytes';
 import { formatTime } from '@/features/background/backgroundLabels';
 import { BackgroundRow } from '@/features/background/BackgroundRow';
@@ -15,6 +16,9 @@ import { OutputPane } from '@/features/background/OutputPane';
 import { PanelLayout } from '@/features/background/PanelLayout';
 import { useAssetUrl } from '@/features/remote/assetUrl';
 import { useSessionIsRemote } from '@/features/remote/useProjectAccess';
+import { isViewerKind } from '@/features/viewer/viewerKinds';
+import { ViewerFrame } from '@/features/viewer/ViewerFrame';
+import { openFileDefault } from '@/lib/viewer';
 import { useActionError } from '@/lib/useActionError';
 import { useScratchpad } from '@/features/background/useScratchpad';
 import { useScratchpadFile } from '@/features/background/useScratchpadFile';
@@ -42,6 +46,7 @@ interface ScratchpadTabProps {
 
 export function ScratchpadTab({ session }: ScratchpadTabProps): ReactElement {
   const listRef = useRef<HTMLDivElement>(null);
+  const lockId: string = useId();
   const { listing, error: listError } = useScratchpad(session);
   const selectedPath: string | null = useBackgroundStore(
     (state) => state.selections[session.id]?.scratchpad ?? null,
@@ -57,11 +62,15 @@ export function ScratchpadTab({ session }: ScratchpadTabProps): ReactElement {
   // Explorer hier öffnete einen Pfad, den es auf diesem Gerät nicht gibt.
   const isRemote: boolean = useSessionIsRemote(session.id);
   const imageSrc: string = useAssetUrl(
-    folder === null || selected === null ? '' : joinPath(folder, selected.path),
+    folder === null || selected === null || !isRemote ? '' : joinPath(folder, selected.path),
     session.id,
   );
+  // Bild, Video, Ton und PDF zeigt der Betrachter (ADR 091); der Gast behält Bild und Textvorschau.
+  const hasViewer: boolean =
+    !isRemote && selected !== null && isViewerKind(selected.kind ?? undefined);
 
-  const textPath: string | null = selected !== null && !selected.isImage ? selected.path : null;
+  const textPath: string | null =
+    selected !== null && !selected.isImage && !hasViewer ? selected.path : null;
   const file: ScratchpadFileState = useScratchpadFile(
     session.id,
     textPath,
@@ -93,11 +102,35 @@ export function ScratchpadTab({ session }: ScratchpadTabProps): ReactElement {
           }
         },
       });
+      actions.push({
+        label: 'Mit Standardprogramm öffnen',
+        hint: row.executable
+          ? 'Gesperrt: Dieser Dateityp könnte ein Programm starten.'
+          : 'Öffnet die Datei mit dem Standardprogramm.',
+        isDanger: false,
+        isDisabled: folder === null || row.executable,
+        ...(row.executable ? { describedBy: lockId } : {}),
+        onClick: (): void => {
+          if (folder !== null) {
+            run(() => openFileDefault(session.id, joinPath(folder, row.path)));
+          }
+        },
+      });
     }
     return actions;
   }
 
   function renderPreview(row: ScratchpadRow): ReactElement {
+    if (hasViewer && folder !== null && row.kind !== null) {
+      return (
+        <ViewerFrame
+          sessionId={session.id}
+          path={joinPath(folder, row.path)}
+          kind={row.kind}
+          stamp={row.modifiedMs}
+        />
+      );
+    }
     if (row.isImage) {
       return (
         <div className="scratchpad-tab__image">
@@ -133,6 +166,11 @@ export function ScratchpadTab({ session }: ScratchpadTabProps): ReactElement {
           actions={buildActions(selected)}
           error={actionError ?? file.error ?? listError}
         />
+        {!isRemote && selected.executable ? (
+          <div className="scratchpad-tab__lock">
+            <ExecutableLockHint id={lockId} />
+          </div>
+        ) : null}
         {renderPreview(selected)}
       </>
     );
