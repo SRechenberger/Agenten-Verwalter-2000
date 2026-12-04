@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::artifacts::model::ArtifactKind;
 use crate::runs::model::RunProgress;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -131,6 +132,14 @@ pub struct ScratchpadEntry {
     #[ts(type = "number")]
     pub size_bytes: u64,
     pub modified_ms: f64,
+    /// `true`: „Mit Standardprogramm öffnen“ ist gesperrt (`artifacts::is_program_locked` am
+    /// kanonischen Ziel, ADR 091); für Ordner `false`.
+    #[serde(default)]
+    pub executable: bool,
+    /// Typ der Datei aus der Endung ihres kanonischen Ziels (`artifacts::kind_of`); für Ordner `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<ArtifactKind>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

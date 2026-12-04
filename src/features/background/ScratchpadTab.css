@@ -1,4 +1,10 @@
 .scratchpad-tab {
+  /* Zeile unter dem Kopf: warum „Mit Standardprogramm öffnen“ gesperrt ist. */
+  &__lock {
+    padding: var(--space-sm) 14px;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
   &__image {
     display: flex;
     flex-grow: 1;

@@ -45,3 +45,7 @@ Ein Agent zeigt mit `artifact_show` auch eine Datei außerhalb von `.artefakte`,
 - **X7 Anweisung:** Sind Ordner eingetragen und hat der Agent die Werkzeuge des Verwalters, nennt die Anweisung sie in einem Satz (`extern_folders_prompt`): Dateien daraus zeigst du mit `artifact_show` und dem absoluten Pfad.
 
 Grenzen: Eine HTML-Datei aus einem Ordner lädt relativ eingebundene Nachbardateien nicht. Eine Datei, die ein Agent mit Schreibrechten außerhalb ändert, lädt der Reiter wie jede andere beim Abfragen neu.
+
+## Nachtrag: Adresse für einzelne Dateien (ADR 091, Taiga 292)
+
+Neben `/<token>/<session-id>/<pfad>` liefert der Server `/<token>/~datei/<handle>/<name>` für eine einzelne, geprüfte Datei aus dem Vorhaben oder dem Scratchpad (Handle, Grenze, `Range` für Rohdateien): [ADR 091](091-betrachter.md).
