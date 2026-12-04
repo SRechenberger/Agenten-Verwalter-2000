@@ -18,6 +18,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::filesystem::workspace::data_dir_under;
 use crate::standalone::{EXIT_START_FAILED, args, home_dir};
 
 /// Erstes Argument von `verwalter.exe`, das statt der App den Übersetzer startet.
@@ -25,7 +26,6 @@ pub const SUBCOMMAND: &str = "codex";
 /// Pfad zu `codex.exe`, gesetzt vom Verwalter (`agents::claude::process`).
 pub const EXE_VARIABLE: &str = "VERWALTER_CODEX_EXE";
 
-const DATA_DIR: &str = ".verwalter";
 const THREAD_DIR: &str = "codex";
 /// So lange bekommt Codex nach einem SIGTERM an den Übersetzer, bevor SIGKILL seine Gruppe trifft;
 /// das App-Ende wartet höchstens 2 s auf alle Agenten zusammen (ADR 074).
@@ -39,8 +39,7 @@ const EXIT_TERMINATED: i32 = 143;
 /// Benutzerordner `None`.
 pub fn thread_file(session_id: &str) -> Option<PathBuf> {
     Some(
-        home_dir()?
-            .join(DATA_DIR)
+        data_dir_under(&home_dir()?)
             .join(THREAD_DIR)
             .join(format!("{session_id}.json")),
     )

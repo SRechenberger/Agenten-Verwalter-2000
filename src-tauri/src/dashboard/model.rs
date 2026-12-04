@@ -127,7 +127,7 @@ pub struct DashboardTask {
     pub seen_at: Option<f64>,
     // `error`: der Grund des Fehlers der Station (Nachricht, Befehl), unter dem Titel. `default`: Ein
     // älterer Host schickt ihn nicht.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub detail: Option<String>,
     // `worktree`: der Inhalt der Karte (ADR 093). `default`: Ein älterer Host schickt ihn nicht.
@@ -345,4 +345,21 @@ pub struct StationFacts {
     pub released: bool,
     /// Der Grund eines Fehlers der Station (`StationView::start_error`).
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_without_a_detail_leaves_the_field_out_of_the_json() {
+        let older_host = serde_json::json!({
+            "id": "error:s", "kind": "error", "blocking": false, "since": 1.0, "title": "t",
+            "projectId": "p", "projectName": "P", "released": false,
+        });
+        let task: DashboardTask = serde_json::from_value(older_host).expect("Karte");
+        assert_eq!(task.detail, None);
+        let json = serde_json::to_value(&task).expect("json");
+        assert!(json.get("detail").is_none(), "detail fehlt statt null");
+    }
 }

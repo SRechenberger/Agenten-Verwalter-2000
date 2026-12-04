@@ -79,6 +79,38 @@
     }
   }
 
+  &__chevron {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 31px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-flat);
+    background: transparent;
+    color: var(--color-fg-muted);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--color-fg-primary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__chevron-icon {
+    transition: transform var(--duration-base) var(--ease-out);
+
+    &--open {
+      transform: rotate(90deg);
+    }
+  }
+
   &__progress {
     flex-shrink: 0;
     color: var(--color-fg-muted);
@@ -86,6 +118,12 @@
     font-variant-numeric: tabular-nums;
     line-height: 19px;
   }
+}
+
+/* Die Zeile eines abgeschlossenen oder abgebrochenen Sprints trägt links den Chevron. */
+.sidebar-sprint-row {
+  display: flex;
+  align-items: flex-start;
 }
 
 /* Kopf „Sprints“ und „Vorhaben“ in der Liste: wie der Kopf einer Gruppe, aber ohne Klick. */

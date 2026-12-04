@@ -45,6 +45,7 @@ import { sprintButtons, type SprintButtons } from '@/features/sprints/sprintStat
 import {
   cancelSprintQuestion,
   CANCEL_SPRINT_TITLE,
+  PAUSE_SPRINT_ARIA_LABEL,
   PAUSE_SPRINT_LABEL,
   PAUSE_SPRINT_TITLE,
   RESUME_SPRINT_LABEL,
@@ -192,7 +193,7 @@ export function ImplementationBar({
             type="button"
             className="implementation-bar__button"
             disabled={isLocked}
-            aria-label={sprintState.pause ? PAUSE_SPRINT_LABEL : RESUME_SPRINT_LABEL}
+            aria-label={sprintState.pause ? PAUSE_SPRINT_ARIA_LABEL : RESUME_SPRINT_LABEL}
             title={sprintState.pause ? PAUSE_SPRINT_TITLE : RESUME_SPRINT_TITLE}
             onClick={(): void => {
               onSetPaused?.(sprintState.pause);

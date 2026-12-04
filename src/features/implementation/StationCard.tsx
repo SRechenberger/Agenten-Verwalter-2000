@@ -362,7 +362,9 @@ export function StationCard({
       aria-label={stationDisplay(station)}
     >
       <div className="station-card__head">
-        <b className="station-card__title">{stationDisplay(station)}</b>
+        <b className="station-card__title" title={stationDisplay(station)}>
+          {stationDisplay(station)}
+        </b>
         <span className="station-card__number">{number}</span>
         <StationProviderMark session={session} operatingMode={operatingMode} />
         <TempoStation

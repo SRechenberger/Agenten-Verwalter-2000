@@ -27,3 +27,7 @@ Bis Meilenstein 2a liegen Sessions und Verlauf im Speicher des Core; ein App-Neu
 - Wird ein Eintrag nicht geschrieben (Datenbankfehler), landet die Meldung im Protokoll der Session, nicht im Chat. Beim Laden gilt der Verlauf bis zur ersten Lücke in `seq`.
 - Der Verlauf einer Session liegt nach dem ersten Zugriff vollständig im Speicher des Core (nicht der Oberfläche); die Oberfläche liest weiter seitenweise. Bei sehr langen Verläufen ist das die Stelle für eine spätere Umstellung auf Lesen direkt aus SQLite.
 - Wer eine Session archiviert, blendet sie aus; die Daten bleiben, Worktrees ohne offene Änderungen räumt seit [ADR 005](005-repositories-und-worktrees.md) das Archivieren auf.
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 382)
+
+Die Umgebungsvariable `VERWALTER_DATA_DIR` legt den Datenordner an eine andere Stelle, nur für Tests und Nachweise. Es gilt ein absoluter, nicht leerer Pfad; ein leerer oder relativer Wert wird mit einer Warnung im Log ignoriert, dann gilt `<Benutzerordner>\.verwalter`. Grund: Die Rezepte der Nachweise stellten bisher `USERPROFILE` um und rissen damit Anmeldung, Cargo und Rust-Werkzeuge mit. Der reine Kern ist `data_dir_from` in `filesystem/workspace.rs`, getestet ohne `set_var`. Jede Stelle, die den Datenordner baut (Datenbank, Agent und Codex-Übersetzer, Sperre für Ordner ohne Git nach ADR 018), geht über `data_dir_under`. Grenze: Der Asset-Bereich `$HOME/.verwalter/**` in `tauri.conf.json` bleibt, die Oberfläche lädt Bilder von Themes unter einem umgelenkten Ordner deshalb nicht. Die Rezepte brauchen keine.

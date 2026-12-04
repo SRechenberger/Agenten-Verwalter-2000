@@ -265,7 +265,8 @@ pub struct ProjectStation {
     pub child_master_session_id: Option<String>,
     /// Angenommene von allen Stationen der Umsetzungen des Kind-Vorhabens; `None` ohne Station.
     pub progress: Option<ProjectProgress>,
-    /// Zustand der Kind-Master-Session (`SessionStatus` als Text); `None` ohne Master.
+    /// Zustand der Kind-Master-Session (`SessionStatus` als Text, dazu `asking`, wenn der wartende Master eine
+    /// Frage beim Nutzer hat); `None` ohne Master.
     pub master_state: Option<String>,
 }
 

@@ -11,6 +11,7 @@ export type ProjectStation = { name: string, repositories: Array<string>, group:
  */
 progress: ProjectProgress | null, 
 /**
- * Zustand der Kind-Master-Session (`SessionStatus` als Text); `None` ohne Master.
+ * Zustand der Kind-Master-Session (`SessionStatus` als Text, dazu `asking`, wenn der wartende Master eine
+ * Frage beim Nutzer hat); `None` ohne Master.
  */
 masterState: string | null, };

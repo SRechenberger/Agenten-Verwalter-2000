@@ -788,6 +788,11 @@ fn saving_lowercases_colors_and_a_missing_file_reference_is_rejected() {
 }
 
 #[test]
+fn the_light_default_accent_is_the_darker_orange_a8461f() {
+    assert_eq!(StyleData::standard().light.accent, "#a8461f");
+}
+
+#[test]
 fn a_new_theme_has_the_default_values_and_a_copy_takes_the_files() {
     let fixture = Fixture::new("create");
     let pack = fixture.style("A");

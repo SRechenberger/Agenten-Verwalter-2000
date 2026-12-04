@@ -11,6 +11,7 @@ import {
   statusParts,
   thinkingSeconds,
   toolText,
+  waitingCountLabel,
   wantedText,
 } from './statusLine.ts';
 import type { RunningTool } from './statusLine.ts';
@@ -317,6 +318,22 @@ const cases: Case[] = [
     name: 'awaited_script_takes_the_same_inputs',
     actual: () => runInputOf({ title: 't', startedAt: 5, count: 1 }),
     expected: { startedAt: 5, expectedMs: null, progress: null, lastLine: null },
+  },
+  {
+    name: 'the_wait_line_names_the_number_of_scripts_only_above_one',
+    actual: () => [waitingCountLabel(1), waitingCountLabel(2), waitingCountLabel(5)],
+    expected: [null, '· 2 Skripte', '· 5 Skripte'],
+  },
+  {
+    name: 'the_moment_of_the_last_progress_change_reaches_the_run_input_only_when_known',
+    actual: () => [
+      runInputOf({ title: 't', startedAt: 5, count: 1, progressAt: 9 }),
+      'progressAt' in runInputOf({ title: 't', startedAt: 5, count: 1 }),
+    ],
+    expected: [
+      { startedAt: 5, expectedMs: null, progress: null, lastLine: null, progressAt: 9 },
+      false,
+    ],
   },
 ];
 

@@ -40,7 +40,8 @@ interface ImplementationHeaderProps {
   /** Laufende Terminals des Vorhabens. */
   terminalCount: number;
   isTerminalOpen: boolean;
-  onToggleTerminal: () => void;
+  /** Ohne Funktion kein Knopf `>_`: Die Sprint-Ansicht hat kein Dock. */
+  onToggleTerminal?: (() => void) | undefined;
   /** Alle Sessions; „Master“ wählt unter denen des Vorhabens. */
   sessions: readonly SessionSummary[];
   /** Alle Umsetzungen; „Master“ sperrt Sessions, die schon eine unfertige führen. */
@@ -171,19 +172,21 @@ export function ImplementationHeader({
         {implementation.projectId !== null && (
           <RemoteHostBadge projectId={implementation.projectId} />
         )}
-        <button
-          type="button"
-          className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
-          aria-pressed={isTerminalOpen}
-          aria-label="Terminal ein-/ausblenden"
-          title="Terminal ein-/ausblenden (Strg+Ö)"
-          onClick={onToggleTerminal}
-        >
-          <span className="session-header__mono">&gt;_</span>
-          {terminalCount > 0 && (
-            <span className="session-header__background-count">{String(terminalCount)}</span>
-          )}
-        </button>
+        {onToggleTerminal !== undefined && (
+          <button
+            type="button"
+            className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
+            aria-pressed={isTerminalOpen}
+            aria-label="Terminal ein-/ausblenden"
+            title="Terminal ein-/ausblenden (Strg+Ö)"
+            onClick={onToggleTerminal}
+          >
+            <span className="session-header__mono">&gt;_</span>
+            {terminalCount > 0 && (
+              <span className="session-header__background-count">{String(terminalCount)}</span>
+            )}
+          </button>
+        )}
         {implementation.projectId !== null && (
           <RemoteGiveBack projectId={implementation.projectId} />
         )}

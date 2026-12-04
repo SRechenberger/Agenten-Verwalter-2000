@@ -162,6 +162,14 @@
     color: var(--color-fg-secondary);
   }
 
+  &__at {
+    flex-shrink: 0;
+    width: 34px;
+    color: var(--color-fg-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
   &__tool {
     flex-shrink: 0;
     width: 40px;

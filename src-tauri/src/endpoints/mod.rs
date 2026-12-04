@@ -95,6 +95,22 @@ impl Provider {
     }
 }
 
+/// Der Name des Agenten in Texten an den Benutzer (ADR 083, Nachtrag Taiga 366): „Claude“, „Codex“ oder der
+/// Name des Endpunkts; ein gelöschter Endpunkt heißt „Ein lokales Modell“.
+pub fn agent_name(provider: &Provider, endpoints: &[Endpoint]) -> String {
+    match provider {
+        Provider::Claude => "Claude".to_owned(),
+        Provider::Codex => "Codex".to_owned(),
+        Provider::Endpoint(choice) => endpoints
+            .iter()
+            .find(|endpoint: &&Endpoint| endpoint.id == choice.endpoint_id)
+            .map_or_else(
+                || "Ein lokales Modell".to_owned(),
+                |endpoint: &Endpoint| endpoint.name.clone(),
+            ),
+    }
+}
+
 /// Eine Session ohne Endpunkt.
 impl From<OperatingMode> for Provider {
     fn from(mode: OperatingMode) -> Provider {

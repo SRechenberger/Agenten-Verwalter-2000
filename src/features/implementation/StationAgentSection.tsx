@@ -46,7 +46,11 @@ import {
   type AgentValue,
   type CardAgentFacts,
 } from '@/features/implementation/stationAgent';
-import { choiceLabel } from '@/features/implementation/stationProvider';
+import {
+  choiceLabel,
+  stationEndpointOf,
+  typeEndpointLabel,
+} from '@/features/implementation/stationProvider';
 import { useEndpointList } from '@/features/remote/useOperatingMode';
 import { MAX_STATION_PROMPT_CHARS, stationPromptLength } from '@/lib/agentTypes';
 import type { AgentType } from '@/lib/bindings/AgentType';
@@ -175,8 +179,9 @@ export function StationAgentSection({
   const endpointList: Endpoint[] = useEndpointList();
   const offered: Endpoint[] = offeredEndpoints(endpointList);
   // Vor dem Start das aufgelöste Endpunkt-Modell der Station, danach das der Session.
-  const runningEndpoint: EndpointChoice | null =
-    station.sessionId === null ? station.agentEndpoint : (session?.endpoint ?? null);
+  const runningEndpoint: EndpointChoice | null = stationEndpointOf(station, session);
+  // Kommt das Endpunkt-Modell vom Typ, ist „Standard“ die gedrückte Wahl und nennt den Endpunkt.
+  const typeEndpoint: string | null = typeEndpointLabel(station, endpointList);
   const hasEndpoints: boolean = offered.length > 0 || runningEndpoint !== null;
 
   if (station.byUser) {
@@ -293,11 +298,15 @@ export function StationAgentSection({
           options={[
             {
               id: null,
-              label: standardOption(baseModel === null ? null : shortModel(baseModel.value)),
+              label: standardOption(
+                typeEndpoint ?? (baseModel === null ? null : shortModel(baseModel.value)),
+              ),
             },
             ...MODEL_CHOICES,
           ]}
-          value={runningEndpoint === null ? station.model : undefined}
+          value={
+            runningEndpoint === null ? station.model : typeEndpoint === null ? undefined : null
+          }
           disabled={!isEditable}
           onChange={(model: ModelId | null): void => {
             // Modell und Endpunkt-Modell sind ein Platz (ADR 083): Ein Claude-Modell ersetzt das andere.

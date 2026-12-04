@@ -10,12 +10,11 @@ use std::time::Duration;
 use super::rpc::{Incoming, RpcClient};
 use crate::agents::codex::find_codex;
 use crate::error::CommandError;
+use crate::filesystem::workspace::data_dir_under;
 use crate::standalone::home_dir;
 
 /// Gesamtzeit für Start und Frage; danach wird `codex app-server` beendet.
 pub const QUICK_TIME_LIMIT: Duration = Duration::from_secs(20);
-
-const DATA_DIR: &str = ".verwalter";
 
 /// Startet `codex app-server`, begrüßt ihn, ruft `ask` und beendet ihn wieder — höchstens
 /// `QUICK_TIME_LIMIT` lang.
@@ -67,7 +66,7 @@ pub fn with_listening_server<T>(
 /// Arbeitsordner, und der Verwalter-Ordner enthält keine.
 fn working_dir() -> PathBuf {
     home_dir()
-        .map(|home: PathBuf| home.join(DATA_DIR))
+        .map(|home: PathBuf| data_dir_under(&home))
         .filter(|dir: &PathBuf| dir.is_dir())
         .unwrap_or_else(std::env::temp_dir)
 }

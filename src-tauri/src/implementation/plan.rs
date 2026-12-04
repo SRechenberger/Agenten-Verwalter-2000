@@ -4,7 +4,9 @@
 //! der Text bricht. Dazu der Wächter: Er prüft am Ende eines Planungszugs, ob der Plan angelegt
 //! wurde, und erinnert sonst den Agenten.
 use super::tools::{AGENT_TYPES, CREATE, EDIT, SET_PHASES};
+use crate::agents::event::ChatEntry;
 use crate::mcp_access::AGENT_TOOL_PREFIX;
+use crate::notices::model::Notice;
 
 /// Die Nachricht an die planende Session: der Auftrag des Benutzers, unverändert, hinter dem festen
 /// Teil. Er steht in der ersten Person, denn der Benutzer hat „Plane Vorhaben“ gedrückt; ein Satz, der
@@ -111,4 +113,39 @@ pub fn advance_guard(guard: &mut Option<PlanGuard>) -> (GuardStep, Option<PlanGu
 pub fn is_plan_tool(tool: &str) -> bool {
     tool.strip_prefix(AGENT_TOOL_PREFIX)
         .is_some_and(|name: &str| name == CREATE || name == SET_PHASES || name == EDIT)
+}
+
+/// Ein Plan-Werkzeug hat Erfolg gehabt, gerufen über den MCP-Zugang und nicht nur im Strom des Agenten
+/// sichtbar (ADR 062, Nachtrag Taiga 366): Der Wächter gilt als erfüllt, und jeder offene Hinweis „Kein Plan
+/// im Umsetzungstool“ kommt erledigt zurück, damit ein später angelegter Plan ihn nicht stehen lässt. Die
+/// Einträge ersetzen die alten an derselben `seq`.
+pub fn settle_after_plan_tool(
+    guard: Option<&mut PlanGuard>,
+    entries: &[ChatEntry],
+) -> Vec<ChatEntry> {
+    if let Some(guard) = guard {
+        guard.called = true;
+    }
+    entries
+        .iter()
+        .filter_map(|entry: &ChatEntry| match entry {
+            ChatEntry::Notice {
+                seq,
+                notice:
+                    Notice::PlanMissing {
+                        task,
+                        settled: false,
+                    },
+                ..
+            } => Some(ChatEntry::Notice {
+                seq: *seq,
+                notice: Notice::PlanMissing {
+                    task: task.clone(),
+                    settled: true,
+                },
+                at: None,
+            }),
+            _ => None,
+        })
+        .collect()
 }
