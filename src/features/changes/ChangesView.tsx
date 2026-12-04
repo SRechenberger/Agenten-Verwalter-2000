@@ -203,6 +203,7 @@ export function ChangesView({
               repository={openTarget.repository}
               file={openTarget.file}
               scope={openTarget.scope}
+              commentSessionId={reach === 'session' ? sessionId : null}
               onClose={(): void => {
                 closeFile(sessionId);
               }}

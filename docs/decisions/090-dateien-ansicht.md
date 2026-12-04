@@ -63,6 +63,10 @@ Entwurf: `docs/design/2026-12-04_dateien/` (zeigt, was der Fork anders macht; de
 - **Wer liest was:** Die Standard-Reichweite lädt `App` wie bisher (`changes`, auch für Zähler und Übersicht); jede andere Wahl lädt die Ansicht selbst über den Anker (`implementationAnchor` bzw. die gewählte Session). Bäume, Diffs und Verlauf lesen über denselben Anker; „Alle Dateien“ ist von der Reichweite unabhängig.
 - **Hinweise** aus `changesScope.ts` bleiben: `REACH_TEXT` und „Erfasst seit …“ in der Übersicht, `FOREIGN_TEXT` im Diff.
 - **Leiste** `usePanelWidth('filesTree')`, keine neue Leiste. Ein gemerkter Spiegel im `localStorage` mit dem alten Namen `changesTree` wird beim Lesen übersetzt.
+- **Datei ansehen** (`FileViewer`): Kopf mit Pfad (Teile klappen den Ordner im Baum auf), Zustand, „Änderung · Ganze Datei“, Fassungen und Schritten (aus dem Verlauf der gewählten Reichweite; ein Schritt öffnet seinen Diff über `files_commit_diff`), Sprung von Stelle zu Stelle (`stopNavigation.ts`). Zustände Bild, Binärdatei, zu groß, gelöscht. Mit gewählter Session öffnet „Änderung“ mit deren jüngstem Schritt.
+- **Größe und Zeit** der Datei stehen im Kopf auch für Dateien des Repositorys, nicht nur für geänderte: aus `FileContent.bytes` und `modifiedAt` (Ansicht „Änderung“ liest dafür die Datei ebenfalls).
+- **Kommentare:** `DiffView` bekommt statt eines Schalters die Ziel-Session (`commentSessionId`). Sie ist im Ort Session die Session selbst, sonst die gewählte Session, sonst keine (nur lesen). Gesammelte Kommentare der Ziel-Session, ohne sie die der lesenden Session, bleiben in jeder Reichweite zu sehen. Im Diff eines Schritts gibt es keine Kommentare.
+- **In VS Code öffnen** geht über `files_open_in_editor` (mit der Zeile oben in der ganzen Datei) und ist für Gäste verborgen: der Editor ginge am Bildschirm des Hosts auf.
 
 ## Folgen
 
