@@ -477,7 +477,6 @@ impl SessionRegistry {
         Ok(view_of(row, repositories))
     }
 
-    /// `worktree_create`: der Nutzer legt an, ohne Session.
     /// Die Basen für „Neuer Worktree“ (ADR 093): die `origin/*`-Branches des Repositorys und die Vorwahl nach D5,
     /// ohne Abruf von `origin`.
     pub fn worktree_bases(
@@ -502,6 +501,7 @@ impl SessionRegistry {
         })
     }
 
+    /// `worktree_create`: der Nutzer legt an, ohne Session.
     pub fn worktree_create(
         &self,
         project_id: &str,

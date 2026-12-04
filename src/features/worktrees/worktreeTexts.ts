@@ -118,3 +118,8 @@ export function lossText(files: number, commits: number): string {
 export function stationWorktreeText(path: string, access: 'write' | 'read' | undefined): string {
   return `Worktree: ${shortFolder(path)} · ${access === 'read' ? 'liest' : 'schreibt'}`;
 }
+
+/** Ohne Vorwahl (`defaultBase` fehlt) und mit Basen zur Auswahl muss der Nutzer eine wählen: keine stille Wahl der ersten. */
+export function needsBasePick(defaultBase: string | undefined, bases: readonly string[]): boolean {
+  return defaultBase === undefined && bases.length > 0;
+}

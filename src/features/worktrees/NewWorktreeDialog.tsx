@@ -3,7 +3,7 @@ import type { ChangeEvent, ReactElement, SyntheticEvent } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { useKnownRepositories } from '@/features/repositories/useKnownRepositories';
 import { useWorktrees } from '@/features/worktrees/useWorktrees';
-import { gbText } from '@/features/worktrees/worktreeTexts';
+import { gbText, needsBasePick } from '@/features/worktrees/worktreeTexts';
 import type { DiskSpace } from '@/lib/bindings/DiskSpace';
 import type { KnownRepository } from '@/lib/bindings/KnownRepository';
 import { commandErrorText } from '@/lib/errors';
@@ -89,13 +89,18 @@ export function NewWorktreeDialog({
     ...(defaultBase === undefined ? [] : [defaultBase]),
     ...(choices?.bases ?? []).filter((name: string) => name !== defaultBase),
   ];
+  const mustPickBase: boolean = needsBasePick(defaultBase, baseOptions);
   const hasSpace: boolean = disk === undefined || disk.freeBytes >= disk.needBytes;
   const path: string | undefined = known.find(
     (candidate: KnownRepository) => candidate.name === repository,
   )?.path;
   const command: string = (path === undefined ? undefined : setup[path]) ?? '';
   const canCreate: boolean =
-    !isBusy && repository !== undefined && branch.trim() !== '' && hasSpace;
+    !isBusy &&
+    repository !== undefined &&
+    branch.trim() !== '' &&
+    hasSpace &&
+    !(mustPickBase && base === null);
 
   function create(event: SyntheticEvent): void {
     event.preventDefault();
@@ -163,11 +168,15 @@ export function NewWorktreeDialog({
               if (repository !== undefined) {
                 setPicked({
                   repository,
-                  base: event.target.value === defaultBase ? null : event.target.value,
+                  base:
+                    event.target.value === '' || event.target.value === defaultBase
+                      ? null
+                      : event.target.value,
                 });
               }
             }}
           >
+            {mustPickBase && <option value="">Basis wählen …</option>}
             {baseOptions.length === 0 && (
               <option value="">{current === null ? 'Lädt …' : 'Branch des Haupt-Checkouts'}</option>
             )}

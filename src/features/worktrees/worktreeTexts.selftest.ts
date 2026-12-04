@@ -4,6 +4,7 @@ import {
   deletedText,
   gbText,
   lossText,
+  needsBasePick,
   selectedBytes,
   shortFolder,
   sizeText,
@@ -121,6 +122,16 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'worktree_station_line_reads_when_planned_read',
     actual: () => stationWorktreeText('/home/x/Repo-wt-feat-a', 'read'),
     expected: 'Worktree: …-wt-feat-a · liest',
+  },
+  {
+    name: 'base_must_be_picked_without_default_when_bases_exist',
+    actual: () => needsBasePick(undefined, ['origin/dev']),
+    expected: true,
+  },
+  {
+    name: 'base_needs_no_pick_with_default_or_without_bases',
+    actual: () => [needsBasePick('origin/dev', ['origin/dev']), needsBasePick(undefined, [])],
+    expected: [false, false],
   },
 ];
 

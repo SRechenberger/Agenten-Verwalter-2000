@@ -15,6 +15,8 @@ import { RetroButton } from '@/features/retro/RetroButton';
 import { SelfReleaseSettings } from '@/features/settings/SelfReleaseSettings';
 import { ProjectTldrCard } from '@/features/tldr/ProjectTldrCard';
 import { useProjectTldr } from '@/features/tldr/useProjectTldr';
+import { useKnownRepositories } from '@/features/repositories/useKnownRepositories';
+import type { KnownRepository } from '@/lib/bindings/KnownRepository';
 import { WorktreesCard } from '@/features/worktrees/WorktreesCard';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectSessionTldr } from '@/lib/bindings/ProjectSessionTldr';
@@ -68,6 +70,12 @@ export function ProjectOverview({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { view: tldrView, error: tldrError } = useProjectTldr(project.id);
   const isLocked: boolean = useProjectLocked(project.id);
+  const { repositories: known } = useKnownRepositories();
+  // Ein Ordner ohne Git bleibt schreibbar; ein unbekannter Name (Vorhaben eines Hosts) gilt als Git.
+  const hasGitRepository: boolean = project.repositoryNames.some(
+    (name: string) =>
+      known.find((candidate: KnownRepository) => candidate.name === name)?.kind !== 'folder',
+  );
   const showsShareBlock: boolean = useShowsShareBlock(project.access);
   const sharedGroupIds: string[] = useRemoteStore((state) => state.sharedGroupIds);
   const viaGroup: ProjectGroup | null =
@@ -147,9 +155,11 @@ export function ProjectOverview({
           </span>
         ))}
         {addMenu}
-        <span className="project-overview__chip" title={READ_ONLY_TITLE}>
-          🔒 Haupt-Checkouts: Agenten lesen nur
-        </span>
+        {hasGitRepository && (
+          <span className="project-overview__chip" title={READ_ONLY_TITLE}>
+            🔒 Haupt-Checkouts: Agenten lesen nur
+          </span>
+        )}
         {renderChangesSummary()}
       </div>
     );

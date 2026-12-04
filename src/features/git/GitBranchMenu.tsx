@@ -214,6 +214,8 @@ export function GitBranchMenu({
         <button
           type="button"
           className="git-menu__item git-menu__item--add"
+          title="Legt einen neuen Branch als eigenen Worktree des Vorhabens an"
+          aria-label="Neuer Branch als Worktree"
           disabled={isProjectLocked}
           onClick={newWorktree}
         >
