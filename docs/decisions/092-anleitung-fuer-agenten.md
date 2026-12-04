@@ -55,11 +55,24 @@ Wer ein MCP-Werkzeug anlegt oder ändert, beschreibt es im selben Commit:
 
 ## Codex
 
-_Station Codex._
+Codex bekommt den Verwalter-MCP und den Kern, aber nur zwei Sätze: `verwalter_anleitung` und `artifact_*`. Die übrigen Sätze (Sessions, Umsetzungen, Agententypen, Vorlagen, Sprint) tragen `requires_claude`, auch `ImplementationTools` und `SprintTools`, die es vorher nicht trugen, weil Codex keinen Zugang hatte. Der Kern für Codex nennt nur das Thema `artefakte` (`guide::codex_topics`, statisch aus den Werkzeugen des Artefakt-Satzes, denn `common_args` kennt weder App noch `tools/list`) und lässt die Zeilen zu `ToolSearch` und `verwalter_notify_user` weg. Der Werkzeug-Satz von `artifacts_prompt` und `extern_folders_prompt` gilt damit auch für Codex. Der Kern steht in jeder Betriebsart mit Verwalter-MCP und Schlüssel; das hält der Test `the_core_leads_the_one_append_system_prompt_of_every_mode_with_the_verwalter_mcp_and_a_key` für Endpunkt und Codex fest.
+
+- **Schlüssel:** `McpAccess::config_for_codex` legt einen eigenen Schlüssel an (`session_tools: false`, Hauptprozess), der nur in der Umgebung des Prozesses steht (`VERWALTER_MCP_TOKEN`), die Konfigurationsdatei trägt `Bearer ${VERWALTER_MCP_TOKEN}` wie bei Claude (ADR 046). In `process.rs` setzt der Token die Umgebungsvariable für alle Betriebsarten; die Session-Werkzeuge (Sperre `BLOCKED_TOOLS`, Teil „Sessions und Umsetzung“, Zeilen des Kerns) hängen an `token` und `codex_exe.is_none()`.
+- **Übergabe an Codex:** Der Übersetzer liest die Datei aus `--mcp-config`, nimmt den Eintrag `verwalter` (nur mit dem Schlüssel aus der Umgebung) und setzt in `thread/start` und `thread/resume` `config` mit `mcp_servers.verwalter.url` und `mcp_servers.verwalter.bearer_token_env_var` (`codex/mcp.rs`). Die `.mcp.json` der Repositories reicht er weiter nicht nach.
+- **Rückfall:** Lehnt Codex den Aufruf mit dem MCP-Eintrag ab, ruft der Übersetzer ihn einmal ohne `config` und schreibt eine Zeile ins Log (`with_fallback`). Der Thread läuft dann ohne Verwalter-MCP; der Systemprompt nennt die Werkzeuge trotzdem. Das ist hingenommen.
+- **Fundstellen der Protokollprüfung** (openai/codex, Stand 2026-12-04, Entwicklungszweig; Version der Prüfung offen, siehe unten):
+  - `codex-rs/app-server-protocol/schema/typescript/v2/ThreadStartParams.ts` und `ThreadResumeParams.ts`: beide haben `config?: { [key in string]?: JsonValue } | null` neben `developerInstructions` und `cwd`.
+  - `codex-rs/app-server/src/config_manager.rs`: Die Einträge von `config` laufen als `request_overrides` zu `(schlüssel, json_to_toml(wert))` in dieselben `cli_overrides` wie bei `-c`; `codex-rs/utils/cli/src/config_override.rs`: „Use dotted paths for nested keys.“ Darum gepunktete Schlüssel statt verschachtelter Objekte.
+  - `codex-rs/core/config.schema.json`, Eintrag unter `mcp_servers`: `url` und `bearer_token_env_var` als Schlüssel eines HTTP-Servers.
+- **Ungeprüft:** Es gibt keine `codex` auf dem Prüfrechner (wie ADR 046). Gegen eine echte `codex` ist offen: ob die Version der Nutzer die Felder kennt (der Rückfall fängt eine Ablehnung), ob eine Rückfrage zur Freigabe je MCP-Aufruf kommt und wie `approvals.rs` sie behandelt, und ob `bearer_token_env_var` die Umgebung des Übersetzers erreicht (der Übersetzer gibt seine Umgebung an `codex app-server` weiter, nicht gemessen).
+
 
 ## Fehlermeldungen
 
-_Station Codex._
+Jede Ablehnung nennt den nächsten Schritt (P5). `tools/call` hängt an den Text jeder Ablehnung eines Werkzeugs, das ein Thema hat, `\n\nMehr dazu: verwalter_anleitung(thema: "<id>")`; die Id ist das erste Thema, dessen `tools` das Werkzeug nennen (`guide::topic_of`). Der Kern hat keinen Zusatz. `tools/list` hängt an jede Beschreibung `Anleitung: verwalter_anleitung(thema: "<id>").` (`guide::description_note`). Beides geschieht einmal zentral in `mcp_access/rpc.rs`, die Sätze ändern ihre Meldungen nicht, und kein bestehender Test, der einen Wortlaut festhält, ändert sich.
+
+Für `verwalter_read_message`, `verwalter_send_message_to`, `implementation_complete_station` und `implementation_review_station` kommt vor dem Verweis ein Beispiel (`Beispiel: reference: "msg-63"`), wenn die Ablehnung ein Argument bemängelt (der Text enthält „Argument“, `missing field`, `invalid type` oder `unknown field`). Die Beispiele stehen in `guide::refusal_note`, nicht in den Sätzen: ein Ort, an dem man sie pflegt, und kein Test eines Satzes bricht. Grenze: Eine Ablehnung ohne diese Wörter bekommt nur den Verweis.
+
 
 ## Verhalten
 

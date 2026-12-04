@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{CORE_KEY, CoreContext, VERSION, addenda, all_topics, core_text};
+use super::{CORE_KEY, CoreContext, Topic, VERSION, addenda, core_text};
 
 pub const SCRATCHPAD: &str = include_str!("../../resources/anleitung/systemprompt/scratchpad.md");
 pub const COMMANDS: &str = include_str!("../../resources/anleitung/systemprompt/befehle.md");
@@ -39,8 +39,8 @@ impl PromptPart {
     }
 }
 
-// Der Kern der Anleitung mit allen Themen und der Ergänzung des Nutzers (prozessweit, `set_addenda`).
-pub fn core_part(context: CoreContext) -> PromptPart {
+// Der Kern der Anleitung mit den angebotenen Themen und der Ergänzung des Nutzers (prozessweit, `set_addenda`).
+pub fn core_part(context: CoreContext, topics: &[&Topic]) -> PromptPart {
     let addenda = addenda();
     let addendum = addenda.get(CORE_KEY).map(String::as_str);
     let has_addendum = addendum.is_some_and(|text: &str| !text.trim().is_empty());
@@ -52,6 +52,6 @@ pub fn core_part(context: CoreContext) -> PromptPart {
     PromptPart::new(
         "Kern der Anleitung",
         &origin,
-        core_text(&all_topics(), context, addendum),
+        core_text(topics, context, addendum),
     )
 }

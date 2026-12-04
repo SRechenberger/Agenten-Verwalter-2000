@@ -73,7 +73,10 @@ impl OpenCall<'_> {
                 body
             }
             ToolResult::Err(text) => json!({
-                "content": [{ "type": "text", "text": text }],
+                "content": [{
+                    "type": "text",
+                    "text": format!("{text}{}", crate::guide::refusal_note(&self.name, &text)),
+                }],
                 "isError": true,
             }),
         };
@@ -179,9 +182,13 @@ pub(crate) fn list_with(
         .filter(|set: &&dyn ToolSet| set.offered_to(app, &caller.session_id))
         .flat_map(|set: &dyn ToolSet| {
             set.tools().into_iter().map(move |spec| {
+                let description = match crate::guide::description_note(spec.name) {
+                    Some(note) => format!("{} {note}", spec.description),
+                    None => spec.description.to_owned(),
+                };
                 let mut tool = json!({
                     "name": spec.name,
-                    "description": spec.description,
+                    "description": description,
                     "inputSchema": spec.input_schema,
                 });
                 if set.is_read_only(spec.name) {

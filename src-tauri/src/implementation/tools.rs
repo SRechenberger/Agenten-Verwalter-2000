@@ -66,6 +66,11 @@ impl ToolSet for ImplementationTools {
         "implementation_"
     }
 
+    /// Umsetzungen gibt es bei Claude und auf Endpunkten, nicht in Codex (ADR 092).
+    fn requires_claude(&self) -> bool {
+        true
+    }
+
     fn tools(&self) -> Vec<ToolSpec> {
         vec![
             ToolSpec {

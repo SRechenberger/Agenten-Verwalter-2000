@@ -14,6 +14,9 @@ use std::sync::{PoisonError, RwLock};
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::artifacts::tools::ArtifactTools;
+use crate::mcp_access::tools::{ToolSet, ToolSpec};
+
 /// Das MCP-Werkzeug der Anleitung; der Kern beschreibt es.
 pub const TOOL: &str = "verwalter_anleitung";
 /// Werkzeuge, die der Kern beschreibt (kein Thema).
@@ -132,6 +135,62 @@ pub fn offered<S: AsRef<str>>(tools: &[S]) -> Vec<&'static Topic> {
                 .any(|name: &&str| tools.iter().any(|have: &S| have.as_ref() == *name))
         })
         .collect()
+}
+
+// Das erste Thema, dessen `tools` das Werkzeug nennen; der Kern und unbekannte Namen haben keins.
+pub fn topic_of(tool: &str) -> Option<&'static Topic> {
+    TOPICS
+        .iter()
+        .find(|topic: &&Topic| topic.tools.contains(&tool))
+}
+
+// Die Themen eines Aufrufers der Betriebsart Codex: Er sieht nur die Sätze Anleitung und Artefakte
+// (kein `requires_claude`). Statisch, denn `common_args` kennt weder App noch `tools/list`.
+pub fn codex_topics() -> Vec<&'static Topic> {
+    let mut names: Vec<&'static str> = vec![TOOL];
+    names.extend(
+        ArtifactTools
+            .tools()
+            .into_iter()
+            .map(|spec: ToolSpec| spec.name),
+    );
+    offered(&names)
+}
+
+// P5: der Satz, den `tools/list` an die Beschreibung jedes Werkzeugs hängt.
+pub fn description_note(tool: &str) -> Option<String> {
+    topic_of(tool).map(|topic: &Topic| format!("Anleitung: {TOOL}(thema: \"{}\").", topic.id))
+}
+
+// Ein Beispiel für die Werkzeuge, an denen Agenten oft ein Argument vergessen oder falsch schreiben.
+fn example(tool: &str) -> Option<&'static str> {
+    match tool {
+        "verwalter_read_message" => Some("reference: \"msg-63\""),
+        "verwalter_send_message_to" => Some(
+            "session_ids: [\"<Session-ID>\"], subject: \"<Betreff in einer Zeile>\", message: \"<Text>\"",
+        ),
+        "implementation_complete_station" => {
+            Some("result: \"<eine Zeile>\", note: \"<Bericht an den Master>\"")
+        }
+        "implementation_review_station" => Some("station_id: \"C-5\", answer: \"accept\""),
+        _ => None,
+    }
+}
+
+// P5: Was `tools/call` an jede Ablehnung hängt. Ein Beispiel nur, wenn die Ablehnung ein Argument
+// bemängelt (Wortlaut der Hilfsfunktionen und von serde), dann der Verweis auf das Thema.
+pub fn refusal_note(tool: &str, refusal: &str) -> String {
+    let mut note = String::new();
+    let about_argument = ["Argument", "missing field", "invalid type", "unknown field"]
+        .iter()
+        .any(|word: &&str| refusal.contains(word));
+    if let (true, Some(example)) = (about_argument, example(tool)) {
+        note.push_str(&format!("\n\nBeispiel: {example}"));
+    }
+    if let Some(topic) = topic_of(tool) {
+        note.push_str(&format!("\n\nMehr dazu: {TOOL}(thema: \"{}\")", topic.id));
+    }
+    note
 }
 
 // Was die Betriebsart kann: Zeilen des Kerns mit `[claude]` nur bei Claude (dort gibt es ToolSearch),

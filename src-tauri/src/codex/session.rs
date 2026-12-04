@@ -19,7 +19,7 @@ use super::approvals::{self, Answer, Approvals};
 use super::models::{self, CodexModel};
 use super::rpc::{Incoming, RpcClient};
 use super::tokens::{LastCount, TokenCount};
-use super::{input, instructions, items, policy, thread_file};
+use super::{input, instructions, items, mcp, policy, thread_file};
 use crate::agents::event::{Effort, Mode};
 use crate::standalone::args::{self, AgentArgs, Start};
 use crate::standalone::output::{self, Output};
@@ -205,7 +205,12 @@ fn open_thread(
                 params["model"] = json!(args.model);
             }
             add_instructions(&mut params, args, cwd);
-            let result = rpc.call("thread/start", params, CALL_TIMEOUT)?;
+            let result = mcp::with_fallback(
+                "thread/start",
+                params,
+                mcp::config_overrides(&args.mcp_configs),
+                |params: Value| rpc.call("thread/start", params, CALL_TIMEOUT),
+            )?;
             let thread_id = result
                 .pointer("/thread/id")
                 .and_then(Value::as_str)
@@ -219,7 +224,12 @@ fn open_thread(
             let thread_id = read_thread_file(&file)?;
             let mut params = json!({ "threadId": thread_id, "cwd": cwd_text });
             add_instructions(&mut params, args, cwd);
-            let result = rpc.call("thread/resume", params, CALL_TIMEOUT)?;
+            let result = mcp::with_fallback(
+                "thread/resume",
+                params,
+                mcp::config_overrides(&args.mcp_configs),
+                |params: Value| rpc.call("thread/resume", params, CALL_TIMEOUT),
+            )?;
             Ok((session_id.clone(), thread_id, model_of(&result)))
         }
         Start::None => Err("--session-id oder --resume fehlt".to_owned()),

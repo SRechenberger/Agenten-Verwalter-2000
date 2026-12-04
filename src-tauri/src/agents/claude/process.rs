@@ -387,13 +387,15 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     // (ADR 083). Er steht nur in der Umgebung: So bleiben die
     // Argumente für Hauptprozess und Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste
     // auf.
-    let session_tools_token: Option<&str> = opts
+    // Auch Codex bekommt einen Schlüssel (ADR 092), der aber nur Anleitung und Artefakte öffnet.
+    let token: Option<&str> = opts
         .verwalter_mcp
         .as_ref()
         .and_then(|mcp: &VerwalterMcp| mcp.token.as_deref());
-    if let Some(token) = session_tools_token {
+    if let Some(token) = token {
         command.env(TOKEN_VARIABLE, token);
     }
+    let session_tools_token = token.filter(|_| opts.codex_exe.is_none());
     // Ein gemeinsamer Text: der autarke Agent liest nur ein `--append-system-prompt`, ein zweites
     // überschriebe das erste.
     let parts = prompt_parts(opts);
@@ -452,16 +454,30 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
 /// Artefakte, Eingetragene Ordner, Sessions und Umsetzung, der Systemprompt der Station zuletzt.
 pub(crate) fn prompt_parts(opts: &SpawnOptions) -> Vec<PromptPart> {
     let mut parts: Vec<PromptPart> = Vec::new();
-    let session_tools = opts
+    let has_token = opts
         .verwalter_mcp
         .as_ref()
         .is_some_and(|mcp: &VerwalterMcp| mcp.token.is_some());
-    // Der Kern steht nur bei Sessions mit dem Verwalter-MCP, die nach ihm greifen: Claude und Endpunkte.
+    let session_tools = has_token && opts.codex_exe.is_none();
+    // Der Kern steht bei jeder Session mit Verwalter-MCP und Schlüssel: Claude, Endpunkte und Codex.
+    // Codex bekommt nur die Themen, deren Werkzeuge es sieht, und keine Zeile zu ToolSearch oder
+    // `verwalter_notify_user`.
     if session_tools {
-        parts.push(guide::prompt::core_part(CoreContext {
-            claude: opts.local.is_none(),
-            session_tools,
-        }));
+        parts.push(guide::prompt::core_part(
+            CoreContext {
+                claude: opts.local.is_none(),
+                session_tools,
+            },
+            &guide::all_topics(),
+        ));
+    } else if has_token {
+        parts.push(guide::prompt::core_part(
+            CoreContext {
+                claude: false,
+                session_tools: false,
+            },
+            &guide::codex_topics(),
+        ));
     }
     if let Some(dir) = &opts.scratchpad {
         parts.push(PromptPart::new(
@@ -480,7 +496,8 @@ pub(crate) fn prompt_parts(opts: &SpawnOptions) -> Vec<PromptPart> {
         ));
     }
     if let Some(dir) = &opts.artifacts {
-        let has_tools = opts.verwalter_mcp.is_some() && opts.codex_exe.is_none();
+        // Auch Codex hat die Artefakt-Werkzeuge (ADR 092).
+        let has_tools = opts.verwalter_mcp.is_some();
         parts.push(PromptPart::new(
             "Artefakte",
             ORIGIN_MANAGER,

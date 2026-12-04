@@ -6,6 +6,7 @@ pub mod helper;
 pub mod input;
 pub mod instructions;
 pub mod items;
+pub mod mcp;
 pub mod models;
 pub mod policy;
 pub mod print;

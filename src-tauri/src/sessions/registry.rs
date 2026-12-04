@@ -6182,9 +6182,13 @@ fn start_process(
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
     let session_tools = has_session_tools(provider);
-    let verwalter_mcp = app
-        .try_state::<Arc<McpAccess>>()
-        .and_then(|access| access.config_for(&session.id, ProcessKind::Main, session_tools));
+    let verwalter_mcp = app.try_state::<Arc<McpAccess>>().and_then(|access| {
+        if *provider == Provider::Codex {
+            access.config_for_codex(&session.id)
+        } else {
+            access.config_for(&session.id, ProcessKind::Main, session_tools)
+        }
+    });
     state.generation += 1;
     let generation = state.generation;
     let callback_app = app.clone();

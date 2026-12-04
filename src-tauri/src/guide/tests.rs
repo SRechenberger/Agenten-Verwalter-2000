@@ -541,3 +541,81 @@ fn a_refused_addendum_changes_nothing_in_the_stored_settings() {
     let loaded = settings::load(&database).expect("laden").guide_addenda;
     assert_eq!(loaded.get("kern").map(String::as_str), Some("Bleibt."));
 }
+
+fn codex_caller() -> Caller {
+    Caller {
+        session_id: "s".to_owned(),
+        kind: ProcessKind::Main,
+        session_tools: false,
+    }
+}
+
+#[test]
+fn a_codex_caller_sees_only_the_guide_tool_and_the_artifact_tools() {
+    let listed = rpc::list(&codex_caller(), &registered().0);
+    let mut names: Vec<&str> = listed["tools"]
+        .as_array()
+        .expect("Liste")
+        .iter()
+        .filter_map(|tool: &Value| tool["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["artifact_list", "artifact_show", "verwalter_anleitung"]
+    );
+}
+
+#[test]
+fn the_codex_topics_are_the_artifact_topic_only() {
+    let ids: Vec<&str> = super::codex_topics()
+        .iter()
+        .map(|topic: &&Topic| topic.id)
+        .collect();
+    assert_eq!(ids, ["artefakte"]);
+}
+
+#[test]
+fn every_description_in_tools_list_ends_with_the_guide_sentence_of_its_topic() {
+    let caller = Caller {
+        session_id: "s".to_owned(),
+        kind: ProcessKind::Main,
+        session_tools: true,
+    };
+    let listed = rpc::list(&caller, &registered().0);
+    let tools = listed["tools"].as_array().expect("Liste");
+    let mut with_note = 0;
+    for tool in tools {
+        let name = tool["name"].as_str().expect("Name");
+        let description = tool["description"].as_str().expect("Beschreibung");
+        match super::topic_of(name) {
+            Some(topic) => {
+                with_note += 1;
+                let note = format!("Anleitung: verwalter_anleitung(thema: \"{}\").", topic.id);
+                assert!(description.ends_with(&note), "{name}: {description}");
+            }
+            None => assert!(!description.contains("Anleitung:"), "{name}"),
+        }
+    }
+    assert!(with_note > 20, "fast jedes Werkzeug hat ein Thema");
+}
+
+#[test]
+fn a_refusal_names_the_topic_and_a_refused_argument_gets_an_example_for_the_named_tools() {
+    let note = super::refusal_note(
+        "verwalter_read_message",
+        "Das Argument reference fehlt oder ist kein Text.",
+    );
+    assert!(note.contains("Beispiel: reference: \"msg-63\""), "{note}");
+    assert!(
+        note.ends_with("Mehr dazu: verwalter_anleitung(thema: \"nachrichten\")"),
+        "{note}"
+    );
+    let other = super::refusal_note(
+        "verwalter_read_message",
+        "Keine Nachricht mit dieser Referenz.",
+    );
+    assert!(!other.contains("Beispiel"), "{other}");
+    assert!(other.contains("nachrichten"));
+    assert_eq!(super::refusal_note(TOOL, "Unbekanntes Thema"), "");
+}

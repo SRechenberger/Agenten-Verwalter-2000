@@ -1128,6 +1128,74 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_mo
     }
 }
 
+fn appended_text(options: &SpawnOptions) -> String {
+    let mut command = processes::command(&options.exe);
+    common_args(&mut command, options, "auto");
+    let args: Vec<String> = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let appended: Vec<&String> = args
+        .iter()
+        .zip(args.iter().skip(1))
+        .filter(|(option, _): &(&String, &String)| *option == "--append-system-prompt")
+        .map(|(_, value): (&String, &String)| value)
+        .collect();
+    let [appended] = appended[..] else {
+        panic!("genau ein --append-system-prompt erwartet, da: {appended:?}");
+    };
+    appended.clone()
+}
+
+#[test]
+fn the_core_leads_the_one_append_system_prompt_of_every_mode_with_the_verwalter_mcp_and_a_key() {
+    let modes = [
+        ("Endpunkt", spawn_options(Some(backend()), None)),
+        ("Codex", spawn_options(None, Some(PathBuf::from("codex")))),
+    ];
+    for (name, mut options) in modes {
+        options.verwalter_mcp = Some(VerwalterMcp {
+            config: PathBuf::from("mcp.json"),
+            token: Some("schluessel".to_owned()),
+        });
+        let appended = appended_text(&options);
+        assert!(
+            appended.starts_with("Du arbeitest im Agenten Verwalter."),
+            "{name}: der Kern zuerst"
+        );
+        assert!(
+            appended.contains("\n\nScratchpad dieser Session: scratchpad\n"),
+            "{name}: das Scratchpad hinter dem Kern"
+        );
+    }
+}
+
+#[test]
+fn codex_gets_a_core_that_names_only_the_artifact_topic_and_the_artifact_tools_sentence() {
+    let mut options = spawn_options(None, Some(PathBuf::from("codex")));
+    options.verwalter_mcp = Some(VerwalterMcp {
+        config: PathBuf::from("mcp.json"),
+        token: Some("schluessel".to_owned()),
+    });
+    let appended = appended_text(&options);
+    assert!(appended.contains("- artefakte — "), "{appended}");
+    for other in ["umsetzungen", "nachrichten", "vorlagen"] {
+        assert!(!appended.contains(&format!("- {other} — ")), "{other}");
+    }
+    assert!(
+        !appended.contains("ToolSearch"),
+        "Codex hat kein ToolSearch"
+    );
+    assert!(
+        !appended.contains("verwalter_notify_user"),
+        "Codex hat keine Session-Werkzeuge"
+    );
+    assert!(
+        appended.contains("artifact_show"),
+        "der Werkzeug-Satz der Artefakte gilt auch für Codex"
+    );
+}
+
 // Vorschläge per MCP (ADR 063): Schema, Eingabe, Prüfung, Ergebnis, Veraltet und Klasse des Befehls.
 // Alles über freie Funktionen: Ein `Box<dyn ToolSet>` der echten Sätze nähme Tauri ins Testprogramm.
 
