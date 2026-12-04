@@ -1,0 +1,191 @@
+Probelauf Worktrees je Vorhaben (Taiga 385, ADR 093), Station ui-3, Linux, 2026-12-04 22:14 bis 22:44 UTC
+==========================================================================================================
+
+Stand: Branch der Umsetzung nach Fix-Runde 2 der Lane ui, Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :91 (1600x900) mit twm (RandomPlacement), Vite 1491 mit --strictPort, nie :0. Der MCP-Zugang der App
+  lauscht wie immer auf einem Port, den das System vergibt (127.0.0.1:0).
+- Neues, leeres Wegwerf-HOME im Scratchpad: Die App legte die Datenbank selbst an (alle Migrationen bis 050).
+  CARGO_HOME und RUSTUP_HOME zeigen auf die echten Ordner.
+- Daten (im Scratchpad, unten <daten>): Bare-Repository origin.git mit main und dev, Klon probe-repo auf dev als
+  Haupt-Checkout, Ordner „ordner“ ohne Git mit innerem Klon ordner/innen auf dev. Einrichtungsbefehl für probe-repo:
+  `git status`.
+- Vorhaben „Probe“ mit probe-repo und ordner (Session #1 „Probe Worktrees: bitte warten“, Nicht-Station), später
+  Session #3 „Master K6“ und das Vorhaben „Nur Ordner“ nur mit dem Ordner ohne Git. Angelegt über die Befehle der
+  App (repository_add, project_create, session_create_in_project).
+- Agent: Attrappe der Claude-Kommandozeile im PATH (und VERWALTER_CLAUDE_PATH). Sie schreibt je Aufruf die Argumente
+  in eine Datei, legt den MCP-Schlüssel der Session ab (0600, nie gedruckt) und beendet jeden Zug mit einem Text.
+  Kein Kontingent, außer dem einen Haiku-Lauf in K2.
+- Werkzeuge der Sessions per `examples/mcp-probe.rs` mit dem Schlüssel der Session (Nicht-Station #1, Station a-1).
+- Klicks und Tasten per XTest auf :91 (Hilfsskript mit festem DISPLAY=:91, lehnt :0 ab). Ein Treiber in der Seite
+  liefert nur Rechtecke und Texte; Einstellungen für Werte ohne Klickweg per settings_update.
+- Hell und dunkel: Farbschema per settings_update samt applyColorScheme, Klasse am <html> geprüft.
+- Ein Neustart (22:33, gleiche Wegwerf-Daten) nur für den letzten Teil von K6, damit die Ablehnungen im Speicher
+  leer sind.
+
+K1 Anfordern — belegt
+- 22:15:40 tools/list der Nicht-Station #1: worktree_list, worktree_release, worktree_request dabei.
+- 22:18:01 tools/list der Station a-1 (Session der Station aus „Plan K3 parallel“): keines der drei Werkzeuge; sie
+  stehen nur in Beschreibungen anderer Werkzeuge. Damit ist `offered_to` in der laufenden App belegt.
+- 22:15:47 #1 ruft worktree_request {repository: probe-repo, branch: feat/probe}:
+    Pfad: <daten>/probe-repo-wt-feat-probe
+    Branch: neu von origin/dev
+    Einrichten: git status · 0 s
+    Platz: 41.9 GB frei, Bedarf ≈ 10.0 GB
+    Schreibrecht: ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+  HEAD des Ordners = origin/dev (gleicher Commit), `git config branch.feat/probe.merge` leer, Branch feat/probe.
+- Karte „Worktrees“ zeigt Ordner, Branch ← origin/dev, Zustand, Größe, Platzanzeige; Marke
+  „🔒 Haupt-Checkouts: Agenten lesen nur“ im Vorhaben mit Repository.
+- Bilder: probelauf-k1-karte-worktrees-hell.png, probelauf-k1-karte-worktrees-dunkel.png
+
+K2 Station schreibt — belegt
+- 22:16:51 Plan „Plan K3 parallel“ von #1: a-1 mit worktree {path: <daten>/probe-repo-wt-feat-probe, access: write},
+  b-1 mit demselben Pfad (geordnet, siehe K3). 22:17:22 Klick „▶ Umsetzung starten“, a-1 startet nach dem Countdown.
+- Argumente der Attrappe für a-1 (Auszug, <daten> gekürzt):
+    --allowedTools  Edit(/<daten>/probe-repo-wt-feat-probe/**)  Read(/<daten>/probe-repo-wt-feat-probe/**)
+                    Read(/<daten>/probe-repo/**)  Read(/<daten>/probe-repo-wt-*/**)
+                    Read(/<daten>/ordner/innen/**)  Read(/<daten>/ordner/innen-wt-*/**)  mcp__verwalter
+    --disallowedTools Edit(/<daten>/probe-repo/**)  Write(/<daten>/probe-repo/**)
+                    Edit(/<daten>/ordner/innen/**)  Write(/<daten>/ordner/innen/**)
+                    Bash(git worktree add:*)  Bash(git worktree remove:*)
+                    Bash(git -C * worktree add *)  Bash(git -C * worktree remove *)  SendMessage  ListAgents
+- Haiku-Lauf 22:18:28–22:18:37: `claude -p --model haiku` mit genau --permission-mode, --allowedTools,
+  --disallowedTools und --add-dir der Station, in einem Wegwerf-HOME, in das nur ~/.claude/.credentials.json verlinkt
+  war (Link danach entfernt). Ergebnis: Write <daten>/probe-repo-wt-feat-probe/haiku-wt.txt → „File created
+  successfully“; Write <daten>/probe-repo/haiku-main.txt → „File is in a directory that is denied by your permission
+  settings.“ (permission_denials: Write). Kosten 0,0041 USD.
+- Die Karte der Station zeigt „Worktree: …-wt-feat-probe · schreibt“.
+- Bilder: probelauf-k2-01-plan-vor-start-hell.png, probelauf-k2-02-nach-klick-hell.png,
+  probelauf-k2-03-station-laeuft-hell.png
+
+K3 Zweite Station abgelehnt — belegt
+- 22:17:00 implementation_create mit a-1 und b-1 als ungeordnete Schreiber in <daten>/probe-repo-wt-feat-probe
+  (neues Schema, C nach beiden) → isError:
+    „Abgelehnt: b-1 und a-1 könnten gleichzeitig in <daten>/probe-repo-wt-feat-probe schreiben. Ein Worktree hat zu
+    jeder Zeit höchstens einen Schreiber. Ordne b-1 nach a-1 (after) oder nenne einen eigenen Worktree
+    (worktree: { repository, branch }).“
+- 22:16:51 geordnet (Lanes nacheinander, b-1 wartet auf a-1) → angenommen („Kennungen: A → a-1 · Umsetzung,
+  B → b-1 · Umsetzung.“).
+- 22:17:10 implementation_edit fügt D in Lane b ohne after hinzu (paralleler Schreiber) → isError:
+    „Abgelehnt: D und a-1 könnten gleichzeitig in <daten>/probe-repo-wt-feat-probe schreiben. …“
+
+K4 Freigabe löscht — belegt
+- 22:18:53 Vorab: worktree_release, solange a-1 läuft → „a-1 · Umsetzung arbeitet noch darin. Freigeben geht erst
+  nach ihrem Ende.“ (isError).
+- 22:21:25 feat/k4 per Werkzeug, Commit, Push nach origin, worktree_release → „Gelöscht: <daten>/probe-repo-wt-feat-k4;
+  Branch feat/k4 bleibt (nur gepusht)“. Ordner weg, Branch feat/k4 lokal da.
+- 22:21:26 feat/k4s, zwei Commits, nicht gepusht; Squash-Merge in dev über einen Wegwerf-Klon, Push nach origin.git;
+  worktree_release → „Gelöscht: <daten>/probe-repo-wt-feat-k4s; Branch feat/k4s gelöscht (gemergt)“. Ordner und
+  Branch weg.
+- Nicht gelaufen: ein zusätzlicher normaler Merge-Commit (der Push dafür wurde in der Prüfumgebung abgelehnt). Ein
+  frischer Worktree, dessen HEAD Vorfahr von origin/dev ist, wurde dagegen mehrfach als gemergt samt Branch gelöscht
+  (feat/k6, K9).
+
+K5 Freigabe mit ungesicherter Arbeit — belegt
+- Agent: 22:18:56 a-1 meldet. 22:19:02 #1 gibt <daten>/probe-repo-wt-feat-probe frei (1 unversionierte Datei,
+  1 Commit nicht gepusht) → „Nicht gelöscht: 1 ungesicherte Dateien, 1 Commits nicht gepusht. Der Nutzer entscheidet im
+  Postfach; du bekommst seine Antwort als Nachricht.“ Karte „Worktree freigeben?“ im Ordner „Fragt und bittet“ mit
+  „Nicht committet ?? haiku-wt.txt“, „Nicht gepusht <Commit> K5 ungepushter Commit“ und den Knöpfen „Behalten“,
+  „Zurück an #1 Probe Worktrees: bitte warten …“, „Trotzdem löschen …“.
+    22:19:32 „Behalten“ → Anforderung zurückgesetzt, Nachricht an #1 (chat_entries seq 4):
+             „Der Nutzer behält <daten>/probe-repo-wt-feat-probe.“
+    22:19:49 erneut angefordert, „Zurück an …“ → zurückgesetzt, Nachricht (seq 6): „Der Nutzer bittet: committe und
+             pushe in <daten>/probe-repo-wt-feat-probe, dann gib ihn erneut frei (worktree_release).“
+    22:20:25 erneut angefordert, „Trotzdem löschen …“, Rückfrage „Wirklich löschen? … der Branch feat/probe bleibt …“,
+             „Löschen“ → Ordner weg, released_at gesetzt, Branch feat/probe mit dem Commit bleibt, Nachricht (seq 8):
+             „Der Nutzer hat <daten>/probe-repo-wt-feat-probe gelöscht; Branch feat/probe bleibt.“
+- Nutzer in der Übersicht: 22:21:03 „Freigeben“ an …-wt-feat-dialog (1 unversionierte Datei) → Dialog „Worktree
+  trotzdem löschen? … hat 1 nicht committete Datei …“ mit „Abbrechen“ und „Löschen“. Im Postfach keine neue Karte
+  (nur die Session-Karte), release_requested_at bleibt leer. „Abbrechen“ behält den Ordner (für K9).
+- Bilder: probelauf-k5-03-postfach-karte-hell/-dunkel.png, probelauf-k5-06-trotzdem-loeschen-rueckfrage-hell.png,
+  probelauf-k5-07-nach-loeschen-hell.png, probelauf-k5-08-dialog-trotzdem-loeschen-hell/-dunkel.png
+
+K6 Platz — teilweise verfehlt
+- Abweichung im Weg: 100000 GB lehnt die App ab („Mindestbedarf je Worktree: 1 bis 1000 GB“, Vertrag D1:
+  1 bis 1000). Genommen: 1000 GB (über den freien 41,6 GB).
+- 22:21:54 worktree_request {probe-repo, feat/k6} → isError „Abgelehnt: Platz reicht nicht. Frei 41.6 GB auf <daten>,
+  Bedarf ≈ 1000.0 GB. Der Nutzer hat einen Aufräumvorschlag im Postfach. …“. Kein Ordner, kein Branch. Karte
+  „Plattenplatz knapp“ führt „#1 … wollte feat/k6 anlegen: frei 41,6 GB, Bedarf ≈ 1000,0 GB.“ — belegt.
+- 22:22:40 Plan „Plan K6 Platz“ von #3 mit w-1 und worktree {repository: probe-repo, branch: feat/k6w}, Klick
+  „▶ Umsetzung starten“: w-1 startet nicht, ohne Fehler, waitsFor „wartet auf Platz: Bedarf ≈ 1000.0 GB, frei 41.6 GB“,
+  #3 wird nicht geweckt. Karte: Abgelehnt nur feat/k6, „Wartende Stationen w-1 · Umsetzung“ genau einmal — belegt.
+- 22:23:20 Mindestbedarf zurück auf 10 GB. VERFEHLT: w-1 startet in keinem folgenden Durchgang. Durchgänge ausgelöst
+  durch das Zugende von #1 (22:25) und „Automatisch starten“ aus/an (22:25); 22:26:11 noch immer waitsFor „wartet auf
+  Platz: Bedarf ≈ 1000.0 GB, frei 41.6 GB“, keine Session. Von Hand „▶ Jetzt starten“ (22:26) startet w-1 sofort:
+  feat/k6w mit origin plan, created_by #3.
+  Ursache (gelesen, nicht geändert): `recheck_station_waits` in src-tauri/src/sessions/registry/worktree_agents.rs
+  (um Zeile 590) vergleicht den freien Platz mit dem beim Warten gespeicherten `need_bytes`, nicht mit dem Bedarf nach
+  der aktuellen Einstellung. Dasselbe gilt für die gespeicherten Ablehnungen (`notices_after_cleanup` in
+  worktree_cards.rs um Zeile 587 und `applies` der Karte): Sie bleiben mit 1000 GB stehen, bis die App neu startet.
+- 22:27:45 Warnschwelle 100 GB, Takt 1 min, w-2 läuft (Attrappe, Zug offen), w-1 hat gemeldet, leerer
+  <daten>/probe-repo-wt-feat-k6w/target mit CACHEDIR.TAG. 22:28:06 Karte mit Schwelle 100,0 GB, „Laufende Stationen
+  laufen weiter“; w-2 bleibt running. Aufräumvorschlag: „…-wt-feat-k6w Worktree feat/k6w: sauber und gemergt“
+  (vorgewählt) und „…-wt-feat-k6w/target Build-Ordner im Worktree feat/k6w, die Station ist fertig (0.0 GB)“ (nicht
+  vorgewählt). Nur target angehakt, „Ausgewählte aufräumen“: target weg, Worktree bleibt (released_at leer) — belegt.
+- Schwelle wieder überschreiten und unterschreiten:
+    vor dem Neustart (22:28–22:33): „Später“, Schwelle 30 GB, dann wieder 100 GB → keine Karte binnen 2¼ min. Grund
+    wie oben: die alten Ablehnungen (1000 GB) halten die Karte gültig, „Später“ endet nur bei einem Abfall um den
+    Mindestbedarf.
+    nach dem Neustart (gleiche Daten, keine Ablehnungen im Speicher): 22:34:43 Schwelle 100 GB, Takt 1 min → Karte
+    22:35:44; 22:35:44 Schwelle 30 GB → Karte weg 22:36:45 und kommt nicht wieder bis 22:37:16; Schwelle 100 GB →
+    Karte wieder 22:37:47 — belegt.
+- Danach Werte zurück: 10 GB / 30 GB / 5 min (vor dem Neustart schon einmal, 22:33:04).
+- Nebenbefund: Sobald w-1 nicht mehr wartet, steht ihr früheres Warten als zweite Ablehnung in der Karte
+  („#3 Master K6 wollte feat/k6w anlegen …“), obwohl die Station den Worktree hat.
+- Bilder: probelauf-k6-01-karte-platz-ablehnung-hell.png, probelauf-k6-02-station-wartet-auf-platz-hell.png,
+  probelauf-k6-03-karte-wartende-station-hell.png, probelauf-k6-04-nach-zuruecksetzen-hell.png,
+  probelauf-k6-05-von-hand-gestartet-hell.png, probelauf-k6-06-warnkarte-vorschlag-hell/-dunkel.png,
+  probelauf-k6-07-nur-target-gewaehlt-hell.png, probelauf-k6-08-nach-aufraeumen-hell.png,
+  probelauf-k6-09-warnkarte-nach-neustart-hell.png
+
+K7 Ohne Git und inneres Repository — belegt
+- Argumente (K2 und 22:38:22 für #1): Für den Ordner ohne Git keine Read-Regel und kein Verbot, also schreibbar.
+  ordner/innen nur Read samt Verboten Edit/Write.
+- 22:38:08 worktree_request {ordner, feat/x} → „ordner hat kein Git; Ordner ohne Git sind ohne Worktree schreibbar.“
+- 22:38:08 worktree_request {ordner/innen, feat/innen} → Pfad <daten>/ordner/innen-wt-feat-innen (im angehängten
+  Ordner neben dem inneren), „Einrichten: kein Befehl eingestellt“. Nächster Zug von #1: Edit und Read für
+  <daten>/ordner/innen-wt-feat-innen (der ruhende Prozess wurde beendet, neue Regeln ab dem nächsten Zug).
+
+K8 Bestand — belegt
+- 22:38:16 von Hand `git worktree add -b feat/hand <daten>/probe-repo-wt-feat-hand origin/dev`.
+- 22:38:22 Argumente von #1, nicht übernommen: nur Read(/<daten>/probe-repo-wt-feat-hand/**) plus Verbote
+  Edit/Write dafür.
+- Karte „Worktrees“: „Bestand übernehmen (1) …“; Dialog „Bestand übernehmen“ mit …-wt-feat-hand · sauber · gemergt,
+  angehakt; 22:39:14 „Übernehmen (1)“ → Zeile mit origin adopted, base leer. Nächster Zug von #1:
+  Edit(/<daten>/probe-repo-wt-feat-hand/**) und Read, kein Verbot mehr.
+- Bilder: probelauf-k8-01-karte-mit-bestand-hell.png, probelauf-k8-02-dialog-bestand-hell/-dunkel.png,
+  probelauf-k8-03-nach-uebernahme-hell.png
+
+K9 Archivieren — belegt
+- Vorher aktiv: feat/dialog (1 unversionierte Datei), feat/k6w, feat/innen, feat/hand (sauber, gemergt).
+- 22:42 Kontextmenü der Leiste › „Archivieren“. Danach: feat/k6w, feat/innen, feat/hand gelöscht samt Branch;
+  feat/dialog bleibt mit release_requested_at, release_requested_by leer, Grund „Nicht sicher: 1 ungesicherte
+  Dateien.“ Karte „Worktree freigeben?“ für das archivierte Vorhaben: „Das Vorhaben wurde archiviert: …“, nur
+  „Behalten“ und „Trotzdem löschen …“ (kein „Zurück an“).
+- Bilder: probelauf-k9-01-kontextmenue-hell.png, probelauf-k9-02-karte-archiviert-hell/-dunkel.png
+
+K10 Oberfläche — belegt, mit einem Befund
+- Karte „Worktrees“ (K1, K8), Dialog „Neuer Worktree“ aus der Übersicht (22:20:50 feat/dialog angelegt, origin user)
+  und aus dem Branch-Menü der Changes („Neuer Branch als Worktree …“, gleicher Dialog). Basis ist eine Auswahl aus
+  worktree_bases: origin/dev (vorgewählt), origin/feat/k4, origin/main.
+- Losgelöst (`git checkout --detach`) und ohne Standard-Branch (`git remote set-head origin -d`), 22:40:22: Auswahl
+  „Basis wählen …“ vorgewählt, „Anlegen“ gesperrt, auch mit getipptem Branch; nach Wahl von origin/dev frei. Danach
+  beides zurück (dev, origin/HEAD → origin/main).
+- Vorhaben „Nur Ordner“: keine Marke „🔒 Haupt-Checkouts: Agenten lesen nur“; Vorhaben „Probe“: Marke da.
+- Dialoge „Bestand übernehmen“ (K8) und „Worktree trotzdem löschen?“ (K5), Einstellungen › App › Worktrees
+  (Einrichten je Repository mit probe-repo „git status“, Mindestbedarf 10 GB, Warnen unter 30 GB, Prüfen alle 5 min,
+  Branch beim Freigeben), Karten „Worktree freigeben?“ und „Plattenplatz knapp“ im Postfach-Ordner „Fragt und bittet“,
+  Zeile „Worktree: …-wt-feat-k6w · schreibt“ an der Station.
+- Mock gerendert (Chromium ohne Fenster, hell und dunkel): Aufbau, Texte und Knöpfe entsprechen. Abweichung: Die
+  Spalte „Station“ der Karte „Worktrees“ zeigt in der App immer „—“; der Mock zeigt „kern-1 läuft“ bzw. „ui-1 fertig
+  gemeldet“. Ursache: `WorktreeView.station` wird nie gefüllt (src-tauri/src/sessions/registry/worktree.rs, Zeile 806
+  `station: None`), auch für …-wt-feat-k6w mit der gemeldeten Station w-1 (worktree_list liefert station null).
+- Bilder: probelauf-k10-01 bis -k10-13 (hell, dunkel wo genannt), probelauf-k10-mock-*-hell/-dunkel.png
+
+K11 Codex — durch Test belegt, in der App offen (kein Codex in der Probe).
+
+Aufräumen
+- Eigene Prozessgruppen (App, Neustart, twm, Xvfb) beendet, Ports 1491–1495 frei, :91 frei.
+- Link auf ~/.claude/.credentials.json im Wegwerf-HOME des Haiku-Laufs entfernt. Wegwerf-Daten, Wegwerf-HOME und
+  Chromium-Profil liegen nur im Scratchpad der Station.
