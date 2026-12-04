@@ -2,6 +2,8 @@
 
 **Status:** angenommen · **Datum:** 2026-10-02
 
+Ergänzt durch ADR 090: Die Ansicht „Dateien“ ersetzt „Changes“; „Geändert“ folgt weiter der Reichweite (Session, Umsetzung, Vorhaben), der Verlauf je Session kommt hinzu.
+
 ## Kontext
 
 Die Changes einer Session zeigten alles seit der Basis des Vorhabens ([ADR 006](006-changes-und-diff.md), [ADR 011](011-vorhaben-und-sessions.md)): auch Commits aus anderen Werkzeugen, Änderungen von Hand im geteilten Haupt-Checkout und die Arbeit anderer Sessions. Gewollt ist: eine Session zeigt nur, was sie selbst geändert hat, die Übersicht des Vorhabens die Summe seiner Sessions.

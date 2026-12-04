@@ -279,7 +279,7 @@ pub enum ChatEntry {
         /// Der Skill, den die Nachricht mit `/name` aufruft.
         #[serde(default)]
         skill: Option<SkillRef>,
-        /// Review-Kommentare aus der Changes-Ansicht; Einträge von vorher haben das Feld nicht.
+        /// Review-Kommentare aus der Ansicht „Dateien“; Einträge von vorher haben das Feld nicht.
         #[serde(default)]
         comments: Vec<ReviewComment>,
         /// Name des Geräts, von dem ein Gast die Nachricht schickte (ADR 059); `None`: die eigene
