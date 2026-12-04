@@ -40,8 +40,8 @@ pub enum NotePlacement {
 pub enum PanelId {
     /// Seitenleiste mit den Vorhaben.
     Sidebar,
-    /// Dateibaum der Changes.
-    ChangesTree,
+    /// Dateibaum der Ansicht „Dateien“.
+    FilesTree,
     /// Liste der Artefakte.
     ArtifactsList,
     /// Hintergrund-Leiste.
@@ -65,7 +65,7 @@ pub enum PanelId {
 #[serde(rename_all = "camelCase")]
 pub struct PanelWidths {
     pub sidebar: Option<u32>,
-    pub changes_tree: Option<u32>,
+    pub files_tree: Option<u32>,
     pub artifacts_list: Option<u32>,
     pub background: Option<u32>,
     pub settings_nav: Option<u32>,

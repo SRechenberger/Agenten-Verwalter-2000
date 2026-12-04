@@ -10,7 +10,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* Untereinander wie die Changes-Ansicht: − alt, + neu, Kontext grau. */
+  /* Untereinander wie der Diff in „Dateien“: − alt, + neu, Kontext grau. */
   &__diff {
     overflow: hidden;
     border: 1px solid var(--color-border-subtle);

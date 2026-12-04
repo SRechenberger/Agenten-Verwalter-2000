@@ -708,9 +708,15 @@ pub fn ticket_base(
 }
 
 /// Gleicher Ordner ohne Rücksicht auf Groß/Klein, Schrägstrich-Richtung und abschließenden Trenner:
-/// Git nennt unter Windows `C:/Users/...`, die Session kennt `C:\Users\...`.
+/// Git nennt unter Windows `C:/Users/...`, die Session kennt `C:\Users\...`. Stimmen die Schreibweisen
+/// nicht überein, entscheidet das Dateisystem: ein Kurzname (`RUNNER~1`) oder ein Link meint denselben Ordner
+/// wie der Pfad, den Git schreibt.
 fn same_dir(first: &Path, second: &Path) -> bool {
     normalized_dir(first) == normalized_dir(second)
+        || matches!(
+            (fs::canonicalize(first), fs::canonicalize(second)),
+            (Ok(first), Ok(second)) if first == second
+        )
 }
 
 pub fn normalized_dir(path: &Path) -> String {
@@ -753,5 +759,41 @@ fn prefixed(repository_name: &str, error: CommandError) -> CommandError {
     match error {
         CommandError::Git(message) => CommandError::Git(format!("{repository_name}: {message}")),
         other => other,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_linked_worktree_belongs_to_a_repository_known_by_another_spelling_of_its_path() {
+        let base =
+            std::env::temp_dir().join(format!("verwalter-same-dir-{}", uuid::Uuid::new_v4()));
+        let real = base.join("real");
+        let repository = real.join("repo");
+        let worktree = base.join("wt");
+        fs::create_dir_all(&repository).expect("Repository");
+        fs::create_dir_all(&worktree).expect("Arbeitsbaum");
+        // Wie ein Kurzname unter Windows: die Session kennt den Ordner über einen Link, Git schreibt den echten Pfad.
+        std::os::unix::fs::symlink(&real, base.join("link")).expect("Link");
+        fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}/.git/worktrees/wt\n", repository.display()),
+        )
+        .expect("gitdir");
+        let file = worktree.join("neu.txt");
+        let repositories = vec![SessionRepository {
+            name: "repo".to_owned(),
+            repository_path: base.join("link").join("repo"),
+            base_ref: "main".to_owned(),
+            base_commit: String::new(),
+            checkout: RepositoryCheckout::Main,
+        }];
+        let touched = HashMap::from([(file.to_string_lossy().into_owned(), 1.0)]);
+        let found = discover(&repositories, &touched);
+        fs::remove_dir_all(&base).ok();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].position, 0);
     }
 }
