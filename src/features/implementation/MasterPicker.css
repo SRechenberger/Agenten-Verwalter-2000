@@ -1,7 +1,7 @@
 .master-picker {
   position: relative;
   display: flex;
-  flex-shrink: 0;
+  min-width: 0;
   gap: var(--space-sm);
   align-items: center;
   color: var(--color-fg-secondary);
@@ -9,8 +9,8 @@
   white-space: nowrap;
 
   &__name {
-    /* Ein langer Name kürzt mit Auslassung, statt die Tabs im Kopf zu überdecken. */
-    max-width: 5em;
+    /* Fehlt im Kopf der Platz, kürzt der Name mit Auslassung, statt die Tabs zu überdecken. */
+    min-width: 0;
     overflow: hidden;
     color: var(--color-fg-primary);
     font-weight: 600;
@@ -22,6 +22,7 @@
   }
 
   &__change {
+    flex-shrink: 0;
     padding: 0;
     border: 0;
     background: transparent;

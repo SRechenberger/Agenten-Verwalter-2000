@@ -77,7 +77,10 @@ export function FileLink({ sessionId, path, children }: FileLinkProps): ReactEle
   if (target?.kind === 'external') {
     title = `Im Standardprogramm öffnen: ${path}`;
   } else if (target?.kind === 'view') {
-    title = `In Dateien öffnen: ${path}`;
+    title =
+      target.line === undefined
+        ? 'In Dateien öffnen'
+        : `In Dateien öffnen · Zeile ${String(target.line)}`;
   } else if (target?.kind === 'name') {
     title = `Datei suchen: ${path}`;
   }

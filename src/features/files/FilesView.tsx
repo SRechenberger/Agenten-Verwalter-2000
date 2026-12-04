@@ -23,8 +23,8 @@ import { GitPage } from '@/features/files/GitPage';
 import { HistoryList } from '@/features/files/HistoryList';
 import { mergeGroups } from '@/features/files/mergeGroups';
 import type { RepoGroup } from '@/features/files/mergeGroups';
-import { resolvePendingLink } from '@/features/files/openFromLink';
-import type { LinkOutcome } from '@/features/files/openFromLink';
+import { resolvePendingLink } from '@/features/files/resolveLink';
+import type { LinkOutcome } from '@/features/files/resolveLink';
 import { RepoTree } from '@/features/files/RepoTree';
 import {
   choiceLabel,
@@ -391,13 +391,22 @@ export function FilesView({
     if (shownChanges === null && shownError === null) {
       return;
     }
-    let outcome: LinkOutcome;
+    let outcome: LinkOutcome<RepoGroup>;
     if (shownChanges === null) {
       outcome = { kind: 'missing', message: shownError ?? '' };
     } else {
-      outcome = resolvePendingLink(pendingLink, groups, trees);
+      outcome = resolvePendingLink(pendingLink, groups, trees, choice.kind === 'project');
     }
     if (outcome.kind === 'wait') {
+      return;
+    }
+    if (outcome.kind === 'widen') {
+      // Die gezeigte Reichweite führt die Datei nicht: auf „Ganzes Vorhaben“, `pendingLink` bleibt stehen.
+      updateSelection(viewKey, {
+        reach: { kind: 'project' },
+        open: null,
+        expanded: { changed: null, all: null },
+      });
       return;
     }
     if (outcome.kind === 'missing') {
@@ -428,6 +437,7 @@ export function FilesView({
     });
   }, [
     pendingLink,
+    choice.kind,
     shownChanges,
     shownError,
     groups,

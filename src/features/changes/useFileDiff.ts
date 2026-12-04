@@ -23,7 +23,7 @@ interface LoadedDiff {
   error: string | null;
 }
 
-export function fileDiffKey(file: DiffTarget, scope: ChangeScope): string {
+function fileDiffKey(file: DiffTarget, scope: ChangeScope): string {
   return `${file.key}:${file.path}:${scope}`;
 }
 

@@ -93,6 +93,11 @@
     white-space: nowrap;
   }
 
+  &__size {
+    color: var(--color-fg-secondary);
+    font-weight: 600;
+  }
+
   &__status {
     min-width: 0;
     color: var(--color-fg-muted);

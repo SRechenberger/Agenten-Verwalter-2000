@@ -62,7 +62,7 @@ function sizeText(bytes: number): string {
   if (bytes >= BYTES_PER_MB) {
     return `${(bytes / BYTES_PER_MB).toFixed(1).replace('.', ',')} MB`;
   }
-  return `${formatCount(Math.max(1, Math.round(bytes / BYTES_PER_KB)))} KB`;
+  return `${(bytes / BYTES_PER_KB).toFixed(1).replace('.', ',')} KB`;
 }
 
 /** Zeitpunkt der letzten Änderung der Datei: Tag und Uhrzeit, der volle Zeitpunkt als Titel. */
@@ -79,6 +79,10 @@ function modifiedText(at: number): { text: string; title: string } {
   };
 }
 
+function lineCountText(count: number): string {
+  return count === 1 ? '1 Zeile' : `${formatCount(count)} Zeilen`;
+}
+
 /** Größe und Zeit der Datei im Arbeitsverzeichnis; ohne Wert, solange sie nicht gelesen ist oder fehlt. */
 function renderMeta(content: FileContent | null): ReactElement | null {
   if (content === null || content.kind === 'missing') {
@@ -87,8 +91,9 @@ function renderMeta(content: FileContent | null): ReactElement | null {
   const modified = content.modifiedAt === undefined ? null : modifiedText(content.modifiedAt);
   return (
     <span className="file-viewer__meta">
-      {sizeText(content.bytes)}
-      {modified !== null && <span title={modified.title}> · {modified.text}</span>}
+      <b className="file-viewer__size">{sizeText(content.bytes)}</b>
+      {modified !== null && <span title={modified.title}> · geändert {modified.text}</span>}
+      {content.kind === 'text' && <span> · {lineCountText(content.lineCount)}</span>}
     </span>
   );
 }
