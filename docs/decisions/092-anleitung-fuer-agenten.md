@@ -94,7 +94,12 @@ Grenzen, wie S4 in ADR 084:
 
 ## Oberfläche
 
-_Station Oberfläche._
+**Einstellungen.** Die Kategorie „Verhalten“ steht zwischen „Agent“ und „Skills & Umgebung“ (Untertitel „Stil · Schalter · Anleitung“) und hat drei Gruppen. „Verhalten der Agenten“ gilt global: der Kommunikationsstil als Segment, die Schalter Vault, Ticket, Committen und Pushen und die Auswahl der Sprache, geschrieben mit `SettingsChange::Behavior` (immer alle sechs Regeln). „Anleitung für Agenten“ hat die Zeile „Anleitung“ (Version, Zahl der Themen und der Ergänzungen, „Themen ansehen …“) und die Zeile „Vorschau“ („Systemprompt ansehen …“). „Weitere Ebenen“ nennt Agententyp („Typen …“ wechselt zur Kategorie „Agent“) sowie Vorhaben und Session. Die Beschreibungen der Regeln stehen hinter dem ⓘ der Zeile; Name und ⓘ-Text kommen wie bei jeder Zeile aus `settingsCatalog.ts`, die Beschriftungen aus `behaviorTexts.ts`.
+
+- **Anleitung.** „Themen ansehen …“ öffnet den Dialog `GuideDialog` (`src/features/guide/`): links der Kern („immer geladen“) und die Themen, Marke „+ Ergänzung“, rechts der mitgelieferte Text nur lesbar mit „mitgeliefert · <Version> · nur lesen“ und den Werkzeugen, darunter das Textfeld „Deine Ergänzung“ mit Zähler (Grenze 8000), „Speichern“, „Ergänzung entfernen“ (`SettingsChange::GuideAddendum`, ein leerer Text entfernt) und das Kästchen „So bekommt es der Agent“, das `answer` zeigt. Beim Kern steht der Hinweis, dass die Ergänzung in jeder Session Kontext kostet, mit ihrer Zeichenzahl. Der Dialog ersetzt die eigene Seite des Klick-Mocks: Die Einstellungen bleiben eingehängt (Konto, Version und Umgebung fragen beim Einhängen ab), und Escape und Fokus erledigt `Dialog`.
+- **Agententyp.** Der Dialog des Typs hat den Abschnitt „Verhalten“: je Regel eine Auswahl „erben“ oder Wert, bei „erben“ die Zeile „Erbt: <Wert> (global, Vorhaben kann abweichen)“. Gespeichert im Feld `behavior` des Typs (`AgentTypeInput.behavior`); ein Typ ohne Regeln schickt das Feld nicht.
+- **Systemprompt.** `SystemPromptDialog` (`src/features/behavior/`) ist die gemeinsame Hülle: Überschrift, Satz, die Teile als aufklappbare Abschnitte (die ersten zwei offen) mit Nummer, Titel, Herkunft, Zeichenzahl und Text, „Kopieren“ und „Schließen“, dazu ein Platz für „Seit dem Start“ der Session. `SystemPromptPreview` füllt sie aus `system_prompt_preview` („Systemprompt einer neuen Session“).
+- **Reine Logik.** Beschriftung eines Werts, Herkunfts-Chip, Auswahl ↔ `BehaviorOverrides`, Text des Chips und der Zeile „Anleitung“ stehen in `behaviorTexts.ts`; `behaviorTexts.selftest.ts` hält sie fest (`pnpm selftest`).
 
 ## Nachweis
 

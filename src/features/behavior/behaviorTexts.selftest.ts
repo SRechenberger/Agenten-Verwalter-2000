@@ -1,0 +1,137 @@
+// Selbsttest der Beschriftungen und der Auswahl der Verhaltensregeln: `node src/features/behavior/behaviorTexts.selftest.ts`
+// (`pnpm selftest`). Je Fall `PASS`/`FAIL`, Exit 1 bei einem Fehlschlag.
+import {
+  RULES,
+  chipText,
+  guideSummary,
+  inheritText,
+  isEmptyOverrides,
+  levelLabel,
+  selectionOf,
+  valueLabel,
+  withGlobalSelection,
+  withSelection,
+} from './behaviorTexts.ts';
+
+const GLOBAL = {
+  style: 'normal',
+  vault: true,
+  ticket: true,
+  commit: true,
+  push: true,
+  language: 'de',
+} as const;
+
+const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
+  {
+    name: 'rules_follow_the_order_of_the_system_prompt',
+    actual: () => RULES.map((rule) => rule.key),
+    expected: ['style', 'vault', 'ticket', 'commit', 'push', 'language'],
+  },
+  {
+    name: 'value_label_of_a_switch_is_an',
+    actual: () => valueLabel('push', GLOBAL),
+    expected: 'an',
+  },
+  {
+    name: 'value_label_of_a_switch_is_aus',
+    actual: () => valueLabel('push', { ...GLOBAL, push: false }),
+    expected: 'aus',
+  },
+  {
+    name: 'value_label_of_the_style_is_german',
+    actual: () => valueLabel('style', { ...GLOBAL, style: 'detailed' }),
+    expected: 'ausführlich',
+  },
+  {
+    name: 'value_label_of_the_language_user',
+    actual: () => valueLabel('language', { ...GLOBAL, language: 'user' }),
+    expected: 'wie der Nutzer schreibt',
+  },
+  {
+    name: 'level_labels_are_the_origin_chips',
+    actual: () => (['global', 'project', 'agentType', 'session'] as const).map(levelLabel),
+    expected: ['global', 'Vorhaben', 'Typ', 'Session'],
+  },
+  {
+    name: 'selection_of_a_missing_field_is_inherit',
+    actual: () => selectionOf({}, 'push'),
+    expected: '',
+  },
+  {
+    name: 'selection_of_false_is_the_text_false',
+    actual: () => selectionOf({ push: false }, 'push'),
+    expected: 'false',
+  },
+  {
+    name: 'selection_sets_a_field',
+    actual: () => withSelection({}, 'commit', 'false'),
+    expected: { commit: false },
+  },
+  {
+    name: 'selection_inherit_removes_the_field_and_keeps_the_others',
+    actual: () => withSelection({ commit: false, style: 'compact' }, 'commit', ''),
+    expected: { style: 'compact' },
+  },
+  {
+    name: 'selection_sets_the_style',
+    actual: () => withSelection({ push: true }, 'style', 'compact'),
+    expected: { push: true, style: 'compact' },
+  },
+  {
+    name: 'selection_with_an_unknown_text_changes_nothing',
+    actual: () => withSelection({ push: true }, 'style', 'laut'),
+    expected: { push: true },
+  },
+  {
+    name: 'selection_with_an_unknown_switch_text_changes_nothing',
+    actual: () => withSelection({ push: true }, 'push', 'vielleicht'),
+    expected: { push: true },
+  },
+  {
+    name: 'global_selection_keeps_all_other_rules',
+    actual: () => withGlobalSelection(GLOBAL, 'push', 'false'),
+    expected: { ...GLOBAL, push: false },
+  },
+  { name: 'empty_overrides_are_empty', actual: () => isEmptyOverrides({}), expected: true },
+  {
+    name: 'overrides_with_false_are_not_empty',
+    actual: () => isEmptyOverrides({ vault: false }),
+    expected: false,
+  },
+  {
+    name: 'inherit_text_names_the_inherited_value',
+    actual: () => inheritText('style', GLOBAL),
+    expected: 'Erbt: normal (global, Vorhaben kann abweichen)',
+  },
+  {
+    name: 'chip_text_shows_style_and_push',
+    actual: () => chipText({ ...GLOBAL, style: 'compact', push: false }),
+    expected: 'Verhalten: kompakt · Push aus',
+  },
+  {
+    name: 'guide_summary_counts_topics_and_addenda',
+    actual: () => guideSummary('0.83.0', 4, 1),
+    expected: 'Mitgeliefert mit Version 0.83.0 · Kern und 4 Themen · 1 Ergänzung(en) von dir',
+  },
+  {
+    name: 'guide_summary_with_one_topic_is_singular',
+    actual: () => guideSummary('0.83.0', 1, 0),
+    expected: 'Mitgeliefert mit Version 0.83.0 · Kern und 1 Thema · 0 Ergänzung(en) von dir',
+  },
+];
+
+let failed = 0;
+for (const { name, actual, expected } of cases) {
+  const got: string = JSON.stringify(actual());
+  const want: string = JSON.stringify(expected);
+  if (got === want) {
+    console.log(`PASS ${name}`);
+  } else {
+    failed += 1;
+    console.log(`FAIL ${name}: erwartet ${want}, bekommen ${got}`);
+  }
+}
+if (failed > 0) {
+  throw new Error(`${String(failed)} von ${String(cases.length)} Fällen gescheitert`);
+}

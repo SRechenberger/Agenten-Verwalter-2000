@@ -5,6 +5,13 @@ import { ModeMenu } from '@/components/ModeMenu';
 import { ModelMenu } from '@/components/ModelMenu';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { Switch } from '@/components/Switch';
+import {
+  BehaviorAgentTypesRow,
+  BehaviorProjectSessionRow,
+  BehaviorRuleRow,
+  GuideRow,
+  SystemPromptPreviewRow,
+} from '@/features/behavior/BehaviorRows';
 import { AccountRow } from '@/features/account/AccountRow';
 import { AgentTypesRow } from '@/features/agenttypes/AgentTypesRow';
 import { EndpointsRow } from '@/features/endpoints/EndpointsRow';
@@ -570,6 +577,27 @@ export function SettingsView({
       case 'selfReleaseTldr':
       case 'selfReleaseTldrModel':
         return renderSelfReleaseRow(id, current);
+      case 'behaviorStyle':
+      case 'behaviorVault':
+      case 'behaviorTicket':
+      case 'behaviorCommit':
+      case 'behaviorPush':
+      case 'behaviorLanguage':
+        return <BehaviorRuleRow id={id} settings={current} save={save} />;
+      case 'guide':
+        return <GuideRow settings={current} />;
+      case 'systemPromptPreview':
+        return <SystemPromptPreviewRow />;
+      case 'behaviorAgentTypes':
+        return (
+          <BehaviorAgentTypesRow
+            onOpenAgentTypes={(): void => {
+              selectCategory('agent');
+            }}
+          />
+        );
+      case 'behaviorProjectSession':
+        return <BehaviorProjectSessionRow />;
       case 'userSkills':
         return (
           <SettingRow id={id}>
