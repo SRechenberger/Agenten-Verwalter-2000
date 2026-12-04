@@ -246,3 +246,12 @@ export function projectValue(
     ? { selection: selectionOf(global, key), level: 'global' }
     : { selection: own, level: 'project' };
 }
+
+/** Der Stand der Ebene Session, auf den „Rückgängig“ zurückgeht: der erste, den die Hinweisleiste noch nicht trägt.
+ *  Spätere Änderungen lassen ihn stehen; ohne Ebene Session ist er leer. */
+export function rememberBefore(
+  remembered: BehaviorOverrides | undefined,
+  current: BehaviorOverrides | undefined,
+): BehaviorOverrides {
+  return remembered ?? current ?? {};
+}

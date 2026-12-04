@@ -43,6 +43,8 @@ export function BehaviorRuleControl({
               type="button"
               className={`settings-view__segment-button${isPressed ? ' settings-view__segment-button--pressed' : ''}`}
               aria-pressed={isPressed}
+              title={`${rule.label}: ${option.label}`}
+              aria-label={`${rule.label}: ${option.label}`}
               onClick={(): void => {
                 onChange(option.value);
               }}

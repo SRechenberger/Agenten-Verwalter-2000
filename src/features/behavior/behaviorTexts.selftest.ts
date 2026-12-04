@@ -9,6 +9,7 @@ import {
   isEmptyOverrides,
   levelLabel,
   projectValue,
+  rememberBefore,
   selectionOf,
   sessionLine,
   valueLabel,
@@ -146,6 +147,21 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'project_value_with_false_override_wins_over_global',
     actual: () => projectValue('push', GLOBAL, { push: false }),
     expected: { selection: 'false', level: 'project' },
+  },
+  {
+    name: 'remember_before_keeps_the_state_before_the_first_change',
+    actual: () => rememberBefore(rememberBefore(undefined, {}), { style: 'compact' }),
+    expected: {},
+  },
+  {
+    name: 'remember_before_takes_the_current_state_when_nothing_is_remembered',
+    actual: () => rememberBefore(undefined, { push: false }),
+    expected: { push: false },
+  },
+  {
+    name: 'remember_before_without_session_level_is_empty',
+    actual: () => rememberBefore(undefined, undefined),
+    expected: {},
   },
 ];
 

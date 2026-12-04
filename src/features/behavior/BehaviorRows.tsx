@@ -97,6 +97,7 @@ export function GuideRow({ settings }: GuideRowProps): ReactElement {
         type="button"
         className="settings-view__button"
         title="Kern und Themen der Anleitung ansehen und ergänzen"
+        aria-label="Themen der Anleitung ansehen"
         onClick={(): void => {
           setIsOpen(true);
         }}
@@ -126,6 +127,7 @@ export function SystemPromptPreviewRow(): ReactElement {
         type="button"
         className="settings-view__button"
         title="Systemprompt einer neuen Session ansehen"
+        aria-label="Systemprompt einer neuen Session ansehen"
         onClick={(): void => {
           setIsOpen(true);
         }}
@@ -158,6 +160,7 @@ export function BehaviorAgentTypesRow({ onOpenAgentTypes }: BehaviorLevelsRowsPr
         type="button"
         className="settings-view__button"
         title="Zu den Agententypen"
+        aria-label="Zu den Agententypen"
         onClick={onOpenAgentTypes}
       >
         Typen …

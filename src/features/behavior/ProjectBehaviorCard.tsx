@@ -52,13 +52,15 @@ export function ProjectBehaviorCard({ project }: { project: ProjectSummary }): R
         <span className="behavior-levels__ctl">
           {isOwn ? (
             <>
-              <BehaviorRuleControl
-                rule={rule}
-                selection={selection}
-                onChange={(next: string): void => {
-                  save(withSelection(own, rule.key, next));
-                }}
-              />
+              <fieldset className="behavior-levels__fieldset" disabled={isLocked}>
+                <BehaviorRuleControl
+                  rule={rule}
+                  selection={selection}
+                  onChange={(next: string): void => {
+                    save(withSelection(own, rule.key, next));
+                  }}
+                />
+              </fieldset>
               <button
                 type="button"
                 className="behavior-levels__link"

@@ -94,12 +94,20 @@ export function SystemPromptDialog({
         <button
           type="button"
           className="settings-view__button"
+          title="Den Systemprompt in die Zwischenablage kopieren"
+          aria-label="Systemprompt kopieren"
           disabled={parts === null || notice !== undefined}
           onClick={copy}
         >
           Kopieren
         </button>
-        <button type="button" className="settings-view__button" onClick={onClose}>
+        <button
+          type="button"
+          className="settings-view__button"
+          title="Schließen"
+          aria-label="Systemprompt schließen"
+          onClick={onClose}
+        >
           Schließen
         </button>
       </div>

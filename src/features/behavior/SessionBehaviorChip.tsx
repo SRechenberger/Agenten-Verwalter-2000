@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Popover } from '@/components/Popover';
 import { BehaviorRuleControl } from '@/features/behavior/BehaviorRuleControl';
@@ -38,6 +38,7 @@ export function SessionBehaviorChip({
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [isPromptOpen, setIsPromptOpen] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
   if (behavior === null) {
     return null;
   }
@@ -55,6 +56,7 @@ export function SessionBehaviorChip({
   return (
     <div className="behavior-chip">
       <button
+        ref={chipRef}
         type="button"
         className={`session-header__background${isOpen ? ' session-header__background--active' : ''}`}
         aria-expanded={isOpen}
@@ -78,7 +80,20 @@ export function SessionBehaviorChip({
           }}
         >
           <div className="behavior-popover behavior-levels">
-            <b>Verhalten dieser Session</b>
+            <div className="behavior-levels__head">
+              <b className="behavior-levels__grow">Verhalten dieser Session</b>
+              <button
+                type="button"
+                className="settings-view__button"
+                title="Schließen"
+                aria-label="Popover Verhalten dieser Session schließen"
+                onClick={(): void => {
+                  setIsOpen(false);
+                }}
+              >
+                Schließen
+              </button>
+            </div>
             <span className="behavior-levels__note">
               {sessionLine(
                 behavior.agentType === undefined ? undefined : session.name,
@@ -115,6 +130,7 @@ export function SessionBehaviorChip({
                 type="button"
                 className="settings-view__button"
                 title="Zeigt den Systemprompt, mit dem der Agent dieser Session gestartet ist"
+                aria-label="Systemprompt dieser Session ansehen"
                 onClick={(): void => {
                   setIsOpen(false);
                   setIsPromptOpen(true);
@@ -133,6 +149,8 @@ export function SessionBehaviorChip({
           session={session}
           onClose={(): void => {
             setIsPromptOpen(false);
+            // Das Popover ist beim Öffnen des Dialogs schon weg, der Dialog findet kein Fokusziel.
+            chipRef.current?.focus();
           }}
         />
       )}

@@ -13,6 +13,11 @@ const CORE_ID = 'kern';
 /** Grenze der Ergänzung (Core, `SettingsChange::GuideAddendum`). */
 const MAX_ADDENDUM = 8000;
 
+/** Zählt Zeichen wie der Core (`chars()` des getrimmten Texts), nicht UTF-16-Einheiten. */
+function addendumLength(text: string): number {
+  return Array.from(text.trim()).length;
+}
+
 interface TopicPaneProps {
   topic: GuideTopicView;
   version: string;
@@ -42,7 +47,7 @@ function TopicPane({ topic, version, onSaved }: TopicPaneProps): ReactElement {
     <div className="guide-dialog__pane">
       <div className="guide-dialog__head">
         <h4 className="guide-dialog__topic-title">{topic.title}</h4>
-        <span className="guide-dialog__lock">{`mitgeliefert · ${version} · nur lesen`}</span>
+        <span className="guide-dialog__lock">{`🔒 mitgeliefert · ${version} · nur lesen`}</span>
       </div>
       {topic.tools.length > 0 && (
         <p className="guide-dialog__tools">
@@ -61,13 +66,13 @@ function TopicPane({ topic, version, onSaved }: TopicPaneProps): ReactElement {
       {isCore && (
         <p className="guide-dialog__warn" role="note">
           {`Eine Ergänzung zum Kern steht in jedem Systemprompt und kostet in jeder Session Kontext${
-            stored === '' ? '' : ` (jetzt ${String(stored.length)} Zeichen)`
+            stored === '' ? '' : ` (jetzt ${String(addendumLength(stored))} Zeichen)`
           }. Was nur zu einem Thema gehört, ergänzt du besser dort.`}
         </p>
       )}
       <label className="guide-dialog__label" htmlFor={addendumId}>
         Deine Ergänzung · wird angehängt, der mitgelieferte Text bleibt
-        <span className="guide-dialog__counter">{`${String(draft.length)} / ${String(MAX_ADDENDUM)}`}</span>
+        <span className="guide-dialog__counter">{`${String(addendumLength(draft))} / ${String(MAX_ADDENDUM)}`}</span>
       </label>
       <textarea
         id={addendumId}
@@ -83,7 +88,9 @@ function TopicPane({ topic, version, onSaved }: TopicPaneProps): ReactElement {
         <button
           type="button"
           className="settings-view__button"
-          disabled={draft.trim() === stored || draft.length > MAX_ADDENDUM}
+          title="Ergänzung speichern"
+          aria-label="Ergänzung speichern"
+          disabled={draft.trim() === stored || addendumLength(draft) > MAX_ADDENDUM}
           onClick={(): void => {
             store(draft);
           }}
@@ -93,6 +100,8 @@ function TopicPane({ topic, version, onSaved }: TopicPaneProps): ReactElement {
         <button
           type="button"
           className="settings-view__button"
+          title="Ergänzung zu diesem Thema entfernen"
+          aria-label="Ergänzung entfernen"
           disabled={stored === ''}
           onClick={(): void => {
             store('');
@@ -174,7 +183,13 @@ export function GuideDialog({ onClose }: GuideDialogProps): ReactElement {
         <h3 id={titleId} className="guide-dialog__title">
           Anleitung für Agenten
         </h3>
-        <button type="button" className="settings-view__button" onClick={onClose}>
+        <button
+          type="button"
+          className="settings-view__button"
+          title="Schließen"
+          aria-label="Anleitung schließen"
+          onClick={onClose}
+        >
           Schließen
         </button>
       </div>
@@ -194,6 +209,8 @@ export function GuideDialog({ onClose }: GuideDialogProps): ReactElement {
                 type="button"
                 role="option"
                 aria-selected={topic.id === selectedId}
+                title={topic.title}
+                aria-label={topic.title}
                 className={`guide-dialog__item${topic.id === selectedId ? ' guide-dialog__item--selected' : ''}`}
                 onClick={(): void => {
                   setSelectedId(topic.id);

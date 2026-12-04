@@ -101,6 +101,8 @@ type OpenMenu = 'model' | 'mode' | 'defaultEndpoint' | 'selfReleaseModel' | null
 
 const NO_DEFAULT_ENDPOINT_LABEL = 'keiner — Betriebsart';
 const NO_DEFAULT_ENDPOINT_ID = 'none';
+const BEHAVIOR_NOTE =
+  'Gilt für neue Sessions. Vorhaben, Agententyp und Session können abweichen; die engere Ebene gewinnt.';
 
 interface SettingsViewProps {
   /** Alle Sessions; ein Update des Verwalters unterbricht die laufenden. */
@@ -697,6 +699,9 @@ export function SettingsView({
               group.section
             )}
           </h2>
+          {group.section === 'Verhalten der Agenten' && (
+            <p className="settings-view__note">{BEHAVIOR_NOTE}</p>
+          )}
           {group.entries.map((entry: SettingEntry) => (
             <div key={entry.id} hidden={isSearching && !hitIds.has(entry.id)}>
               {renderRow(entry.id, current, loaded)}
