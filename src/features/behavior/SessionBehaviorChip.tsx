@@ -58,7 +58,7 @@ export function SessionBehaviorChip({
       <button
         ref={chipRef}
         type="button"
-        className={`session-header__background${isOpen ? ' session-header__background--active' : ''}`}
+        className={`session-header__background behavior-chip__button${isOpen ? ' session-header__background--active' : ''}`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         aria-label="Verhalten dieser Session"

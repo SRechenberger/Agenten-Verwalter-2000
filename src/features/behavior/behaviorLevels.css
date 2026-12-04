@@ -94,8 +94,15 @@
   }
 }
 
+/* Wie `.session-header__anchor`: Die Hülle schrumpft im Kopf nicht. `nowrap` nur am Knopf, das Popover in der Hülle
+   muss weiter umbrechen. */
 .behavior-chip {
   position: relative;
+  flex-shrink: 0;
+
+  &__button {
+    white-space: nowrap;
+  }
 }
 
 .behavior-levels__fieldset {
