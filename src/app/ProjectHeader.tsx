@@ -21,6 +21,7 @@ const MS_PER_SECOND = 1000;
 const VIEW_LABEL: Record<ProjectView, string> = {
   overview: 'Übersicht',
   changes: 'Changes',
+  files: 'Dateien',
   artifacts: 'Artefakte',
   note: 'Notiz',
 };
@@ -90,12 +91,12 @@ export function ProjectHeader({
     0,
   );
   const notePlacement = useNotePlacement(project.id);
-  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
+  // „Changes“ und „Dateien“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
   // „Notiz“ nur mit der Einstellung „Als Reiter oben“ und bei einem eigenen Vorhaben.
   const views: readonly ProjectView[] = PROJECT_VIEWS.filter(
     (view: ProjectView) =>
       view === 'overview' ||
-      (view === 'changes' && project.repositoryNames.length > 0) ||
+      ((view === 'changes' || view === 'files') && project.repositoryNames.length > 0) ||
       (view === 'artifacts' && artifactCount > 0) ||
       (view === 'note' && notePlacement === 'tab'),
   );
@@ -145,9 +146,11 @@ export function ProjectHeader({
           >
             {view === 'note' && <PencilIcon />}
             {VIEW_LABEL[view]}
-            {view === 'changes' && changesCount !== null && changesCount > 0 && (
-              <span className="session-header__tab-count">{formatCount(changesCount)}</span>
-            )}
+            {(view === 'changes' || view === 'files') &&
+              changesCount !== null &&
+              changesCount > 0 && (
+                <span className="session-header__tab-count">{formatCount(changesCount)}</span>
+              )}
             {view === 'artifacts' && (
               <span className="session-header__tab-count">{formatCount(artifactCount)}</span>
             )}

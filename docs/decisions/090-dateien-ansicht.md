@@ -56,7 +56,13 @@ Jeder neue Befehl hat genau eine Klasse in `remote/access.rs` ([ADR 059](059-rem
 
 ## Oberfläche
 
-Folgt mit der Lane `ui`: Reiter und Wähler der Reichweite, Baum und Übersicht, Datei mit „Änderung“ und „Ganze Datei“, Strg+P, Beschriftung der Dateilinks nach `file_link_resolve`, Git-Seite je Repository.
+Entwurf: `docs/design/2026-12-04_dateien/` (zeigt, was der Fork anders macht; der Rest folgt dem Entwurf von Upstream). Feature `src/features/files/`, Zustand `src/stores/files.ts` (Auswahl je Ansicht, nur solange die App läuft, Schlüssel `session:|project:|implementation:<id>`).
+
+- **Reiter „Dateien“** in Session, Übersicht und Umsetzung, nach „Changes“, mit demselben Zähler wie dieser (die geänderten Dateien der Reichweite des Ortes). In der Übersicht und der Umsetzung gibt es ihn mit mindestens einem Repository.
+- **Reichweiten-Wähler** (`ReachPicker`) statt Upstreams Session-Filter: „Ganzes Vorhaben“, je Umsetzung mit Anker „Umsetzung · <Name>“, je Session mit Repository „#n Name“ (jüngste zuerst). Der Standard je Ort steht in `filesReach.ts`: Session → diese Session, Übersicht → ganzes Vorhaben, Umsetzung → diese Umsetzung; er trägt im Wähler „Standard hier“. Die Wahl gilt je Ansicht, wird nicht gespeichert und fällt auf den Standard zurück, wenn ihr Ziel verschwindet (Selbsttest `filesReach.selftest.ts`).
+- **Wer liest was:** Die Standard-Reichweite lädt `App` wie bisher (`changes`, auch für Zähler und Übersicht); jede andere Wahl lädt die Ansicht selbst über den Anker (`implementationAnchor` bzw. die gewählte Session). Bäume, Diffs und Verlauf lesen über denselben Anker; „Alle Dateien“ ist von der Reichweite unabhängig.
+- **Hinweise** aus `changesScope.ts` bleiben: `REACH_TEXT` und „Erfasst seit …“ in der Übersicht, `FOREIGN_TEXT` im Diff.
+- **Leiste** `usePanelWidth('filesTree')`, keine neue Leiste. Ein gemerkter Spiegel im `localStorage` mit dem alten Namen `changesTree` wird beim Lesen übersetzt.
 
 ## Folgen
 
