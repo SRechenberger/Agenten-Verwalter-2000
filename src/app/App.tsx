@@ -17,6 +17,7 @@ import { IMPLEMENTATION_ARTIFACTS_HEADING } from '@/features/artifacts/artifactT
 import { ArtifactsView } from '@/features/artifacts/ArtifactsView';
 import { useProjectArtifacts } from '@/features/artifacts/useProjectArtifacts';
 import { ChatView } from '@/features/chat/ChatView';
+import { commandDurations } from '@/features/chat/toolSummary';
 import { DashboardView } from '@/features/dashboard/DashboardView';
 import { useDashboard } from '@/features/dashboard/useDashboard';
 import { useGitStatus } from '@/features/git/useGitStatus';
@@ -367,9 +368,14 @@ export function App(): ReactElement {
   const chosenSession: SessionSummary | undefined = chooseSession(sessions, activeSessionId);
   const isImplementation: boolean = isOverview && shownImplementation !== undefined;
   const hasProjectRepositories: boolean = (overviewProject?.repositoryNames.length ?? 0) > 0;
-  const currentSession: SessionSummary | undefined = isOverview
-    ? overviewSessions[overviewSessions.length - 1]
-    : chosenSession;
+  // Die Sprint-Ansicht hat keine Session (ADR 085): Dock, Bereich Aktivität und Artefakte hängen an dieser
+  // Größe und zeigten sonst die der zuletzt gewählten Session.
+  const currentSession: SessionSummary | undefined =
+    shownSprint !== undefined
+      ? undefined
+      : isOverview
+        ? overviewSessions[overviewSessions.length - 1]
+        : chosenSession;
   // Der Rückfall (`chooseSession`: die erste Session mit eigener Zeile) gilt einmal und bleibt dann stehen: Sie wechselt
   // mit jeder Aktivität, die Ansicht spränge sonst ohne Zutun in eine andere Session.
   const chosenSessionId: string | null = chosenSession?.id ?? null;
@@ -473,6 +479,11 @@ export function App(): ReactElement {
   );
   const backgroundByToolUseId: ReadonlyMap<string, BackgroundItem> = useMemo(
     () => indexByToolUseId(backgroundItems),
+    [backgroundItems],
+  );
+  // Die Dauer beendeter Befehle für die Zeilen der Werkzeuge im Verlauf.
+  const durationByToolUseId: ReadonlyMap<string, number> = useMemo(
+    () => commandDurations(backgroundItems),
     [backgroundItems],
   );
 
@@ -733,8 +744,7 @@ export function App(): ReactElement {
           changes={null}
           onNewInquiry={startInquiry}
           terminalCount={runningTerminalCount}
-          isTerminalOpen={isTerminalOpen}
-          onToggleTerminal={handleToggleTerminal}
+          isTerminalOpen={false}
           onShowView={showImplementationView}
           onOpenProject={(): void => {
             // Der Sprint hat keine Übersicht; sein Master ist die Session, die ihn leitet.
@@ -843,6 +853,7 @@ export function App(): ReactElement {
         session={session}
         projectName={projectNameOf(session)}
         backgroundByToolUseId={backgroundByToolUseId}
+        durationByToolUseId={durationByToolUseId}
         artifacts={artifacts}
         onSessionCreated={handleSessionCreated}
         selfRelease={

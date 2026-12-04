@@ -2897,10 +2897,10 @@ impl SessionRegistry {
             app,
             &session,
             |state: &mut SessionState, outbox: &mut Outbox| {
-                let Some(task_ref) = state.stop_target(item_id) else {
+                let Some(request) = state.stop_request(item_id) else {
                     return Err(CommandError::Internal("Eintrag läuft nicht".to_owned()));
                 };
-                state.send_control(outbox, stop_task(&task_ref))
+                state.send_control(outbox, request)
             },
         )
     }
@@ -3614,6 +3614,7 @@ impl SessionState {
             description: oldest.description.clone(),
             expected_ms: oldest.expected_ms,
             progress: oldest.progress,
+            progress_at: oldest.progress_at,
             last_line: oldest.last_line.clone(),
         })
     }
@@ -3655,6 +3656,7 @@ impl SessionState {
             started_at: oldest.started_at,
             expected_ms: oldest.expected_ms,
             progress: oldest.progress,
+            progress_at: oldest.progress_at,
             last_line: oldest.last_line.clone(),
         })
     }
@@ -4486,6 +4488,7 @@ impl SessionState {
                             tool,
                             target,
                             text: None,
+                            at: Some(now_ms()),
                         },
                     );
                     self.touch_background(outbox, index);
@@ -4503,6 +4506,7 @@ impl SessionState {
                             tool: String::new(),
                             target: String::new(),
                             text: Some(clip_step_text(&text)),
+                            at: Some(now_ms()),
                         },
                     );
                     item.result = Some(text);
@@ -4634,6 +4638,7 @@ impl SessionState {
             description: new.description,
             expected_ms: None,
             progress: None,
+            progress_at: None,
             last_line: None,
         });
         self.touch_background(outbox, self.background.len() - 1);
@@ -4690,6 +4695,12 @@ impl SessionState {
         }
         self.touch_background(outbox, index);
         self.watch_run(outbox, index);
+    }
+
+    /// Die Anfrage an den Agenten, die den Eintrag `item_id` anhält; `None`, wenn er nicht anzuhalten ist.
+    fn stop_request(&self, item_id: &str) -> Option<Value> {
+        self.stop_target(item_id)
+            .map(|task_ref: String| stop_task(&task_ref))
     }
 
     /// Der laufende Eintrag, den „Anhalten“ trifft, als Vorgang des Agenten; ein Befehl im
@@ -4763,6 +4774,9 @@ impl SessionState {
             return true;
         };
         if item.progress != progress || item.last_line != last_line {
+            if item.progress != progress {
+                item.progress_at = progress.is_some().then(now_ms);
+            }
             item.progress = progress;
             item.last_line = last_line;
             outbox.live_changed = true;
@@ -11452,6 +11466,74 @@ mod command_tests {
     }
 
     #[test]
+    fn the_stop_request_names_the_task_of_the_entry_not_its_own_id() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "make".to_owned(),
+                description: None,
+            },
+        );
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandBackgrounded {
+                tool_use_id: "t1".to_owned(),
+                task_id: "task9".to_owned(),
+            },
+        );
+        let request = state.stop_request("t1").expect("läuft");
+        assert_eq!(request["subtype"], "stop_task");
+        assert_eq!(request["task_id"], "task9");
+        assert_eq!(state.stop_request("gibt-es-nicht"), None);
+    }
+
+    #[test]
+    fn an_ended_process_has_nothing_to_stop() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        assert_eq!(state.stop_target("b1").as_deref(), Some("b1"));
+        state.background[0].state = BackgroundState::Completed;
+        assert_eq!(state.stop_target("b1"), None);
+        assert_eq!(state.stop_request("b1"), None);
+    }
+
+    #[test]
+    fn the_moment_of_a_progress_change_is_kept_and_stays_while_only_the_line_changes() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        let reading = |done: u32, line: &str| {
+            Some((
+                Some(RunProgress {
+                    done,
+                    total: 4,
+                    unit: ProgressUnit::Count,
+                }),
+                Some(line.to_owned()),
+            ))
+        };
+        assert_eq!(state.background[0].progress_at, None);
+        assert!(state.apply_live_run(&mut outbox, "b1", reading(1, "[1/4]")));
+        let first = state.background[0].progress_at.expect("gesetzt");
+        state.background[0].progress_at = Some(first - 5000.0);
+        assert!(state.apply_live_run(&mut outbox, "b1", reading(1, "[1/4] weiter")));
+        assert_eq!(
+            state.background[0].progress_at,
+            Some(first - 5000.0),
+            "nur die Zeile wechselte"
+        );
+        assert!(state.apply_live_run(&mut outbox, "b1", reading(2, "[2/4]")));
+        assert!(
+            state.background[0].progress_at > Some(first - 5000.0),
+            "done wechselte"
+        );
+    }
+
+    #[test]
     fn the_description_of_a_command_arrives_at_its_background_item() {
         let mut state = state();
         let mut outbox = Outbox::default();
@@ -11684,12 +11766,14 @@ mod summary_tests {
                 tool: String::new(),
                 target: String::new(),
                 text: None,
+                at: None,
             }],
             result: None,
             task_id: None,
             description: None,
             expected_ms: None,
             progress: None,
+            progress_at: None,
             last_line: None,
         };
         let json = serde_json::to_value(&item).expect("json");
@@ -11703,6 +11787,15 @@ mod summary_tests {
             assert!(json.get(key).is_none(), "{key} fehlt statt null");
         }
         assert!(json["steps"][0].get("text").is_none());
+    }
+
+    #[test]
+    fn unset_serde_default_fields_of_the_summary_are_left_out_of_the_json() {
+        let session = session(Some("p"), state());
+        let summary = serde_json::to_value(summarize(&session, &session.lock())).expect("json");
+        for key in ["compactPhase", "questionRelay"] {
+            assert!(summary.get(key).is_none(), "{key} fehlt statt null");
+        }
     }
 
     #[test]
@@ -11874,6 +11967,31 @@ mod activity_tests {
         assert_eq!(steps.len(), MAX_SUBAGENT_STEPS);
         assert_eq!(steps[0].target, "1", "der älteste fällt weg");
         assert_eq!(steps[MAX_SUBAGENT_STEPS - 1].text.as_deref(), Some("neu"));
+    }
+
+    #[test]
+    fn a_new_step_carries_the_time_it_arrived_and_an_old_one_has_none() {
+        let (mut state, mut outbox) = running();
+        subagent(&mut state, &mut outbox, "a");
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::SubagentStep {
+                parent_tool_use_id: "use-a".to_owned(),
+                tool: "Read".to_owned(),
+                target: "a.rs".to_owned(),
+                used_paths: Vec::new(),
+            },
+        );
+        step_text(&mut state, &mut outbox, "Fertig.");
+        let item = &state.background[0];
+        for step in &item.steps {
+            assert!(step.at.is_some_and(|at: f64| at >= item.started_at));
+        }
+        let old: SubagentStep =
+            serde_json::from_str(r#"{"tool":"Read","target":"a.rs"}"#).expect("alter Schritt");
+        assert_eq!(old.at, None);
+        let json = serde_json::to_value(&old).expect("json");
+        assert!(json.get("at").is_none(), "at fehlt statt null");
     }
 
     #[test]

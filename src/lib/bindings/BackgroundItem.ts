@@ -28,4 +28,4 @@ model: string | null, toolUses: number,
 /**
  * Höchstens die letzten 200; ältere fallen weg.
  */
-steps: Array<SubagentStep>, result: string | null, taskId?: string, description?: string, expectedMs?: number, progress?: RunProgress, lastLine?: string, };
+steps: Array<SubagentStep>, result: string | null, taskId?: string, description?: string, expectedMs?: number, progress?: RunProgress, progressAt?: number, lastLine?: string, };

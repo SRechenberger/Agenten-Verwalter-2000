@@ -83,6 +83,11 @@ export function countLabel(calls: number, thinkingSeconds: number | null): strin
   return calls === 1 ? '· 1 Aufruf' : `· ${String(calls)} Aufrufe`;
 }
 
+/** Hinter der Wartezeile: bei mehr als einem laufenden Skript `· 2 Skripte`, sonst `null`. */
+export function waitingCountLabel(count: number): string | null {
+  return count > 1 ? `· ${String(count)} Skripte` : null;
+}
+
 /** Was gezeigt werden soll: der Text des Werkzeugs, sonst „Denkt nach …“, sonst nichts. */
 export function wantedText(
   running: RunningTool | null,
@@ -159,5 +164,6 @@ export function runInputOf(status: RunStatus | AwaitedScript): RunInput {
     expectedMs: status.expectedMs ?? null,
     progress: status.progress ?? null,
     lastLine: status.lastLine ?? null,
+    ...(status.progressAt === undefined ? {} : { progressAt: status.progressAt }),
   };
 }

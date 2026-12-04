@@ -13,4 +13,4 @@ startedAt: number,
 /**
  * Zahl der laufenden Einträge, ab 1.
  */
-count: number, description?: string, expectedMs?: number, progress?: RunProgress, lastLine?: string, };
+count: number, description?: string, expectedMs?: number, progress?: RunProgress, progressAt?: number, lastLine?: string, };

@@ -31,5 +31,9 @@ pub struct RunStatus {
     // Schätzung der Dauer aus früheren Läufen, in Millisekunden.
     pub expected_ms: Option<f64>,
     pub progress: Option<RunProgress>,
+    // Wann `progress` zuletzt wechselte, Millisekunden seit der Epoche.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress_at: Option<f64>,
     pub last_line: Option<String>,
 }
