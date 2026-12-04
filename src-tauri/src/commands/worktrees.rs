@@ -26,6 +26,8 @@ pub async fn worktree_create(
     let created = registry.worktree_create(&project_id, &repository, &branch, base.as_deref());
     // Auch ein gescheitertes Einrichten hat den Worktree angelegt.
     emit_worktrees_changed(&app, &project_id);
+    // D10: Die Nicht-Stationen schreiben ihn ab ihrem nächsten Zug.
+    registry.refresh_worktree_rules(&app, &project_id);
     created
 }
 
@@ -51,6 +53,8 @@ pub async fn worktree_adopt(
 ) -> Result<ProjectWorktrees, CommandError> {
     let adopted = registry.worktree_adopt(&project_id, &paths);
     emit_worktrees_changed(&app, &project_id);
+    // D10: Übernommener Bestand ist ab dem nächsten Zug nicht mehr verboten.
+    registry.refresh_worktree_rules(&app, &project_id);
     adopted
 }
 

@@ -873,3 +873,331 @@ fn a_removed_station_no_longer_waits() {
     registry.recheck_station_waits();
     assert!(registry.stations_waiting_for_space("p").is_empty());
 }
+
+/// Die zweite Station `t` („b-1 · Umsetzung“) in derselben Phase wie `s`, mit diesem Feld und ohne Ordnung.
+fn second_station(registry: &SessionRegistry, worktree: &str) {
+    registry
+        .database
+        .with(|connection| {
+            connection.execute_batch(&format!(
+                "INSERT INTO implementation_stations (id, phase_id, position, stage, plan_id, worktree) \
+                 VALUES ('t', 'ph', 1, 'Umsetzung', 'b-1', '{worktree}')"
+            ))?;
+            Ok(())
+        })
+        .expect("zweite Station");
+}
+
+const WRITER_ON_C: &str = r#"{"repository":"repo","branch":"feat/c"}"#;
+
+/// `s` und `t` schreiben beide in `repo-wt-feat-c` und starten (`claim_start`), wie Countdown und ▶.
+fn two_starting_writers(registry: &SessionRegistry) {
+    plan_with(registry, WRITER_ON_C);
+    second_station(registry, WRITER_ON_C);
+    registry.claim_start("i", "s").expect("s startet");
+    registry.claim_start("i", "t").expect("t startet");
+}
+
+fn set_station(registry: &SessionRegistry, sql: &str) {
+    registry
+        .database
+        .with(|connection| {
+            connection.execute_batch(sql)?;
+            Ok(())
+        })
+        .expect("Station");
+}
+
+#[test]
+fn two_writers_preparing_at_once_start_one_after_the_other() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    two_starting_writers(&registry);
+    let folder = fixture.repo.with_file_name("repo-wt-feat-c");
+    let (view, first) = station_view(&registry, "s");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &first, &plenty);
+    assert_eq!(started.expect("s"), WorktreeStart::Ready { created: true });
+    // `s` ist noch nicht gebunden (kein `started_at`): Ihr Anspruch hält den Ordner.
+    let (view, second) = station_view(&registry, "t");
+    let (started, changed) = registry.prepare_station_worktree_with(&view, &second, &plenty);
+    assert!(!changed, "nichts angelegt");
+    assert_eq!(started.expect("ohne Fehler"), WorktreeStart::Waits);
+    let (_, second) = station_view(&registry, "t");
+    assert_eq!(
+        second.waits_for,
+        Some(format!(
+            "wartet: a-1 · Umsetzung schreibt in {}",
+            folder.display()
+        ))
+    );
+    // Bindung, dann Ende des Starts: Ab da zählt `started_at`, ohne Lücke.
+    set_station(
+        &registry,
+        "UPDATE implementation_stations SET session_id = 'st', started_at = 2.0 WHERE id = 's'",
+    );
+    registry.release_start("s");
+    registry.recheck_station_waits();
+    let (_, second) = station_view(&registry, "t");
+    assert!(second.waits_for.is_some(), "s schreibt weiter");
+    set_station(
+        &registry,
+        "UPDATE implementation_stations SET reported_at = 3.0 WHERE id = 's'",
+    );
+    registry.recheck_station_waits();
+    let (view, second) = station_view(&registry, "t");
+    assert_eq!(second.waits_for, None, "s hat gemeldet");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &second, &plenty);
+    assert_eq!(started.expect("t"), WorktreeStart::Ready { created: false });
+}
+
+#[test]
+fn two_writers_with_slow_setup_start_one_after_the_other() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    // Ein Einrichten mit Pause, ohne Shell, wie in der Probe des Reviews.
+    let pause = if cfg!(windows) {
+        "ping -n 3 127.0.0.1"
+    } else {
+        "sleep 2"
+    };
+    crate::settings::update(
+        &registry.database,
+        crate::settings::model::SettingsChange::WorktreeSetup {
+            repository: fixture.repo.to_string_lossy().into_owned(),
+            command: Some(pause.to_owned()),
+        },
+    )
+    .expect("Einrichten");
+    two_starting_writers(&registry);
+    let starts: Vec<WorktreeStart> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ["s", "t"]
+            .into_iter()
+            .map(|id| {
+                let registry = &registry;
+                scope.spawn(move || {
+                    let (view, station) = station_view(registry, id);
+                    registry
+                        .prepare_station_worktree_with(&view, &station, &plenty)
+                        .0
+                        .expect("ohne Fehler")
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("Faden"))
+            .collect()
+    });
+    assert_eq!(
+        starts
+            .iter()
+            .filter(|start| matches!(start, WorktreeStart::Ready { .. }))
+            .count(),
+        1,
+        "{starts:?}"
+    );
+    assert_eq!(
+        starts
+            .iter()
+            .filter(|start| **start == WorktreeStart::Waits)
+            .count(),
+        1,
+        "{starts:?}"
+    );
+    assert_eq!(registry.active_worktrees("p").expect("aktive").len(), 1);
+}
+
+#[test]
+fn a_failed_start_releases_the_claim() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    two_starting_writers(&registry);
+    // `s` scheitert beim Anlegen (Basis fehlt auf origin): Startfehler, ihr Anspruch endet sofort.
+    set_station(
+        &registry,
+        r#"UPDATE implementation_stations SET worktree = '{"repository":"repo","branch":"feat/c","base":"fehlt"}' WHERE id = 's'"#,
+    );
+    let (view, first) = station_view(&registry, "s");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &first, &plenty);
+    started.expect_err("Startfehler");
+    let (view, second) = station_view(&registry, "t");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &second, &plenty);
+    assert_eq!(
+        started.expect("t"),
+        WorktreeStart::Ready { created: true },
+        "der gescheiterte Start hält den Ordner nicht"
+    );
+    // Scheitert `t` nach dem Anlegen (etwa die Session), endet ihr Anspruch mit `release_start`.
+    registry.release_start("t");
+    registry.claim_start("i", "s").ok();
+    set_station(
+        &registry,
+        &format!("UPDATE implementation_stations SET worktree = '{WRITER_ON_C}' WHERE id = 's'"),
+    );
+    let (view, first) = station_view(&registry, "s");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &first, &plenty);
+    assert_eq!(started.expect("s"), WorktreeStart::Ready { created: false });
+}
+
+#[test]
+fn a_reader_starts_beside_a_claiming_writer() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    plan_with(&registry, WRITER_ON_C);
+    second_station(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/c","access":"read"}"#,
+    );
+    registry.claim_start("i", "s").expect("s startet");
+    registry.claim_start("i", "t").expect("t startet");
+    let (view, writer) = station_view(&registry, "s");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &writer, &plenty);
+    assert_eq!(started.expect("s"), WorktreeStart::Ready { created: true });
+    let (view, reader) = station_view(&registry, "t");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &reader, &plenty);
+    assert_eq!(started.expect("t"), WorktreeStart::Ready { created: false });
+}
+
+#[test]
+fn a_claim_of_a_station_no_longer_starting_does_not_block() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    two_starting_writers(&registry);
+    let (view, first) = station_view(&registry, "s");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &first, &plenty);
+    assert_eq!(started.expect("s"), WorktreeStart::Ready { created: true });
+    // Der Start von `s` endet ohne Bindung, und niemand gibt den Anspruch frei: Er zählt trotzdem nicht mehr.
+    registry.lock_countdowns().release_start("s");
+    let (view, second) = station_view(&registry, "t");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &second, &plenty);
+    assert_eq!(started.expect("t"), WorktreeStart::Ready { created: false });
+}
+
+#[test]
+fn a_planned_path_that_is_not_active_is_a_start_error() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let gone = fixture.repo.with_file_name("repo-wt-feat-weg");
+    plan_with(
+        &registry,
+        &format!(
+            r#"{{"path":"{}"}}"#,
+            gone.to_string_lossy().replace('\\', "\\\\")
+        ),
+    );
+    let (view, station) = station_view(&registry, "s");
+    let (started, changed) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert!(!changed);
+    assert_eq!(
+        started.expect_err("Startfehler"),
+        format!(
+            "worktree.path: {} ist kein aktiver Worktree dieses Vorhabens.",
+            gone.display()
+        )
+    );
+}
+
+#[test]
+fn a_planned_path_inside_a_main_checkout_is_refused() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let inner = with_inner_repository(&fixture);
+    // Von Hand angelegt und aktiv: Das Werkzeug legt dort keinen an.
+    let folder = fixture.repo.join("inner-wt-feat-i");
+    fs::create_dir_all(&folder).expect("Ordner");
+    registry
+        .database
+        .with(|connection| {
+            worktree_rows::insert(
+                connection,
+                &worktree_rows::NewWorktree {
+                    project_id: "p",
+                    repository_path: &inner.to_string_lossy(),
+                    path: &folder.to_string_lossy(),
+                    branch: "feat/i",
+                    base: None,
+                    origin: "user",
+                    created_by: None,
+                    created_at: 1.0,
+                },
+            )
+        })
+        .expect("aktive Zeile");
+    let by_path = StationInput {
+        stage: "Umsetzung".to_owned(),
+        worktree: Some(StationWorktree {
+            path: Some(folder.to_string_lossy().into_owned()),
+            ..StationWorktree::default()
+        }),
+        ..StationInput::default()
+    };
+    let sentence = refusal(registry.create_implementation("m", "U", "", &lane(vec![by_path])));
+    assert!(
+        sentence.ends_with(&format!(
+            ".worktree.path: Ein Worktree von repo/inner läge im Haupt-Checkout {}, den kein Agent \
+             schreiben darf. Leg ihn dort von Hand an oder hänge das Repository als eigenes an.",
+            fixture.repo.display()
+        )),
+        "{sentence}"
+    );
+}
+
+#[test]
+fn set_phases_refuses_two_unordered_writers_on_one_worktree() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let created = registry
+        .create_implementation("m", "U", "", &lane(vec![writer_on("repo", "feat/x")]))
+        .expect("ein Schreiber");
+    let rows = registry.station_rows(&created.id).expect("Zeilen");
+    let parallel = lane(vec![
+        writer_on("repo", "feat/x"),
+        writer_on("repo", "feat/x"),
+    ]);
+    let sentence = match crate::implementation::changes::checked_replacement(
+        &registry, &created, &parallel, &rows, None,
+    ) {
+        Err(sentence) => sentence,
+        Ok(_) => panic!("abgelehnt erwartet"),
+    };
+    // Die neuen Stationen bekommen neue Kennungen (a-2, a-3).
+    assert_eq!(
+        sentence,
+        format!(
+            "Abgelehnt: a-3 und a-2 könnten gleichzeitig in {} schreiben. Ein Worktree hat zu jeder \
+             Zeit höchstens einen Schreiber. Ordne a-3 nach a-2 (after) oder nenne einen eigenen \
+             Worktree (worktree: {{ repository, branch }}).",
+            fixture.repo.with_file_name("repo-wt-feat-x").display()
+        )
+    );
+    let single = lane(vec![writer_on("repo", "feat/x")]);
+    if let Err(sentence) = crate::implementation::changes::checked_replacement(
+        &registry, &created, &single, &rows, None,
+    ) {
+        panic!("ein Schreiber angenommen erwartet: {sentence}");
+    }
+}
+
+#[test]
+fn an_unadopted_wt_folder_is_found_at_the_start() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("p", "m", "repo", "feat/aktiv", None, &plenty);
+    answer.expect("angelegt");
+    // Bestand: Git kennt den Ordner, der Verwalter hat keine Zeile.
+    let old = fixture.repo.with_file_name("repo-wt-alt");
+    git(
+        &fixture.repo,
+        &["worktree", "add", "-q", "-b", "alt", &old.to_string_lossy()],
+    );
+    let master = registry.get("m").expect("Master");
+    let dirs = project_worktree_dirs(&master, &master.repositories());
+    assert_eq!(dirs.active.len(), 1);
+    assert_eq!(dirs.unmanaged.len(), 1, "{:?}", dirs.unmanaged);
+    assert!(
+        worktrees::same_repository(&dirs.unmanaged[0], &old),
+        "{:?}",
+        dirs.unmanaged
+    );
+}

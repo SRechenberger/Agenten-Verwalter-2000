@@ -501,7 +501,7 @@ pub fn replacement(
 }
 
 /// `replacement`, dazu S1 (Taiga 266): Jede neue Station bliebe beim Start unter 16 000 Zeichen.
-pub(super) fn checked_replacement(
+pub(crate) fn checked_replacement(
     registry: &SessionRegistry,
     view: &ImplementationView,
     inputs: &[PhaseInput],

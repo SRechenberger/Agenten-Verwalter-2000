@@ -218,6 +218,9 @@ pub struct SessionRegistry {
     /// Je Station, worauf ihr Start wartet: Platz oder einen laufenden Schreiber in ihrem Worktree (ADR 093).
     /// Nur im Speicher; jeder Durchgang der Warteschlange prüft neu.
     station_waits: Mutex<HashMap<String, StationWait>>,
+    /// Je Ordner (`worktrees::normalized_dir`) der Anspruch einer startenden Station mit `write` (ADR 093):
+    /// Station und Anzeige, von der Prüfung bis `release_start`. Er zählt nur, solange sie startet.
+    worktree_claims: Mutex<HashMap<String, (String, String)>>,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -859,6 +862,7 @@ impl SessionRegistry {
             worktree_refusals: Mutex::new(HashMap::new()),
             worktree_creation: Mutex::new(()),
             station_waits: Mutex::new(HashMap::new()),
+            worktree_claims: Mutex::new(HashMap::new()),
         }
     }
 

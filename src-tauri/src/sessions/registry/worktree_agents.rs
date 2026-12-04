@@ -57,9 +57,10 @@ pub(super) enum StationWait {
         need_bytes: u64,
         free_bytes: u64,
     },
-    /// Eine andere Station schreibt gerade im selben Worktree.
+    /// Eine andere Station schreibt gerade im selben Worktree oder startet dort als Schreiber. `folder` ist der
+    /// Ordner, auch wenn der Worktree noch nicht angelegt ist.
     Writer {
-        worktree_id: i64,
+        project_id: String,
         writer: String,
         folder: String,
     },
@@ -590,8 +591,10 @@ impl SessionRegistry {
                         parent, need_bytes, ..
                     } => space::free_space(parent)
                         .is_ok_and(|(free, _, _): SpaceReading| free >= *need_bytes),
-                    StationWait::Writer { worktree_id, .. } => self
-                        .other_writer(*worktree_id, &station_id)
+                    StationWait::Writer {
+                        project_id, folder, ..
+                    } => self
+                        .writer_in(project_id, Path::new(folder), &station_id)
                         .is_ok_and(|writer: Option<String>| writer.is_none()),
                 };
             if is_over {
@@ -633,6 +636,10 @@ impl SessionRegistry {
     ) -> (Result<WorktreeStart, String>, bool) {
         let mut changed = false;
         let start = self.prepare_station_worktree_inner(view, station, free_space, &mut changed);
+        // Wer wartet oder scheitert, hält keinen Ordner; ein bereiter Start hält ihn bis `release_start`.
+        if !matches!(start, Ok(WorktreeStart::Ready { .. })) {
+            self.release_worktree_claim(&station.id);
+        }
         (start, changed)
     }
 
@@ -652,41 +659,50 @@ impl SessionRegistry {
         };
         let label = station_label(&station.plan_id, &station.stage);
         let lookup = self.folder_lookup(project_id);
-        let existing: Option<&WorktreeRow> = match (&spec.path, &spec.repository, &spec.branch) {
-            (Some(path), _, _) => Some(
-                lookup
-                    .active
-                    .iter()
-                    .find(|row: &&WorktreeRow| {
-                        worktrees::same_repository(Path::new(&row.path), Path::new(path))
-                    })
-                    .ok_or_else(|| {
-                        format!("worktree.path: {path} ist kein aktiver Worktree dieses Vorhabens.")
-                    })?,
-            ),
-            (None, Some(repository), Some(branch)) => {
-                let target = find_repository(&lookup.repositories, repository)
-                    .map_err(|error: CommandError| error.to_string())?;
-                let folder = managed::folder_for(&target.path, branch)
-                    .map_err(|error: CommandError| error.to_string())?;
-                lookup.active.iter().find(|row: &&WorktreeRow| {
-                    worktrees::same_repository(Path::new(&row.path), &folder)
-                })
-            }
-            _ => {
-                return Err("worktree: genau eines von path oder repository mit branch".to_owned());
-            }
-        };
+        let (existing, folder): (Option<&WorktreeRow>, PathBuf) =
+            match (&spec.path, &spec.repository, &spec.branch) {
+                (Some(path), _, _) => {
+                    let row = lookup
+                        .active
+                        .iter()
+                        .find(|row: &&WorktreeRow| {
+                            worktrees::same_repository(Path::new(&row.path), Path::new(path))
+                        })
+                        .ok_or_else(|| {
+                            format!(
+                                "worktree.path: {path} ist kein aktiver Worktree dieses Vorhabens."
+                            )
+                        })?;
+                    (Some(row), PathBuf::from(&row.path))
+                }
+                (None, Some(repository), Some(branch)) => {
+                    let target = find_repository(&lookup.repositories, repository)
+                        .map_err(|error: CommandError| error.to_string())?;
+                    let folder = managed::folder_for(&target.path, branch)
+                        .map_err(|error: CommandError| error.to_string())?;
+                    let row = lookup.active.iter().find(|row: &&WorktreeRow| {
+                        worktrees::same_repository(Path::new(&row.path), &folder)
+                    });
+                    (
+                        row,
+                        row.map_or(folder, |row: &WorktreeRow| PathBuf::from(&row.path)),
+                    )
+                }
+                _ => {
+                    return Err(
+                        "worktree: genau eines von path oder repository mit branch".to_owned()
+                    );
+                }
+            };
         if spec.access() == WorktreeAccess::Write
-            && let Some(row) = existing
-            && let Some(writer) = self.other_writer(row.id, &station.id)?
+            && let Some(writer) = self.claim_worktree(project_id, &folder, &station.id, &label)?
         {
             self.lock_station_waits().insert(
                 station.id.clone(),
                 StationWait::Writer {
-                    worktree_id: row.id,
+                    project_id: project_id.to_owned(),
                     writer,
-                    folder: row.path.clone(),
+                    folder: path_text(&folder),
                 },
             );
             return Ok(WorktreeStart::Waits);
@@ -734,6 +750,79 @@ impl SessionRegistry {
             })
             .map_err(|error: CommandError| error.to_string())?;
         Ok(WorktreeStart::Ready { created })
+    }
+
+    fn lock_worktree_claims(&self) -> MutexGuard<'_, HashMap<String, (String, String)>> {
+        self.worktree_claims
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Prüft und beansprucht `folder` für den Start einer Station mit `write` in einem Schritt (ADR 093): `Some`
+    /// nennt den Halter, dann wartet die Station. Zwei gleichzeitige Prüfungen sehen so nie beide einen freien
+    /// Ordner, und keine wartet auf die andere: Die erste beansprucht, die zweite wartet auf sie.
+    fn claim_worktree(
+        &self,
+        project_id: &str,
+        folder: &Path,
+        station_id: &str,
+        label: &str,
+    ) -> Result<Option<String>, String> {
+        let mut claims = self.lock_worktree_claims();
+        if let Some(writer) = self.holder_in(&claims, project_id, folder, station_id)? {
+            return Ok(Some(writer));
+        }
+        claims.insert(
+            worktrees::normalized_dir(folder),
+            (station_id.to_owned(), label.to_owned()),
+        );
+        Ok(None)
+    }
+
+    /// Der Anspruch der Station endet: mit `release_start` oder wenn ihr Start wartet oder scheitert.
+    pub(super) fn release_worktree_claim(&self, station_id: &str) {
+        self.lock_worktree_claims()
+            .retain(|_, (holder, _): &mut (String, String)| holder != station_id);
+    }
+
+    /// Wer außer `station_id` gerade in `folder` schreibt: eine startende Station mit Anspruch oder eine
+    /// gestartete, nicht fertige mit `write`.
+    fn writer_in(
+        &self,
+        project_id: &str,
+        folder: &Path,
+        station_id: &str,
+    ) -> Result<Option<String>, String> {
+        let claims = self.lock_worktree_claims();
+        self.holder_in(&claims, project_id, folder, station_id)
+    }
+
+    /// Ein Anspruch zählt nur, solange seine Station startet (`is_starting`): Ein vergessenes Freigeben
+    /// blockiert so nie auf Dauer.
+    fn holder_in(
+        &self,
+        claims: &HashMap<String, (String, String)>,
+        project_id: &str,
+        folder: &Path,
+        station_id: &str,
+    ) -> Result<Option<String>, String> {
+        if let Some((holder, label)) = claims.get(&worktrees::normalized_dir(folder))
+            && holder != station_id
+            && self.is_starting(holder)
+        {
+            return Ok(Some(label.clone()));
+        }
+        let active = self
+            .database
+            .with(|connection| worktree_rows::active_of_project(connection, project_id))
+            .map_err(|error: CommandError| error.to_string())?;
+        match active
+            .iter()
+            .find(|row: &&WorktreeRow| worktrees::same_repository(Path::new(&row.path), folder))
+        {
+            Some(row) => self.other_writer(row.id, station_id),
+            None => Ok(None),
+        }
     }
 
     /// Die Anzeige einer anderen Station, die gerade mit `write` in diesem Worktree arbeitet.

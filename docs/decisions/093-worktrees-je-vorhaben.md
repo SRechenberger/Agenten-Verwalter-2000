@@ -151,7 +151,8 @@ und `ProjectWorktreeDirs` (aktive Worktrees des Vorhabens, Bestand, Station oder
   `--add-dir`-Ordner und Worktrees mit `Edit`-Regel, ohne Ordner, die unter einem nur lesbaren Ordner der Regeln liegen
   (`codex/policy.rs` `writable_roots`). Beim eigenen Agenten geht ein nur lesbarer Ordner der Regeln den beschreibbaren
   vor (`standalone/paths.rs` `Roots::access`), auch innerhalb eines `--add-dir`-Ordners.
-- **Neuer Worktree während einer Session (D10):** Nach `worktree_request` und nach dem Anlegen beim Stationsstart beendet
+- **Neuer Worktree während einer Session (D10):** Nach `worktree_request`, nach dem Anlegen beim Stationsstart und nach
+  `worktree_create` und `worktree_adopt` des Nutzers beendet
   `refresh_worktree_rules` die ruhenden Prozesse der Nicht-Stationen des Vorhabens wie `add_repository`. Ein laufender
   bekommt `stale_rules`, und der nächste Zug startet ihn mit den neuen Regeln neu, sobald er ruht.
 
@@ -196,9 +197,13 @@ Standard `write`). Gespeichert ist das Feld als JSON in `implementation_stations
   sonst gibt es einen Startfehler. Bei `repository` mit `branch` legt „Anlegen“ ihn an (`origin = plan`, `created_by` =
   Master), danach steht `worktree_id`.
 - **Warten:** Reicht der Platz nicht, oder schreibt eine gestartete, nicht fertige Station mit `write` im selben Ordner,
-  wartet die Station ohne Fehler und ohne Session. `StationView.waitsFor` sagt worauf, und `due_for_countdown` plant
+  wartet die Station ohne Fehler und ohne Session. Eine startende Station mit `write` hält einen Anspruch je Ordner
+  (`SessionRegistry::worktree_claims`, Schlüssel `normalized_dir`): Prüfen und Anspruch nehmen sind ein Schritt
+  (`claim_worktree`), also startet von zwei gleichzeitigen Schreibern einer, und der andere wartet auf ihn. Der Anspruch
+  endet beim Warten, beim Startfehler und mit `release_start`, nach der Bindung zählt `started_at`. Er zählt nur, solange
+  seine Station startet (`is_starting`), ein vergessener blockiert also nicht. `StationView.waitsFor` sagt worauf, und `due_for_countdown` plant
   keinen Countdown. Jeder Durchgang der Warteschlange prüft zuerst neu (`recheck_station_waits`: freier Platz,
-  laufender Schreiber). Die Wartenden auf Platz liefert `stations_waiting_for_space` für die Karte „Plattenplatz knapp“.
+  laufender oder startender Schreiber). Die Wartenden auf Platz liefert `stations_waiting_for_space` für die Karte „Plattenplatz knapp“.
 - **Fix-Runde:** Sie übernimmt `worktree` der Station, von der sie Modell und Skill übernimmt (`Carried`). Die
   wiederholte Stufe übernimmt den Worktree der meldenden Station.
 - **Ansicht:** `StationView.worktreePath` ist der Ordner, aufgelöst oder geplant (`apply_station_worktrees`).

@@ -1520,8 +1520,11 @@ impl SessionRegistry {
             .any(|station_id: &str| countdowns.is_starting(station_id))
     }
 
+    /// Beendet den Start und mit ihm den Anspruch auf einen Worktree (ADR 093). Nach einer Bindung zählt
+    /// dort schon `started_at`, ohne Lücke.
     pub fn release_start(&self, station_id: &str) {
         self.lock_countdowns().release_start(station_id);
+        self.release_worktree_claim(station_id);
     }
 
     /// Master wecken (ADR 070): legt die Nachricht zu `event` auf demselben Weg wie
