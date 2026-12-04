@@ -19,7 +19,6 @@ import type { ImplementationViewKind } from '@/stores/sessions';
 
 export const VIEW_LABEL: Record<ImplementationViewKind, string> = {
   flow: 'Ablauf',
-  changes: 'Changes',
   files: 'Dateien',
   artifacts: 'Artefakte',
   note: 'Notiz',

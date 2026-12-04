@@ -416,6 +416,7 @@ export function FileViewer({
         highlightLine={open.line}
         handle={handleRef}
         onPosition={handlePosition}
+        isRemote={isRemote}
       />
     );
   }
@@ -495,13 +496,15 @@ interface FileContentViewProps {
   highlightLine: number | null;
   handle: Ref<StopHandle>;
   onPosition: (stop: StopPosition) => void;
+  /** Gäste haben den Knopf „In VS Code öffnen“ nicht; der Hinweis darauf entfällt. */
+  isRemote: boolean;
 }
 
 function stateNotice(title: string, text: string): ReactElement {
   return (
     <div className="file-viewer__hint">
       <b>{title}</b>
-      <span>{text}</span>
+      {text !== '' && <span>{text}</span>}
     </div>
   );
 }
@@ -518,6 +521,7 @@ function FileContentView({
   highlightLine,
   handle,
   onPosition,
+  isRemote,
 }: FileContentViewProps): ReactElement {
   const { content, error, isLoading } = file;
   if (isLoading) {
@@ -566,7 +570,7 @@ function FileContentView({
       case 'tooLarge':
         return stateNotice(
           `Zu groß zum Anzeigen (${sizeText(value.bytes)})`,
-          'Öffne die Datei in VS Code.',
+          isRemote ? '' : 'Öffne die Datei in VS Code.',
         );
       case 'missing':
         return stateNotice(

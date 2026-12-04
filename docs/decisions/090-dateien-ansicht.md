@@ -1,6 +1,6 @@
 # 090 — Ansicht „Dateien“: ein Baum je Repository, drei Reichweiten, Verlauf je Session
 
-**Status:** angenommen (Kern umgesetzt, Oberfläche folgt) · **Datum:** 2026-12-04 · Taiga 291, Epic „0.83.0“ · Migration 50 (Vergleichsschlüssel, nur Linux und macOS) · Quelle: Upstream-ADR 067 (dort „Dateien-Ansicht“)
+**Status:** angenommen (Kern und Oberfläche umgesetzt) · **Datum:** 2026-12-04 · Taiga 291, Epic „0.83.0“ · Migration 50 (Vergleichsschlüssel, nur Linux und macOS) · Quelle: Upstream-ADR 067 (dort „Dateien-Ansicht“)
 
 ## Kontext
 
@@ -67,6 +67,12 @@ Entwurf: `docs/design/2026-12-04_dateien/` (zeigt, was der Fork anders macht; de
 - **Größe und Zeit** der Datei stehen im Kopf auch für Dateien des Repositorys, nicht nur für geänderte: aus `FileContent.bytes` und `modifiedAt` (Ansicht „Änderung“ liest dafür die Datei ebenfalls).
 - **Kommentare:** `DiffView` bekommt statt eines Schalters die Ziel-Session (`commentSessionId`). Sie ist im Ort Session die Session selbst, sonst die gewählte Session, sonst keine (nur lesen). Gesammelte Kommentare der Ziel-Session, ohne sie die der lesenden Session, bleiben in jeder Reichweite zu sehen. Im Diff eines Schritts gibt es keine Kommentare.
 - **In VS Code öffnen** geht über `files_open_in_editor` (mit der Zeile oben in der ganzen Datei) und ist für Gäste verborgen: der Editor ginge am Bildschirm des Hosts auf.
+
+- **Dateisuche** (Strg P, `FileSearch`, `searchFiles.ts`): aus jeder Ansicht des Vorhabens mit Repository springt das Kürzel in „Dateien“ des Ortes und setzt den Fokus ins Suchfeld; das Terminal lässt `p` durch. Gesucht wird in den Bäumen aller Repositories (beim ersten Fokus geladen); ein Treffer klappt seine Ordner auf, bei einer unveränderten Datei wechselt der Baum auf „Alle Dateien“.
+- **Dateilinks** (`FileLink`, `openFromLink.ts`): Die Beschriftung kommt von `file_link_resolve`, nicht von der Endung („In Dateien öffnen“, „Im Standardprogramm öffnen ↗“, „Datei suchen“); gefragt wird beim ersten Zeigen oder Fokus, je Session und Pfad einmal. Ein Link in einem Popup des Dashboards wechselt zur Session des Popups und öffnet dort „Dateien“.
+- **Git-Seite** (`GitPage`): „Git“ am Repository-Knoten oder die Zeile der Übersicht öffnet rechts je Eintrag Git-Leiste, Dateiliste mit allen Git-Zeilen und Verlauf, mit den Bausteinen des Forks (`GitLockHint`, `GitOperationRow`, `useGitActions`); die Sperre bei Fernsteuerung gilt unverändert. Sie gibt es nur im Ort Session; hat die Session im Knoten nicht gearbeitet, sagt die Seite es. Die Pille in der Kopfzeile führt auf „Dateien“, `/changes` heißt `/files`.
+- **Reiter „Changes“ entfällt** samt seiner Leiste, Übersicht und seinem Zustand; Diff, Dateibaum der Git-Seite und die Hinweise aus `changesScope.ts` bleiben in `features/changes/`. Erwähnungen der Changes-Ansicht in Code und Doku sind auf „Dateien“ umgestellt; Archiv, Entwürfe und das Konzept bleiben als Geschichte stehen.
+- **Gäste:** Bei „Zu groß“ fehlt für Gäste der Hinweis auf VS Code, weil ihnen der Knopf verborgen ist.
 
 ## Folgen
 

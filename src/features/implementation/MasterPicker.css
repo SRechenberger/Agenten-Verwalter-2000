@@ -9,8 +9,12 @@
   white-space: nowrap;
 
   &__name {
+    /* Ein langer Name kürzt mit Auslassung, statt die Tabs im Kopf zu überdecken. */
+    max-width: 5em;
+    overflow: hidden;
     color: var(--color-fg-primary);
     font-weight: 600;
+    text-overflow: ellipsis;
 
     &--missing {
       color: var(--color-status-error);

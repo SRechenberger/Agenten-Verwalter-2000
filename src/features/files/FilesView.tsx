@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactElement } from 'react';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { REACH_TEXT, formatCount, trackedSinceText } from '@/features/changes/changesScope';
 import { useSessionChanges } from '@/features/changes/useSessionChanges';
 import {
+  ancestorKeys,
   buildTreeRows,
   collapseAllKeys,
   defaultExpanded,
@@ -11,15 +12,19 @@ import {
   expandKey,
 } from '@/features/files/buildTreeRows';
 import type { TreeRow } from '@/features/files/buildTreeRows';
+import { FileSearch } from '@/features/files/FileSearch';
 import { FileViewer } from '@/features/files/FileViewer';
 import { fileSteps, latestStepOfSession } from '@/features/files/fileSteps';
 import { FilesOverview } from '@/features/files/FilesOverview';
 import { FilesSegment } from '@/features/files/FilesSegment';
 import type { SegmentOption } from '@/features/files/FilesSegment';
 import { FilesToolbar } from '@/features/files/FilesToolbar';
+import { GitPage } from '@/features/files/GitPage';
 import { HistoryList } from '@/features/files/HistoryList';
 import { mergeGroups } from '@/features/files/mergeGroups';
 import type { RepoGroup } from '@/features/files/mergeGroups';
+import { resolvePendingLink } from '@/features/files/openFromLink';
+import type { LinkOutcome } from '@/features/files/openFromLink';
 import { RepoTree } from '@/features/files/RepoTree';
 import {
   choiceLabel,
@@ -39,6 +44,7 @@ import type {
   ReachTarget,
 } from '@/features/files/filesReach';
 import { ReachPicker } from '@/features/files/ReachPicker';
+import type { SearchHit } from '@/features/files/searchFiles';
 import { useHistory } from '@/features/files/useHistory';
 import { useRepoTrees } from '@/features/files/useRepoTrees';
 import { implementationAnchor } from '@/features/implementation/implementationArtifacts';
@@ -54,7 +60,9 @@ import type { SessionChanges } from '@/lib/bindings/SessionChanges';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { usePanelWidth } from '@/lib/usePanelWidth';
 import { DEFAULT_FILES_SELECTION, useFilesStore } from '@/stores/files';
-import type { FilesMode, FilesSelection, OpenTarget } from '@/stores/files';
+import type { FilesMode, FilesPage, FilesSelection, OpenTarget, PendingLink } from '@/stores/files';
+import { useSessionErrorsStore } from '@/stores/sessionErrors';
+import { useSessionsStore } from '@/stores/sessions';
 import './FilesView.css';
 
 type FileRow = Extract<TreeRow, { kind: 'file' }>;
@@ -78,9 +86,14 @@ interface FilesViewProps {
   defaultError: string | null;
   /** Git-Zustand der Session; `null` in den Übersichten. */
   git: GitSessionStatus | null;
+  /** Changes der Reichweite `session` für die Git-Seite; `null` in den Übersichten und solange sie laden. */
+  sessionChanges: SessionChanges | null;
+  /** Lädt nach einer Git-Aktion Git-Zustand und Changes neu. */
+  onChanged: () => void;
 }
 
 const NO_GROUPS: readonly RepoGroup[] = [];
+const NO_FOLDERS: readonly string[] = [];
 
 /** Die Stempel der Changes: ändert sich eine Datei, ein Pfad oder ein Eintrag, laden offene Bäume neu. */
 function changesStamp(changes: SessionChanges | null): string {
@@ -152,6 +165,30 @@ function behindOf(entry: GitEntryStatus): number {
   return entry.error === null ? entry.behind : 0;
 }
 
+/** Öffnet eine Datei und klappt ihre Ordner im Baum auf. Eine unveränderte Datei steht nicht in „Geändert“: der
+ *  Baum wechselt dann auf „Alle Dateien“. */
+function revealUpdate(
+  selection: FilesSelection,
+  groups: readonly RepoGroup[],
+  isChanged: boolean,
+  target: OpenTarget,
+): Partial<FilesSelection> {
+  const nextMode: FilesMode = !isChanged && selection.mode === 'changed' ? 'all' : selection.mode;
+  const current: readonly string[] =
+    selection.expanded[nextMode] ?? defaultExpanded(groups, nextMode);
+  const revealed: string[] = [
+    expandKey(target.group, ''),
+    ...ancestorKeys(target.group, target.path, Number.POSITIVE_INFINITY),
+  ];
+  return {
+    mode: nextMode,
+    expanded: { ...selection.expanded, [nextMode]: [...new Set([...current, ...revealed])] },
+    open: target,
+    pane: 'detail',
+    query: '',
+  };
+}
+
 function treeWidthStyle(width: number): CSSProperties {
   return { '--files-tree-width': `${String(width)}px` } as CSSProperties;
 }
@@ -167,6 +204,8 @@ export function FilesView({
   defaultChanges,
   defaultError,
   git,
+  sessionChanges,
+  onChanged,
 }: FilesViewProps): ReactElement {
   const treeWidth = usePanelWidth('filesTree');
   const selection: FilesSelection = useFilesStore(
@@ -237,7 +276,16 @@ export function FilesView({
           .filter((key: string) => key !== '')
       : [];
   const stamp: string = useMemo(() => changesStamp(shownChanges), [shownChanges]);
-  const { trees, ignoredChildren, loadIgnored } = useRepoTrees(dataSessionId, openAnchors, stamp);
+  const everyAnchors: string[] = groups
+    .map((group: RepoGroup) => group.anchorKey)
+    .filter((key: string) => key !== '');
+  const { trees, ignoredChildren, loadIgnored, loadAll } = useRepoTrees(
+    dataSessionId,
+    openAnchors,
+    everyAnchors,
+    stamp,
+    selection.pendingLink?.kind === 'name',
+  );
   const { history, error: historyError } = useHistory(
     dataSessionId,
     target.reach,
@@ -297,24 +345,102 @@ export function FilesView({
     update({ open: target, pane: 'detail' });
   }
 
+  /** Mit gesetztem Session-Filter öffnet „Änderung“ mit dem jüngsten Schritt dieser Session. */
+  function initialStep(group: string, path: string): string {
+    if (sessionFilter === null) {
+      return 'all';
+    }
+    return latestStepOfSession(fileSteps(history, group, path), sessionFilter) ?? 'all';
+  }
+
   function openTreeFile(row: FileRow): void {
     const group: RepoGroup | undefined = groups.find(
       (candidate: RepoGroup) => candidate.group === row.group,
     );
-    // Mit gewählter Session öffnet „Änderung“ mit dem jüngsten Schritt dieser Session.
-    const filteredStep: string | null =
-      sessionFilter === null
-        ? null
-        : latestStepOfSession(fileSteps(history, row.group, row.path), sessionFilter);
     openTarget({
       group: row.group,
       entryKey: row.file?.shown.entryKey ?? group?.anchorKey ?? '',
       path: row.path,
       view: null,
-      step: filteredStep ?? 'all',
+      step: initialStep(row.group, row.path),
       line: null,
     });
   }
+
+  /** Öffnet einen Treffer der Suche, klappt seine Ordner im Baum auf und zeigt dort die Zeile. Eine unveränderte
+   *  Datei steht nicht in „Geändert“: der Baum wechselt auf „Alle Dateien“. */
+  function openSearchHit(hit: SearchHit): void {
+    update(
+      revealUpdate(selection, groups, hit.change !== null, {
+        group: hit.group,
+        entryKey: hit.entryKey,
+        path: hit.path,
+        view: null,
+        step: initialStep(hit.group, hit.path),
+        line: null,
+      }),
+    );
+  }
+
+  // Ein Dateilink aus dem Chat wartet, bis Changes (und für einen Namen alle Bäume) geladen sind.
+  const pendingLink: PendingLink | null = selection.pendingLink;
+  useEffect(() => {
+    if (pendingLink === null) {
+      return;
+    }
+    if (shownChanges === null && shownError === null) {
+      return;
+    }
+    let outcome: LinkOutcome;
+    if (shownChanges === null) {
+      outcome = { kind: 'missing', message: shownError ?? '' };
+    } else {
+      outcome = resolvePendingLink(pendingLink, groups, trees);
+    }
+    if (outcome.kind === 'wait') {
+      return;
+    }
+    if (outcome.kind === 'missing') {
+      updateSelection(viewKey, { pendingLink: null });
+      useSessionErrorsStore.getState().report(base.id, `Datei nicht geöffnet: ${outcome.message}`);
+      useSessionsStore.getState().showView('chat');
+      return;
+    }
+    if (outcome.kind === 'search') {
+      updateSelection(viewKey, {
+        pendingLink: null,
+        query: outcome.name,
+        pane: 'tree',
+        focusSearch: selection.focusSearch + 1,
+      });
+      return;
+    }
+    updateSelection(viewKey, {
+      ...revealUpdate(selection, groups, outcome.group.byPath.has(outcome.path), {
+        group: outcome.group.group,
+        entryKey: outcome.entryKey,
+        path: outcome.path,
+        view: outcome.line === null ? null : 'file',
+        step: 'all',
+        line: outcome.line,
+      }),
+      pendingLink: null,
+    });
+  }, [
+    pendingLink,
+    shownChanges,
+    shownError,
+    groups,
+    trees,
+    selection,
+    base.id,
+    updateSelection,
+    viewKey,
+  ]);
+
+  const markSearchFocusHandled = useCallback((): void => {
+    updateSelection(viewKey, { focusDone: selection.focusSearch });
+  }, [updateSelection, viewKey, selection.focusSearch]);
 
   function toggleIgnored(row: IgnoredRow): void {
     const key: string = expandKey(row.group, row.path);
@@ -347,6 +473,17 @@ export function FilesView({
   function showOverview(): void {
     update({ open: null, page: 'overview', pane: 'detail' });
   }
+
+  function showGitPage(group: string): void {
+    update({ open: null, page: { git: group }, pane: 'detail' });
+  }
+
+  /** Eine Datei aus der Git-Seite; der Betrachter wählt Änderung oder ganze Datei selbst. */
+  function openGitPageFile(group: string, entryKey: string, path: string): void {
+    openTarget({ group, entryKey, path, view: null, step: 'all', line: null });
+  }
+
+  const openGit: ((group: string) => void) | null = git === null ? null : showGitPage;
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key === 'Escape' && !event.defaultPrevented && selection.open !== null) {
@@ -405,6 +542,7 @@ export function FilesView({
         }}
         onToggleIgnored={toggleIgnored}
         onOpenFile={openTreeFile}
+        onOpenGit={openGit}
       />
     );
   }
@@ -473,6 +611,7 @@ export function FilesView({
         </p>
       );
     }
+    const page: FilesPage = selection.page;
     return (
       <>
         <div className="files-view__narrow-only files-view__bar files-view__bar--plain">
@@ -486,6 +625,37 @@ export function FilesView({
             ← Baum
           </button>
         </div>
+        {page !== 'overview' && git !== null ? renderGitPage(page.git, git) : renderOverview()}
+      </>
+    );
+  }
+
+  function renderGitPage(groupKey: string, gitStatus: GitSessionStatus): ReactElement {
+    if (sessionChanges === null) {
+      return <p className="files-view__notice">Git-Zustand wird gelesen …</p>;
+    }
+    const group: RepoGroup | undefined = groups.find(
+      (candidate: RepoGroup) => candidate.group === groupKey,
+    );
+    return (
+      <GitPage
+        sessionId={base.id}
+        groupName={group?.name ?? groupKey}
+        group={groupKey}
+        changes={sessionChanges}
+        git={gitStatus}
+        onBack={showOverview}
+        onOpenFile={(entryKey: string, path: string): void => {
+          openGitPageFile(groupKey, entryKey, path);
+        }}
+        onChanged={onChanged}
+      />
+    );
+  }
+
+  function renderOverview(): ReactElement {
+    return (
+      <>
         <FilesOverview
           key={reachKey(target)}
           groups={groups}
@@ -494,6 +664,9 @@ export function FilesView({
           notes={reachNotes}
           commitsByGroup={commitsByGroup}
           behindByGroup={behindByGroup}
+          untrackedBefore={shownChanges?.untrackedBefore ?? null}
+          plainFolders={shownChanges?.plainFolders ?? NO_FOLDERS}
+          onOpenGit={openGit}
           initialTop={selection.overviewTop}
           onScrollTop={(top: number): void => {
             update({ overviewTop: top });
@@ -544,6 +717,21 @@ export function FilesView({
               }}
             />
           )
+        }
+        search={
+          <FileSearch
+            groups={groups}
+            trees={trees}
+            query={selection.query}
+            onQuery={(query: string): void => {
+              update({ query });
+            }}
+            onActivate={loadAll}
+            focusRequest={selection.focusSearch}
+            focusDone={selection.focusDone}
+            onFocusHandled={markSearchFocusHandled}
+            onSelect={openSearchHit}
+          />
         }
         onTogglePicker={(): void => {
           setPickerOpen(!isPickerOpen);

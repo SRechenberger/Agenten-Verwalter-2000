@@ -5,7 +5,7 @@ import type { ChangeScope } from '@/lib/bindings/ChangeScope';
 /** „Geändert“ zeigt nur geänderte Dateien, „Alle Dateien“ den ganzen Ordner des Repositorys. */
 export type FilesMode = 'changed' | 'all';
 
-/** Rechte Seite ohne offene Datei: die Übersicht oder (ab Phase 7) die Git-Seite eines Repositorys. */
+/** Rechte Seite ohne offene Datei: die Übersicht oder die Git-Seite eines Repositorys. */
 export type FilesPage = 'overview' | { git: string };
 
 /** Schmale Breite: welche Seite gerade die ganze Breite hat. */
@@ -23,6 +23,10 @@ export interface OpenTarget {
   step: string;
   line: number | null;
 }
+
+/** Ein Dateilink aus dem Chat, den `FilesView` auflöst, sobald Changes und Bäume geladen sind. */
+export type PendingLink =
+  { kind: 'view'; key: string; path: string; line: number | null } | { kind: 'name'; name: string };
 
 /** Aufgeklappte Ordner je Modus als `<Gruppe>:<Ordnerpfad>`, der Knoten selbst als `<Gruppe>:`; `null`: noch
  *  nichts angefasst, es gilt die Vorgabe (in „Geändert“ die ersten zwei Ordnerebenen, in „Alle Dateien“ nur die
@@ -45,7 +49,14 @@ export interface FilesSelection {
   openCommits: readonly string[];
   /** Bildlaufposition der Übersicht in Pixeln. */
   overviewTop: number;
+  /** Suchtext der Dateisuche; bleibt, bis eine Datei gewählt wird. */
   query: string;
+  /** Wird von Strg P hochgezählt; die Suche setzt den Fokus, sobald er von `focusDone` abweicht. */
+  focusSearch: number;
+  /** Der Stand von `focusSearch`, den die Suche schon bedient hat. */
+  focusDone: number;
+  /** Dateilink aus dem Chat, der noch nicht geöffnet ist. */
+  pendingLink: PendingLink | null;
 }
 
 export const DEFAULT_FILES_SELECTION: FilesSelection = {
@@ -59,6 +70,9 @@ export const DEFAULT_FILES_SELECTION: FilesSelection = {
   openCommits: [],
   overviewTop: 0,
   query: '',
+  focusSearch: 0,
+  focusDone: 0,
+  pendingLink: null,
 };
 
 interface FilesState {

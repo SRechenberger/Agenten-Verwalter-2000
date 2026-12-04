@@ -28,6 +28,8 @@ interface FilesToolbarProps {
   isPickerOpen: boolean;
   /** Der Aufklapper, solange er offen ist. */
   picker: ReactNode;
+  /** Die Dateisuche am rechten Rand. */
+  search: ReactNode;
   onTogglePicker: () => void;
   onResetReach: () => void;
   scope: ChangeScope;
@@ -37,12 +39,13 @@ interface FilesToolbarProps {
   deleted: number;
 }
 
-/** Leiste über der Ansicht „Dateien“: Reichweite, Blickwinkel, Summe. */
+/** Leiste über der Ansicht „Dateien“: Reichweite, Blickwinkel, Summe, Dateisuche. */
 export function FilesToolbar({
   reachLabel,
   isReachChanged,
   isPickerOpen,
   picker,
+  search,
   onTogglePicker,
   onResetReach,
   scope,
@@ -85,6 +88,7 @@ export function FilesToolbar({
       <span className="files-toolbar__summary">
         {fileCountLabel(fileCount)} · <ChangeMarks added={added} deleted={deleted} />
       </span>
+      {search}
       {picker}
     </div>
   );

@@ -2,6 +2,8 @@
 
 **Status:** angenommen · **Datum:** 2026-11-04
 
+Ergänzt durch ADR 090: Die Leiste „Dateibaum der Changes“ heißt `FilesTree` (Ansicht „Dateien“); die Speicherschlüssel `*.changes_tree` bleiben.
+
 ## Kontext
 
 Die vier festen Leisten — Seitenleiste (Vorhaben), Dateibaum der Changes, Liste der Artefakte, Hintergrund-Leiste — haben eine feste Breite. Wie in VS Code sollen sie einen Griff an ihrer Kante bekommen: ziehen ändert die Breite, Doppelklick stellt die Standardbreite wieder her, die Breite überlebt einen Neustart.

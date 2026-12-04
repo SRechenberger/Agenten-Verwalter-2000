@@ -33,7 +33,6 @@ import { useImplementations } from '@/features/implementation/useImplementations
 import { useAgentQueueSync } from '@/features/queue/useAgentQueueSync';
 import { useInboxSync } from '@/features/queue/useInboxSync';
 import { countChangedFiles } from '@/features/changes/changesScope';
-import { ChangesView } from '@/features/changes/ChangesView';
 import { useSessionChanges } from '@/features/changes/useSessionChanges';
 import { FilesView } from '@/features/files/FilesView';
 import type { FilesPlace } from '@/features/files/filesReach';
@@ -88,6 +87,7 @@ import type { ProjectCreated } from '@/lib/bindings/ProjectCreated';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectRestored } from '@/lib/bindings/ProjectRestored';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
+import type { SessionChanges } from '@/lib/bindings/SessionChanges';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { TerminalInfo } from '@/lib/bindings/TerminalInfo';
 import type { TerminalPlacement } from '@/lib/bindings/TerminalPlacement';
@@ -103,6 +103,7 @@ import {
   useActivityPlacement,
 } from '@/lib/activityArea';
 import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
+import { useFilesStore } from '@/stores/files';
 import { useImplementationStore } from '@/stores/implementation';
 import { useReviewStore } from '@/stores/review';
 import {
@@ -393,14 +394,7 @@ export function App(): ReactElement {
     stationId: shownStationId,
   });
 
-  // Der gewählte Reiter bleibt beim Session-Wechsel stehen; ohne Repository gibt es keine Changes.
-  const isChangesView: boolean = isOverview
-    ? (isImplementation ? implementationView : projectView) === 'changes' && hasProjectRepositories
-    : !isMainReplaced &&
-      activeView === 'changes' &&
-      currentSession !== undefined &&
-      currentSession.repositoryCount > 0;
-  // Wie „Changes“: ohne Repository gibt es keine Dateien.
+  // Der gewählte Reiter bleibt beim Session-Wechsel stehen; ohne Repository gibt es keine Dateien.
   const isFilesView: boolean = isOverview
     ? (isImplementation ? implementationView : projectView) === 'files' && hasProjectRepositories
     : !isMainReplaced &&
@@ -459,20 +453,64 @@ export function App(): ReactElement {
   } = useSessionChanges(
     isMainReplaced ? null : isImplementation ? anchorSession : (currentSession ?? null),
     changesReach,
-    isChangesView || isFilesView || isOverview,
+    isFilesView || isOverview,
   );
+
+  const filesViewKey: string = isImplementation
+    ? `implementation:${shownImplementation?.id ?? ''}`
+    : isOverview
+      ? `project:${overviewProjectId ?? ''}`
+      : `session:${currentSession?.id ?? ''}`;
+
+  // Strg P: aus jeder Ansicht des Vorhabens in „Dateien“ und mit dem Fokus ins Suchfeld. Ohne Repository gibt
+  // es nichts zu suchen, dann bleibt das Kürzel unberührt.
+  const canSearchFiles: boolean = isOverview
+    ? hasProjectRepositories
+    : !isMainReplaced && currentSession !== undefined && currentSession.repositoryCount > 0;
+  useEffect(() => {
+    if (!canSearchFiles) {
+      return undefined;
+    }
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (!event.ctrlKey || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p') {
+        return;
+      }
+      event.preventDefault();
+      if (isImplementation) {
+        showImplementationView('files');
+      } else if (isOverview) {
+        showProjectView('files');
+      } else {
+        showView('files');
+      }
+      const files = useFilesStore.getState();
+      files.update(filesViewKey, {
+        focusSearch: (files.selections[filesViewKey]?.focusSearch ?? 0) + 1,
+      });
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return (): void => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [
+    canSearchFiles,
+    isImplementation,
+    isOverview,
+    filesViewKey,
+    showImplementationView,
+    showProjectView,
+    showView,
+  ]);
 
   // Kopfzeile (Zähler), Verlauf (Zeilen) und Panel brauchen dieselben Daten — einmal laden, nicht je Verbraucher.
   // Die Übersicht hat keinen Knopf für das Panel und zeigt deshalb keins.
   const visibleSession: SessionSummary | null =
     isMainReplaced || isOverview ? null : (currentSession ?? null);
   useViewedSession(visibleSession === null ? null : visibleSession.id);
-  // Git-Zustand für Branch-Pille (Kopfzeile) und Git-Leisten (Changes): einmal je sichtbarer Session, nur in der
+  // Git-Zustand für Branch-Pille (Kopfzeile) und Git-Seite („Dateien“): einmal je sichtbarer Session, nur in der
   // Reichweite Session — die Übersicht des Vorhabens bedient kein Git.
-  const { status: gitStatus, reload: reloadGit } = useGitStatus(
-    visibleSession,
-    isChangesView || isFilesView,
-  );
+  const { status: gitStatus, reload: reloadGit } = useGitStatus(visibleSession, isFilesView);
+  // Baum und Verlauf des Reiters laden von selbst neu, sobald sich die Changes des Vorhabens ändern.
   const reloadAfterGitAction = useCallback((): void => {
     reloadGit();
     reloadChanges();
@@ -555,7 +593,7 @@ export function App(): ReactElement {
   // Strg+; öffnet die Nebenfrage der Session, deren Chat gerade vor der Eingabeleiste steht. Auf deutscher
   // Tastatur liegt das Semikolon auf Umschalt+Komma: `shiftKey` darf die Abfrage nicht ausschließen.
   const chatSessionId: string | null =
-    visibleSession !== null && !isChangesView && !isFilesView && !isArtifactsView && !isNoteTab
+    visibleSession !== null && !isFilesView && !isArtifactsView && !isNoteTab
       ? visibleSession.id
       : null;
   // Die Nebenfrage fragt den Anbieter der Session ab: mit Endpunkt der Endpunkt, sonst die Betriebsart, in
@@ -649,6 +687,8 @@ export function App(): ReactElement {
     git: GitSessionStatus | null,
   ): ReactElement {
     const homeId: string = homeIdOf(base);
+    // Die Git-Seite braucht die Changes der Session (Reichweite Session); in den Übersichten gibt es sie nicht.
+    const sessionChanges: SessionChanges | null = place === 'session' ? changes : null;
     return (
       <FilesView
         key={viewKey}
@@ -663,6 +703,8 @@ export function App(): ReactElement {
         defaultChanges={changes}
         defaultError={changesError}
         git={git}
+        sessionChanges={sessionChanges}
+        onChanged={reloadAfterGitAction}
       />
     );
   }
@@ -724,17 +766,6 @@ export function App(): ReactElement {
             implementation.id,
             null,
           )}
-          changes={
-            <ChangesView
-              key={(anchorSession ?? latestSession).id}
-              session={anchorSession ?? latestSession}
-              changes={changes}
-              error={changesError}
-              reach="implementation"
-              git={null}
-              onChanged={reloadChanges}
-            />
-          }
           onNewInquiry={startInquiry}
           terminalCount={runningTerminalCount}
           isTerminalOpen={isTerminalOpen}
@@ -777,7 +808,6 @@ export function App(): ReactElement {
           artifacts={null}
           sessions={sessions}
           implementations={implementations}
-          changes={null}
           files={null}
           onNewInquiry={startInquiry}
           terminalCount={runningTerminalCount}
@@ -805,7 +835,7 @@ export function App(): ReactElement {
     if (isFilesView) {
       return 'files';
     }
-    return isChangesView ? 'changes' : 'overview';
+    return 'overview';
   }
 
   function renderOverviewBody(
@@ -827,19 +857,6 @@ export function App(): ReactElement {
     }
     if (isFilesView) {
       return renderFiles('overview', latestSession, `project:${project.id}`, null, null);
-    }
-    if (isChangesView) {
-      return (
-        <ChangesView
-          key={latestSession.id}
-          session={latestSession}
-          changes={changes}
-          error={changesError}
-          reach="project"
-          git={null}
-          onChanged={reloadChanges}
-        />
-      );
     }
     return (
       <ProjectOverview
@@ -865,7 +882,7 @@ export function App(): ReactElement {
     if (isFilesView) {
       return 'files';
     }
-    return isChangesView ? 'changes' : 'chat';
+    return 'chat';
   }
 
   function renderSessionBody(session: SessionSummary): ReactElement {
@@ -884,18 +901,6 @@ export function App(): ReactElement {
     }
     if (isFilesView) {
       return renderFiles('session', session, `session:${session.id}`, null, gitStatus);
-    }
-    if (isChangesView) {
-      return (
-        <ChangesView
-          session={session}
-          changes={changes}
-          error={changesError}
-          reach="session"
-          git={gitStatus}
-          onChanged={reloadAfterGitAction}
-        />
-      );
     }
     return (
       <ChatView
