@@ -3,6 +3,8 @@ import type { CSSProperties, KeyboardEvent, ReactElement } from 'react';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { REACH_TEXT, formatCount, trackedSinceText } from '@/features/changes/changesScope';
 import { useSessionChanges } from '@/features/changes/useSessionChanges';
+import { buildSessionRows, defaultSessionExpanded } from '@/features/files/buildSessionRows';
+import type { SessionRow } from '@/features/files/buildSessionRows';
 import {
   ancestorKeys,
   buildTreeRows,
@@ -26,6 +28,7 @@ import type { RepoGroup } from '@/features/files/mergeGroups';
 import { resolvePendingLink } from '@/features/files/resolveLink';
 import type { LinkOutcome } from '@/features/files/resolveLink';
 import { RepoTree } from '@/features/files/RepoTree';
+import { SessionFileViewer } from '@/features/files/SessionFileViewer';
 import {
   choiceLabel,
   defaultChoice,
@@ -46,6 +49,7 @@ import type {
 import { ReachPicker } from '@/features/files/ReachPicker';
 import type { SearchHit } from '@/features/files/searchFiles';
 import { useHistory } from '@/features/files/useHistory';
+import { useSessionFiles } from '@/features/files/useSessionFiles';
 import { unloadedIgnoredFolders } from '@/features/files/unloadedIgnored';
 import { useRepoTrees } from '@/features/files/useRepoTrees';
 import { implementationAnchor } from '@/features/implementation/implementationArtifacts';
@@ -58,9 +62,11 @@ import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectHistory } from '@/lib/bindings/ProjectHistory';
 import type { RepositoryChanges } from '@/lib/bindings/RepositoryChanges';
 import type { SessionChanges } from '@/lib/bindings/SessionChanges';
+import type { SessionFile } from '@/lib/bindings/SessionFile';
+import type { SessionFileGroup } from '@/lib/bindings/SessionFileGroup';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { usePanelWidth } from '@/lib/usePanelWidth';
-import { DEFAULT_FILES_SELECTION, useFilesStore } from '@/stores/files';
+import { DEFAULT_FILES_SELECTION, SESSION_FILES_GROUP, useFilesStore } from '@/stores/files';
 import type { FilesMode, FilesPage, FilesSelection, OpenTarget, PendingLink } from '@/stores/files';
 import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import { useSessionsStore } from '@/stores/sessions';
@@ -293,16 +299,59 @@ export function FilesView({
     commitStampOf(shownChanges),
   );
 
-  const rows: TreeRow[] = useMemo(
+  // Der Knoten „Session-Dateien“ hängt an keiner Reichweite: Er zeigt alle Sessions des Vorhabens, gelesen über
+  // die anfragende Session. In der Ansicht einer Umsetzung gibt es ihn nicht.
+  const hasSessionNode: boolean = place !== 'implementation';
+  const ownSessionId: string | null = place === 'session' ? base.id : null;
+  const {
+    listing: sessionListing,
+    error: sessionListError,
+    isLoading: isSessionListLoading,
+  } = useSessionFiles(base.id, stamp, hasSessionNode);
+  const sessionExpanded: ReadonlySet<string> = useMemo(
+    () => new Set(selection.sessionExpanded ?? defaultSessionExpanded(ownSessionId)),
+    [selection.sessionExpanded, ownSessionId],
+  );
+  const repoRows: TreeRow[] = useMemo(
     () => buildTreeRows({ groups, mode, scope, expanded, trees, ignoredChildren }),
     [groups, mode, scope, expanded, trees, ignoredChildren],
   );
+  const sessionRows: SessionRow[] = useMemo(
+    () =>
+      hasSessionNode
+        ? buildSessionRows({
+            listing: sessionListing,
+            error: sessionListError,
+            isLoading: isSessionListLoading,
+            expanded: sessionExpanded,
+            ownSessionId,
+          })
+        : [],
+    [
+      hasSessionNode,
+      sessionListing,
+      sessionListError,
+      isSessionListLoading,
+      sessionExpanded,
+      ownSessionId,
+    ],
+  );
+  const rows: TreeRow[] = useMemo(
+    () => [
+      ...repoRows,
+      ...sessionRows.map((row: SessionRow): TreeRow => ({ kind: 'session', key: row.key, row })),
+    ],
+    [repoRows, sessionRows],
+  );
   // Offene ignorierte Ordner laden ihre Kinder auf jedem Weg, auch nach Remount und Session-Wechsel.
   useEffect(() => {
-    for (const [entryKey, path] of unloadedIgnoredFolders(rows, new Set(ignoredChildren.keys()))) {
+    for (const [entryKey, path] of unloadedIgnoredFolders(
+      repoRows,
+      new Set(ignoredChildren.keys()),
+    )) {
       loadIgnored(entryKey, path);
     }
-  }, [rows, ignoredChildren, loadIgnored]);
+  }, [repoRows, ignoredChildren, loadIgnored]);
   const commitsByGroup = commitsByGroupOf(history, sessionFilter);
   const behindByGroup = useMemo(() => behindByGroupOf(git, shownChanges), [git, shownChanges]);
 
@@ -352,6 +401,30 @@ export function FilesView({
     update({ open: target, pane: 'detail' });
   }
 
+  function toggleSession(key: string): void {
+    const next = new Set(sessionExpanded);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    update({ sessionExpanded: [...next] });
+  }
+
+  // Beim Lesen und Öffnen gilt die Session der Gruppe, nicht die der Ansicht: nur für sie ist die Grenze geprüft.
+  function openSessionFile(file: SessionFile, group: SessionFileGroup): void {
+    openTarget({
+      source: 'session',
+      group: SESSION_FILES_GROUP,
+      entryKey: '',
+      path: file.path,
+      view: 'file',
+      step: 'all',
+      line: null,
+      ownerId: group.sessionId,
+    });
+  }
+
   /** Mit gesetztem Session-Filter öffnet „Änderung“ mit dem jüngsten Schritt dieser Session. */
   function initialStep(group: string, path: string): string {
     if (sessionFilter === null) {
@@ -365,6 +438,8 @@ export function FilesView({
       (candidate: RepoGroup) => candidate.group === row.group,
     );
     openTarget({
+      source: 'repo',
+      ownerId: null,
       group: row.group,
       entryKey: row.file?.shown.entryKey ?? group?.anchorKey ?? '',
       path: row.path,
@@ -379,6 +454,8 @@ export function FilesView({
   function openSearchHit(hit: SearchHit): void {
     update(
       revealUpdate(selection, groups, hit.change !== null, {
+        source: 'repo',
+        ownerId: null,
         group: hit.group,
         entryKey: hit.entryKey,
         path: hit.path,
@@ -433,6 +510,8 @@ export function FilesView({
     }
     updateSelection(viewKey, {
       ...revealUpdate(selection, groups, outcome.group.byPath.has(outcome.path), {
+        source: 'repo',
+        ownerId: null,
         group: outcome.group.group,
         entryKey: outcome.entryKey,
         path: outcome.path,
@@ -469,6 +548,8 @@ export function FilesView({
 
   function openHistoryFile(commit: HistoryCommit, file: HistoryFile): void {
     openTarget({
+      source: 'repo',
+      ownerId: null,
       group: commit.group,
       entryKey: commit.key,
       path: file.path,
@@ -497,7 +578,16 @@ export function FilesView({
 
   /** Eine Datei aus der Git-Seite; der Betrachter wählt Änderung oder ganze Datei selbst. */
   function openGitPageFile(group: string, entryKey: string, path: string): void {
-    openTarget({ group, entryKey, path, view: null, step: 'all', line: null });
+    openTarget({
+      source: 'repo',
+      ownerId: null,
+      group,
+      entryKey,
+      path,
+      view: null,
+      step: 'all',
+      line: null,
+    });
   }
 
   const openGit: ((group: string) => void) | null = git === null ? null : showGitPage;
@@ -549,16 +639,14 @@ export function FilesView({
       <RepoTree
         rows={rows}
         mode={mode}
-        selected={
-          selection.open === null
-            ? null
-            : { group: selection.open.group, path: selection.open.path }
-        }
+        selected={selection.open}
         onToggle={(group: string, path: string): void => {
           toggleExpanded(expandKey(group, path));
         }}
         onToggleIgnored={toggleIgnored}
         onOpenFile={openTreeFile}
+        onToggleSession={toggleSession}
+        onOpenSessionFile={openSessionFile}
         onOpenGit={openGit}
       />
     );
@@ -576,10 +664,53 @@ export function FilesView({
     });
   }
 
-  function renderOpenFile(open: OpenTarget): ReactElement {
+  function renderViewer(open: OpenTarget): ReactElement {
+    if (open.source === 'session') {
+      const ownerId: string = open.ownerId ?? base.id;
+      const owner: SessionFileGroup | undefined = sessionListing?.groups.find(
+        (candidate: SessionFileGroup) => candidate.sessionId === ownerId,
+      );
+      return (
+        <SessionFileViewer
+          key={`${ownerId}|${open.path}`}
+          sessionId={ownerId}
+          path={open.path}
+          line={open.line}
+          group={owner}
+          file={owner?.files.find((candidate: SessionFile) => candidate.path === open.path)}
+          onOverview={showOverview}
+        />
+      );
+    }
     const group: RepoGroup | undefined = groups.find(
       (candidate: RepoGroup) => candidate.group === open.group,
     );
+    if (group === undefined) {
+      return (
+        <div className="files-view__hint">
+          <b>Repository nicht mehr in dieser Reichweite</b>
+          <span className="files-view__path">{open.path}</span>
+        </div>
+      );
+    }
+    return (
+      <FileViewer
+        key={`${open.group}|${open.path}`}
+        sessionId={dataSessionId}
+        reach={target.reach}
+        group={group}
+        open={open}
+        history={history}
+        scope={scope}
+        commentSessionId={commentSessionId}
+        onOpen={openTarget}
+        onRevealFolder={revealFolder}
+        onOverview={showOverview}
+      />
+    );
+  }
+
+  function renderOpenFile(open: OpenTarget): ReactElement {
     return (
       <>
         <div className="files-view__narrow-only files-view__bar files-view__bar--plain">
@@ -593,26 +724,7 @@ export function FilesView({
             ← Baum
           </button>
         </div>
-        {group === undefined ? (
-          <div className="files-view__hint">
-            <b>Repository nicht mehr in dieser Reichweite</b>
-            <span className="files-view__path">{open.path}</span>
-          </div>
-        ) : (
-          <FileViewer
-            key={`${open.group}|${open.path}`}
-            sessionId={dataSessionId}
-            reach={target.reach}
-            group={group}
-            open={open}
-            history={history}
-            scope={scope}
-            commentSessionId={commentSessionId}
-            onOpen={openTarget}
-            onRevealFolder={revealFolder}
-            onOverview={showOverview}
-          />
-        )}
+        {renderViewer(open)}
       </>
     );
   }
