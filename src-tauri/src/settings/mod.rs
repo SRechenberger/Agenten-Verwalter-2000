@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use tauri::AppHandle;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::behavior::Behavior;
 use crate::db::settings as setting_rows;
 use crate::db::skins as skin_rows;
 use crate::db::{Database, enum_from_text, enum_to_text};
@@ -62,6 +63,8 @@ const KEY_ACTIVITY_OPEN: &str = "activity_open";
 const KEY_SOUNDS: &str = "sounds";
 /// JSON-Objekt Schlüssel → Text (ADR 092): die Ergänzungen zur Anleitung für Agenten.
 const KEY_GUIDE_ADDENDA: &str = "guide_addenda";
+/// JSON von `Behavior` (ADR 092): Verhalten der Agenten auf der Ebene global.
+const KEY_BEHAVIOR: &str = "behavior";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
 const KEY_TERMINAL_WIDTH: &str = "terminal_width";
 const KEY_REMOTE_ENABLED: &str = "remote_enabled";
@@ -181,6 +184,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     activity_open: false,
     sounds: SoundSettings::DEFAULT,
     guide_addenda: BTreeMap::new(),
+    behavior: Behavior::DEFAULT,
 };
 
 /// Die gespeicherte ID eines Pakets der Art `kind`; `None`, wenn nichts gewählt ist oder das Paket
@@ -354,7 +358,19 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_GUIDE_ADDENDA)
             .and_then(|text: &String| serde_json::from_str(text).ok())
             .unwrap_or_default(),
+        behavior: stored
+            .get(KEY_BEHAVIOR)
+            .and_then(|text: &String| serde_json::from_str(text).ok())
+            .unwrap_or(DEFAULT_SETTINGS.behavior),
     })
+}
+
+/// Nur das Verhalten auf der Ebene global (ADR 092), ohne die übrigen Einstellungen zu laden.
+pub fn load_behavior(connection: &rusqlite::Connection) -> Result<Behavior, CommandError> {
+    Ok(setting_rows::read_all(connection)?
+        .get(KEY_BEHAVIOR)
+        .and_then(|text: &String| serde_json::from_str(text).ok())
+        .unwrap_or(DEFAULT_SETTINGS.behavior))
 }
 
 /// Speichert genau die geänderten Schlüssel und gibt den ganzen neuen Stand zurück.
@@ -556,6 +572,11 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                 let text = serde_json::to_string(&addenda)
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
                 setting_rows::write(&transaction, KEY_GUIDE_ADDENDA, &text)?;
+            }
+            SettingsChange::Behavior { value } => {
+                let text = serde_json::to_string(&value)
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_BEHAVIOR, &text)?;
             }
             SettingsChange::NotePlacement { value } => {
                 setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;

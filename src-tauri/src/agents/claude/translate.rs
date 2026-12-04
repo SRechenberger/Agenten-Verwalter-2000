@@ -48,7 +48,7 @@ static QUOTA_RESULT_TEXT: LazyLock<Regex> = LazyLock::new(|| {
 const USED_PATH_FIELDS: [&str; 4] = ["file_path", "notebook_path", "path", "command"];
 
 const TARGET_MAX_CHARS: usize = 120;
-const TARGET_FIELDS: [&str; 9] = [
+const TARGET_FIELDS: [&str; 10] = [
     "file_path",
     "notebook_path",
     "path",
@@ -58,6 +58,8 @@ const TARGET_FIELDS: [&str; 9] = [
     "query",
     "description",
     "skill",
+    // `verwalter_anleitung`: das geladene Thema (ADR 092).
+    "thema",
 ];
 
 #[derive(Debug, Default)]

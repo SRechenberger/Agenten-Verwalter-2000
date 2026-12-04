@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::behavior::Behavior;
 use crate::dashboard::model::DashboardTaskKind;
 use crate::endpoints::model::EndpointChoice;
 use crate::session_tools::model::SelfRelease;
@@ -223,6 +224,8 @@ pub struct Settings {
     // Ergänzungen des Nutzers zur Anleitung für Agenten (ADR 092): Schlüssel `kern` oder die Id eines
     // Themas, Wert der Text (höchstens 8000 Zeichen, nie leer).
     pub guide_addenda: BTreeMap<String, String>,
+    // Verhalten der Agenten auf der Ebene global (ADR 092); die engeren Ebenen überschreiben es je Feld.
+    pub behavior: Behavior,
 }
 
 /// Was die Einstellungsseite zeigt: die Werte und die Ordner, die sie nur anzeigt.
@@ -361,5 +364,9 @@ pub enum SettingsChange {
     GuideAddendum {
         topic: String,
         text: String,
+    },
+    // Ersetzt das ganze Verhalten auf der Ebene global (ADR 092).
+    Behavior {
+        value: Behavior,
     },
 }

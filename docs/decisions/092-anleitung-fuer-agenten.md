@@ -63,15 +63,34 @@ _Station Codex._
 
 ## Verhalten
 
-_Station Regeln._
+Ein Kommunikationsstil (kompakt, normal, ausführlich) und fünf Schalter (Vault-Notiz, Ticket fortschreiben, Committen, Pushen, Sprache der Antworten) wirken auf vier Ebenen: global (Einstellung `behavior`), Vorhaben (`projects.behavior`), Agententyp (`agent_types.behavior`, nur für Stationen, der Typ steht in `agent_used`) und Session (`sessions.behavior`). Die engere Ebene gewinnt **je Feld**; `behavior::resolve` liefert die wirksamen Regeln und je Feld die Ebene, die es setzt (`sources`). Ein Feld, das keine engere Ebene setzt, erbt. Eine Station ohne Typ und eine Sprint-Session ohne Vorhaben überspringen ihre Ebene. Eine leere `BehaviorOverrides` speichert NULL, ein unlesbarer Text erbt alles. Vorgaben global: Stil normal, Vault, Ticket, Committen und Pushen an, Sprache Deutsch.
+
+Der Systemprompt trägt den Teil „Verhalten“ direkt hinter dem Kern, in allen Betriebsarten: je Feld ein Satz aus `src-tauri/resources/anleitung/verhalten/<schalter>-<wert>.md`, in der Reihenfolge Stil, Vault, Ticket, Committen, Pushen, Sprache. Seine Herkunft nennt die beteiligten Ebenen („global, Vorhaben, Typ developer“): „global“ immer, jede engere Ebene nur, wenn sie ein Feld setzt.
+
+Der Teil „Verhalten“ je Session liegt **prozessweit** (`behavior::set_prompt_part`, nach der Session-ID), nicht in `SpawnOptions`: `SpawnOptions` wird von Proben und Tests wörtlich gebaut, ein neues Feld bräche sie (wie bei den Ergänzungen der Anleitung). Die Registry setzt den Teil vor jedem Start; ohne gemerkten Teil (Proben, Tests) steht keiner im Systemprompt.
+
+Die Typen und Befehle: `project_set_behavior`, `session_set_behavior`, `session_behavior`, `session_system_prompt` (Klassen in `remote/access.rs`) und `system_prompt_preview` (`LocalOnly`, die Teile einer neuen Session mit den globalen Regeln). Das Vorhaben trägt `behavior` in `ProjectSummary`, der Agententyp in `AgentType` und `AgentTypeInput`.
 
 ## Sperren
 
-_Station Regeln._
+Committen aus sperrt `Bash(git commit:*)`, `Bash(git -C * commit)` und `Bash(git -C * commit *)`, Pushen aus dieselben drei Regeln für `push`. Sie gehen über denselben Weg wie die Sprint-Sperren (`!`-Regeln unter `allowed_rules`, `worktrees::tool_denials`) nach `--disallowedTools`, im Hauptprozess (`start_process`) und in Nebenfrage und Ping (`SideParts::into_options`). Beide Wege setzen ihre Argumente mit `common_args` (ADR 044); die Nebenfrage nimmt die Regeln, mit denen der Agent gestartet wurde (`SessionState.process_behavior`), damit ihr Prompt-Cache passt. Sprint-Sperren und Verhaltens-Sperren stehen nebeneinander, `behavior::with_denials` lässt Doppel weg (Push steht in beiden).
+
+Grenzen, wie S4 in ADR 084:
+
+- Nur die Claude-Kommandozeile setzt sie durch. Endpunkte und Codex bekommen nur den Satz.
+- Das mittlere `*` in `git -C * push *` und `git -C * commit *` trifft jeden Text samt Leerzeichen. Ein Befehl mit „ push “ oder „ commit “ irgendwo hinter `git -C <Ordner>`, etwa `git -C <Ordner> commit -m "fix: push handling"` bei Pushen aus, wird darum zu Unrecht gesperrt. Ausweg: die Nachricht aus einer Datei, `git -C <Ordner> commit -F <Datei>`.
+- Ein anderer Weg zum Commit (ein Skript, ein anderes Werkzeug) bleibt offen; die Sperre ist eine Leitplanke, kein Schutz gegen Absicht.
+- Eine geänderte Sperre gilt erst für einen neuen Prozess (siehe „Hinweis und Aufzeichnung“).
 
 ## Hinweis und Aufzeichnung
 
-_Station Regeln._
+**Aufzeichnung.** Bei jedem Start des Agentenprozesses schreibt der Verwalter `sessions.system_prompt` (`SystemPromptRecord`): `started_at` (RFC 3339), die `parts` des Systemprompts mit Titel, Herkunft und Text, die `rules`, die der Agent damit kennt, und leere `hints`. `session_system_prompt` liefert sie samt `topics_loaded`: die Aufrufe von `verwalter_anleitung` mit Thema im Chat seit `started_at`. Das Thema steht im Ziel des Werkzeug-Eintrags (`translate::TARGET_FIELDS` kennt dafür `thema`). Die Nebenfrage zeichnet nichts auf.
+
+**Hinweis.** Beim Zustellen jeder Nachricht an den Agenten (`start_turn`, der eine Weg für Nutzer, andere Sessions, den Verwalter, eingereihte Nachrichten und den Compact) vergleicht der Verwalter die wirksamen Regeln mit `rules`. Bei einem Unterschied steht der Nachricht voran: „⚙ Hinweis des Verwalters: Ab jetzt gilt für diese Session:“ und je geänderter Regel ihr Satz, jeder in einer eigenen Zeile. Danach sind die neuen Regeln in `rules` und der Hinweis hängt an `hints`; das geschieht erst, wenn das Schreiben an den Agenten gelungen ist. Der Hinweis geht nur an den Agenten: Der Chat zeigt den Text des Absenders, die Ansicht Systemprompt zeigt den Hinweis unter „Seit dem Start“. `session_behavior.pending_hint` ist derselbe Text, den die nächste Nachricht bekäme.
+
+- Eine Nachricht, die mit `/` (Skill) oder mit der Kopfzeile `[Nachricht von Session …` beginnt, behält ihre erste Zeile: Der Hinweis folgt ihr, statt ihr voranzugehen. Sonst erkennt Claude Code den Skill nicht, und die Session erkennt den Absender nicht.
+- Die Antwort auf eine offene Rückfrage ist keine Nachricht im Sinn des Hinweises: Der nächste Zug trägt ihn.
+- **Geänderte Sperre.** Ändert sich Committen oder Pushen, startet der Verwalter den Agenten vor der Nachricht neu (`--resume`, der vorhandene Weg von `start_turn`, wenn der Agent ruht). Der neue Prozess kennt die Regeln aus dem Systemprompt, also gibt es keinen Hinweis. Ein arbeitender Agent wird nie unterbrochen: Er bekommt den Hinweis, und der Neustart folgt bei der ersten Nachricht, nachdem er ruht (der Vergleich läuft gegen die Regeln, mit denen der Prozess gestartet wurde, nicht gegen `rules`).
 
 ## Oberfläche
 

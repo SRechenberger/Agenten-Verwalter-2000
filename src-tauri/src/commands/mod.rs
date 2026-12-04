@@ -6,6 +6,7 @@ pub mod archive;
 pub mod artifacts;
 pub mod attachments;
 pub mod background;
+pub mod behavior;
 pub mod changes;
 pub mod chat;
 pub mod cli_update;

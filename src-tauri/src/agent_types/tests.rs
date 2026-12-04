@@ -44,6 +44,7 @@ fn agent_type(
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 
@@ -94,6 +95,7 @@ fn input(name: &str) -> AgentTypeInput {
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 
@@ -615,6 +617,7 @@ fn valid_input_comes_back_trimmed_with_the_prompt_untouched() {
         prompt: "  Du bist Entwickler.\n".to_owned(),
         files: texts(&[" ~/rollen/developer.md "]),
         skills: texts(&[" vault:role-rust-developer "]),
+        behavior: None,
     };
     let saved = validate(&raw, &three_types()[1..], None).expect("gültig");
     assert_eq!(
@@ -629,6 +632,7 @@ fn valid_input_comes_back_trimmed_with_the_prompt_untouched() {
             prompt: "  Du bist Entwickler.\n".to_owned(),
             files: texts(&["~/rollen/developer.md"]),
             skills: texts(&["vault:role-rust-developer"]),
+            behavior: None,
         }
     );
 }

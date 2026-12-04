@@ -448,9 +448,42 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     }
 }
 
-/// Der Systemprompt in Teilen, in der Reihenfolge von ADR 092: Kern der Anleitung, Scratchpad, Befehle,
+/// Der Systemprompt in Teilen, in der Reihenfolge von ADR 092: Kern der Anleitung, Verhalten, Scratchpad, Befehle,
 /// Artefakte, Eingetragene Ordner, Sessions und Umsetzung, der Systemprompt der Station zuletzt.
 pub(crate) fn prompt_parts(opts: &SpawnOptions) -> Vec<PromptPart> {
+    prompt_parts_with(opts, crate::behavior::prompt_part(&opts.session_id))
+}
+
+/// Die Teile einer neuen Session mit den globalen Regeln (Vorschau): Pfade und Zugang sind Platzhalter.
+pub(crate) fn preview_parts(global: &crate::behavior::Behavior) -> Vec<PromptPart> {
+    let opts = SpawnOptions {
+        exe: PathBuf::new(),
+        leading_args: Vec::new(),
+        cwd: PathBuf::new(),
+        session_id: String::new(),
+        resume: false,
+        model: ModelId::Opus,
+        codex_model: None,
+        effort: Effort::High,
+        mode: Mode::Auto,
+        add_dirs: Vec::new(),
+        allowed_rules: Vec::new(),
+        local: None,
+        scratchpad: Some(PathBuf::from("<Scratchpad der Session>")),
+        artifacts: Some(PathBuf::from("<Artefakte des Vorhabens>")),
+        artifact_folders: Vec::new(),
+        chrome: false,
+        codex_exe: None,
+        verwalter_mcp: Some(VerwalterMcp {
+            config: PathBuf::new(),
+            token: Some(String::new()),
+        }),
+        agent_prompt: None,
+    };
+    prompt_parts_with(&opts, Some(crate::behavior::preview_part(global)))
+}
+
+fn prompt_parts_with(opts: &SpawnOptions, behavior: Option<PromptPart>) -> Vec<PromptPart> {
     let mut parts: Vec<PromptPart> = Vec::new();
     let session_tools = opts
         .verwalter_mcp
@@ -463,6 +496,8 @@ pub(crate) fn prompt_parts(opts: &SpawnOptions) -> Vec<PromptPart> {
             session_tools,
         }));
     }
+    // Direkt hinter dem Kern, in allen Betriebsarten (ADR 092).
+    parts.extend(behavior);
     if let Some(dir) = &opts.scratchpad {
         parts.push(PromptPart::new(
             "Scratchpad",

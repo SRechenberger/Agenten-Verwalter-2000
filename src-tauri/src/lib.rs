@@ -6,6 +6,7 @@ pub mod archive;
 pub mod artifacts;
 pub mod attachments;
 pub mod background;
+pub mod behavior;
 pub mod changes;
 pub mod cli_update;
 pub mod codex;
@@ -230,6 +231,7 @@ pub fn run() {
             commands::projects::project_create,
             commands::projects::project_rename,
             commands::projects::project_set_self_release,
+            commands::behavior::project_set_behavior,
             commands::projects::project_set_priority,
             commands::projects::project_add_repository,
             commands::projects::project_archive,
@@ -285,6 +287,9 @@ pub fn run() {
             commands::sessions::session_set_chrome,
             commands::sessions::session_set_codex_model,
             commands::sessions::session_set_endpoint,
+            commands::behavior::session_set_behavior,
+            commands::behavior::session_behavior,
+            commands::behavior::session_system_prompt,
             commands::sessions::session_log,
             commands::chat::chat_history,
             commands::chat::chat_send,
@@ -446,6 +451,7 @@ pub fn run() {
             commands::voice::voice_model_cancel_download,
             commands::sounds::sound_play,
             commands::guide::guide_topics,
+            commands::behavior::system_prompt_preview,
             commands::voice::voice_start,
             commands::voice::voice_stop,
             commands::voice::voice_cancel,

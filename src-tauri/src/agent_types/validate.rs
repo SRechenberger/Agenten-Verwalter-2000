@@ -167,6 +167,7 @@ fn normalized(input: &AgentTypeInput) -> AgentTypeInput {
         prompt: input.prompt.clone(),
         files: trimmed(&input.files),
         skills: trimmed(&input.skills),
+        behavior: input.behavior.filter(|overrides| !overrides.is_empty()),
     }
 }
 

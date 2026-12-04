@@ -5,6 +5,7 @@
 //! darf deshalb kein Code eine Session sperren.
 pub mod agent_types;
 pub mod background;
+pub mod behavior;
 pub mod chat_entries;
 pub mod dashboard;
 pub mod endpoints;
