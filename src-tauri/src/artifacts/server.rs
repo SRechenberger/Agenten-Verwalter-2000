@@ -41,6 +41,9 @@ use crate::viewer::handles::ViewHandles;
 
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// Liest ein Client nicht mehr weiter (etwa ein angehaltenes Video), wird er danach getrennt; so hält
+/// er weder Thread noch Datei. WebKit fragt dann mit `Range` neu an.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const TEXT_PLAIN: &str = "text/plain; charset=utf-8";
 const HTML: &str = "text/html; charset=utf-8";
 const JSON: &str = "application/json";
@@ -140,6 +143,8 @@ pub(crate) struct Reply {
     /// Rohdatei, für die der Server `Range` beantwortet.
     pub(crate) accepts_ranges: bool,
     pub(crate) content_range: Option<String>,
+    /// Rohdatei, erstes Byte und Länge: `write_reply` streamt diese Spanne statt `body`.
+    pub(crate) file: Option<(fs::File, u64, u64)>,
 }
 
 impl Reply {
@@ -154,7 +159,20 @@ impl Reply {
             cross_origin: false,
             accepts_ranges: false,
             content_range: None,
+            file: None,
         }
+    }
+}
+
+#[cfg(test)]
+impl Reply {
+    /// Der Körper, wie ihn `write_reply` schickte: `body` und die gestreamte Spanne; nimmt die Datei.
+    pub(crate) fn bytes(&mut self) -> Vec<u8> {
+        let mut bytes = self.body.clone();
+        if let Some((mut file, first, len)) = self.file.take() {
+            range::copy_span(&mut file, first, len, &mut bytes).expect("lesbar");
+        }
+        bytes
     }
 }
 
@@ -417,6 +435,7 @@ fn last_segment(relative: &str) -> String {
 impl Connection {
     fn serve(self, mut stream: TcpStream) {
         let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
+        let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
         let reply = match read_head(&mut stream) {
             Some(head) => self.answer(&head),
             None => text_reply(400, "Bad Request", "Ungültige Anfrage"),
@@ -669,6 +688,7 @@ pub(crate) fn file_reply(remote: &RemoteSource, path: &str) -> Reply {
             cross_origin: false,
             accepts_ranges: false,
             content_range: None,
+            file: None,
         },
         Err(failure) => failure.reply(),
     }
@@ -718,9 +738,10 @@ fn is_still_in_place(path: &Path) -> bool {
 }
 
 /// Eine Rohdatei von der Platte, auf Wunsch nur eine Spanne daraus: ohne `206` spult `<video>` nicht.
-/// Gelesen wird nur die Spanne (`range::read_span`), nie die Datei mit anschließendem Abschneiden.
+/// Nichts davon kommt in den Speicher: `write_reply` streamt die Spanne (`range::copy_span`). Ein
+/// offenes Ende läuft bis zum Dateiende, den Rest bestimmt der Client, indem er die Verbindung schließt.
 fn raw_reply(target: &Path, range: Option<&str>, scope: &str) -> Reply {
-    let Ok(mut file) = fs::File::open(target) else {
+    let Ok(file) = fs::File::open(target) else {
         return not_found();
     };
     let Ok(size) = file.metadata().map(|metadata: fs::Metadata| metadata.len()) else {
@@ -729,23 +750,13 @@ fn raw_reply(target: &Path, range: Option<&str>, scope: &str) -> Reply {
     let mut reply = Reply::page(content_type(target), Vec::new(), scope);
     reply.accepts_ranges = true;
     match range.map_or(Span::Whole, |header: &str| range::parse(header, size)) {
-        Span::Whole => {
-            let mut body = Vec::new();
-            if file.read_to_end(&mut body).is_err() {
-                return not_found();
-            }
-            reply.body = body;
+        Span::Whole => reply.file = Some((file, 0, size)),
+        Span::Part { first, last } => {
+            reply.status = 206;
+            reply.reason = "Partial Content";
+            reply.content_range = Some(format!("bytes {first}-{last}/{size}"));
+            reply.file = Some((file, first, last - first + 1));
         }
-        Span::Part { first, last } => match range::read_span(&mut file, first, last - first + 1) {
-            Ok(body) if body.len() as u64 == last - first + 1 => {
-                reply.status = 206;
-                reply.reason = "Partial Content";
-                reply.body = body;
-                reply.content_range = Some(format!("bytes {first}-{last}/{size}"));
-            }
-            // Die Datei ist seit `metadata` kürzer geworden.
-            _ => return unsatisfiable(reply, size),
-        },
         Span::Unsatisfiable => return unsatisfiable(reply, size),
     }
     reply
@@ -857,6 +868,7 @@ fn read_head(stream: &mut TcpStream) -> Option<String> {
     String::from_utf8(buffer).ok()
 }
 
+/// Wird die Datei beim Streamen kürzer, endet die Verbindung vor `Content-Length`.
 fn write_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
     let mut head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
@@ -864,7 +876,10 @@ fn write_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
         reply.status,
         reply.reason,
         reply.content_type,
-        reply.body.len()
+        reply
+            .file
+            .as_ref()
+            .map_or(reply.body.len() as u64, |(_, _, len)| *len)
     );
     if reply.cross_origin || reply.csp.is_some() {
         head.push_str("Access-Control-Allow-Origin: *\r\n");
@@ -881,6 +896,9 @@ fn write_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
     head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
     stream.write_all(&reply.body)?;
+    if let Some((mut file, first, len)) = reply.file {
+        range::copy_span(&mut file, first, len, stream)?;
+    }
     stream.flush()
 }
 
@@ -898,6 +916,7 @@ fn text_reply(status: u16, reason: &'static str, text: &str) -> Reply {
         cross_origin: false,
         accepts_ranges: false,
         content_range: None,
+        file: None,
     }
 }
 
@@ -1275,9 +1294,9 @@ mod extern_tests {
         let (folder, _) = setup.key_path.rsplit_once('/').expect("Schlüsselpfad");
         let fetched = format!("{folder}/{file}");
         assert_eq!(fetched, setup.key_path);
-        let raw = respond(&source, "scope", fetched, false, false);
+        let mut raw = respond(&source, "scope", fetched, false, false);
         assert_eq!(raw.status, 200);
-        assert_eq!(raw.body, b"# Notiz\n\nHallo");
+        assert_eq!(raw.bytes(), b"# Notiz\n\nHallo");
         assert!(raw.csp.is_some(), "dieselbe CSP wie andere Artefakte");
     }
 
@@ -1435,7 +1454,7 @@ mod extern_tests {
     #[test]
     fn a_raw_file_from_a_registered_folder_answers_a_range_with_206() {
         let setup = Setup::new("film.mp4", "0123456789");
-        let reply = respond_with(
+        let mut reply = respond_with(
             &setup.source(&setup.folders),
             "scope",
             setup.key_path.clone(),
@@ -1444,7 +1463,7 @@ mod extern_tests {
             Some("bytes=2-4"),
         );
         assert_eq!(reply.status, 206);
-        assert_eq!(reply.body, b"234");
+        assert_eq!(reply.bytes(), b"234");
         assert_eq!(reply.content_range.as_deref(), Some("bytes 2-4/10"));
         assert!(reply.accepts_ranges);
     }
@@ -1518,9 +1537,9 @@ mod viewer_tests {
     fn an_issued_handle_delivers_the_file_with_200() {
         let setup = Setup::new();
         let path = setup.file("bild.png", b"PNGDATA");
-        let reply = setup.get(&path, (false, None));
+        let mut reply = setup.get(&path, (false, None));
         assert_eq!(reply.status, 200);
-        assert_eq!(reply.body, b"PNGDATA");
+        assert_eq!(reply.bytes(), b"PNGDATA");
         assert_eq!(reply.content_type, "image/png");
         assert!(reply.accepts_ranges, "jede Rohdatei trägt Accept-Ranges");
     }
@@ -1531,13 +1550,24 @@ mod viewer_tests {
         let path = setup.file("film.mp4", b"0123456789");
         let reply = setup.get(&path, (false, Some("bytes=3-5")));
         assert_eq!(reply.status, 206);
-        assert_eq!(reply.body, b"345");
         assert_eq!(reply.content_range.as_deref(), Some("bytes 3-5/10"));
+        assert!(reply.body.is_empty(), "die Spanne liegt nicht im Speicher");
         let wire = on_the_wire(reply);
         assert!(wire.starts_with("HTTP/1.1 206 Partial Content"), "{wire}");
         assert!(wire.contains("Content-Range: bytes 3-5/10\r\n"), "{wire}");
         assert!(wire.contains("Accept-Ranges: bytes\r\n"), "{wire}");
         assert!(wire.contains("Content-Length: 3\r\n"), "{wire}");
+        assert!(wire.ends_with("\r\n\r\n345"), "genau die Spanne: {wire}");
+    }
+
+    #[test]
+    fn an_open_range_runs_to_the_last_byte_without_a_cap() {
+        let setup = Setup::new();
+        let path = setup.file("film.mp4", b"0123456789");
+        let wire = on_the_wire(setup.get(&path, (false, Some("bytes=4-"))));
+        assert!(wire.contains("Content-Range: bytes 4-9/10\r\n"), "{wire}");
+        assert!(wire.contains("Content-Length: 6\r\n"), "{wire}");
+        assert!(wire.ends_with("\r\n\r\n456789"), "{wire}");
     }
 
     #[test]
@@ -1555,9 +1585,9 @@ mod viewer_tests {
         let setup = Setup::new();
         let path = setup.file("film.mp4", b"0123456789");
         for header in ["bytes=0-1,4-5", "lines=0-1"] {
-            let reply = setup.get(&path, (false, Some(header)));
+            let mut reply = setup.get(&path, (false, Some(header)));
             assert_eq!(reply.status, 200, "{header}");
-            assert_eq!(reply.body, b"0123456789", "{header}");
+            assert_eq!(reply.bytes(), b"0123456789", "{header}");
         }
     }
 
@@ -1688,7 +1718,7 @@ mod viewer_tests {
     fn a_video_in_the_artifact_folder_gets_206() {
         let setup = Setup::new();
         setup.file("film.mp4", b"0123456789");
-        let reply = respond_with(
+        let mut reply = respond_with(
             &Source::Local(setup.root.clone()),
             "scope",
             "film.mp4".to_owned(),
@@ -1697,7 +1727,7 @@ mod viewer_tests {
             Some("bytes=0-3"),
         );
         assert_eq!(reply.status, 206);
-        assert_eq!(reply.body, b"0123");
+        assert_eq!(reply.bytes(), b"0123");
         assert_eq!(reply.content_range.as_deref(), Some("bytes 0-3/10"));
     }
 
@@ -1732,8 +1762,14 @@ mod viewer_tests {
             false,
         );
         assert_eq!(reply.status, 200);
-        assert_eq!(reply.body.len(), 10);
-        assert!(on_the_wire(reply).contains("Accept-Ranges: bytes\r\n"));
+        assert!(reply.content_range.is_none());
+        let wire = on_the_wire(reply);
+        assert!(wire.contains("Accept-Ranges: bytes\r\n"), "{wire}");
+        assert!(wire.contains("Content-Length: 10\r\n"), "{wire}");
+        assert!(
+            wire.ends_with("\r\n\r\n0123456789"),
+            "die ganze Datei: {wire}"
+        );
     }
 
     #[test]

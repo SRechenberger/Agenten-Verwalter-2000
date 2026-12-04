@@ -1,17 +1,14 @@
 //! `Range` für Rohdateien des Artefakt-Servers (ADR 091): Welche Spanne verlangt der Kopf, und nur
-//! diese Spanne wird gelesen. Ohne Spanne spult ein `<video>` in WebKit und WebView2 nicht.
-use std::io::{self, Read, Seek, SeekFrom};
-
-/// Mehr als so viele Bytes geht nie in eine Antwort auf `Range`, auch bei offenem Ende: Der Leser
-/// fragt weiter, wenn er mehr braucht.
-pub const MAX_RANGE_BYTES: u64 = 8 * 1024 * 1024;
+//! diese Spanne wird gelesen und gestreamt. Ohne Spanne spult ein `<video>` in WebKit und WebView2
+//! nicht.
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 /// Was ein `Range`-Kopf von einer Datei verlangt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Span {
     /// Kein Kopf, andere Einheit oder mehrere Spannen: die ganze Datei mit 200 (RFC 9110 erlaubt das).
     Whole,
-    /// Erstes und letztes Byte, beide eingeschlossen, höchstens `MAX_RANGE_BYTES` lang.
+    /// Erstes und letztes Byte, beide eingeschlossen; ein offenes Ende läuft bis zum letzten Byte.
     Part { first: u64, last: u64 },
     /// Eine Spanne, die unlesbar ist oder außerhalb der Datei liegt: 416.
     Unsatisfiable,
@@ -59,11 +56,7 @@ pub fn parse(header: &str, size: u64) -> Span {
     if first > last {
         return Span::Unsatisfiable;
     }
-    // `first <= last < size`, die Summe läuft also nicht über.
-    Span::Part {
-        first,
-        last: last.min(first + (MAX_RANGE_BYTES - 1)),
-    }
+    Span::Part { first, last }
 }
 
 /// Nur Ziffern: `parse` allein nähme auch ein `+` an.
@@ -74,12 +67,16 @@ fn number(text: &str) -> Option<u64> {
     text.parse().ok()
 }
 
-/// Liest genau `len` Bytes ab `first`: öffnen, `seek`, `take` — nie die ganze Datei.
-pub fn read_span<R: Read + Seek>(reader: &mut R, first: u64, len: u64) -> io::Result<Vec<u8>> {
+/// Kopiert höchstens `len` Bytes ab `first` nach `out`: `seek`, `take`, `io::copy` — ohne die Spanne
+/// im Speicher zu halten. Liefert, wie viele Bytes kamen; weniger heißt, die Datei ist kürzer geworden.
+pub fn copy_span<R: Read + Seek, W: Write + ?Sized>(
+    reader: &mut R,
+    first: u64,
+    len: u64,
+    out: &mut W,
+) -> io::Result<u64> {
     reader.seek(SeekFrom::Start(first))?;
-    let mut bytes = Vec::new();
-    reader.take(len).read_to_end(&mut bytes)?;
-    Ok(bytes)
+    io::copy(&mut reader.take(len), out)
 }
 
 #[cfg(test)]
@@ -170,25 +167,14 @@ mod tests {
     }
 
     #[test]
-    fn an_open_end_stops_at_eight_mib() {
+    fn an_open_end_runs_to_the_last_byte_of_a_large_file() {
         let size = 20 * 1024 * 1024;
-        assert_eq!(
-            parse("bytes=100-", size),
-            part(100, 100 + MAX_RANGE_BYTES - 1)
-        );
-        assert_eq!(
-            parse("bytes=0-", size),
-            part(0, MAX_RANGE_BYTES - 1),
-            "Content-Range nennt das gekappte Ende"
-        );
-        // Auch ein ausdrückliches Ende und ein Suffix werden gekappt.
-        assert_eq!(
-            parse("bytes=0-19999999", size),
-            part(0, MAX_RANGE_BYTES - 1)
-        );
+        assert_eq!(parse("bytes=100-", size), part(100, size - 1));
+        assert_eq!(parse("bytes=0-", size), part(0, size - 1));
+        assert_eq!(parse("bytes=0-19999999", size), part(0, 19_999_999));
         assert_eq!(
             parse("bytes=-10485760", size),
-            part(10 * 1024 * 1024, 10 * 1024 * 1024 + MAX_RANGE_BYTES - 1)
+            part(10 * 1024 * 1024, size - 1)
         );
     }
 
@@ -230,30 +216,24 @@ mod tests {
         let Span::Part { first, last } = parse("bytes=5000000-5000099", size) else {
             panic!("erfüllbar");
         };
-        let body = read_span(&mut reader, first, last - first + 1).expect("lesbar");
-        assert_eq!(body.len(), 100);
+        let mut body = Vec::new();
+        let copied = copy_span(&mut reader, first, last - first + 1, &mut body).expect("lesbar");
+        assert_eq!((copied, body.len()), (100, 100));
         assert!(reader.read <= 100, "gelesen: {}", reader.read);
     }
 
     #[test]
-    fn an_open_end_reads_eight_mib_and_no_more() {
-        let size = 20 * 1024 * 1024;
-        let mut reader = Counting {
-            size,
-            at: 0,
-            read: 0,
-        };
-        let Span::Part { first, last } = parse("bytes=1000-", size) else {
-            panic!("erfüllbar");
-        };
-        let body = read_span(&mut reader, first, last - first + 1).expect("lesbar");
-        assert_eq!(body.len() as u64, MAX_RANGE_BYTES);
-        assert_eq!(reader.read, MAX_RANGE_BYTES);
+    fn a_span_copies_the_bytes_at_that_place() {
+        let mut reader = io::Cursor::new((0u8..=255).collect::<Vec<u8>>());
+        let mut body = Vec::new();
+        assert_eq!(copy_span(&mut reader, 10, 3, &mut body).expect("lesbar"), 3);
+        assert_eq!(body, [10, 11, 12]);
     }
 
     #[test]
-    fn a_span_reads_the_bytes_at_that_place() {
-        let mut reader = io::Cursor::new((0u8..=255).collect::<Vec<u8>>());
-        assert_eq!(read_span(&mut reader, 10, 3).expect("lesbar"), [10, 11, 12]);
+    fn a_file_that_got_shorter_copies_what_is_left() {
+        let mut reader = io::Cursor::new(vec![7u8; 5]);
+        let mut body = Vec::new();
+        assert_eq!(copy_span(&mut reader, 3, 10, &mut body).expect("lesbar"), 2);
     }
 }

@@ -35,7 +35,7 @@ Es gilt die Positivliste `OPENABLE_EXTENSIONS` in `artifacts/mod.rs` (html, htm,
 
 ### Range
 
-Es gilt für Rohdateien aus `Source::Local`, `Source::Extern` und Handles, nicht für HTML (dort hängt die Brücke an, Spannen passten nicht mehr) und nicht für `Source::Remote` (der Host liefert ganz, wie bisher). Erlaubt ist genau eine Spanne `bytes=a-b`, `bytes=a-` oder `bytes=-n`; ein Ende hinter der Datei wird gekappt. Mehrere Spannen, eine andere Einheit oder kein Kopf: die ganze Datei mit 200. Eine unlesbare Spanne (auch `+5` oder ein Leerzeichen), `-0`, `a > b`, ein Start hinter dem Ende und jede Spanne einer leeren Datei: 416 mit `Content-Range: bytes */<größe>`. Sonst 206 mit `Content-Range: bytes a-e/<größe>`, wobei `e` höchstens `a + 8 MiB − 1` ist (`MAX_RANGE_BYTES`, auch bei offenem Ende und beim Suffix); der Leser fragt weiter. **Gelesen wird nur die Spanne:** öffnen, `seek`, `take(len)` (`artifacts/range.rs`, generisch über `Read + Seek`); upstream liest die ganze Datei und schneidet ab. Jede Rohdatei-Antwort trägt `Accept-Ranges: bytes`.
+Es gilt für Rohdateien aus `Source::Local`, `Source::Extern` und Handles, nicht für HTML (dort hängt die Brücke an, Spannen passten nicht mehr) und nicht für `Source::Remote` (der Host liefert ganz, wie bisher). Erlaubt ist genau eine Spanne `bytes=a-b`, `bytes=a-` oder `bytes=-n`; ein Ende hinter der Datei wird gekappt. Mehrere Spannen, eine andere Einheit oder kein Kopf: die ganze Datei mit 200. Eine unlesbare Spanne (auch `+5` oder ein Leerzeichen), `-0`, `a > b`, ein Start hinter dem Ende und jede Spanne einer leeren Datei: 416 mit `Content-Range: bytes */<größe>`. Sonst 206 mit `Content-Range: bytes a-e/<größe>`; ein offenes Ende `bytes=a-` läuft ungekappt bis zum letzten Byte, den Rest bestimmt der Client, indem er die Verbindung schließt. **Gestreamt, nie gepuffert:** `Reply.file` hält Datei, erstes Byte und Länge, `write_reply` setzt `Content-Length` auf die Länge und kopiert mit `seek`, `take(len)`, `io::copy` (`range::copy_span`, generisch über `Read + Seek` und `Write`), auch bei 200 ohne Kopf; upstream liest die ganze Datei und schneidet ab. Grund: WebKitGTK fragt ein `<video>` zuerst ohne `Range` an, und ein gekapptes offenes Ende bricht Sprünge in großen Dateien ab (`MediaError` 3). Neben `READ_TIMEOUT` gilt `WRITE_TIMEOUT` (60 s), gesetzt in `Connection::serve`. Wird die Datei beim Streamen kürzer, endet die Verbindung vor `Content-Length`. Jede Rohdatei-Antwort trägt `Accept-Ranges: bytes`.
 
 ### Fernsteuerung
 
@@ -50,7 +50,7 @@ Der Einstieg ist nur der Reiter „Scratchpad“ einer lokalen Session: Bild, Vi
 - Der Handle ist die einzige Berechtigung der Route `~datei`: 32 Zufallszeichen hinter einem Zufalls-Token auf `127.0.0.1`. Die Grenze gilt beim Ausgeben; ein Handle zu einer Datei, die danach aus dem Vorhaben herausgenommen wird (Symlink, Umbenennen), liefert, solange der kanonische Pfad dieselbe Datei ist. Das nimmt die Stufe 1 hin.
 - HTML hinter einem Handle liefe mit der Brücke im Rahmen; Stufe 1 gibt aus dem Reiter „Scratchpad“ nur Bild, Video, Ton und PDF heraus.
 - Ein Handle verfällt nach 512 anderen Dateien; die Oberfläche fragt bei jedem Öffnen neu.
-- Eine Antwort auf `Range` hält höchstens 8 MiB im Speicher; eine Antwort ohne Kopf liest die Datei ganz (wie bisher bei Artefakten).
+- Eine Rohdatei-Antwort hält keine Datei mehr im Speicher, auch ohne `Range`; ein Client, der nicht mehr liest, wird nach 60 s getrennt.
 - `Artifact.executable` und `ScratchpadEntry.executable` kosten je Eintrag ein `canonicalize`.
 
 ## Offen für Stufe 2
