@@ -12,16 +12,17 @@ use tauri::{AppHandle, Emitter};
 
 use super::{CLEANUP_MARGIN, KILL_GRACE, SessionRegistry, TERM_GRACE, now_ms};
 use crate::db::Database;
+use crate::db::implementations as implementation_rows;
 use crate::db::worktrees::{self as worktree_rows, NewWorktree, WorktreeRow};
 use crate::error::CommandError;
 use crate::git;
-use crate::implementation::model::station_label;
+use crate::implementation::model::{StationWorktree, station_label};
 use crate::settings::{self, model::Settings};
 use crate::worktrees::managed::{self, BranchSource, CreateFailure, CreateSpec, Released, Setup};
 use crate::worktrees::model::{
     DiskSpace, ProjectWorktrees, ReleaseOutcome, ReleaseRequest, SpaceRefusal, UnmanagedWorktree,
-    WorktreeBases, WorktreeError, WorktreeOrigin, WorktreeState, WorktreeView,
-    WorktreesChangedEvent,
+    WorktreeAccess, WorktreeBases, WorktreeError, WorktreeOrigin, WorktreeState, WorktreeStation,
+    WorktreeView, WorktreesChangedEvent,
 };
 use crate::worktrees::space::{self, GB, SpaceReading};
 use crate::worktrees::{self};
@@ -143,8 +144,38 @@ impl SessionRegistry {
         let repositories = self.worktree_repositories(project_id);
         Ok(rows
             .iter()
-            .map(|row: &WorktreeRow| view_of(row, &repositories))
+            .map(|row: &WorktreeRow| {
+                let mut view = view_of(row, &repositories);
+                view.station = self.station_of_worktree(row.id);
+                view
+            })
             .collect())
+    }
+
+    /// Die Station, die der Karte „Worktrees“ für diesen Worktree zugeordnet wird: eine laufende vor einer
+    /// fertigen, sonst die jüngste. `None` ohne Station oder bei einem Lesefehler.
+    fn station_of_worktree(&self, worktree_id: i64) -> Option<WorktreeStation> {
+        let mut stations = self
+            .database
+            .with(|connection| implementation_rows::stations_of_worktree(connection, worktree_id))
+            .ok()?;
+        stations.sort_by(|left, right| {
+            right
+                .running
+                .cmp(&left.running)
+                .then(right.started_at.total_cmp(&left.started_at))
+        });
+        let station = stations.into_iter().next()?;
+        Some(WorktreeStation {
+            implementation_id: station.implementation_id,
+            label: station_label(&station.plan_id, &station.stage),
+            station_id: station.id,
+            access: station
+                .spec
+                .as_ref()
+                .map_or(WorktreeAccess::Write, StationWorktree::access),
+            done: station.done,
+        })
     }
 
     /// `worktree_list`: Worktrees, Bestand und Platz je Repository. Misst nichts: `size_bytes` kommt aus der
@@ -255,6 +286,17 @@ impl SessionRegistry {
     /// Vergisst die Ablehnungen des Vorhabens (nach dem Aufräumen, oder wenn der Nutzer sie zurückstellt).
     pub fn clear_space_refusals(&self, project_id: &str) {
         self.lock_worktree_refusals().remove(project_id);
+    }
+
+    /// Vergisst die Ablehnungen wegen Platz für diesen Branch des Vorhabens.
+    fn forget_space_refusals_of(&self, project_id: &str, branch: &str) {
+        let mut refusals = self.lock_worktree_refusals();
+        if let Some(list) = refusals.get_mut(project_id) {
+            list.retain(|refusal: &SpaceRefusal| refusal.branch != branch);
+            if list.is_empty() {
+                refusals.remove(project_id);
+            }
+        }
     }
 
     pub(super) fn lock_worktree_refusals(
@@ -393,6 +435,7 @@ impl SessionRegistry {
                     .or_default()
                     .push(SpaceRefusal {
                         session_id: created_by.map(str::to_owned),
+                        repository: path_text(&target.path),
                         branch: branch.to_owned(),
                         need_bytes,
                         free_bytes,
@@ -423,6 +466,8 @@ impl SessionRegistry {
             )
         })?;
         drop(creation);
+        // Gelungen, auf welchem Weg auch immer: Frühere Ablehnungen dieses Branches sind erledigt.
+        self.forget_space_refusals_of(project_id, branch);
         let setup = managed::setup(setup.as_deref(), &created.path);
         // Die erste Messung nach dem Einrichten; das Nachmessen macht der Takt.
         if let Ok(size) = i64::try_from(space::dir_size(&created.path)) {
@@ -1201,5 +1246,114 @@ mod tests {
             .create_worktree("p", "repo", "alt", None, WorktreeOrigin::Tool, None)
             .expect_err("Bestand");
         assert!(error.message().contains("Bestand"), "{}", error.message());
+    }
+
+    #[test]
+    fn a_successful_create_drops_the_earlier_refusals_of_that_branch_only() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let scarce = |_: &Path| Ok((3 * GB, 9 * GB, "v".to_owned()));
+        for branch in ["feat/x", "feat/y"] {
+            registry
+                .create_worktree_with(
+                    "p",
+                    "repo",
+                    branch,
+                    None,
+                    WorktreeOrigin::Tool,
+                    Some("m"),
+                    &scarce,
+                )
+                .expect_err("kein Platz");
+        }
+        assert_eq!(registry.space_refusals("p").len(), 2);
+        registry
+            .create_worktree_with(
+                "p",
+                "repo",
+                "feat/x",
+                None,
+                WorktreeOrigin::Tool,
+                Some("m"),
+                &plenty,
+            )
+            .expect("angelegt");
+        let left: Vec<String> = registry
+            .space_refusals("p")
+            .into_iter()
+            .map(|refusal| refusal.branch)
+            .collect();
+        assert_eq!(left, ["feat/y"]);
+    }
+
+    #[test]
+    fn the_list_names_the_station_of_a_worktree_running_before_done() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let view = registry
+            .create_worktree_with(
+                "p",
+                "repo",
+                "feat/s",
+                None,
+                WorktreeOrigin::Plan,
+                Some("m"),
+                &plenty,
+            )
+            .expect("angelegt")
+            .view;
+        assert_eq!(view.station, None);
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch(&format!(
+                    "INSERT INTO projects (id, name, created_at) VALUES ('p', 'V', 1.0); \
+                     INSERT INTO implementations (id, project_id, name, created_at, master_session_id) \
+                     VALUES ('i', 'p', 'U', 1.0, 'm'); \
+                     INSERT INTO implementation_phases (id, implementation_id, position, key, title) \
+                     VALUES ('ph', 'i', 0, 'a', 'A'); \
+                     INSERT INTO implementation_stations (id, phase_id, position, stage, plan_id, worktree, \
+                         started_at, worktree_id) \
+                     VALUES ('old', 'ph', 0, 'Review', 'a-0', '{{\"path\":\"x\",\"access\":\"read\"}}', 1.0, {id}); \
+                     INSERT INTO implementation_stations (id, phase_id, position, stage, plan_id, worktree, \
+                         started_at, worktree_id) \
+                     VALUES ('s', 'ph', 1, 'Umsetzung', 'a-1', '{{\"path\":\"x\"}}', 2.0, {id})",
+                    id = view.id
+                ))?;
+                Ok(())
+            })
+            .expect("Stationen");
+        let station_of = |registry: &SessionRegistry| {
+            registry.worktree_list("p").expect("Liste").worktrees[0]
+                .station
+                .clone()
+                .expect("Station")
+        };
+        let running = station_of(&registry);
+        assert_eq!(
+            (
+                running.station_id.as_str(),
+                running.label.as_str(),
+                running.access,
+                running.done
+            ),
+            ("s", "a-1 · Umsetzung", WorktreeAccess::Write, false),
+            "die laufende vor der älteren"
+        );
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch(
+                    "UPDATE implementation_stations SET reported_at = 3.0 WHERE id IN ('s', 'old')",
+                )?;
+                Ok(())
+            })
+            .expect("gemeldet");
+        let reported = station_of(&registry);
+        assert_eq!(
+            (reported.station_id.as_str(), reported.done),
+            ("s", true),
+            "keine läuft mehr: die jüngste, fertig"
+        );
     }
 }

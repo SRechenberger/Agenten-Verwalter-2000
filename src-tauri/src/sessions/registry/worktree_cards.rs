@@ -172,7 +172,19 @@ impl SessionRegistry {
             .spawn(move || {
                 let registry = thread_app.state::<SessionRegistry>();
                 let _guard = MeasuringGuard(&registry.worktree_disk_measuring);
-                for project_id in registry.check_disks_with(None, true, &space::free_space) {
+                let (projects, notices) =
+                    registry.check_disks_noticing(None, true, &space::free_space);
+                for notice in notices {
+                    if let Err(reason) =
+                        registry.send_station_message(&thread_app, &notice.session_id, &notice.text)
+                    {
+                        eprintln!(
+                            "Nachricht an die Session {} nicht zugestellt: {reason}",
+                            notice.session_id
+                        );
+                    }
+                }
+                for project_id in projects {
                     emit_worktrees_changed(&thread_app, &project_id);
                 }
             });
@@ -192,9 +204,22 @@ impl SessionRegistry {
         measure: bool,
         free_space: &dyn Fn(&Path) -> io::Result<SpaceReading>,
     ) -> Vec<String> {
+        self.check_disks_noticing(only, measure, free_space).0
+    }
+
+    /// `check_disks_with` und die Nachrichten „Platz ist frei“: Eine volle Messung (`only == None`) erledigt
+    /// jede Ablehnung, deren Bedarf nach den aktuellen Einstellungen jetzt passt (wie nach dem Aufräumen).
+    /// Der Aufrufer stellt die Nachrichten zu.
+    pub(crate) fn check_disks_noticing(
+        &self,
+        only: Option<&str>,
+        measure: bool,
+        free_space: &dyn Fn(&Path) -> io::Result<SpaceReading>,
+    ) -> (Vec<String>, Vec<SessionNotice>) {
         let Ok(settings) = settings::load(&self.database) else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
+        let mut notices: Vec<SessionNotice> = Vec::new();
         let now = now_ms();
         let projects: Vec<String> = match only {
             Some(id) => vec![id.to_owned()],
@@ -224,6 +249,9 @@ impl SessionRegistry {
                         })
                         .or_insert(disk);
                 }
+            }
+            if only.is_none() {
+                notices.extend(self.notices_after_cleanup(&project_id, free_space));
             }
             let waits = self.space_waits(&project_id);
             let refusals = visible_refusals(&self.space_refusals(&project_id), &waits);
@@ -284,7 +312,7 @@ impl SessionRegistry {
             watch.last_check = Some(now);
             watch.pressure = pressure;
         }
-        checked
+        (checked, notices)
     }
 
     /// Misst die Größe der aktiven Worktrees des Vorhabens nach (ohne Sperre, ein Ordner nach dem anderen).
@@ -579,12 +607,24 @@ impl SessionRegistry {
     ) -> Vec<SessionNotice> {
         let mut notices: Vec<SessionNotice> = Vec::new();
         let mut done: Vec<SpaceRefusal> = Vec::new();
+        let settings = settings::load(&self.database).ok();
+        let repositories = self.worktree_repositories(project_id);
         let waits = self.space_waits(project_id);
         let waiting = waiting_branches(&waits);
         for refusal in self.space_refusals(project_id) {
             let free = free_space(Path::new(&refusal.parent)).map(|(free, _, _)| free);
             let Ok(free) = free else { continue };
-            if free < refusal.need_bytes {
+            // Der Bedarf von jetzt: Der Nutzer kann den Mindestbedarf gesenkt haben.
+            let need = settings
+                .as_ref()
+                .and_then(|settings| {
+                    let target = repositories.iter().find(|candidate| {
+                        worktrees::same_repository(&candidate.path, Path::new(&refusal.repository))
+                    })?;
+                    self.need_bytes(target, settings).ok()
+                })
+                .unwrap_or(refusal.need_bytes);
+            if free < need {
                 continue;
             }
             // Eine wartende Station startet der Durchgang der Warteschlange selbst: Der Master hört nichts.

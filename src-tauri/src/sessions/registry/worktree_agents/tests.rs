@@ -1201,3 +1201,45 @@ fn an_unadopted_wt_folder_is_found_at_the_start() {
         dirs.unmanaged
     );
 }
+
+#[test]
+fn a_waiting_station_measures_its_need_again_with_the_current_settings() {
+    use crate::settings::model::SettingsChange;
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    plan_with(&registry, r#"{"repository":"repo","branch":"feat/platz"}"#);
+    let set_min_need = |value: u32| {
+        crate::settings::update(
+            &registry.database,
+            SettingsChange::WorktreeMinNeedGb { value },
+        )
+        .expect("Einstellung");
+    };
+    let five = |_: &Path| Ok((5 * GB, 100 * GB, "v".to_owned()));
+    set_min_need(1000);
+    registry.lock_station_waits().insert(
+        "s".to_owned(),
+        StationWait::Space {
+            project_id: "p".to_owned(),
+            label: "a-1 · Umsetzung".to_owned(),
+            parent: fixture.repo.clone(),
+            need_bytes: 10 * GB,
+            free_bytes: GB,
+        },
+    );
+    registry.recheck_station_waits_with(&five);
+    let (_, station) = station_view(&registry, "s");
+    assert_eq!(
+        station.waits_for.as_deref(),
+        Some("wartet auf Platz: Bedarf ≈ 1000.0 GB, frei 5.0 GB"),
+        "bei weiter 1000 GB bleibt das Warten, mit den neuen Zahlen"
+    );
+    set_min_need(1);
+    registry.recheck_station_waits_with(&five);
+    let (_, station) = station_view(&registry, "s");
+    assert_eq!(
+        station.waits_for, None,
+        "bei 1 GB Bedarf und 5 GB frei ist das Warten weg"
+    );
+    assert!(registry.stations_waiting_for_space("p").is_empty());
+}

@@ -877,6 +877,7 @@ fn cleanup_keeps_a_refusal_that_arrives_during_the_measurement() {
                 .or_default()
                 .push(SpaceRefusal {
                     session_id: None,
+                    repository: String::new(),
                     branch: "feat/late".to_owned(),
                     need_bytes: 100 * GB,
                     free_bytes: 3 * GB,
@@ -973,4 +974,45 @@ fn the_check_is_due_after_the_interval_or_when_a_refusal_or_wait_appears() {
     registry.check_disks_with(None, false, &free(100));
     let measured_at = registry.lock_disk_watch().last_check.expect("gemessen");
     assert!(!registry.disk_check_due(measured_at + 1.0, interval));
+}
+
+#[test]
+fn a_full_measurement_clears_a_refusal_whose_need_fits_the_current_settings() {
+    use crate::settings::model::SettingsChange;
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let set_min_need = |value: u32| {
+        crate::settings::update(
+            &registry.database,
+            SettingsChange::WorktreeMinNeedGb { value },
+        )
+        .expect("Einstellung");
+    };
+    set_min_need(1000);
+    registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/x",
+            None,
+            WorktreeOrigin::Tool,
+            Some("m"),
+            &free(5),
+        )
+        .expect_err("kein Platz");
+    // Bei weiter 1000 GB bleibt die Ablehnung, und niemand bekommt eine Nachricht.
+    let (_, notices) = registry.check_disks_noticing(None, false, &free(5));
+    assert!(notices.is_empty());
+    assert_eq!(registry.space_refusals("p").len(), 1);
+    // Der Nutzer senkt den Mindestbedarf: Die nächste volle Messung erledigt sie.
+    set_min_need(1);
+    let (_, notices) = registry.check_disks_noticing(None, false, &free(5));
+    assert_eq!(
+        notices,
+        [SessionNotice {
+            session_id: "m".to_owned(),
+            text: "Platz ist frei (5.0 GB). Fordere den Worktree erneut an.".to_owned(),
+        }]
+    );
+    assert!(registry.space_refusals("p").is_empty());
 }

@@ -236,6 +236,13 @@ freien Platz je Vorhaben und Dateisystem (`volume`), zählt die Größe der akti
 `measured_at`) und trägt das Ergebnis in den Merker `DiskWatch` ein. Danach sendet sie `worktrees://changed` je Vorhaben.
 Laufendes läuft weiter: Der Takt hält keine Station an und startet keine; wartende Stationen versucht der Durchgang der
 Warteschlange wie bisher neu.
+Auch eine volle Messung erledigt passende Ablehnungen: Der Bedarf wird mit den aktuellen Einstellungen und den jüngsten
+Größen des Repositorys neu gerechnet (`SpaceRefusal` merkt sich das Repository), passt er jetzt, bekommt die Session
+„Platz ist frei (<x> GB). Fordere den Worktree erneut an.“ und die Ablehnung entfällt, wie nach dem Aufräumen. Ebenso
+rechnet der Durchgang der Warteschlange den Bedarf einer wartenden Station jedes Mal neu (nach dem Repository aus ihrem
+Plan) und schreibt Bedarf und frei neu in `waitsFor`; senkt der Nutzer den Mindestbedarf, startet sie im nächsten
+Durchgang. Gelingt `create_worktree` für einen Branch, fallen die Ablehnungen dieses Branches im Vorhaben weg, gleich
+auf welchem Weg (Werkzeug, Station, Dialog).
 
 - **Karte `worktree`** (`DashboardTaskKind::Worktree`, Stufe und Standardton wie `asks`, in `ALL` und `name()`) mit dem
   Feld `DashboardTask.worktree` (`WorktreeCard`). Sie wird wie jede Karte aus der Momentaufnahme abgeleitet, nicht

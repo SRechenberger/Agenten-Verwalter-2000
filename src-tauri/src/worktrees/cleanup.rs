@@ -66,10 +66,6 @@ fn as_f64(bytes: u64) -> f64 {
     bytes as f64
 }
 
-fn gb(bytes: u64) -> String {
-    super::space::gb_text(bytes)
-}
-
 /// `target`-Ordner mit `CACHEDIR.TAG` bis `BUILD_DEPTH` unter `root`. Verweise und `.git` werden nicht
 /// betreten; ein `target` ohne Marke gehört dem Nutzer und wird nicht angeboten.
 pub fn build_folders(root: &Path) -> Vec<PathBuf> {
@@ -159,6 +155,7 @@ pub fn proposal(
         let note = match (clean, fact.state.merged) {
             (true, true) => "sauber und gemergt".to_owned(),
             (true, false) => "sauber, nicht gemergt".to_owned(),
+            (false, _) if fact.state.dirty_files == 1 => "1 ungesicherte Datei".to_owned(),
             (false, _) => format!("{} ungesicherte Dateien", fact.state.dirty_files),
         };
         items.push(Candidate {
@@ -180,14 +177,13 @@ pub fn proposal(
     {
         for folder in build_folders(&fact.path) {
             let size = size_of(&folder);
-            let size_text = size.map_or_else(String::new, |bytes| format!(" ({} GB)", gb(bytes)));
             items.push(Candidate {
                 item: CleanupItem {
                     id: format!("build:{}", path_text(&folder)),
                     kind: CleanupKind::Build,
                     path: path_text(&folder),
                     description: format!(
-                        "Build-Ordner im Worktree {}, die Station ist fertig{size_text}",
+                        "Build-Ordner im Worktree {}, die Station ist fertig",
                         fact.branch
                     ),
                     size_bytes: size.map(as_f64),
@@ -511,5 +507,44 @@ mod tests {
         );
         assert_eq!(result.failed, [format!("build:{}", build.display())]);
         assert!(build.exists());
+    }
+
+    #[test]
+    fn the_build_folder_description_leaves_the_size_to_the_card() {
+        let dir = TempDir::new("cleanup-text");
+        make_build(dir.path(), "target", true);
+        let mut done = fact(1, dir.path(), safe());
+        done.finished = true;
+        let proposed = proposal(&[done], &[], true);
+        let build = proposed
+            .iter()
+            .map(|candidate| &candidate.item)
+            .find(|item| item.kind == CleanupKind::Build)
+            .expect("Build-Ordner");
+        assert_eq!(
+            build.description,
+            "Build-Ordner im Worktree feat/1, die Station ist fertig"
+        );
+    }
+
+    #[test]
+    fn one_unsaved_file_of_an_unmanaged_folder_is_singular() {
+        let unmanaged = |dirty_files: u32| UnmanagedFact {
+            repository: PathBuf::from("repo"),
+            path: PathBuf::from("wt"),
+            branch: Some("b".to_owned()),
+            state: WorktreeState {
+                dirty_files,
+                ..safe()
+            },
+        };
+        let describe = |dirty_files: u32| {
+            proposal(&[], &[unmanaged(dirty_files)], false)[0]
+                .item
+                .description
+                .clone()
+        };
+        assert_eq!(describe(1), "Bestand b: 1 ungesicherte Datei");
+        assert_eq!(describe(2), "Bestand b: 2 ungesicherte Dateien");
     }
 }

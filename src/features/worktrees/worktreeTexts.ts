@@ -47,7 +47,9 @@ export function stateMarks(state: StateFacts): StateMark[] {
   }
   const marks: StateMark[] = [];
   if (state.dirtyFiles > 0) {
-    marks.push({ text: `${String(state.dirtyFiles)} Dateien geändert`, tone: 'warn' });
+    const text: string =
+      state.dirtyFiles === 1 ? '1 Datei geändert' : `${String(state.dirtyFiles)} Dateien geändert`;
+    marks.push({ text, tone: 'warn' });
   }
   if (state.unpushedCommits > 0) {
     const noun: string = state.unpushedCommits === 1 ? 'Commit' : 'Commits';

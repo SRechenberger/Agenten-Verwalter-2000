@@ -194,6 +194,8 @@ pub enum ReleaseOutcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpaceRefusal {
     pub session_id: Option<String>,
+    /// Das Repository (Pfad), für das die Anforderung galt: Der Bedarf wird daraus neu gerechnet.
+    pub repository: String,
     pub branch: String,
     pub need_bytes: u64,
     pub free_bytes: u64,

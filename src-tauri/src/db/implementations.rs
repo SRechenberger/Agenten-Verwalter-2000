@@ -1785,6 +1785,54 @@ pub fn working_in_worktree(
     Ok(rows)
 }
 
+/// Eine Station, die einen Worktree hat (`stations_of_worktree`), für die Spalte „Station“ der Karte.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorktreeStationRow {
+    pub implementation_id: String,
+    pub id: String,
+    pub plan_id: String,
+    pub stage: String,
+    pub spec: Option<StationWorktree>,
+    /// Gestartet, weder gemeldet noch fertig.
+    pub running: bool,
+    /// Gemeldet oder fertig.
+    pub done: bool,
+    pub started_at: f64,
+}
+
+/// Die Stationen nicht abgebrochener Umsetzungen mit diesem Worktree (`worktree_id`).
+pub fn stations_of_worktree(
+    connection: &Connection,
+    worktree_id: i64,
+) -> Result<Vec<WorktreeStationRow>, CommandError> {
+    let mut statement = connection.prepare(
+        "SELECT p.implementation_id, s.plan_id, s.stage, s.worktree, \
+         s.started_at IS NOT NULL AND s.reported_at IS NULL AND s.completed_at IS NULL, \
+         s.reported_at IS NOT NULL OR s.completed_at IS NOT NULL, COALESCE(s.started_at, 0), s.id \
+         FROM implementation_stations s \
+         JOIN implementation_phases p ON p.id = s.phase_id \
+         JOIN implementations i ON i.id = p.implementation_id \
+         WHERE s.worktree_id = ?1 AND i.cancelled_at IS NULL",
+    )?;
+    let rows = statement
+        .query_map(params![worktree_id], |row| {
+            Ok(WorktreeStationRow {
+                implementation_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                stage: row.get(2)?,
+                spec: row
+                    .get::<_, Option<String>>(3)?
+                    .and_then(|json: String| serde_json::from_str(&json).ok()),
+                running: row.get(4)?,
+                done: row.get(5)?,
+                started_at: row.get(6)?,
+                id: row.get(7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<WorktreeStationRow>>>()?;
+    Ok(rows)
+}
+
 /// Die Angabe `worktree` einer Station aus dem Plan (ADR 093); `None` ohne Station oder Angabe.
 pub fn station_worktree_spec(
     connection: &Connection,

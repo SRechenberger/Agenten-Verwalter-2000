@@ -574,6 +574,14 @@ impl SessionRegistry {
     /// andere Station nicht mehr, endet das Warten, und die Station bekommt wieder einen Countdown. Eine
     /// entfernte Station oder eine aus einer abgebrochenen Umsetzung wartet nicht mehr.
     pub(super) fn recheck_station_waits(&self) {
+        self.recheck_station_waits_with(&space::free_space);
+    }
+
+    /// `recheck_station_waits` mit dem freien Platz als Parameter (wie `check_disks_with`).
+    pub(crate) fn recheck_station_waits_with(
+        &self,
+        free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
+    ) {
         let waits: Vec<(String, StationWait)> = self
             .lock_station_waits()
             .iter()
@@ -585,25 +593,67 @@ impl SessionRegistry {
                 .with(|connection| implementation_rows::station_may_start(connection, &station_id))
                 // Ein Lesefehler lässt das Warten stehen; der nächste Durchgang sieht wieder nach.
                 .unwrap_or(true);
+            let mut renewed: Option<StationWait> = None;
             let is_over = !may_start
                 || match &wait {
                     StationWait::Space {
-                        parent, need_bytes, ..
-                    } => space::free_space(parent)
-                        .is_ok_and(|(free, _, _): SpaceReading| free >= *need_bytes),
+                        project_id,
+                        parent,
+                        need_bytes,
+                        free_bytes,
+                        label,
+                    } => free_space(parent).is_ok_and(|(free, _, _): SpaceReading| {
+                        // Der Bedarf von jetzt, nicht der beim Warten gemerkte: Der Nutzer kann den
+                        // Mindestbedarf inzwischen gesenkt haben.
+                        let need = self
+                            .current_need(project_id, &station_id)
+                            .unwrap_or(*need_bytes);
+                        if free >= need {
+                            return true;
+                        }
+                        if need != *need_bytes || free != *free_bytes {
+                            renewed = Some(StationWait::Space {
+                                project_id: project_id.clone(),
+                                label: label.clone(),
+                                parent: parent.clone(),
+                                need_bytes: need,
+                                free_bytes: free,
+                            });
+                        }
+                        false
+                    }),
                     StationWait::Writer {
                         project_id, folder, ..
                     } => self
                         .writer_in(project_id, Path::new(folder), &station_id)
                         .is_ok_and(|writer: Option<String>| writer.is_none()),
                 };
-            if is_over {
+            if is_over || renewed.is_some() {
                 let mut waits = self.lock_station_waits();
+                // Nur wenn das Warten seit dem Lesen unverändert ist.
                 if waits.get(&station_id) == Some(&wait) {
-                    waits.remove(&station_id);
+                    match renewed {
+                        Some(renewed) if !is_over => waits.insert(station_id, renewed),
+                        _ => waits.remove(&station_id),
+                    };
                 }
             }
         }
+    }
+
+    /// Der Bedarf eines neuen Worktrees für das Repository im Plan der Station, nach den aktuellen Einstellungen
+    /// und den jüngsten Größen (D1). `None`, wenn der Plan kein Repository nennt oder etwas nicht zu lesen ist.
+    fn current_need(&self, project_id: &str, station_id: &str) -> Option<u64> {
+        let spec = self
+            .database
+            .with(|connection| implementation_rows::station_worktree_spec(connection, station_id))
+            .ok()
+            .flatten()?;
+        let name = spec.repository?;
+        let repositories = self.worktree_repositories(project_id);
+        let target = find_repository(&repositories, &name).ok()?;
+        let settings = crate::settings::load(&self.database).ok()?;
+        self.need_bytes(target, &settings).ok()
     }
 
     /// Vor dem Start einer Station (ADR 093): löst `worktree` auf oder legt ihn an (`origin = plan`,

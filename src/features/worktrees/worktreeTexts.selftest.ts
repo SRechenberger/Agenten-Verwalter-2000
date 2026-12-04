@@ -49,6 +49,16 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     expected: '2 Dateien geändert · 1 Commit nicht gepusht',
   },
   {
+    name: 'worktree_one_dirty_file_is_singular',
+    actual: () => stateSentence({ ...clean, dirtyFiles: 1 }),
+    expected: '1 Datei geändert',
+  },
+  {
+    name: 'worktree_two_dirty_files_are_plural',
+    actual: () => stateSentence({ ...clean, dirtyFiles: 2 }),
+    expected: '2 Dateien geändert',
+  },
+  {
     name: 'worktree_unpushed_commits_plural',
     actual: () => stateSentence({ ...clean, unpushedCommits: 3 }),
     expected: '3 Commits nicht gepusht',
