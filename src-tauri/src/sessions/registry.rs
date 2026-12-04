@@ -5777,20 +5777,23 @@ fn start_turn(
     let has_new_lock = state
         .process_behavior
         .is_some_and(|started: Behavior| behavior::locks_differ(&started, &now_rules));
-    let restarts = state.process.is_none()
-        || state.effort != state.process_effort
-        || ((has_new_repository || has_new_backend || has_new_chrome || has_new_lock)
-            && state.is_resting());
+    let restarts = rules::needs_restart(
+        state.process.is_none(),
+        state.effort != state.process_effort,
+        has_new_repository || has_new_backend || has_new_chrome || has_new_lock,
+        state.is_resting(),
+    );
     if restarts {
         start_process(app, session, state, outbox, &provider, backend.as_ref())?;
     }
-    // Der neue Prozess kennt die Regeln aus seinem Systemprompt; sonst sagt der Hinweis, was sich seit
-    // dem Start geändert hat. Er geht nur an den Agenten, der Chat zeigt die Nachricht des Absenders.
-    let hint: Option<String> = if restarts {
-        None
-    } else {
-        rules::pending_hint(session, &now_rules)
-    };
+    // Der Hinweis sagt, was sich seit dem Start geändert hat. Er geht nur an den Agenten, der Chat zeigt
+    // die Nachricht des Absenders. Der Compact trägt keinen und lässt ihn für die nächste Nachricht offen.
+    let is_compact = matches!(origin, TurnOrigin::Compact);
+    let hint: Option<String> = rules::turn_hint(
+        restarts,
+        is_compact,
+        rules::pending_hint(session, &now_rules),
+    );
     // Der Chat zeigt die Nachricht so, wie sie an den Agenten geht.
     let sent_text: &str = match &input.carried {
         Some(with_tldr) if state.status == SessionStatus::New && state.carries_project_tldr => {
@@ -5805,7 +5808,6 @@ fn start_turn(
         // Ein Wächter bleibt, wie er ist.
         TurnOrigin::Compact => PlanTurn::Reminder,
     };
-    let is_compact = matches!(origin, TurnOrigin::Compact);
     let mut by_hand = false;
     let (titled, line) = match origin {
         TurnOrigin::User {
@@ -5880,10 +5882,7 @@ fn start_turn(
             state.push_session_message(outbox, sent_text, sender, subject);
             (titled, line)
         }
-        TurnOrigin::Compact => (
-            false,
-            user_message(&behavior::with_hint(text.to_owned(), hint.as_deref())),
-        ),
+        TurnOrigin::Compact => (false, user_message(text)),
         TurnOrigin::Queued {
             seq,
             folders,

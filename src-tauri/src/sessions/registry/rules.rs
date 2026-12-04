@@ -28,9 +28,46 @@ pub(super) fn rules_of(session: &Session) -> Rules {
 /// Die Regeln, nach denen Hauptprozess und Nebenfrage dieselben Argumente bekommen (ADR 044): Läuft der
 /// Agent, die seines Starts; sonst die, die der nächste Start setzt.
 pub(super) fn rules_for_args(session: &Session, state: &SessionState) -> Behavior {
-    match (&state.process, state.process_behavior) {
-        (Some(_), Some(started)) => started,
-        _ => prepare_start(session).effective.value,
+    args_rules(state.process.is_some(), state.process_behavior, || {
+        prepare_start(session).effective.value
+    })
+}
+
+/// Die Auswahl von `rules_for_args`: Läuft der Prozess, gelten die Regeln seines Starts.
+fn args_rules(
+    running: bool,
+    started: Option<Behavior>,
+    next: impl FnOnce() -> Behavior,
+) -> Behavior {
+    match started {
+        Some(started) if running => started,
+        _ => next(),
+    }
+}
+
+/// Ob `start_turn` den Agenten vor der Nachricht neu startet: ohne Prozess oder bei anderem Aufwand
+/// immer, bei neuem Repository, Backend, Browser-Zugriff oder einer geänderten Sperre nur im Ruhezustand.
+pub(super) fn needs_restart(
+    no_process: bool,
+    effort_changed: bool,
+    changed_at_start: bool,
+    resting: bool,
+) -> bool {
+    no_process || effort_changed || (changed_at_start && resting)
+}
+
+/// Der Hinweis, den ein Zug trägt: keiner nach einem Neustart (der neue Prozess kennt die Regeln aus
+/// seinem Systemprompt) und keiner im Compact (Claude Code nähme den Text hinter `/compact` als
+/// Anweisung für die Zusammenfassung); sonst der offene.
+pub(super) fn turn_hint(
+    restarts: bool,
+    is_compact: bool,
+    pending: Option<String>,
+) -> Option<String> {
+    if restarts || is_compact {
+        None
+    } else {
+        pending
     }
 }
 
@@ -178,6 +215,62 @@ mod tests {
     use crate::agents::event::ToolState;
 
     const TOOL: &str = "mcp__verwalter__verwalter_anleitung";
+    const HINT: &str = "⚙ Hinweis des Verwalters: …";
+
+    fn locked(commit: bool) -> Behavior {
+        Behavior {
+            commit,
+            ..Behavior::DEFAULT
+        }
+    }
+
+    #[test]
+    fn a_changed_lock_restarts_a_resting_agent_without_a_hint() {
+        let restarts = needs_restart(false, false, true, true);
+        assert!(restarts);
+        assert_eq!(turn_hint(restarts, false, Some(HINT.to_owned())), None);
+    }
+
+    #[test]
+    fn a_changed_lock_does_not_restart_a_working_agent_and_the_hint_goes_with_the_message() {
+        let restarts = needs_restart(false, false, true, false);
+        assert!(!restarts);
+        assert_eq!(
+            turn_hint(restarts, false, Some(HINT.to_owned())).as_deref(),
+            Some(HINT)
+        );
+    }
+
+    #[test]
+    fn a_missing_process_or_a_new_effort_restarts_even_a_working_agent() {
+        assert!(needs_restart(true, false, false, false));
+        assert!(needs_restart(false, true, false, false));
+        assert!(!needs_restart(false, false, false, true));
+    }
+
+    #[test]
+    fn a_compact_carries_no_hint_and_leaves_it_open_for_the_next_message() {
+        assert_eq!(turn_hint(false, true, Some(HINT.to_owned())), None);
+    }
+
+    #[test]
+    fn an_ordinary_turn_carries_the_pending_hint() {
+        assert_eq!(
+            turn_hint(false, false, Some(HINT.to_owned())).as_deref(),
+            Some(HINT)
+        );
+        assert_eq!(turn_hint(false, false, None), None);
+    }
+
+    #[test]
+    fn a_running_process_keeps_the_rules_of_its_start_for_a_side_question() {
+        let started = locked(true);
+        let next = || locked(false);
+        assert_eq!(args_rules(true, Some(started), next), started);
+        assert_eq!(args_rules(false, Some(started), next), locked(false));
+        assert_eq!(args_rules(false, None, next), locked(false));
+        assert_eq!(args_rules(true, None, next), locked(false));
+    }
 
     fn call(tool: &str, target: &str, at: f64) -> ChatEntry {
         ChatEntry::Tool {
