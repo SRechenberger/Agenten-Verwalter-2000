@@ -1,5 +1,5 @@
 // Zeilen-Diff für den Kasten eines Vorschlags (ADR 075, „Per MCP“, M6): längste gemeinsame Teilfolge über
-// Zeilen, untereinander wie die Changes-Ansicht. Rein und ohne Abhängigkeit; der Selbsttest läuft mit `node`.
+// Zeilen, untereinander wie der Diff in „Dateien“. Rein und ohne Abhängigkeit; der Selbsttest läuft mit `node`.
 
 export type DiffLine = { kind: 'same' | 'removed' | 'added'; text: string };
 

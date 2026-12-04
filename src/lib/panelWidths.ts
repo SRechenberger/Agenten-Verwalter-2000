@@ -81,7 +81,8 @@ export function readRememberedPanelWidths(): PanelWidths {
     const record: Record<string, unknown> = parsed as Record<string, unknown>;
     return {
       sidebar: numberOrNull(record.sidebar),
-      filesTree: numberOrNull(record.filesTree),
+      // Bis zur Umbenennung hieß die Leiste `changesTree`; der Spiegel kennt noch den alten Namen.
+      filesTree: numberOrNull(record.filesTree ?? record.changesTree),
       artifactsList: numberOrNull(record.artifactsList),
       background: numberOrNull(record.background),
       settingsNav: numberOrNull(record.settingsNav),
@@ -109,9 +110,13 @@ export function readRememberedCollapsedPanels(): PanelId[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(COLLAPSED_STORAGE_KEY) ?? '[]');
     return Array.isArray(parsed)
-      ? (parsed as unknown[]).filter(
-          (entry: unknown): entry is PanelId => typeof entry === 'string' && entry in PANEL_BOUNDS,
-        )
+      ? (parsed as unknown[])
+          // Bis zur Umbenennung hieß die Leiste `changesTree`.
+          .map((entry: unknown) => (entry === 'changesTree' ? 'filesTree' : entry))
+          .filter(
+            (entry: unknown): entry is PanelId =>
+              typeof entry === 'string' && entry in PANEL_BOUNDS,
+          )
       : [];
   } catch {
     return [];

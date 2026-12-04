@@ -250,7 +250,7 @@ function appendUncommitted(
 }
 
 /** Die Zahlen einer fremden Datei in der Form, in der der Dateibaum und der Diff sie lesen. */
-export function foreignLineStat(file: GitForeignFile): LineStat {
+function foreignLineStat(file: GitForeignFile): LineStat {
   return {
     kind: file.kind,
     added: file.added,

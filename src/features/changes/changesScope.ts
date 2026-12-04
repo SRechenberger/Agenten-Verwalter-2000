@@ -73,7 +73,7 @@ export function countChangedFiles(changes: SessionChanges): number {
   return total;
 }
 
-export function countFilesInScope(repository: RepositoryChanges, scope: ChangeScope): number {
+function countFilesInScope(repository: RepositoryChanges, scope: ChangeScope): number {
   return repository.files.filter((file: FileChange) => statOf(file, scope) !== null).length;
 }
 

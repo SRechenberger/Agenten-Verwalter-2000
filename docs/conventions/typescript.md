@@ -38,7 +38,7 @@ type SessionState =
 Const-assertierte Unions statt `enum`:
 
 ```ts
-export const ACTIVE_VIEW = ['chat', 'changes'] as const;
+export const ACTIVE_VIEW = ['chat', 'files'] as const;
 export type ActiveView = typeof ACTIVE_VIEW[number];
 ```
 

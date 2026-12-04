@@ -1,6 +1,6 @@
 # 090 — Ansicht „Dateien“: ein Baum je Repository, drei Reichweiten, Verlauf je Session
 
-**Status:** angenommen (Kern umgesetzt, Oberfläche folgt) · **Datum:** 2026-12-04 · Taiga 291, Epic „0.83.0“ · Migration 50 (Vergleichsschlüssel, nur Linux und macOS) · Quelle: Upstream-ADR 067 (dort „Dateien-Ansicht“)
+**Status:** angenommen (Kern und Oberfläche umgesetzt) · **Datum:** 2026-12-04 · Taiga 291, Epic „0.83.0“ · Migration 50 (Vergleichsschlüssel, nur Linux und macOS) · Quelle: Upstream-ADR 067 (dort „Dateien-Ansicht“)
 
 ## Kontext
 
@@ -56,7 +56,23 @@ Jeder neue Befehl hat genau eine Klasse in `remote/access.rs` ([ADR 059](059-rem
 
 ## Oberfläche
 
-Folgt mit der Lane `ui`: Reiter und Wähler der Reichweite, Baum und Übersicht, Datei mit „Änderung“ und „Ganze Datei“, Strg+P, Beschriftung der Dateilinks nach `file_link_resolve`, Git-Seite je Repository.
+Entwurf: `docs/design/2026-12-04_dateien/` (zeigt, was der Fork anders macht; der Rest folgt dem Entwurf von Upstream). Feature `src/features/files/`, Zustand `src/stores/files.ts` (Auswahl je Ansicht, nur solange die App läuft, Schlüssel `session:|project:|implementation:<id>`).
+
+- **Reiter „Dateien“** in Session, Übersicht und Umsetzung, an der Stelle des bisherigen Reiters „Changes“, mit dessen Zähler (die geänderten Dateien der Reichweite des Ortes). In der Übersicht und der Umsetzung gibt es ihn mit mindestens einem Repository.
+- **Reichweiten-Wähler** (`ReachPicker`) statt Upstreams Session-Filter: „Ganzes Vorhaben“, je Umsetzung mit Anker „Umsetzung · <Name>“, je Session mit Repository „#n Name“ (jüngste zuerst). Der Standard je Ort steht in `filesReach.ts`: Session → diese Session, Übersicht → ganzes Vorhaben, Umsetzung → diese Umsetzung; er trägt im Wähler „Standard hier“. Die Wahl gilt je Ansicht, wird nicht gespeichert und fällt auf den Standard zurück, wenn ihr Ziel verschwindet (Selbsttest `filesReach.selftest.ts`).
+- **Wer liest was:** Die Standard-Reichweite lädt `App` wie bisher (`changes`, auch für Zähler und Übersicht); jede andere Wahl lädt die Ansicht selbst über den Anker (`implementationAnchor` bzw. die gewählte Session). Bäume, Diffs und Verlauf lesen über denselben Anker; „Alle Dateien“ ist von der Reichweite unabhängig.
+- **Hinweise** aus `changesScope.ts` bleiben: `REACH_TEXT` und „Erfasst seit …“ in der Übersicht, `FOREIGN_TEXT` im Diff.
+- **Leiste** `usePanelWidth('filesTree')`, keine neue Leiste. Ein gemerkter Spiegel im `localStorage` mit dem alten Namen `changesTree` wird beim Lesen übersetzt.
+- **Datei ansehen** (`FileViewer`): Kopf mit Pfad (Teile klappen den Ordner im Baum auf), Zustand, „Änderung · Ganze Datei“, Fassungen und Schritten (aus dem Verlauf der gewählten Reichweite; ein Schritt öffnet seinen Diff über `files_commit_diff`), Sprung von Stelle zu Stelle (`stopNavigation.ts`). Zustände Bild, Binärdatei, zu groß, gelöscht. Mit gewählter Session öffnet „Änderung“ mit deren jüngstem Schritt.
+- **Größe und Zeit** der Datei stehen im Kopf auch für Dateien des Repositorys, nicht nur für geänderte: aus `FileContent.bytes` und `modifiedAt` (Ansicht „Änderung“ liest dafür die Datei ebenfalls).
+- **Kommentare:** `DiffView` bekommt statt eines Schalters die Ziel-Session (`commentSessionId`). Sie ist im Ort Session die Session selbst, sonst die gewählte Session, sonst keine (nur lesen). Gesammelte Kommentare der Ziel-Session, ohne sie die der lesenden Session, bleiben in jeder Reichweite zu sehen. Im Diff eines Schritts gibt es keine Kommentare.
+- **In VS Code öffnen** geht über `files_open_in_editor` (mit der Zeile oben in der ganzen Datei) und ist für Gäste verborgen: der Editor ginge am Bildschirm des Hosts auf.
+
+- **Dateisuche** (Strg P, `FileSearch`, `searchFiles.ts`): aus jeder Ansicht des Vorhabens mit Repository springt das Kürzel in „Dateien“ des Ortes und setzt den Fokus ins Suchfeld; das Terminal lässt `p` durch. Gesucht wird in den Bäumen aller Repositories (beim ersten Fokus geladen); ein Treffer klappt seine Ordner auf, bei einer unveränderten Datei wechselt der Baum auf „Alle Dateien“.
+- **Dateilinks** (`FileLink`, `openFromLink.ts`): Die Beschriftung kommt von `file_link_resolve`, nicht von der Endung („In Dateien öffnen“, „Im Standardprogramm öffnen ↗“, „Datei suchen“); gefragt wird beim ersten Zeigen oder Fokus, je Session und Pfad einmal. Ein Link in einem Popup des Dashboards wechselt zur Session des Popups und öffnet dort „Dateien“.
+- **Git-Seite** (`GitPage`): „Git“ am Repository-Knoten oder die Zeile der Übersicht öffnet rechts je Eintrag Git-Leiste, Dateiliste mit allen Git-Zeilen und Verlauf, mit den Bausteinen des Forks (`GitLockHint`, `GitOperationRow`, `useGitActions`); die Sperre bei Fernsteuerung gilt unverändert. Sie gibt es nur im Ort Session; hat die Session im Knoten nicht gearbeitet, sagt die Seite es. Die Pille in der Kopfzeile führt auf „Dateien“, `/changes` heißt `/files`.
+- **Reiter „Changes“ entfällt** samt seiner Leiste, Übersicht und seinem Zustand; Diff, Dateibaum der Git-Seite und die Hinweise aus `changesScope.ts` bleiben in `features/changes/`. Erwähnungen der Changes-Ansicht in Code und Doku sind auf „Dateien“ umgestellt; Archiv, Entwürfe und das Konzept bleiben als Geschichte stehen.
+- **Gäste:** Bei „Zu groß“ fehlt für Gäste der Hinweis auf VS Code, weil ihnen der Knopf verborgen ist.
 
 ## Folgen
 
