@@ -2,14 +2,17 @@ use std::path::PathBuf;
 
 use tauri_plugin_opener::OpenerExt;
 
+use crate::artifacts;
 use crate::changes::model::ChangesReach;
 use crate::changes::sources;
 use crate::error::CommandError;
 use crate::file_links::{self, FileLinkTarget};
 use crate::sessions::registry::SessionRegistry;
+use crate::viewer;
 
-/// Sagt, wohin ein Dateilink aus dem Chat führt (ADR 090): in „Dateien“, ins Standardprogramm oder
-/// zur Suche nach dem Namen. Öffnet selbst nichts.
+/// Sagt, wohin ein Dateilink aus dem Chat führt (ADR 090, 091): in „Dateien“, ins Standardprogramm, zur
+/// Suche nach dem Namen, zu einer Session-Datei oder zu einem Artefakt. Gesucht wird in den Wurzeln des
+/// Vorhabens und in den beiden Scratchpads der Session. Öffnet und schreibt selbst nichts.
 #[tauri::command]
 pub async fn file_link_resolve(
     registry: tauri::State<'_, SessionRegistry>,
@@ -21,7 +24,16 @@ pub async fn file_link_resolve(
         .into_iter()
         .map(|source: sources::Source| (source.key, source.dir))
         .collect();
-    file_links::target(&path, &file_links::roots(&input), &entries)
+    let mut roots = file_links::roots(&input);
+    let scratchpads = viewer::scratchpad_roots(&registry, &session_id)?;
+    roots.relative_bases.extend(scratchpads.iter().cloned());
+    roots.allowed.extend(scratchpads);
+    file_links::target(
+        &path,
+        &roots,
+        &entries,
+        Some(&artifacts::dir(&input.workspace)),
+    )
 }
 
 /// Öffnet einen Dateiverweis aus dem Chat mit dem Standardprogramm (ADR 023). Der Pfad kommt aus

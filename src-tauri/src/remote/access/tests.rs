@@ -602,3 +602,45 @@ fn the_viewer_commands_are_never_guest_open_and_a_guest_is_refused() {
         );
     }
 }
+
+#[test]
+fn the_session_file_commands_have_their_class_and_a_session_id() {
+    for (command, class) in [
+        ("session_files_list", Class::HostRead),
+        ("session_file_read", Class::HostRead),
+        ("file_open_in_editor", Class::NeverGuestOpen),
+    ] {
+        assert_eq!(class_of(command), Some(class), "{command}");
+        assert_eq!(
+            entry_of(command).map(|(_, kind)| kind),
+            Some(Some(IdKind::Session)),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_guest_holder_lists_and_reads_session_files_but_may_not_open_them_in_the_editor() {
+    let control = held_by_a();
+    for command in ["session_files_list", "session_file_read"] {
+        assert_eq!(
+            check_call(
+                command,
+                json!({ "sessionId": OWN_SESSION, "path": "/x/bild.png" }),
+                Actor::Guest("a"),
+                &control,
+            ),
+            Ok(()),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        check_call(
+            "file_open_in_editor",
+            json!({ "sessionId": OWN_SESSION, "path": "/x/lib.rs", "line": 3 }),
+            Actor::Guest("a"),
+            &control,
+        ),
+        Err(Denied::NotAllowed)
+    );
+}

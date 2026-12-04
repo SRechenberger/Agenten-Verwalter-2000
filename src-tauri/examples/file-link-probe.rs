@@ -64,13 +64,15 @@ fn main() -> ExitCode {
             .map(|(index, base): (usize, &PathBuf)| (index.to_string(), base.clone()))
             .collect();
     }
-    match file_links::target(&target, &roots, &entries) {
+    match file_links::target(&target, &roots, &entries, None) {
         Ok(FileLinkTarget::View { key, path, line }) => println!(
             "ZIEL view {key} {path} {}",
             line.map_or_else(|| "-".to_owned(), |number: u32| number.to_string())
         ),
         Ok(FileLinkTarget::External) => println!("ZIEL external"),
         Ok(FileLinkTarget::Name { name }) => println!("ZIEL name {name}"),
+        Ok(FileLinkTarget::SessionFile { path, .. }) => println!("ZIEL sessionFile {path}"),
+        Ok(FileLinkTarget::Artifact { file }) => println!("ZIEL artifact {file}"),
         Err(error) => println!("ZIEL FEHLER {}: {error}", variant_name(&error)),
     }
     match file_links::resolve(&target, &roots) {

@@ -17,8 +17,11 @@ export function openFromLink(
   let pending: PendingLink;
   if (target.kind === 'view') {
     pending = { kind: 'view', key: target.key, path: target.path, line: target.line ?? null };
-  } else {
+  } else if (target.kind === 'name') {
     pending = { kind: 'name', name: target.name };
+  } else {
+    // `sessionFile` und `artifact`: die Oberfläche der Session-Dateien führt sie später aus.
+    return;
   }
   useFilesStore.getState().update(filesViewKeyOfSession(sessionId), { pendingLink: pending });
   const sessions = useSessionsStore.getState();
