@@ -90,7 +90,7 @@ const PANEL_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 120..=10000;
 fn panel_key(panel: PanelId) -> &'static str {
     match panel {
         PanelId::Sidebar => "panel_width.sidebar",
-        PanelId::ChangesTree => "panel_width.changes_tree",
+        PanelId::FilesTree => "panel_width.changes_tree",
         PanelId::ArtifactsList => "panel_width.artifacts_list",
         PanelId::Background => "panel_width.background",
         PanelId::SettingsNav => "panel_width.settings_nav",
@@ -105,7 +105,7 @@ fn panel_key(panel: PanelId) -> &'static str {
 /// Alle Leisten in der Reihenfolge von `PanelId`.
 const ALL_PANELS: [PanelId; 10] = [
     PanelId::Sidebar,
-    PanelId::ChangesTree,
+    PanelId::FilesTree,
     PanelId::ArtifactsList,
     PanelId::Background,
     PanelId::SettingsNav,
@@ -120,7 +120,7 @@ const ALL_PANELS: [PanelId; 10] = [
 fn collapsed_key(panel: PanelId) -> &'static str {
     match panel {
         PanelId::Sidebar => "panel_collapsed.sidebar",
-        PanelId::ChangesTree => "panel_collapsed.changes_tree",
+        PanelId::FilesTree => "panel_collapsed.changes_tree",
         PanelId::ArtifactsList => "panel_collapsed.artifacts_list",
         PanelId::Background => "panel_collapsed.background",
         PanelId::SettingsNav => "panel_collapsed.settings_nav",
@@ -168,7 +168,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     terminal_width: 460,
     panel_widths: PanelWidths {
         sidebar: None,
-        changes_tree: None,
+        files_tree: None,
         artifacts_list: None,
         background: None,
         settings_nav: None,
@@ -318,7 +318,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .unwrap_or(DEFAULT_SETTINGS.terminal_width),
         panel_widths: PanelWidths {
             sidebar: stored_panel_width(&stored, PanelId::Sidebar),
-            changes_tree: stored_panel_width(&stored, PanelId::ChangesTree),
+            files_tree: stored_panel_width(&stored, PanelId::FilesTree),
             artifacts_list: stored_panel_width(&stored, PanelId::ArtifactsList),
             background: stored_panel_width(&stored, PanelId::Background),
             settings_nav: stored_panel_width(&stored, PanelId::SettingsNav),
@@ -1107,11 +1107,11 @@ mod tests {
     #[test]
     fn collapsed_panels_come_in_panel_id_order() {
         let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
-        collapse(&database, PanelId::ChangesTree, true);
+        collapse(&database, PanelId::FilesTree, true);
         collapse(&database, PanelId::Sidebar, true);
         assert_eq!(
             load(&database).expect("laden").collapsed_panels,
-            vec![PanelId::Sidebar, PanelId::ChangesTree]
+            vec![PanelId::Sidebar, PanelId::FilesTree]
         );
     }
 

@@ -655,24 +655,24 @@ fn the_type_of_a_station_gives_its_level_and_a_session_without_station_skips_it(
 // ---- Ablage ----
 
 #[test]
-fn migration_50_adds_the_four_columns_to_a_database_of_version_49() {
+fn migration_51_adds_the_four_columns_to_a_database_of_version_50() {
     let mut connection = Connection::open_in_memory().expect("Datenbank");
     connection
         .execute_batch("PRAGMA foreign_keys = ON")
         .expect("Fremdschlüssel");
-    for script in migrations::first(49) {
+    for script in migrations::first(50) {
         connection.execute_batch(script).expect("alte Migration");
     }
     connection
-        .execute_batch("PRAGMA user_version = 49")
-        .expect("Version 49");
+        .execute_batch("PRAGMA user_version = 50")
+        .expect("Version 50");
     project_rows::insert(&connection, &project_row("p")).expect("Vorhaben vor der Migration");
     session_rows::upsert(&connection, &session_row("s", "p")).expect("Session vor der Migration");
     assert!(
         connection.prepare("SELECT behavior FROM projects").is_err(),
         "vor der Migration gibt es die Spalte nicht"
     );
-    migrations::run(&mut connection).expect("Migration 50");
+    migrations::run(&mut connection).expect("Migration 51");
     for (table, column) in [
         ("projects", "behavior"),
         ("agent_types", "behavior"),

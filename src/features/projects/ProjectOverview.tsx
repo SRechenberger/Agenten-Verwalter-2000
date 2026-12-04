@@ -107,7 +107,7 @@ export function ProjectOverview({
     return (
       <>
         <span className="project-overview__changes">
-          Changes: {fileCountLabel(countChangedFiles(changes))}
+          Geändert: {fileCountLabel(countChangedFiles(changes))}
         </span>
         <span className="project-overview__added">+{formatCount(sums.added)}</span>
         <span className="project-overview__deleted">−{formatCount(sums.deleted)}</span>

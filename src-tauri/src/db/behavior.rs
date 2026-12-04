@@ -1,5 +1,5 @@
 //! Spalten `behavior` der Tabellen `projects`, `agent_types` und `sessions` sowie
-//! `sessions.system_prompt` (Migration 50, ADR 092): JSON, NULL = erbt alles bzw. nie aufgezeichnet.
+//! `sessions.system_prompt` (Migration 51, ADR 092): JSON, NULL = erbt alles bzw. nie aufgezeichnet.
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::behavior::{BehaviorOverrides, SystemPromptRecord};

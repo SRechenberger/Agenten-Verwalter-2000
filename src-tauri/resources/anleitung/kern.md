@@ -4,4 +4,4 @@ Lade ein Thema mit verwalter_anleitung (thema: "<id>"), bevor du seine Werkzeuge
 {themen}
 
 [claude] Lade das Schema eines Werkzeugs (ToolSearch), bevor du es zum ersten Mal aufrufst.
-[sitzung] Endet dein Zug mit einer Frage, einer Bitte oder einem Ergebnis, sag es vorher mit verwalter_notify_user.
+[sitzung] Endet dein Zug mit einer Frage, einer Bitte oder einem Ergebnis, sag es vorher mit verwalter_notify_user (kind: asks, requests, done, review oder blocked; line: ein Satz).

@@ -74,6 +74,7 @@ export function MasterPicker({
       <span className="master-picker__label">{MASTER_LABEL}</span>
       <b
         className={`master-picker__name${implementation.masterMissing ? ' master-picker__name--missing' : ''}`}
+        title={master ?? MASTER_NONE}
       >
         {master ?? MASTER_NONE}
       </b>

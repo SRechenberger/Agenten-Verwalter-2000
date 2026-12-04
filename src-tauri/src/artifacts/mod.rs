@@ -5,6 +5,7 @@
 pub mod extern_files;
 pub mod folder;
 pub mod model;
+pub mod range;
 pub mod server;
 pub mod state;
 pub mod tools;
@@ -18,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use model::{Artifact, ArtifactKind, ArtifactOwner};
 
-use crate::changes::attribution::normalize_path;
+use crate::changes::attribution::{NORMALIZED_SEPARATOR, normalize_path};
 use crate::error::CommandError;
 
 pub const DIR_NAME: &str = ".artefakte";
@@ -124,14 +125,14 @@ pub fn artifact_file_of(dir: &Path, used_path: &str) -> Option<String> {
         dir.parent()?.join(used_path).to_string_lossy().into_owned()
     };
     let normalized_dir = normalize_path(&dir.to_string_lossy());
-    let prefix = format!("{normalized_dir}\\");
+    let prefix = format!("{normalized_dir}{NORMALIZED_SEPARATOR}");
     let rest = normalize_path(&absolute).strip_prefix(&prefix)?.to_owned();
     // Der normalisierte Pfad ist klein geschrieben; der Name soll die Schreibweise des Agenten
     // tragen. Er steht im Original an derselben Stelle wie im normalisierten Pfad.
-    let depth = normalized_dir.split('\\').count();
+    let depth = normalized_dir.split(NORMALIZED_SEPARATOR).count();
     let original = normalize_separators(&absolute);
-    let name = original.split('\\').nth(depth)?.to_owned();
-    match rest.split_once('\\') {
+    let name = original.split(NORMALIZED_SEPARATOR).nth(depth)?.to_owned();
+    match rest.split_once(NORMALIZED_SEPARATOR) {
         None if is_hidden(&name) => None,
         None => Some(name),
         Some(_) if name.starts_with('.') => None,
@@ -225,32 +226,55 @@ pub fn resolve_entry(dir: &Path, relative: &str) -> Result<PathBuf, CommandError
     Ok(target)
 }
 
-/// Was „Mit Standardprogramm öffnen“ für den Eintrag `relative` startet: eine Website über ihre
-/// `index.html`, einen Ordner im Explorer, sonst die Datei. Grenze und Endung gelten für das
-/// kanonische Ziel, denn der Name eines Symlinks sagt nichts darüber, was am Ende startet.
-pub fn open_target(dir: &Path, relative: &str) -> Result<PathBuf, CommandError> {
+/// Was „Mit Standardprogramm öffnen“ für den Eintrag `relative` ansteuert: eine Website über ihre
+/// `index.html`, einen Ordner, sonst die Datei; kanonisch, denn der Name eines Symlinks sagt nichts
+/// darüber, was am Ende startet.
+fn open_entry(dir: &Path, relative: &str) -> Result<PathBuf, CommandError> {
     let entry = resolve_entry(dir, relative)?;
     let index_page = format!("{relative}/{INDEX_PAGE}");
-    let target = if entry.is_dir() && dir.join(&index_page).is_file() {
-        resolve(dir, &index_page)?
+    if entry.is_dir() && dir.join(&index_page).is_file() {
+        resolve(dir, &index_page)
     } else {
-        entry
-    };
-    let extension = target.extension().map_or_else(String::new, |extension| {
-        extension.to_string_lossy().to_ascii_lowercase()
-    });
-    // Ein Ordner öffnet im Explorer; nur ein Programm-Bündel von macOS (`.app`) startete etwas.
-    let is_allowed = if target.is_dir() {
-        extension != "app"
-    } else {
-        OPENABLE_EXTENSIONS.contains(&extension.as_str())
-    };
-    if !is_allowed {
+        Ok(entry)
+    }
+}
+
+/// Was „Mit Standardprogramm öffnen“ für den Eintrag `relative` startet. Grenze und Sperre
+/// (`is_program_locked`) gelten für das kanonische Ziel.
+pub fn open_target(dir: &Path, relative: &str) -> Result<PathBuf, CommandError> {
+    let target = open_entry(dir, relative)?;
+    if is_program_locked(&target) {
         return Err(CommandError::FileNotAllowed(format!(
             "{relative} könnte ein Programm starten und wird nicht geöffnet; „Im Explorer zeigen“ findet es"
         )));
     }
     Ok(target)
+}
+
+/// Ob das Standardprogramm `target` (kanonisch) nicht öffnen darf, weil es etwas starten könnte
+/// (ADR 091): Ein Ordner öffnet im Explorer, nur ein Programm-Bündel von macOS (`.app`) startete
+/// etwas; eine Datei ist gesperrt, wenn ihre Endung fehlt oder nicht auf der Positivliste steht.
+pub fn is_program_locked(target: &Path) -> bool {
+    let extension = target.extension().map_or_else(String::new, |extension| {
+        extension.to_string_lossy().to_ascii_lowercase()
+    });
+    if target.is_dir() {
+        extension == "app"
+    } else {
+        !OPENABLE_EXTENSIONS.contains(&extension.as_str())
+    }
+}
+
+/// Ob „Mit Standardprogramm öffnen“ für den Eintrag `path` gesperrt ist; ein Symlink zählt mit
+/// seinem Ziel, eine Website mit ihrer `index.html`.
+fn is_entry_locked(path: &Path) -> bool {
+    let index = path.join(INDEX_PAGE);
+    let at = if path.is_dir() && index.is_file() {
+        index.as_path()
+    } else {
+        path
+    };
+    is_program_locked(&fs::canonicalize(at).unwrap_or_else(|_| at.to_path_buf()))
 }
 
 fn not_allowed(relative: &str) -> CommandError {
@@ -266,10 +290,14 @@ fn is_env_name(lower_name: &str) -> bool {
     lower_name.starts_with(".env")
 }
 
+/// Wie `normalize_path`, aber in der Schreibweise des Originals.
 fn normalize_separators(path: &str) -> String {
-    path.strip_prefix(r"\\?\")
-        .unwrap_or(path)
-        .replace('/', "\\")
+    let without_prefix = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if cfg!(windows) {
+        without_prefix.replace('/', "\\")
+    } else {
+        without_prefix.to_owned()
+    }
 }
 
 /// Die Namen der HTML-Dateien direkt im Ordner ohne Endung, klein geschrieben. Aus den
@@ -336,6 +364,7 @@ fn file_item(path: &Path, file: String, metadata: Option<fs::Metadata>) -> Artif
             .map_or(0.0, |metadata: &fs::Metadata| metadata.len() as f64),
         entries: None,
         viewable: is_viewable(kind),
+        executable: is_entry_locked(path),
         modified_at: metadata.as_ref().map_or(0.0, modified_ms),
         file,
         session_id: None,
@@ -365,6 +394,7 @@ fn folder_item(path: &Path, file: String) -> Artifact {
         size: stats.size,
         entries: Some(stats.entries),
         viewable: is_viewable(kind),
+        executable: is_entry_locked(path),
         modified_at: stats.modified_at,
         file,
         session_id: None,
@@ -474,7 +504,7 @@ fn with_owners(
 }
 
 fn touches_of<'a>(key: &str, is_dir: bool, owners: &'a [ArtifactOwner]) -> Vec<Touch<'a>> {
-    let inside = format!("{key}\\");
+    let inside = format!("{key}{NORMALIZED_SEPARATOR}");
     owners
         .iter()
         .filter_map(|owner: &ArtifactOwner| {
@@ -673,5 +703,94 @@ mod tests {
         assert!(time_of("plan.html").is_some());
         assert!(time_of("seite").is_some());
         assert_eq!(time_of("ohne.html"), None);
+    }
+
+    #[test]
+    fn the_program_lock_covers_scripts_archives_and_files_without_an_extension() {
+        for name in [
+            "a.sh", "a.exe", "a.ps1", "a.bat", "a.cmd", "a.lnk", "a.js", "a.py", "a.zip", "ohne",
+            "A.SH",
+        ] {
+            assert!(is_program_locked(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_program_lock_lets_documents_and_media_through() {
+        for name in [
+            "a.pdf", "a.mp4", "a.webm", "a.png", "a.md", "a.html", "A.PDF",
+        ] {
+            assert!(!is_program_locked(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_program_lock_covers_an_app_bundle_but_not_a_plain_folder() {
+        let scratch = Scratch::new("lock-folder");
+        let app = scratch.0.join("tool.app");
+        let plain = scratch.0.join("daten");
+        fs::create_dir_all(&app).expect("app");
+        fs::create_dir_all(&plain).expect("daten");
+        assert!(is_program_locked(&app));
+        assert!(!is_program_locked(&plain));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_named_pdf_to_a_script_is_locked_at_its_target() {
+        let scratch = Scratch::new("lock-symlink");
+        scratch.write("y.sh", "#!/bin/sh\n");
+        std::os::unix::fs::symlink(scratch.0.join("y.sh"), scratch.0.join("x.pdf"))
+            .expect("Symlink");
+        assert!(matches!(
+            open_target(&scratch.0, "x.pdf"),
+            Err(CommandError::FileNotAllowed(text)) if text.contains("könnte ein Programm starten")
+        ));
+        assert!(is_entry_locked(&scratch.0.join("x.pdf")));
+    }
+
+    #[test]
+    fn the_list_marks_each_artifact_whose_default_program_is_locked() {
+        let scratch = Scratch::new("lock-list");
+        scratch.write("probe.sh", "#!/bin/sh\n");
+        scratch.write("probe.zip", "PK");
+        scratch.write("bericht.pdf", "%PDF");
+        scratch.write("seite/index.html", "<p>x</p>");
+        scratch.write("seite/skript.sh", "x");
+        fs::create_dir_all(scratch.0.join("tool.app")).expect("app");
+        fs::create_dir_all(scratch.0.join("daten")).expect("daten");
+        let locked: Vec<(String, bool)> = list(&scratch.0, &[])
+            .into_iter()
+            .map(|item: Artifact| (item.file, item.executable))
+            .collect();
+        let is_locked = |name: &str| {
+            locked
+                .iter()
+                .find(|(file, _)| file == name)
+                .map(|(_, executable)| *executable)
+        };
+        assert_eq!(is_locked("probe.sh"), Some(true));
+        assert_eq!(is_locked("probe.zip"), Some(true));
+        assert_eq!(is_locked("bericht.pdf"), Some(false));
+        assert_eq!(
+            is_locked("seite"),
+            Some(false),
+            "eine Website öffnet über ihre index.html"
+        );
+        assert_eq!(is_locked("tool.app"), Some(true));
+        assert_eq!(is_locked("daten"), Some(false));
+    }
+
+    #[test]
+    fn open_target_keeps_its_sentence_for_a_locked_file() {
+        let scratch = Scratch::new("lock-sentence");
+        scratch.write("probe.sh", "#!/bin/sh\n");
+        scratch.write("bericht.pdf", "%PDF");
+        assert!(matches!(
+            open_target(&scratch.0, "probe.sh"),
+            Err(CommandError::FileNotAllowed(text))
+                if text == "probe.sh könnte ein Programm starten und wird nicht geöffnet; „Im Explorer zeigen“ findet es"
+        ));
+        assert!(open_target(&scratch.0, "bericht.pdf").is_ok());
     }
 }

@@ -23,6 +23,11 @@ entries: number | null,
  */
 viewable: boolean, 
 /**
+ * `true`: „Mit Standardprogramm öffnen“ ist gesperrt, das Ziel könnte ein Programm starten
+ * (`artifacts::is_program_locked`, ADR 091).
+ */
+executable: boolean, 
+/**
  * Letzte Änderung, ms seit 1970.
  */
 modifiedAt: number, 

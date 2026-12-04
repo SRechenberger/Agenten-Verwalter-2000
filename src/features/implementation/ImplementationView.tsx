@@ -73,8 +73,8 @@ interface ImplementationViewProps {
   sessions: readonly SessionSummary[];
   /** Alle Umsetzungen; der Master-Wechsel sperrt Sessions, die schon eine unfertige führen. */
   implementations: readonly Implementation[];
-  /** Inhalt des Reiters „Changes“ (Reichweite Vorhaben); gezeigt, wenn er aktiv ist. */
-  changes: ReactNode;
+  /** Inhalt des Reiters „Dateien“ (Reichweite Umsetzung als Standard); gezeigt, wenn er aktiv ist. */
+  files: ReactNode;
   /** Artefakte aus Sessions der Umsetzung (Stationen und Rückfragen). */
   artifactCount: number;
   /** Inhalt des Reiters „Artefakte“; gezeigt, wenn er aktiv ist und es Artefakte gibt. */
@@ -115,7 +115,7 @@ function arrowStep(key: string): number {
   return key === 'ArrowUp' ? -1 : 0;
 }
 
-/** Hauptfläche einer Umsetzung (ADR 048): Kopfzeile, darunter Zeitleiste mit Kartei oder die Changes. */
+/** Hauptfläche einer Umsetzung (ADR 048): Kopfzeile, darunter Zeitleiste mit Kartei oder die Dateien. */
 export function ImplementationView({
   implementation,
   sprint,
@@ -125,7 +125,7 @@ export function ImplementationView({
   changesCount,
   sessions,
   implementations,
-  changes,
+  files,
   artifactCount,
   artifacts,
   onNewInquiry,
@@ -155,12 +155,12 @@ export function ImplementationView({
 
   const stations: StationRef[] = useMemo(() => flatStations(implementation), [implementation]);
   // Ohne Repository bzw. ohne Artefakt fällt der Reiter auf den Ablauf zurück.
-  const isChangesShown: boolean = activeView === 'changes' && hasChanges;
+  const isFilesShown: boolean = activeView === 'files' && hasChanges;
   const isArtifactsShown: boolean = activeView === 'artifacts' && artifactCount > 0;
   // „Notiz“ gibt es nur mit „Als Reiter oben“, bei einem eigenen Vorhaben und nicht im Sprint; sonst fällt der Reiter auf den Ablauf zurück.
   const notePlacement = useNotePlacement(sprint === undefined ? implementation.projectId : null);
   const isNoteShown: boolean = activeView === 'note' && notePlacement === 'tab';
-  const isFlow: boolean = !isChangesShown && !isArtifactsShown && !isNoteShown;
+  const isFlow: boolean = !isFilesShown && !isArtifactsShown && !isNoteShown;
   const isTicking: boolean = stations.some((ref: StationRef) =>
     ['running', 'starting', 'waitsForScript', 'countdown'].includes(ref.station.state),
   );
@@ -293,7 +293,7 @@ export function ImplementationView({
       stations.find((ref: StationRef) => ref.station.id === stationId)?.station.sessionId ?? null;
     if (sessionId !== null) {
       selectSession(sessionId);
-      showSessionView('changes');
+      showSessionView('files');
     }
   }
 
@@ -371,8 +371,8 @@ export function ImplementationView({
     if (isNoteShown) {
       return 'note';
     }
-    if (isChangesShown) {
-      return 'changes';
+    if (isFilesShown) {
+      return 'files';
     }
     return isArtifactsShown ? 'artifacts' : 'flow';
   }
@@ -381,8 +381,8 @@ export function ImplementationView({
     if (isNoteShown && implementation.projectId !== null) {
       return <NoteView projectId={implementation.projectId} />;
     }
-    if (isChangesShown) {
-      return changes;
+    if (isFilesShown) {
+      return files;
     }
     if (isArtifactsShown) {
       return artifacts;
