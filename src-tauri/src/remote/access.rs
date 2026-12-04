@@ -211,6 +211,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "artifact_open_default",
             "artifact_reveal",
             "file_link_open",
+            "file_open_default",
+            "file_view_url",
             "git_open",
         ],
     ),

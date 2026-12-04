@@ -48,6 +48,7 @@ pub mod tempo;
 pub mod terminal;
 pub mod tldr;
 pub mod usage;
+pub mod viewer;
 pub mod voice;
 pub mod worktrees;
 
@@ -71,6 +72,7 @@ use remote::wire::Timing;
 use sessions::registry::SessionRegistry;
 use terminal::TerminalService;
 use usage::UsageService;
+use viewer::handles::ViewHandles;
 use voice::VoiceService;
 
 const DATABASE_FILE: &str = "verwalter.db";
@@ -191,7 +193,9 @@ pub fn run() {
             app.manage(VoiceService::new());
             app.manage(TerminalService::new());
             SessionRegistry::start_reaper(app.handle().clone());
-            // Ohne Server fehlen nur die Artefakte; `artifacts_list` meldet das.
+            app.manage(ViewHandles::default());
+            // Ohne Server fehlen nur die Artefakte und der Betrachter; `artifacts_list` und
+            // `file_view_url` melden das.
             match artifacts::server::start(app.handle().clone()) {
                 Ok(server) => {
                     app.manage(server);
@@ -343,6 +347,8 @@ pub fn run() {
             commands::git::git_log,
             commands::git::git_suggest_message,
             commands::file_links::file_link_open,
+            commands::viewer::file_view_url,
+            commands::viewer::file_open_default,
             commands::artifacts::artifacts_list,
             commands::artifacts::artifact_open_default,
             commands::artifacts::artifact_reveal,

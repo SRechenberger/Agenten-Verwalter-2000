@@ -21,6 +21,7 @@ function item(file: string, modifiedAt: number, extra: Partial<Artifact>): Artif
     size: 1,
     entries: null,
     viewable: true,
+    executable: false,
     modifiedAt,
     sessionId: null,
     sessionNumber: null,
