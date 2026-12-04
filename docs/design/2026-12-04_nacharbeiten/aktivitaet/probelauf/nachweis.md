@@ -34,3 +34,35 @@ Je Sprung: Millisekunde nach dem Klick, dann `Ziel oben, Ziel unten, scrollTop, 
 Gegenprobe der Messung: Liegt die wachsende Karte ganz über der Ansicht (oben −333 px), korrigiert schon der Standard der
 Bibliothek (`scrollTop` 399→418 bei 19 px Wachstum, Ziel bleibt bei 811). Trennscharf ist nur der Fall oben, in dem die
 Karte über dem Ziel sichtbar ist.
+
+## Probelauf 2
+
+Nach Fix-Runde 3, gleicher Aufbau wie oben (`pnpm tauri dev`, Vite 1452 mit `--strictPort`, Xvfb :52, Attrappe auf
+`127.0.0.1:1455`, Wegwerf-`HOME` und -Datenbank, kein Claude). Wiederholt sind nur A5 (2) und A4 (Knopf `>_`). Vor der
+Messung sechs Runden: `bg`, `bg`, `fg`, `fg`, `bg`, dann die Messrunde `bg` (danach eine zweite Messrunde `bg`).
+
+| Kriterium | Weg | Beleg | Erwartet | Tatsächlich | Urteil |
+|---|---|---|---|---|---|
+| A5 (2) | Laufende Karte „Zehn Schritte zählen“ oben aufgeklappt (wächst alle 3 s um eine Zeile), Liste oben, Sprung per Klick auf die Chat-Zeile „Sechs Teile laufen lassen“ der vorigen Runde (Ziel: deren fertige Karte, sichtbar unter den laufenden Karten); während des Sprungs alle 50 ms Lage des Ziels, `scrollTop`, Höhe und Lage der wachsenden Karte; zwei Runden mit je acht bis zehn Sprüngen | `p2-a5-2-sprung-ziel-bleibt.png` (Bereich mitten im Sprung: Ziel markiert, Karte oben um 19 px hinausgeschoben), Messwerte unten | Ziel bleibt stehen (±1 px), `scrollTop` wächst um das Wachstum der Karte darüber | Sechs Treffer im Sprung: Karte wächst je 18 bis 19 px, das Ziel bleibt auf den Pixel stehen (442, 461, 499, 423, 461, 499), `scrollTop` wächst um genau das Wachstum (0→19, 0→19, 0→18 je Runde). | belegt |
+| A4 (Knopf) | Session mit offenem Dock (1 Terminal), dann „Probe-Sprint“, dort Strg+Ö (XTEST, Taste auf :52 als `odiaeresis` belegt), zurück in die Session; Gegenprobe Strg+Ö in der Session (zweimal) | `p2-a4-1-session-mit-dock.png`, `p2-a4-2-sprint-ohne-knopf.png`, `p2-a4-4-zurueck-in-session.png`, `p2-a4-5-gegenprobe-strg-oe-in-session.png` | Kein Knopf `>_` in der Sprint-Ansicht; Strg+Ö ändert dort nichts; nach der Rückkehr Dock wie vorher | Sprint-Ansicht: 0 Knöpfe „Terminal ein-/ausblenden“, Kopf „Sprint Probe-Sprint Ablauf ⇄ Anbieter umstellen …“, 0 Dock, 0 xterm; nach Strg+Ö unverändert (Bild gleich). Zurück in der Session: Dock 1, xterm 1, Knopf `>_1` gedrückt, wie vorher. Gegenprobe: In der Session schließt Strg+Ö das Dock und öffnet es wieder, die Taste kommt also an. | belegt |
+
+## Messwerte A5 (2), Probelauf 2
+
+Je Sprung: Millisekunde nach dem Klick, dann `Ziel oben, Ziel unten, scrollTop, Höhe wachsende Karte, Lage wachsende Karte`
+(Liste ab y = 44, Höhe 856). Nur die Sprünge mit Wachstum während des Sprungs; in den übrigen fiel keine neue Zeile in die
+1,35 bis 1,5 s.
+
+```text
+Runde 1  [0, 442,530,0,231,66]  [1400, 442,530,19,250,47]
+Runde 1  [0, 461,549,0,250,66]  [100,  461,549,19,269,47]
+Runde 1  [0, 499,587,0,288,66]  [150,  499,587,18,306,48]
+Runde 2  [0, 423,511,0,212,66]  [300,  423,511,19,231,47]
+Runde 2  [0, 461,549,0,250,66]  [500,  461,549,19,269,47]
+Runde 2  [0, 499,587,0,288,66]  [1100, 499,587,18,306,48]
+```
+
+Vergleich mit dem ersten Lauf: Dort rutschte das Ziel jedes Mal mit (664→683, 702→721, 740→759), `scrollTop` blieb 0.
+Die Lage ist dieselbe (wachsende Karte oben sichtbar, Ziel sichtbar darunter, Liste oben), die Höhe des Ziels nicht: Im
+ersten Lauf lag zwischen beiden eine aufgeklappte fertige Karte (aus A3). Ein Sprung am Ende von Runde 1 fiel auf das Ende
+des Skripts: Die Karte wechselt nach „Fertig“ und ordnet die Liste um (Ziel 517→472); das ist kein Wachstum und zählt
+nicht.
