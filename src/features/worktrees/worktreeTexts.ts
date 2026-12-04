@@ -1,0 +1,120 @@
+// Texte der Worktrees (ADR 093): Größen, Zustandsmarken, Ordnernamen, Summe des Aufräumvorschlags. Importiert
+// nichts: `pnpm selftest` fährt `worktreeTexts.selftest.ts` direkt mit Node.
+
+/** 1 GB = 10⁹ Byte (D1). */
+const GB = 1_000_000_000;
+
+/** Bytes als „12,3 GB“ mit einer Nachkommastelle. */
+export function gbText(bytes: number): string {
+  return `${(bytes / GB).toFixed(1).replace('.', ',')} GB`;
+}
+
+/** Größe oder „—“, solange nichts gemessen ist. */
+export function sizeText(bytes: number | undefined): string {
+  return bytes === undefined ? '—' : gbText(bytes);
+}
+
+/** Der Teil des Ordnernamens bis `-wt-` wird zu „…“: `Repo-wt-feat-x` → `…-wt-feat-x`; liegt ein Unterordner darin
+ *  (`…/src-tauri/target`), bleibt er dahinter stehen. Ohne `-wt-` gilt der letzte Ordnername. */
+export function shortFolder(path: string): string {
+  const parts: string[] = path.split(/[\\/]/).filter((part: string) => part !== '');
+  const at: number = parts.findIndex((part: string) => part.includes('-wt-'));
+  const first: string | undefined = parts[at];
+  if (first === undefined) {
+    return parts[parts.length - 1] ?? path;
+  }
+  return [`…${first.slice(first.indexOf('-wt-'))}`, ...parts.slice(at + 1)].join('/');
+}
+
+export interface StateFacts {
+  missing: boolean;
+  dirtyFiles: number;
+  unpushedCommits: number;
+  pushed: boolean;
+  merged: boolean;
+}
+
+export interface StateMark {
+  text: string;
+  /** `warn`: ungesicherte Arbeit; `merged`: gemergt; sonst neutral. */
+  tone: 'warn' | 'merged' | 'plain';
+}
+
+/** Die Marken einer Zeile wie im Mock: Dateien, Commits, sauber, gemergt oder gepusht; ein fehlender Ordner steht allein. */
+export function stateMarks(state: StateFacts): StateMark[] {
+  if (state.missing) {
+    return [{ text: 'fehlt', tone: 'warn' }];
+  }
+  const marks: StateMark[] = [];
+  if (state.dirtyFiles > 0) {
+    marks.push({ text: `${String(state.dirtyFiles)} Dateien geändert`, tone: 'warn' });
+  }
+  if (state.unpushedCommits > 0) {
+    const noun: string = state.unpushedCommits === 1 ? 'Commit' : 'Commits';
+    marks.push({ text: `${String(state.unpushedCommits)} ${noun} nicht gepusht`, tone: 'warn' });
+  }
+  if (state.dirtyFiles === 0 && state.unpushedCommits === 0) {
+    marks.push({ text: 'sauber', tone: 'plain' });
+  }
+  if (state.merged) {
+    marks.push({ text: 'gemergt', tone: 'merged' });
+  } else if (state.pushed && state.unpushedCommits === 0) {
+    marks.push({ text: 'gepusht', tone: 'plain' });
+  }
+  return marks;
+}
+
+/** „Zustand“ als ein Satz für Listen ohne Marken (Bestand, Dialog). */
+export function stateSentence(state: StateFacts): string {
+  return stateMarks(state)
+    .map((mark: StateMark) => mark.text)
+    .join(' · ');
+}
+
+/** Die Summe der gewählten Einträge des Aufräumvorschlags; Einträge ohne Größe zählen 0. */
+export function selectedBytes(
+  items: readonly { id: string; sizeBytes?: number }[],
+  selected: ReadonlySet<string>,
+): number {
+  return items.reduce(
+    (sum: number, item) => (selected.has(item.id) ? sum + (item.sizeBytes ?? 0) : sum),
+    0,
+  );
+}
+
+/** „Frei x GB von y GB“ je Dateisystem. */
+export function freeText(freeBytes: number, totalBytes: number): string {
+  return `frei ${gbText(freeBytes)} von ${gbText(totalBytes)}`;
+}
+
+/** Die Zeile unter der Platzanzeige. */
+export function thresholdText(warnBelowBytes: number, needBytes: number): string {
+  return `Warnung unter ${gbText(warnBelowBytes)} · Bedarf je Worktree ≈ ${gbText(needBytes)}`;
+}
+
+/** Die Meldung nach einem gelöschten Worktree: frei gewordene GB, Branch gelöscht oder bleibt. */
+export function deletedText(
+  branch: string,
+  branchDeleted: boolean,
+  freedBytes: number | undefined,
+): string {
+  const freed: string = freedBytes === undefined ? '' : ` · ${gbText(freedBytes)} frei`;
+  return `Gelöscht${freed} · Branch ${branch} ${branchDeleted ? 'gelöscht (gemergt)' : 'bleibt (nur gepusht)'}`;
+}
+
+/** Was das Löschen verwirft: „2 nicht committete Dateien und 1 nicht gepushten Commit“; leer, wenn nichts. */
+export function lossText(files: number, commits: number): string {
+  const parts: string[] = [];
+  if (files > 0) {
+    parts.push(`${String(files)} nicht committete ${files === 1 ? 'Datei' : 'Dateien'}`);
+  }
+  if (commits > 0) {
+    parts.push(`${String(commits)} nicht gepushte${commits === 1 ? 'n Commit' : ' Commits'}`);
+  }
+  return parts.join(' und ');
+}
+
+/** Die Zeile der Station: „Worktree: …-wt-feat-x · schreibt“; `access` fehlt im Plan = schreibt (E5). */
+export function stationWorktreeText(path: string, access: 'write' | 'read' | undefined): string {
+  return `Worktree: ${shortFolder(path)} · ${access === 'read' ? 'liest' : 'schreibt'}`;
+}

@@ -42,6 +42,8 @@ import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
 import { MasterCompactRow } from '@/features/settings/MasterCompactRow';
 import { MasterWarmRow } from '@/features/settings/MasterWarmRow';
+import { WorktreeNumberRow } from '@/features/settings/WorktreeNumberRow';
+import { WorktreeSetupRow } from '@/features/settings/WorktreeSetupRow';
 import { MaxAgentsRow } from '@/features/settings/MaxAgentsRow';
 import { OperatingModeSegment } from '@/features/settings/OperatingModeSegment';
 import { SelectButton } from '@/features/settings/SelectButton';
@@ -615,6 +617,38 @@ export function SettingsView({
               </span>
             </span>
             {renderRevealButton(loaded.workspacesDir)}
+          </SettingRow>
+        );
+      case 'worktreeSetup':
+        return <WorktreeSetupRow value={current.worktreeSetup} save={save} />;
+      case 'worktreeMinNeed':
+        return (
+          <WorktreeNumberRow
+            field="worktreeMinNeedGb"
+            value={current.worktreeMinNeedGb}
+            save={save}
+          />
+        );
+      case 'worktreeWarnBelow':
+        return (
+          <WorktreeNumberRow
+            field="worktreeWarnBelowGb"
+            value={current.worktreeWarnBelowGb}
+            save={save}
+          />
+        );
+      case 'worktreeCheckMinutes':
+        return (
+          <WorktreeNumberRow
+            field="worktreeCheckMinutes"
+            value={current.worktreeCheckMinutes}
+            save={save}
+          />
+        );
+      case 'worktreeBranch':
+        return (
+          <SettingRow id={id}>
+            <span className="settings-view__plain">gemergt → löschen · nur gepusht → behalten</span>
           </SettingRow>
         );
       case 'fileAccess':

@@ -94,7 +94,7 @@ export interface PopupProps {
 
 const NOT_OPEN_ANYMORE = 'Diese Sache ist nicht mehr offen.';
 
-function Layout({
+export function Layout({
   open,
   children,
   actions,
@@ -591,11 +591,6 @@ function openLink(task: DashboardTask, sessionId: string, target: LinkTarget): P
 
 /** `asks`, `requests`, `done`, `review`, `blocked`, `answer`: die letzte Antwort, die Nachricht davor und ein
  *  Antwortfeld; „Ja, mach das“ bei einem Angebot, „Artefakt öffnen“ bei „Zum Ansehen“ (ADR 077). */
-/** Die Karte `worktree` (ADR 093): bis die Oberfläche der Lane ui ihre Antworten zeigt, nur der Grund. */
-export function WorktreeBody({ task, open }: PopupProps): ReactElement {
-  return <Layout open={open}>{task.detail ?? task.title}</Layout>;
-}
-
 export function AnswerBody(props: PopupProps): ReactElement {
   const { task, open } = props;
   if (task.sessionId === null) {

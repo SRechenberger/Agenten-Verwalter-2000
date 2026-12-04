@@ -30,7 +30,7 @@ nicht Buch. Das hatte drei Folgen:
 
 Option 2. Worktrees eines Vorhabens entstehen nur noch über den Verwalter, ein Agent bittet per Werkzeug (Lane `agenten`).
 Der Kern, diese Lane, liefert das Anlegen, die Buchführung, das Freigeben, den Bestand, die Platzprüfung, die
-Einstellungen und die Tauri-Befehle. Das bisherige `git_create_ticket_worktree` bleibt bis zur Lane `ui` bestehen.
+Einstellungen und die Tauri-Befehle. Der bisherige Befehl `git_create_ticket_worktree` entfällt mit der Oberfläche (D12).
 
 Zahlen und Einheiten (D1): 1 GB sind 10⁹ Byte. Der Mindestbedarf je Worktree beträgt **10 GB** (heute 7,6 bis 8,2 GB je
 Worktree samt Build), die Warnschwelle **30 GB frei**, der Prüftakt **5 Minuten**; alle drei sind Einstellungen
@@ -271,6 +271,46 @@ Warteschlange wie bisher neu.
   Platz um einen weiteren Mindestbedarf sinkt oder über die Schwelle steigt und erneut darunter fällt.
 - **Grenzen:** Die Prüfung der Schwelle misst alle `worktree_check_minutes` für alle Dateisysteme zugleich (nicht je
   Dateisystem einzeln). Ablehnungen und wartende Stationen stehen nur im Speicher; ein Neustart der App vergisst sie.
+
+## Oberfläche
+
+Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie rechnet nichts nach, was der Kern weiß.
+
+- **Karte „Worktrees“** (`src/features/worktrees/WorktreesCard.tsx`) in der Übersicht eines Vorhabens, unter den
+  Repositories (E12). Je Dateisystem (`volume`) eine Platzanzeige mit der Warnschwelle als Marke, rot darunter; je
+  Worktree eine Zeile mit Ordner (kurz `…-wt-…`, ganzer Pfad im `title`), Branch und Basis, den Zustandsmarken, der
+  Größe oder „—“ und der Station mit „schreibt“ oder „liest“. Die Liste lädt `worktree_list` und bei
+  `worktrees://changed` dieses Vorhabens neu. Neben den Repositories steht, dass Haupt-Checkouts für Agenten nur lesbar
+  sind.
+- **Freigeben** (E3, E16): `worktree_release` ohne `force`. Gelöscht → ein Hinweis mit den frei gewordenen GB und dem
+  Schicksal des Branches. `NotSafe` → der Dialog „Worktree trotzdem löschen?“ mit Dateien und Commits; erst „Löschen“
+  ruft mit `force` auf, und der Branch bleibt. Eine Karte im Postfach gibt es dafür nicht. Arbeitet eine Station
+  darin, zeigt die Karte den Satz des Kerns. Ein verwaister Eintrag bekommt „Austragen“ (`worktree_forget`).
+- **Dialog „Neuer Worktree“** (`NewWorktreeDialog`): Eine Komponente für „+ Worktree …“ in der Karte und „Neuer Branch
+  als Worktree …“ im Branch-Menü der Changes (`GitEntryBar` hält den Dialog, weil das Menü beim Öffnen schließt). Er
+  zeigt den Einrichtungsbefehl des Repositorys und die Platzzeile (frei gegen Bedarf aus `DiskSpace`); „Anlegen“ ist bei
+  zu wenig Platz gesperrt. Scheitert nur das Einrichten, steht der Worktree trotzdem (D6): Der Dialog zeigt den
+  Fehlertext des Kerns, die Karte lädt über das Ereignis neu. Die Basis ist ein Textfeld mit Vorschlägen (die
+  Remote-Branches des Branch-Menüs); leer gilt der Branch des Haupt-Checkouts. Einen vorhandenen Branch erkennt der Kern
+  selbst (lokal oder auf origin), eine eigene Auswahl dafür gibt es nicht, und eine Liste aller `origin/*` ohne Session
+  gibt es nicht, weil kein Befehl sie liefert.
+- **D12:** `git_create_ticket_worktree` ist samt Klasse in `remote/access.rs`, Eintrag in `lib.rs`, Wrapper und
+  `actions::create_ticket_worktree` entfernt. `SessionRegistry::remember_ticket_worktree` bleibt als Methode bestehen:
+  Sie merkt einer Session einen Ordner und hat keinen Aufrufer mehr.
+- **Bestand übernehmen:** Der Dialog listet `unmanaged` mit Häkchen (alle vorgewählt), Branch, Zustand und Größe und ruft
+  `worktree_adopt`.
+- **Einstellungen › App › Worktrees:** der Einrichtungsbefehl je bekanntem Repository mit Git (leer = keiner), der
+  Mindestbedarf, die Warnschwelle und der Prüftakt mit den Grenzen des Vertrags (`worktreeNumberText.ts`) und die feste
+  Zeile „Branch beim Freigeben“.
+- **Postfach:** `WorktreeBody` (`src/features/dashboard/WorktreeBodies.tsx`) zeigt beide Fälle von `WorktreeCard`.
+  „Worktree freigeben?“ hat „Behalten“, „Zurück an <Session> …“ (nur mit anfordernder Session) und „Trotzdem
+  löschen …“ mit Bestätigung. „Plattenplatz knapp“ zeigt Anzeige, Ablehnungen, Wartende und den Aufräumvorschlag als
+  Häkchenliste (Vorwahl vom Kern, Summe der Gewählten); Antworten gehen über `worktree_answer` und `disk_answer`. Titel,
+  Liste, Chat-Karten und Standardton der Art `worktree` stehen schon aus der Lane `karten`.
+- **Umsetzung:** Die Karte einer Station mit `worktreePath` zeigt „Worktree: <Ordner kurz> · schreibt|liest“, dazu
+  `waitsFor`.
+- **Texte mit Selbsttest:** Größe, Zustandsmarken, Ordnername, Summe und Sätze in `worktreeTexts.ts`, die drei Zahlen der
+  Einstellungen in `worktreeNumberText.ts`.
 
 ## Ort für #105
 

@@ -53,12 +53,14 @@
 
   &__phase,
   &__state,
+  &__worktree,
   &__question,
   &__result {
     margin: 0;
   }
 
-  &__phase {
+  &__phase,
+  &__worktree {
     color: var(--color-fg-muted);
     font-size: var(--font-size-xs);
   }

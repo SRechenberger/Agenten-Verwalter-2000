@@ -13,7 +13,7 @@ import { useGitActions } from '@/features/git/useGitActions';
 import type { GitBranch } from '@/lib/bindings/GitBranch';
 import type { GitEntryStatus } from '@/lib/bindings/GitEntryStatus';
 import { commandErrorText } from '@/lib/errors';
-import { gitCreateBranch, gitCreateTicketWorktree, loadGitBranches } from '@/lib/git';
+import { gitCreateBranch, loadGitBranches } from '@/lib/git';
 import './GitMenu.css';
 
 const BRANCH_MENU_WIDTH = 360;
@@ -27,6 +27,9 @@ interface GitBranchMenuProps {
   /** Wechsel auf `branch` (lokal oder `origin/x`); fragt bei offenen Änderungen selbst nach. */
   onSwitch: (branch: string) => void;
   onChanged: () => void;
+  /** Öffnet „Neuer Worktree“ mit dem getippten Namen als Branch und den Remote-Branches als Basen; `null`: der
+   *  Eintrag steht nicht da (Session ohne Vorhaben). */
+  onNewWorktree: ((branch: string, bases: string[]) => void) | null;
 }
 
 function isLocked(branch: GitBranch, isBusy: boolean): boolean {
@@ -60,6 +63,7 @@ export function GitBranchMenu({
   onClose,
   onSwitch,
   onChanged,
+  onNewWorktree,
 }: GitBranchMenuProps): ReactElement {
   const [branches, setBranches] = useState<GitBranch[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -110,15 +114,13 @@ export function GitBranchMenu({
     run(() => gitCreateBranch(sessionId, key, name), FAILURE.createBranch).catch(() => undefined);
   }
 
-  function createTicketWorktree(): void {
-    const name: string = search.trim();
-    if (name === '') {
-      searchRef.current?.focus();
-      return;
-    }
+  function newWorktree(): void {
     onClose();
-    run(() => gitCreateTicketWorktree(sessionId, key, name), FAILURE.ticketWorktree).catch(
-      () => undefined,
+    onNewWorktree?.(
+      search.trim(),
+      (branches ?? [])
+        .filter((branch: GitBranch) => branch.remote)
+        .map((branch: GitBranch) => branch.name),
     );
   }
 
@@ -213,16 +215,17 @@ export function GitBranchMenu({
           Neuer Branch aus <span className="git-menu__mono">{branchLabel(entry.branch)}</span> …
         </span>
       </button>
-      {isMainCheckoutKey(key) && (
+      {isMainCheckoutKey(key) && onNewWorktree !== null && (
         <button
           type="button"
           className="git-menu__item git-menu__item--add"
-          onClick={createTicketWorktree}
+          disabled={isProjectLocked}
+          onClick={newWorktree}
         >
           <span className="git-menu__check">
             <PlusIcon />
           </span>
-          <span className="git-menu__label">Neuer Branch als Ticket-Worktree …</span>
+          <span className="git-menu__label">Neuer Branch als Worktree …</span>
         </button>
       )}
       <hr className="git-menu__divider" />

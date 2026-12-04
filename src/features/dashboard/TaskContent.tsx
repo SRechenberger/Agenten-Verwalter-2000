@@ -10,9 +10,9 @@ import {
   ReadyBody,
   RequestBody,
   ReturnsExhaustedBody,
-  WorktreeBody,
   type PopupProps,
 } from '@/features/dashboard/PopupBodies';
+import { WorktreeBody } from '@/features/dashboard/WorktreeBodies';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
 import type { DashboardTask } from '@/lib/bindings/DashboardTask';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';

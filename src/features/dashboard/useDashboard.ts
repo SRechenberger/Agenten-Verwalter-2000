@@ -18,8 +18,9 @@ import { useDashboardStore } from '@/stores/dashboard';
 const DEBOUNCE_MS = 500;
 
 /** Hält `useDashboardStore` aktuell; einmal in der App. Der Core rechnet die Karten; hier wird nur geladen:
- *  beim Start, nach den sieben Ereignissen, die einen Zustand dahinter ändern (dazu `worktrees://changed`: Takt und Antworten ändern Karten, und `dashboard://seen`, wenn der Host
- *  oder ein Gast Karten als angesehen markiert), und nach `remote://changed`
+ *  beim Start, nach den sieben Ereignissen, die einen Zustand dahinter ändern (dazu `worktrees://changed`: Takt und
+ *  Antworten ändern Karten, und `dashboard://seen`, wenn der Host oder ein Gast Karten als angesehen markiert), und
+ *  nach `remote://changed`
  *  (beim Gast kommen die Karten gehaltener Host-Vorhaben dazu). Das Löschen einer Session sendet kein
  *  Ereignis, die App ruft dafür die zurückgegebene Funktion. */
 export function useDashboard(): () => void {

@@ -1,0 +1,42 @@
+.disk-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font-size: var(--font-size-xs);
+
+  &__line {
+    color: var(--color-fg-secondary);
+  }
+
+  &__repository {
+    color: var(--color-fg-muted);
+  }
+
+  &__bar {
+    position: relative;
+    height: 6px;
+    background: var(--color-bg-hover);
+  }
+
+  &__free {
+    display: block;
+    height: 100%;
+    background: var(--color-status-completed);
+
+    &--low {
+      background: var(--color-status-error);
+    }
+  }
+
+  &__mark {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2px;
+    background: var(--color-status-error);
+  }
+
+  &__threshold {
+    color: var(--color-fg-muted);
+  }
+}

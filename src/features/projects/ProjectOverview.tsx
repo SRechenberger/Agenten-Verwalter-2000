@@ -15,6 +15,7 @@ import { RetroButton } from '@/features/retro/RetroButton';
 import { SelfReleaseSettings } from '@/features/settings/SelfReleaseSettings';
 import { ProjectTldrCard } from '@/features/tldr/ProjectTldrCard';
 import { useProjectTldr } from '@/features/tldr/useProjectTldr';
+import { WorktreesCard } from '@/features/worktrees/WorktreesCard';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectSessionTldr } from '@/lib/bindings/ProjectSessionTldr';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
@@ -31,6 +32,9 @@ import './ProjectOverview.css';
 
 /** Ein Agent in diesen Zuständen kennt ein angehängtes Repository erst nach seinem nächsten Start. */
 const RUNNING_STATUSES: readonly SessionStatus[] = ['starting', 'running', 'waiting'];
+
+const READ_ONLY_TITLE =
+  'Edit und Write gesperrt, git worktree add/remove gesperrt: Agenten schreiben in den Worktrees des Vorhabens (ADR 093).';
 
 const NEW_SESSION_TITLE =
   'Startet eine frische Claude-Session in diesem Vorhaben: gleiche Repositories und gleicher Arbeitsordner, aber ohne den bisherigen Verlauf.';
@@ -143,6 +147,9 @@ export function ProjectOverview({
           </span>
         ))}
         {addMenu}
+        <span className="project-overview__chip" title={READ_ONLY_TITLE}>
+          🔒 Haupt-Checkouts: Agenten lesen nur
+        </span>
         {renderChangesSummary()}
       </div>
     );
@@ -167,6 +174,13 @@ export function ProjectOverview({
           </div>
         )}
         {renderRepositories()}
+        {project.repositoryNames.length > 0 && (
+          <WorktreesCard
+            projectId={project.id}
+            projectName={project.name}
+            isLocked={isLocked || project.access.kind === 'remote'}
+          />
+        )}
         {showsShareBlock && (
           <RemoteShareBlock
             project={project}

@@ -122,7 +122,6 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "git_pull_rebase",
             "git_merge",
             "git_delete_branch",
-            "git_create_ticket_worktree",
             "git_suggest_message",
             "mcp_reconnect",
             "mcp_toggle",

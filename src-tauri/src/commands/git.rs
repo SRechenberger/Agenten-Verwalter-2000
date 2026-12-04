@@ -10,7 +10,6 @@ use crate::error::CommandError;
 use crate::git::model::{GitBranch, GitLog, GitOpenTarget, GitSessionStatus, GitSwitchMode};
 use crate::git::{self, actions, log, status};
 use crate::sessions::registry::SessionRegistry;
-use crate::worktrees::RepositoryCheckout;
 use serde::Deserialize;
 
 // Die Commands sind `async`, damit die Git-Aufrufe nicht auf dem Haupt-Thread laufen. `key` wie in
@@ -227,36 +226,6 @@ pub async fn git_delete_branch(
 ) -> Result<(), CommandError> {
     let dir = entry_dir(&registry, &session_id, &key)?;
     actions::delete_branch(&dir, &branch, force)
-}
-
-/// Legt neben dem Haupt-Checkout einen Ticket-Worktree mit neuem Branch an und merkt ihn der Session,
-/// damit er als eigener Eintrag in den Changes erscheint (ADR 025). Ohne Sperre: der Ordner des
-/// Haupt-Checkouts bleibt unberührt.
-#[tauri::command]
-pub async fn git_create_ticket_worktree(
-    registry: tauri::State<'_, SessionRegistry>,
-    session_id: String,
-    key: String,
-    name: String,
-) -> Result<(), CommandError> {
-    let input = registry.changes_input(&session_id, ChangesReach::Session)?;
-    let source = sources::find(&input, &key)?;
-    if let Some(error) = source.error {
-        return Err(CommandError::Git(error));
-    }
-    let is_main_checkout = source.ticket.is_none()
-        && !key.contains(['/', ':'])
-        && matches!(source.repository.checkout, RepositoryCheckout::Main);
-    if !is_main_checkout {
-        return Err(CommandError::Git(
-            "Nur am Haupt-Checkout möglich.".to_owned(),
-        ));
-    }
-    let position: u32 = key
-        .parse()
-        .map_err(|_| CommandError::Internal(format!("Ungültiger Schlüssel {key}")))?;
-    let folder = actions::create_ticket_worktree(&source.dir, &name)?;
-    registry.remember_ticket_worktree(&session_id, position, &folder)
 }
 
 /// Öffnet den Ordner des Eintrags im Explorer oder in VS Code. Ohne Sperre: ändert nichts.
