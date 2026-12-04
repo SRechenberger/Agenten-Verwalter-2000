@@ -174,10 +174,12 @@ export const TIER_LABEL: readonly string[] = [
 /** Die Stufe einer Karte: 0 hält einen Agenten an, 1 wartet auf dich, 2 Fehler und Pausen, 3 bereit, 4 fertig;
  *  „Blockiert“ und „Zum Ansehen“ stehen in der Stufe „Wartet auf dich“ (K3). */
 export function tierOf(task: DashboardTask): number {
-  if (task.blocking) {
-    return 0;
-  }
-  switch (task.kind) {
+  return task.blocking ? 0 : tierOfKind(task.kind);
+}
+
+/** Die Stufe einer Art ohne `blocking` (ADR 088: die Tabelle „Töne“ gruppiert so). */
+export function tierOfKind(kind: DashboardTaskKind): number {
+  switch (kind) {
     case 'question':
     case 'permission':
     case 'sessionTool':

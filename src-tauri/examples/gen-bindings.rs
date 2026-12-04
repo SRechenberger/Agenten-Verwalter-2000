@@ -59,6 +59,7 @@ use verwalter_lib::{
         McpAction, McpActionError, McpAuthWait, McpChangedEvent, McpServer, McpServerStatus,
         SessionMcp,
     },
+    notes::model::{NoteSaved, NoteText},
     notices::model::{Denial, Notice},
     projects::model::{ProjectCreated, ProjectGroup, ProjectPriority, ProjectSummary},
     prompt_cache::model::PromptCache,
@@ -73,17 +74,21 @@ use verwalter_lib::{
     repositories::model::{KnownRepository, RepositoryKind},
     retro::model::{RetroExport, RetroProgress},
     review::model::{CommentTarget, ReviewComment},
+    runs::model::{ProgressUnit, RunProgress, RunStatus},
     session_tools::model::SelfRelease,
     sessions::model::{
         AwaitedScript, ChatEntryEvent, ChatPage, DiscardOutcome, SendOutcome, SessionOverlap,
         SessionStatus, SessionSummary, WaitingMessage, WaitsFor,
     },
     settings::model::{
-        ColorScheme, OperatingMode, PanelId, PanelWidths, Settings, SettingsChange,
-        SettingsOverview, TerminalPlacement,
+        BuiltinSound, ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, Settings,
+        SettingsChange, SettingsOverview, SoundKindOverride, SoundSettings, TerminalPlacement,
     },
     side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage},
     skills::model::{SkillInfo, SkillKind, SkillOrigin, SkillRef, SkillUse},
+    skins::kinds::{PackFile, SkinData, SkinKind},
+    skins::model::{SkinPack, StyleColors, StyleData},
+    sounds::SoundSource,
     sprints::model::{Sprint, SprintCreated, SprintInput, SprintPatch},
     tempo::{
         TempoChangedEvent, TempoMinute, TempoScope, TempoSessionRate, TempoSnapshot, TempoTotals,
@@ -130,6 +135,12 @@ fn main() -> Result<(), ts_rs::ExportError> {
     SkillInfo::export_all(&cfg)?;
     SkillRef::export_all(&cfg)?;
     SkillUse::export_all(&cfg)?;
+    SkinKind::export_all(&cfg)?;
+    SkinData::export_all(&cfg)?;
+    StyleColors::export_all(&cfg)?;
+    StyleData::export_all(&cfg)?;
+    SkinPack::export_all(&cfg)?;
+    PackFile::export_all(&cfg)?;
     Denial::export_all(&cfg)?;
     Notice::export_all(&cfg)?;
     SessionRef::export_all(&cfg)?;
@@ -139,6 +150,9 @@ fn main() -> Result<(), ts_rs::ExportError> {
     ToolDetail::export_all(&cfg)?;
     QuestionAnswer::export_all(&cfg)?;
     SessionStatus::export_all(&cfg)?;
+    ProgressUnit::export_all(&cfg)?;
+    RunProgress::export_all(&cfg)?;
+    RunStatus::export_all(&cfg)?;
     AwaitedScript::export_all(&cfg)?;
     PromptCache::export_all(&cfg)?;
     SessionSummary::export_all(&cfg)?;
@@ -232,8 +246,15 @@ fn main() -> Result<(), ts_rs::ExportError> {
     SideQuestion::export_all(&cfg)?;
     SideChangedEvent::export_all(&cfg)?;
     ColorScheme::export_all(&cfg)?;
+    BuiltinSound::export_all(&cfg)?;
+    SoundKindOverride::export_all(&cfg)?;
+    SoundSettings::export_all(&cfg)?;
+    SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;
+    NotePlacement::export_all(&cfg)?;
+    NoteText::export_all(&cfg)?;
+    NoteSaved::export_all(&cfg)?;
     PanelId::export_all(&cfg)?;
     PanelWidths::export_all(&cfg)?;
     CodexModel::export_all(&cfg)?;

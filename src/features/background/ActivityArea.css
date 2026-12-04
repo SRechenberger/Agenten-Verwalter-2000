@@ -1,0 +1,118 @@
+.activity-area {
+  display: flex;
+  flex-shrink: 1;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-bg-sidebar);
+
+  /* Rechts: Spalte neben dem Chat; das Minimum gleicht PANEL_BOUNDS.background.min. */
+  &--right {
+    min-width: 320px;
+    border-left: 1px solid var(--color-border-subtle);
+  }
+
+  /* Unten: Zeile unter dem Chat; das Minimum gleicht PANEL_BOUNDS.activityHeight.min. */
+  &--bottom {
+    min-height: 140px;
+    border-top: 1px solid var(--color-border-subtle);
+
+    /* Das Scratchpad gibt der Liste Platz ab, damit das Detail in der niedrigen Zeile nicht herausfällt. */
+    & .panel-layout__list {
+      flex-shrink: 1;
+      max-height: 40%;
+    }
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    justify-content: space-between;
+    gap: var(--space-md);
+    box-sizing: border-box;
+    height: 44px;
+    padding: 0 var(--space-md) 0 var(--space-xl);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  &__tabs {
+    display: flex;
+    gap: var(--space-2xs);
+    padding: var(--space-2xs);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-lg);
+  }
+
+  &__tab {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    height: 24px;
+    padding: 0 var(--space-lg);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--color-fg-secondary);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-bg-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    &--active,
+    &--active:hover {
+      background: var(--color-bg-selected);
+      color: var(--color-fg-primary);
+    }
+  }
+
+  &__tab-count {
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-2xs);
+  }
+
+  &__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--color-fg-muted);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-bg-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__error {
+    margin: 0;
+    padding: var(--space-md) var(--space-xl);
+    color: var(--color-status-error);
+    font-size: var(--font-size-xs);
+  }
+}
+
+.activity-tab {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+}

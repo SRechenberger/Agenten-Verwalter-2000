@@ -954,6 +954,7 @@ mod tests {
             target: "a.rs".to_owned(),
             state: ToolState::Done,
             at: None,
+            description: None,
         };
         let entries = [user, tool(2), message, tool(4), tool(5)];
         let traces = RuleTraces {

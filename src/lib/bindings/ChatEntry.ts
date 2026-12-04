@@ -47,7 +47,7 @@ discarded: boolean, } | { "kind": "text", seq: number, text: string,
  * Pfade, Datei:Zeile-Angaben und Zahlen des Textes ohne Fundstelle (ADR 036), so
  * geschrieben wie im Text; Einträge von vorher haben das Feld nicht.
  */
-unsourced: Array<string>, at: number | null, } | { "kind": "thinking", seq: number, text: string, seconds: number, at: number | null, } | { "kind": "tool", seq: number, toolUseId: string, tool: string, target: string, state: ToolState, at: number | null, } | { "kind": "todos", seq: number, items: Array<TodoItem>, at: number | null, } | { "kind": "artifact", seq: number, 
+unsourced: Array<string>, at: number | null, } | { "kind": "thinking", seq: number, text: string, seconds: number, at: number | null, } | { "kind": "tool", seq: number, toolUseId: string, tool: string, target: string, state: ToolState, at: number | null, description?: string, } | { "kind": "todos", seq: number, items: Array<TodoItem>, at: number | null, } | { "kind": "artifact", seq: number, 
 /**
  * Ungekürzt, wie das Werkzeug ihn nannte.
  */

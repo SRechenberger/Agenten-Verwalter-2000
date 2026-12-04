@@ -11,11 +11,31 @@
      Seitenleiste, nicht nach dem Fenster. */
   &__main {
     position: relative;
+    /* Das Hintergrundbild des Themes liegt mit z-index -1 darin. */
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
     min-width: 0;
     container: main / inline-size;
+  }
+
+  /* Unter der Kopfzeile einer Session: Inhalt und, in der Lage „unten“, der Bereich „Aktivität“. Der Inhalt bleibt
+     auch ohne Bereich in diesem Rahmen, damit das Ein- und Ausblenden ihn nicht neu aufbaut. */
+  &__session-split {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  &__session-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    /* Gleich PANEL_BOUNDS.activityHeight.min + Reserve: die Füllfläche, an der der Griff die Obergrenze misst. */
+    min-height: 160px;
+    min-width: 0;
   }
 
   /* Der bisherige Inhalt; das Dock steht darunter. Maximiert bleibt er eingehängt und ist nur ausgeblendet. */

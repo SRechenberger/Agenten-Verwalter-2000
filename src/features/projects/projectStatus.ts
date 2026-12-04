@@ -1,3 +1,4 @@
+import { activityLabel } from '../background/activityTexts.ts';
 import {
   displayStatus,
   HANDOFF_LABEL,
@@ -110,6 +111,10 @@ export function projectMetaLine(
   }
   const status: DisplayStatus = displayStatus(urgent, sessions);
   if (sessions.length === 1) {
+    const activity: string | null = activityLabel(urgent, now);
+    if (activity !== null) {
+      return activity;
+    }
     if (status === 'script' && urgent.awaitedScript !== null) {
       return scriptLabel(urgent.awaitedScript, now);
     }

@@ -1,3 +1,4 @@
+import { activityLabel } from '../background/activityTexts.ts';
 import { formatDuration } from '../background/backgroundLabels.ts';
 import type { AwaitedScript } from '@/lib/bindings/AwaitedScript';
 import type { SessionStatus } from '@/lib/bindings/SessionStatus';
@@ -65,6 +66,10 @@ export function headerStatus(session: SessionSummary): SessionStatus | 'script' 
 
 /** Text der Status-Pille in der Kopfzeile, z.B. „Läuft“ oder „Wartet auf Skript · 2:14“. */
 export function headerStatusLabel(session: SessionSummary, now: number): string {
+  const activity: string | null = activityLabel(session, now);
+  if (activity !== null) {
+    return activity.charAt(0).toUpperCase() + activity.slice(1);
+  }
   if (session.awaitedScript === null) {
     return isQuotaPause(session)
       ? `${STATUS_LABEL.paused} · Kontingent`
@@ -92,7 +97,7 @@ export function metaLine(session: SessionSummary): string | null {
       return null;
     case 'starting':
     case 'running':
-      return session.awaitingSubagent ? 'wartet auf Subagent' : modelAndRepositories(session);
+      return modelAndRepositories(session);
   }
 }
 

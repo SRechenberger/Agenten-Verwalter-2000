@@ -4,11 +4,13 @@ import type { Effort } from "./Effort";
 import type { EndpointChoice } from "./EndpointChoice";
 import type { Mode } from "./Mode";
 import type { ModelId } from "./ModelId";
+import type { NotePlacement } from "./NotePlacement";
 import type { OperatingMode } from "./OperatingMode";
 import type { PanelId } from "./PanelId";
 import type { PanelWidths } from "./PanelWidths";
 import type { ReaderPlacement } from "./ReaderPlacement";
 import type { SelfRelease } from "./SelfRelease";
+import type { SoundSettings } from "./SoundSettings";
 import type { TerminalPlacement } from "./TerminalPlacement";
 
 /**
@@ -33,11 +35,11 @@ masterDir: string | null,
 /**
  * Ob der Verlauf Angaben ohne Fundstelle unterstreicht (ADR 036); der Core ermittelt sie immer.
  */
-markUnsourced: boolean, 
+markUnsourced: boolean, skinStyle: string | null, skinSound?: string, 
 /**
  * Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
  */
-defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, 
+defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, notePlacement: NotePlacement, 
 /**
  * Gezogene Höhe des Terminal-Docks in Pixeln.
  */
@@ -57,4 +59,12 @@ collapsedPanels: Array<PanelId>,
 /**
  * Wo der Lesebereich des Dashboards steht (ADR 056).
  */
-dashboardReaderPlacement: ReaderPlacement, };
+dashboardReaderPlacement: ReaderPlacement, 
+/**
+ * Wo der Bereich „Aktivität“ steht: rechts neben dem Chat oder darunter (ADR 085).
+ */
+activityPlacement: ReaderPlacement, 
+/**
+ * Der Bereich „Aktivität“ ist offen; er öffnet sich nie von selbst (ADR 085).
+ */
+activityOpen: boolean, sounds: SoundSettings, };

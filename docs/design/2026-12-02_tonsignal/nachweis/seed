@@ -1,0 +1,58 @@
+// Nachweis Tonsignal (Taiga 367): legt im Wegwerf-Ordner <ordner> die Datenbank des Verwalters an
+// (<ordner>/.verwalter/verwalter.db, alle Migrationen des Branches), dazu das Vorhaben „Nachweis Ton“ mit der
+// Session „Fragt gleich“ und einer wartenden Nachricht. Die Nachricht startet beim App-Start den Agenten:
+//   node seed <ordner>          für die Attrappe (Datei „attrappe“ daneben): Rückfrage nach 30 s, kein Kontingent
+//   node seed <ordner> claude   für die echte Claude-Kommandozeile: Rückfrage sofort, Modell Haiku
+// Ohne Endung, damit ESLint die Datei nicht prüft; ein ES-Modul wie alles unter `"type": "module"`. Braucht Node 22.13
+// oder neuer (node:sqlite).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const home = process.argv[2];
+const isClaude = process.argv[3] === 'claude';
+if (!home) {
+  console.error('Aufruf: node seed <wegwerf-ordner> [claude]');
+  process.exit(2);
+}
+const dataDir = path.join(path.resolve(home), '.verwalter');
+if (fs.existsSync(path.join(dataDir, 'verwalter.db'))) {
+  console.error('Im Ordner liegt schon eine Datenbank; bitte einen neuen, leeren Ordner nehmen.');
+  process.exit(2);
+}
+fs.mkdirSync(dataDir, { recursive: true });
+const migrations = path.join(import.meta.dirname, '..', '..', '..', '..', 'src-tauri', 'src', 'db', 'migrations');
+const files = fs.readdirSync(migrations).filter((name) => name.endsWith('.sql')).sort();
+const db = new DatabaseSync(path.join(dataDir, 'verwalter.db'));
+for (const name of files) {
+  db.exec(fs.readFileSync(path.join(migrations, name), 'utf8'));
+}
+db.exec(`PRAGMA user_version = ${files.length}`);
+const now = Date.now();
+const projectId = crypto.randomUUID();
+const sessionId = crypto.randomUUID();
+const workspace = path.join(dataDir, 'workspaces', projectId.slice(0, 8));
+fs.mkdirSync(path.join(workspace, '.artefakte'), { recursive: true });
+const setting = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
+setting.run('default_model', 'haiku');
+setting.run('default_effort', 'low');
+db.prepare(
+  'INSERT INTO projects (id, name, created_at, remote_shared, self_release_messages, self_release_tldr, priority, position) ' +
+    "VALUES (?, 'Nachweis Ton', ?, 0, 1, 1, 'normal', 0)",
+).run(projectId, now - 60000);
+db.prepare(
+  'INSERT INTO sessions (id, name, status, model, effort, mode, created_at, running_ms, context_used, context_window, ' +
+    'has_agent_history, workspace_dir, project_id, number, last_activity_at, seen_at) ' +
+    "VALUES (?, 'Fragt gleich', 'completed', 'haiku', 'low', 'auto', ?, 0, 0, 200000, 0, ?, ?, 1, ?, ?)",
+).run(sessionId, now - 50000, workspace, projectId, now - 50000, now);
+const text = isClaude
+  ? 'Stelle mir sofort mit dem Werkzeug AskUserQuestion genau eine Frage: „Hörst du das Tonsignal?“ mit den ' +
+    'Optionen „Ja“ und „Nein“. Tu sonst nichts, lies keine Dateien und rufe kein anderes Werkzeug auf.'
+  : 'attrappe:frage-spaeter';
+db.prepare(
+  'INSERT INTO session_inbox (session_id, sender_id, sender_number, sender_title, text, chain, created_at) ' +
+    "VALUES (?, 'nachweis', 0, 'Nachweis', ?, 0, ?)",
+).run(sessionId, text, now);
+db.close();
+console.log(`angelegt: ${path.join(dataDir, 'verwalter.db')} (${files.length} Migrationen, ${isClaude ? 'Claude' : 'Attrappe'})`);

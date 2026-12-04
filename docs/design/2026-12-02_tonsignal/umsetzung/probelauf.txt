@@ -1,0 +1,136 @@
+Probelauf Tonsignal (Taiga 367, ADR 088), Linux, 2026-12-02
+============================================================
+
+Aufbau (vollständig isoliert)
+- App aus dem Branch mit `pnpm tauri dev` (Debug-Build), Vite auf Port 1491 mit --strictPort, Fernsteuerung des Hosts
+  auf 1493. Host auf Xvfb :91, Gast (Debug-Binary desselben Builds) auf Xvfb :92, je mit twm (eigene twmrc mit
+  RandomPlacement, UsePPosition "on"). Nie :0.
+- Wegwerf-HOME je App mit frischer Datenbank (alle 47 Migrationen, Seed per SQL): Vorhaben „Ton“ (für Gäste
+  freigegeben) mit „Bestand“ (Status error = Karte schon beim Start), „Q1“ … „Q12“ (je eine Nachricht in
+  session_inbox, die beim App-Start eine Attrappe der Claude-Kommandozeile startet; ihr Zug bleibt offen) und „Fehler“.
+  Kein Modell, kein Kontingent.
+- Karten ohne Klick: Rückfrage per src-tauri/examples/mcp-probe.rs mit dem MCP-Schlüssel der jeweiligen Session
+  (verwalter_notify_user mit questions → Karte „Rückfrage“, Art question). Fehler-Karte: chat_send „attrappe:fehler“
+  an „Fehler“ über einen Treiber in der Seite (invoke), die Attrappe meldet einen Fehler.
+- Ton: zwei eigene Null-Senken (pactl load-module module-null-sink), „verwalter_ton_367“ für den Host und
+  „verwalter_ton_367_gast“ für den Gast; App mit PIPEWIRE_NODE=<senke>. Aufnahme mit
+  `parec -d <senke>.monitor --latency-msec=50 --file-format=wav`, nach dem letzten Ton einige Sekunden weiter.
+  Standard-Senke des Rechners nie geändert, am Ende nur die eigenen zwei Module entladen.
+- Auswertung je Aufnahme: ffmpeg volumedetect (max_volume) und ein Skript, das jeden Ton mit Einsatz, Dauer,
+  Spitzenpegel und Grundfrequenz (Nulldurchgänge) findet und dem ähnlichsten der fünf eingebauten Töne zuordnet.
+  Referenz der WAVs im Branch: Spitze je −3,00 dBFS; Glocke 0,89 s/976 Hz, Tropfen 0,34 s/1369 Hz,
+  Klopfen 0,38 s/168 Hz, Zirpen 0,29 s/3314 Hz, Gong 0,98 s/215 Hz.
+  Erwarteter Spitzenpegel = −3,00 dBFS + 20·log10(Lautstärke).
+- Jeder geladene Stand des Dashboards wurde in der Seite mit Zeit, document.visibilityState und Kennung/since jeder
+  Karte protokolliert; console.warn („Tonsignal nicht gespielt“) wurde mitgeschrieben: kein einziger Eintrag.
+- Minimiert: XIconifyWindow über twm, WM_STATE = 3 (Iconic), in der Seite visibilityState = hidden.
+
+Pegel aller Aufnahmen (t = Sekunden ab Start der Aufnahme)
+  a-host.wav Dauer 105.250000s, ffmpeg max_volume: -6.2 dB
+  t=  88.555s dur=0.891s peak= -6.24dBFS f0=  975.2Hz ~bell
+  b-k1-35.wav Dauer 8.450000s, ffmpeg max_volume: -12.3 dB
+  t=   3.861s dur=0.883s peak=-12.26dBFS f0=  973.8Hz ~bell
+  c-k2.wav Dauer 35.200000s, ffmpeg max_volume: -6.1 dB
+  t=  28.565s dur=0.891s peak= -6.10dBFS f0=  965.1Hz ~bell
+  d-k5-play.wav Dauer 10.700000s, ffmpeg max_volume: -6.1 dB
+  t=   3.265s dur=0.972s peak=-10.54dBFS f0=  215.4Hz ~gong
+  t=   6.571s dur=0.976s peak= -6.10dBFS f0=  215.2Hz ~gong
+  e-host-dunkel.wav Dauer 21.300000s, ffmpeg max_volume: -91.0 dB
+  f-k4.wav Dauer 11.500000s, ffmpeg max_volume: -6.2 dB
+  t=   3.989s dur=0.891s peak= -6.23dBFS f0=  973.0Hz ~bell
+  g-gast.wav Dauer 47.950000s, ffmpeg max_volume: -12.1 dB
+  t=  37.313s dur=0.970s peak=-12.12dBFS f0=  215.4Hz ~gong
+  h-host-zu-k3.wav Dauer 9.300000s, ffmpeg max_volume: -6.2 dB
+  t=   3.733s dur=0.891s peak= -6.17dBFS f0=  971.9Hz ~bell
+  n-nachweis.wav Dauer 126.350000s, ffmpeg max_volume: -6.2 dB
+  t= 121.408s dur=0.891s peak= -6.24dBFS f0=  975.2Hz ~bell
+
+K1 Rückfrage bei minimiertem Fenster
+- Weg: Fenster minimiert (WM_STATE 3), dann Rückfrage von „Q1“ per mcp-probe. Zweiter Lauf: Gesamtlautstärke 35
+  (settings_update), Fenster weiter minimiert, Rückfrage von „Q2“.
+- Stand 1796204310.514 (hidden, Karte question neu, since …309.998) → Ton bei …310.593: Glocke, −6,24 dBFS.
+  Erwartet 70 % × 100 % = 0,70 → −6,10 dBFS.
+- Stand 1796204346.755 (hidden) → Ton bei …346.817: Glocke, −12,26 dBFS. Erwartet 0,35 → −12,12 dBFS.
+  Unterschied 6,02 dB (erwartet 6,02 dB).
+- pactl list sink-inputs während des Tons: application.name = "PipeWire ALSA [verwalter]",
+  target.object = "verwalter_ton_367", Sink 568 (= verwalter_ton_367).
+- Urteil: belegt.
+
+K2 je kein Ton
+- Weg: Einstellung setzen (settings_update), dann je eine neue Rückfrage (Q3 … Q6), Fenster minimiert; danach
+  Gegenprobe mit Standard (Q7).
+  a) Art „Rückfrage“ aus            → Stand …374.448 mit neuer Karte, kein Ton
+  b) Schalter „Töne“ aus            → Stand …380.438 mit neuer Karte, kein Ton
+  c) Gesamtlautstärke 0             → Stand …386.411 mit neuer Karte, kein Ton
+  d) Lautstärke der Art 0           → Stand …392.382 mit neuer Karte, kein Ton
+  e) Gegenprobe Standard (70 %)     → Stand …398.326, Glocke −6,10 dBFS
+- Aufnahme c-k2.wav (35 s) enthält genau einen Ton: den der Gegenprobe.
+- Urteil: belegt.
+
+K3 Start und Gast
+- Start mit vorhandener Karte („Bestand“, Fehler; Bild k3-start-bestandskarte.png): Aufnahme lief ab 1 s vor dem App-Start; erster Stand mit der
+  Karte bei …274.2 (sichtbar), bis zur ersten neuen Karte (…310) kein Ton (a-host.wav). Zweiter Start (dunkel):
+  e-host-dunkel.wav 21 s ab vor dem Start, max_volume −91 dB (Stille).
+- Gast: eigenes Wegwerf-HOME, eigene Senke, eigene Einstellung (Rückfrage = Gong, Lautstärke der Art 50 %,
+  Gesamtlautstärke 70 % → 0,35). Einladung am Host, Verbinden am Gast (…704.3), Vorhaben „Ton“ übernommen
+  (…707.5); Stand des Gastes …707.517 mit 4 Host-Karten (2 Rückfragen, 2 Fehler) → kein Ton beim Gast.
+- Danach neue Host-Karte (Rückfrage von Q10), Gast minimiert: Stand des Gastes …725.860 (hidden) → Ton auf der
+  Gast-Senke …725.904: Gong, −12,12 dBFS (erwartet 0,35 → −12,12 dBFS). Der Host spielte zugleich auf seiner
+  Senke seine Glocke, −6,17 dBFS. Strom des Gastes mit target.object = "verwalter_ton_367_gast".
+- Gast-Aufnahme g-gast.wav von vor dem Gast-Start bis nach dem Ton: genau ein Ton.
+- Urteil: belegt.
+
+K4 Zwei neue Karten in einem Stand, dann Sperre
+- Weg: chat_send „attrappe:fehler“ an „Fehler“; sobald die Attrappe die Nachricht hatte, Rückfrage von Q8;
+  1,9 s später Rückfrage von Q9. Fenster minimiert.
+- Stand …644.506 enthält beide neuen Karten: question (Q8, since …643.992) und Fehler (Fehler, since …643.907);
+  Reihenfolge der Ansicht question zuerst. Ein Ton …644.509: Glocke, −6,23 dBFS (kein Klopfen).
+- Stand …646.433 mit der neuen Rückfrage von Q9 (1,92 s nach dem Ton) → kein Ton.
+- Urteil: belegt.
+
+K5 ▶ und „Standard“
+- Regler „Freigabe Nachricht“ per echtem Mausklick (XTest) auf 60 %: gespeichert beim Loslassen
+  ({"sessionTool":{"volume":60}}), Punkt „geändert“ erscheint. Ton der Zeile per Klick in die native Auswahl
+  (GTK-Liste) auf „Gong“: gespeichert ({"sound":"gong","volume":60}).
+- ▶ der Zeile (Klick) → Gong −10,54 dBFS; erwartet 70 % × 60 % = 0,42 → −10,54 dBFS.
+- ▶ der Zeile „Fertig“ (Art aus, Standard Gong) → Gong −6,10 dBFS: ▶ spielt auch bei ausgeschalteter Art (D8).
+- „Standard“ (Klick): Datenbank vorher {"enabled":true,"volume":70,"kinds":{"sessionTool":{"enabled":null,
+  "sound":"gong","volume":60}}}, nachher {"enabled":true,"volume":70,"kinds":{}}; settings_load liefert dasselbe.
+  Bilder k5-standard-vorher-hell.png und k5-standard-nachher-hell.png: Zeile wieder „Glocke (Standard)“, 100 %,
+  ohne Punkt; der Knopf „Standard“ ist danach abgeblendet.
+- Schalter „Töne“ per Klick aus und an: gespeichert ({"enabled":false…} / {"enabled":true…}).
+- Urteil: belegt.
+
+K6 Abschnitt „Töne“ hell und dunkel gegen den Entwurf
+- Bilder: k6-toene-hell-1.png, k6-toene-hell-2.png, k6-toene-dunkel-1.png, k6-toene-dunkel-aus.png; Entwurf
+  gerendert: entwurf-hell.png, entwurf-dunkel.png.
+- Wie im Entwurf: Abschnitt unter „Allgemein“ nach „Darstellung“; Schalter, Gesamtlautstärke 70 %, Tabelle mit
+  Spalten Art/Ton/Lautstärke der Art/▶, gruppiert nach den Stufen (Hält einen Agenten an, Wartet auf dich,
+  Fehler und Pausen, Bereit zum Start, Fertig), alle 17 Arten, Standard-Ton mit Zusatz „Standard“, Bereit und
+  Fertig aus und abgeblendet, Punkt „geändert“, Schalter aus blendet die Tabelle ab und lässt sie bedienbar.
+- Flacher Stil gemessen: Auswahl und ▶ mit Radius 2 px (= --radius-flat), ▶ 22 × 20 px mit title und aria-label,
+  alle Zeilen 39 px hoch (▶ ändert die Zeilenhöhe nicht), Stufenzeilen 32 px.
+- Abweichungen (Befunde, klein):
+  1. „Standard“ steht nicht rechts in der Überschrift „Töne“ wie im Entwurf, sondern in einer eigenen Zeile
+     „Töne je Art ⓘ“ über der Tabelle.
+  2. Die Auswahl zeigt „Glocke (Standard)“ statt „Glocke“ mit abgesetztem, gedämpftem „Standard“ (natives select,
+     vom Master angenommen); die Auswahlfelder sind dadurch je Ton verschieden breit (150–164 px), die Spalte
+     „Ton“ steht nicht bündig rechts.
+  3. Die Regler sind native range-Eingaben mit rundem Griff (WebKitGTK); der Entwurf zeigt einen Balken ohne Griff.
+  4. Die aufgeklappte Liste der Auswahl ist das GTK-Popup des Systems (im hellen Schema dunkel).
+- Urteil: belegt (Abweichungen klein, keine verlangt eine Fix-Runde aus Sicht des Probelaufs; Entscheidung beim
+  Master).
+
+Nachweis des Nutzers, Linux-Weg selbst geprüft
+- Genau die Befehle aus nachweis.md (seed, dann HOME=<ordner> VERWALTER_CLAUDE_PATH=<attrappe> pnpm tauri dev),
+  zusätzlich nur die Isolation des Probelaufs (Display :91, Vite 1491 per --config, PIPEWIRE_NODE).
+- Erster Versuch: seed brach ab („require is not defined in ES module scope“, package.json hat "type": "module");
+  beide Hilfsdateien auf import umgestellt, zweiter Versuch sauber.
+- Fenster erschien …300.837, minimiert …303.760, kein Klick. Rückfrage der Attrappe nach 30 s (Session „waiting“
+  …331.3), Glocke …331.639, −6,24 dBFS, Strom auf verwalter_ton_367. Bild nachweis-rueckfrage.png (danach
+  hervorgeholt).
+- Nebenwirkung: pnpm holte unter dem Wegwerf-HOME seine eigene Version in den Store dieses Ordners.
+
+Beobachtungen außerhalb der Kriterien
+- Die Prozesse der Attrappe (Agenten der Sessions) überlebten das Beenden der Prozessgruppe von `pnpm tauri dev`
+  (eigene Prozessgruppen); sie wurden über ihre protokollierten PIDs beendet (21 Starts, alle weg).

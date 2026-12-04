@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Töne – Entwurf (Taiga 367)</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--side:#f3f3f3;--surf:#f7f7f7;--sel:#e6e8f0;--bds:#ebebeb;--bd:#d4d4d4;--fg:#3c3c3c;--fg2:#5f5f5f;--fgm:#85858a;--acc:#c4572f;--onacc:#fff;--wait:#a86a00;--err:#d23b33;--ok:#16803c;--r:2px;--font:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#1f1f1f;--side:#181818;--surf:#252526;--sel:#37373d;--bds:#2b2b2b;--bd:#3c3c3c;--fg:#d4d4d4;--fg2:#b0b0b0;--fgm:#8f8f8f;--acc:#e0825c;--onacc:#1d130e;--wait:#f2b33d;--err:#f47067;--ok:#4cc38a}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#1f1f1f;--side:#181818;--surf:#252526;--sel:#37373d;--bds:#2b2b2b;--bd:#3c3c3c;--fg:#d4d4d4;--fg2:#b0b0b0;--fgm:#8f8f8f;--acc:#e0825c;--onacc:#1d130e;--wait:#f2b33d;--err:#f47067;--ok:#4cc38a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--side);color:var(--fg);font:13px/1.45 var(--font)}
+main{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:15px;margin:0 0 4px}.lead{color:var(--fg2);margin:0 0 12px;max-width:820px}
+.win{display:grid;grid-template-columns:180px minmax(0,1fr);background:var(--bg);border:1px solid var(--bd)}
+.nav{background:var(--side);border-right:1px solid var(--bds);padding:10px 8px}
+.nav div{padding:5px 10px;color:var(--fg2)}.nav .on{background:var(--sel);color:var(--fg)}
+.body{padding:8px 18px 16px;min-width:0}
+h2{font-size:13px;margin:18px 0 4px;display:flex;align-items:center;gap:8px}
+h2 .btn{margin-left:auto}
+.row{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;align-items:center;padding:8px 0;border-top:1px solid var(--bds)}
+.row small{color:var(--fgm)}
+.i{display:inline-flex;width:16px;height:16px;border:1px solid var(--bd);border-radius:50%;font-size:10px;align-items:center;justify-content:center;color:var(--fgm);margin-left:6px}
+.sw{display:inline-block;width:30px;height:16px;border:1px solid var(--bd);border-radius:99px;position:relative;vertical-align:middle;background:var(--surf)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--fgm)}
+.sw.on{background:var(--acc);border-color:var(--acc)}.sw.on::after{left:16px;background:var(--onacc)}
+.rng{display:inline-flex;align-items:center;gap:8px}
+.rng i{display:inline-block;width:140px;height:3px;background:linear-gradient(90deg,var(--acc) var(--v),var(--bd) var(--v))}
+.rng b{font-weight:400;font-variant-numeric:tabular-nums;color:var(--fg2);min-width:36px}
+.btn{font:inherit;color:var(--fg);border:1px solid var(--bd);border-radius:var(--r);background:transparent;padding:2px 10px;cursor:default}
+.play{width:22px;height:20px;padding:0;font-size:10px;line-height:18px;text-align:center}
+.sel{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;min-width:150px;border:1px solid var(--bd);border-radius:var(--r);padding:1px 8px;background:var(--bg)}
+.sel::after{content:"▾";color:var(--fgm);font-size:10px}
+.sel em{font-style:normal;color:var(--fgm)}
+table{border-collapse:collapse;width:100%;margin-top:4px}
+th{font-size:11px;font-weight:600;color:var(--fgm);text-align:left;padding:4px 8px;border-bottom:1px solid var(--bd)}
+td{padding:4px 8px;border-bottom:1px solid var(--bds);vertical-align:middle;white-space:nowrap}
+tr.tier td{padding-top:10px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--fgm);border-bottom:1px solid var(--bd)}
+tr.off td.k{color:var(--fgm)}
+.cb{display:inline-block;width:14px;height:14px;border:1px solid var(--bd);border-radius:var(--r);vertical-align:-2px;text-align:center;line-height:12px;font-size:11px}
+.cb.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--wait);margin-left:6px;vertical-align:1px}
+.notes{margin-top:16px;max-width:860px;color:var(--fg2)}
+.notes li{margin:3px 0}
+code{font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Einstellungen › Allgemein › Töne</h1>
+<p class="lead">Entwurf für Taiga 367 (Tonsignal bei neuer Karte). Neuer Abschnitt „Töne“ unter „Allgemein“, nach „Darstellung“. Lokal je Gerät wie das Farbschema. Zeilen mit eigener Wahl tragen den Punkt „geändert“; „Standard“ stellt alle Zeilen zurück, nicht den Schalter und nicht die Gesamtlautstärke.</p>
+
+<div class="win">
+  <div class="nav"><div class="on">Allgemein</div><div>Agent</div><div>Umgebung</div><div>Fernsteuerung</div></div>
+  <div class="body">
+    <h2>Darstellung</h2>
+    <div class="row"><div>Farbschema</div><div><small>… unverändert …</small></div></div>
+
+    <h2>Töne <button class="btn" title="Alle Arten auf ihren Standard zurücksetzen" aria-label="Alle Arten auf ihren Standard zurücksetzen">Standard</button></h2>
+    <div class="row"><div>Töne<span class="i" title="Spielt einen Ton, sobald eine neue Karte im Dashboard erscheint, auch bei minimiertem Fenster. Höchstens ein Ton je 3 Sekunden; mehrere neue Karten auf einmal geben den Ton der dringendsten.">i</span></div><div><span class="sw on" role="switch" aria-checked="true" aria-label="Töne"></span></div></div>
+    <div class="row"><div>Gesamtlautstärke<span class="i" title="Gilt für alle Töne der App; die Lautstärke des Systems wirkt zusätzlich.">i</span></div><div class="rng" style="--v:70%"><i></i><b>70 %</b></div></div>
+
+    <table aria-label="Töne je Art">
+      <thead><tr><th></th><th>Art</th><th>Ton</th><th>Lautstärke der Art</th><th></th></tr></thead>
+      <tbody>
+        <tr class="tier"><td colspan="5">Hält einen Agenten an</td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Rückfrage</td><td><span class="sel">Glocke <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Rückfrage probehören">▶</button></td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Rechte-Abfrage</td><td><span class="sel">Glocke <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" title="Probehören" aria-label="Rechte-Abfrage probehören">▶</button></td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Freigabe Nachricht<span class="dot" title="geändert"></span></td><td><span class="sel">Gong</span></td><td class="rng" style="--v:60%"><i></i><b>60 %</b></td><td><button class="btn play" title="Probehören" aria-label="Freigabe Nachricht probehören">▶</button></td></tr>
+        <tr class="tier"><td colspan="5">Wartet auf dich</td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Blockiert</td><td><span class="sel">Tropfen <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Blockiert probehören" title="Probehören">▶</button></td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Fragt</td><td><span class="sel">Tropfen <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Fragt probehören" title="Probehören">▶</button></td></tr>
+        <tr class="off"><td><span class="cb"></span></td><td class="k">Antwort liegt vor<span class="dot" title="geändert"></span></td><td><span class="sel">Tropfen <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Antwort liegt vor probehören" title="Probehören">▶</button></td></tr>
+        <tr><td colspan="5"><small>… Bittet, Zum Ansehen, Plan ändern?, Abbrechen?, Durch dich, Zurückgeben ausgeschöpft, Master ausgefallen (je eine Zeile, Standard Tropfen, an)</small></td></tr>
+        <tr class="tier"><td colspan="5">Fehler und Pausen</td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Fehler</td><td><span class="sel">Klopfen <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Fehler probehören" title="Probehören">▶</button></td></tr>
+        <tr><td><span class="cb on">✓</span></td><td class="k">Unterbrochen</td><td><span class="sel">Klopfen <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Unterbrochen probehören" title="Probehören">▶</button></td></tr>
+        <tr class="tier"><td colspan="5">Bereit zum Start</td></tr>
+        <tr class="off"><td><span class="cb"></span></td><td class="k">Bereit</td><td><span class="sel">Zirpen <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Bereit probehören" title="Probehören">▶</button></td></tr>
+        <tr class="tier"><td colspan="5">Fertig</td></tr>
+        <tr class="off"><td><span class="cb"></span></td><td class="k">Fertig</td><td><span class="sel">Gong <em>Standard</em></span></td><td class="rng" style="--v:100%"><i></i><b>100 %</b></td><td><button class="btn play" aria-label="Fertig probehören" title="Probehören">▶</button></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<ul class="notes">
+  <li>Gruppen = Stufen des Postfachs (<code>TIER_LABEL</code>, Zuordnung der Art wie <code>tierOf</code> ohne <code>blocking</code>). Namen der Arten aus <code>KIND_LABEL</code>.</li>
+  <li>Auswahl „Ton“: die fünf eingebauten Töne. Der Standard der Art steht mit dem Zusatz „Standard“. Mit den Klangthemen (Taiga 368) heißt dieser Eintrag „wie Klangthema“.</li>
+  <li>▶ spielt den Ton der Zeile in ihrer Lautstärke (Gesamtlautstärke × Lautstärke der Art), auch wenn die Art aus ist; der Schalter „Töne“ sperrt das Probehören nicht.</li>
+  <li>Schalter „Töne“ aus: Tabelle bleibt bedienbar, nur abgeblendet. Lautstärke als Regler 0 bis 100 % in Schritten von 5.</li>
+  <li>Flacher Stil: Zeilen mit Haarlinien, Knöpfe und Felder eckig (<code>--radius-flat</code>), Knopf ▶ klein, ändert die Zeilenhöhe nicht, mit <code>title</code> und <code>aria-label</code>.</li>
+</ul>
+</main>
+</body>
+</html>

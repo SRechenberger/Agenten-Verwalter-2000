@@ -31,6 +31,8 @@ import { MasterWarning } from '@/features/implementation/MasterPicker';
 import { NewLaneForm } from '@/features/implementation/NewLaneForm';
 import type { ProposalOverride } from '@/features/implementation/PlanChangeCard';
 import { QuotaWaitBar } from '@/features/implementation/QuotaWaitBar';
+import { NoteView } from '@/features/notes/NoteView';
+import { useNotePlacement } from '@/features/notes/useNotePlacement';
 import { ReportPanel } from '@/features/implementation/ReportPanel';
 import { Timeline } from '@/features/implementation/Timeline';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
@@ -155,7 +157,10 @@ export function ImplementationView({
   // Ohne Repository bzw. ohne Artefakt fällt der Reiter auf den Ablauf zurück.
   const isChangesShown: boolean = activeView === 'changes' && hasChanges;
   const isArtifactsShown: boolean = activeView === 'artifacts' && artifactCount > 0;
-  const isFlow: boolean = !isChangesShown && !isArtifactsShown;
+  // „Notiz“ gibt es nur mit „Als Reiter oben“, bei einem eigenen Vorhaben und nicht im Sprint; sonst fällt der Reiter auf den Ablauf zurück.
+  const notePlacement = useNotePlacement(sprint === undefined ? implementation.projectId : null);
+  const isNoteShown: boolean = activeView === 'note' && notePlacement === 'tab';
+  const isFlow: boolean = !isChangesShown && !isArtifactsShown && !isNoteShown;
   const isTicking: boolean = stations.some((ref: StationRef) =>
     ['running', 'starting', 'waitsForScript', 'countdown'].includes(ref.station.state),
   );
@@ -363,6 +368,9 @@ export function ImplementationView({
   }
 
   function activeViewShown(): ImplementationViewKind {
+    if (isNoteShown) {
+      return 'note';
+    }
     if (isChangesShown) {
       return 'changes';
     }
@@ -370,6 +378,9 @@ export function ImplementationView({
   }
 
   function renderBody(): ReactNode {
+    if (isNoteShown && implementation.projectId !== null) {
+      return <NoteView projectId={implementation.projectId} />;
+    }
     if (isChangesShown) {
       return changes;
     }

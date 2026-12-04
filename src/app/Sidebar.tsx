@@ -35,6 +35,7 @@ import { groupEndText, heldIn, leaveText } from '@/features/remote/groupShareTex
 import { holderOf, isLocked, isRemote, LOCKED_TITLE } from '@/features/remote/projectAccess';
 import { displayStatus } from '@/features/sessions/sessionStatus';
 import { QueueFooter } from '@/features/queue/QueueFooter';
+import { SkinBackdrop } from '@/features/skins/SkinBackdrop';
 import { badgeCount } from '@/features/dashboard/dashboardTexts';
 import { sessionWaitPosition } from '@/features/queue/queueTexts';
 import { TempoSection } from '@/features/tempo/TempoSection';
@@ -964,6 +965,7 @@ export function Sidebar({
   if (isMinimized) {
     return (
       <nav className="sidebar sidebar--minimized" aria-label="Vorhaben">
+        <SkinBackdrop area="sidebar" />
         <button
           type="button"
           className="sidebar__tool"
@@ -1050,6 +1052,7 @@ export function Sidebar({
 
   return (
     <nav className="sidebar" aria-label="Vorhaben" style={{ width }}>
+      <SkinBackdrop area="sidebar" />
       <div className="sidebar__brand">
         <svg
           width="16"

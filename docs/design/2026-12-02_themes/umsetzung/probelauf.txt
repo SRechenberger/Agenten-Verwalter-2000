@@ -1,0 +1,131 @@
+Probelauf Themes (Taiga 316, Station ui-3), Linux, Mi 2. Dez 2026, 10:50–11:21 UTC
+Stand: Zweig nach dem Review der Fix-Runde 1 (Code unverändert). Kein Code geändert.
+
+Umgebung
+- Xvfb :81 (1440x900x24), Vite 1481 mit --strictPort, Wegwerf-HOME unter dem Scratchpad der Station, nie ~/.verwalter.
+- App über `pnpm tauri dev` mit eigener Vite-Konfiguration: lädt die vite.config.ts des Worktrees und hängt einen
+  Probe-Treiber an (Stores, DOM-Abfragen, echte Tauri-Befehle). Klicks und Tasten per XTEST nur auf :81.
+- Seed: alle Migrationen, Vorhaben „Vorhaben Probe“ (Session „Chat Probe“ mit 29 Einträgen, Session „Zweite Session“,
+  je eine Antwort-Karte), „Vorhaben B“. Kein Agent (VERWALTER_CLAUDE_PATH=/bin/false), kein Theme im Seed.
+- Basis für P1: vorübergehender, abgelöster Worktree auf der Merge-Basis mit dev, gebaut ins target des Lane-Worktrees,
+  danach mit `git worktree remove` entfernt.
+- Bilder: sidebar.png (Verlauf rot-gelb mit Kreuz, 800x900), content.png (Schachbrett blau/grün, 1400x900),
+  icon.png (64x64, magenta Kreis), icon.gif und icon.webp (dasselbe Symbol).
+
+P1 Ohne Theme wie heute — belegt
+Weg: je hell und dunkel ein frischer Start, gleiche Schritte: Dashboard, Übersicht des Vorhabens, Session mit Chat
+(ans Ende gescrollt, angepinnte Nachricht sichtbar), Einstellungen › Darstellung; Basis gegen Zweig mit compare -metric AE.
+Beleg: p1-basis-<hell|dunkel>-*.png, p1-zweig-<hell|dunkel>-*.png
+  hell dashboard AE=138   uebersicht 0   chat 68   einstellungen 4704
+  dunkel dashboard AE=55  uebersicht 0   chat 15   einstellungen 4258
+Erwartet: Unterschiede nur in der neuen Zeile „Themes“.
+Tatsächlich: Übersicht pixelgleich. Dashboard und Chat: nur die laufenden Zeitangaben („2 h 34 min“), der
+Überlagerungs-Scrollbalken am rechten Rand und Kantenglättung (höchstens 6 von 255 an der Kante des Zählers „2“, 1 von 255
+an Zeilenecken). Einstellungen: alles über der Zeile „Themes“ (x 504–1220, y 250–296) und die linken Leisten pixelgleich,
+„Terminal“ und „Lesebereich“ pixelgleich um 114 px nach unten verschoben; dazwischen nur die neue Zeile „Themes“.
+
+P2 Verwalten — belegt
+Weg (alles echte Klicks/Tasten): „＋ Theme“ → Editor; Name per Strg+A, Tippen, Enter → „Probe Theme“; acht Farben über
+den nativen GTK-Farbwähler („+“, Hex-Feld, Auswählen); „← Themes“; Radio „Probe Theme“; zweites Theme „＋ Theme“,
+„← Themes“, „Löschen“ → Dialog „Theme „Neues Theme“ löschen?“ → „Löschen“; Radio „Standard“; Bilder wie P1.
+Beleg: p2-01-angelegt, p2-03-farbwaehler-eigen, p2-06-farben, p2-07-aktiv, p2-09-dialog, p2-10-geloescht, p2-11-standard,
+p2-standard-*.png. skins_list nach dem Löschen: nur „Probe Theme“, Ordner des zweiten weg.
+Erwartet: nach „Standard“ die eingebauten Farben (Pixelvergleich mit P1).
+Tatsächlich: <html> ohne skin-style, kein <style id="skin-style">, Spiegel verwalter.skinStyleCss gelöscht.
+Inhalt (x ≥ 256) gegen p1-zweig-dunkel: Übersicht 0, Chat 33, Dashboard 98 (nur Zeitangaben und Scrollbalken),
+Einstellungen oberhalb der Liste 0. Die Seitenleiste unterscheidet sich nur, weil das Vorhaben aufgeklappt ist.
+
+P3 Färbt die ganze App, hell und dunkel — belegt
+Weg: Theme aktiv (hell: Grund #eef6ff, Leiste #d6e6f7, Fläche #ffffff, Akzent #0066cc; dunkel: #102a44, #0b1d30,
+#16324f, #2ec4b6). Dashboard, Chat, Popover Kontingent, Einstellungen; Farbschema per Klick auf „Hell“/„Dunkel“ in
+Einstellungen › Darstellung.
+Beleg: p3-<dunkel|hell>-{dashboard,chat,popover-kontingent,einstellungen}.png, p3-umschalten-<hell|dunkel>.png
+  dunkel: Leiste (120,600) #0b1d30, Grund an 6 Stellen #102a44, angepinnte Nachricht #16324f, Popover #16324f
+  hell:   Leiste #d6e6f7, Grund #eef6ff, angepinnte Nachricht #ffffff, Popover #ffffff
+  nach Klick „Hell“: <html> „skin-style light“, Leiste #d6e6f7, Grund #eef6ff; nach Klick „Dunkel“ wieder #0b1d30/#102a44.
+Erwartet/tatsächlich: jeder gemessene Punkt trägt genau die Theme-Farbe, der Wechsel greift sofort; <style id="skin-style">
+ist das letzte Kind von <head>.
+
+P4 Hintergrundbilder — belegt (mit Hinweis)
+Weg: Bilder und Symbol über den echten GTK-Dateidialog (Strg+L, Pfad, Enter), Deckkraft per Regler (Tastatur, Verlassen
+speichert): Inhalt 20/20, dann 60/60; Seitenleiste minimiert per Klick auf „Seitenleiste minimieren“.
+Beleg: p4-03-seitenleiste-bild, p4-20-dunkel-{chat,minimiert}, p4-60-dunkel-{chat,minimiert}, p4-60-hell-{chat,minimiert},
+p4-regler-60. DOM: .skin-backdrop erstes Kind von .sidebar (auch .sidebar--minimized, 43x900) und .app__main (1396x900),
+absolute, inset 0, z-index -1, cover, 50% 50%, pointer-events none, opacity 0.2 bzw. 0.6.
+  Inhalt bei 20: Feld blau #0c3169, grün #0c4849; bei 60: #0640b4, #068454; Leiste bei 20 #3c2b2a, bei 60 #9d481e.
+  Bild 20 gegen 60: 105080 bzw. 86246 Pixel verschieden.
+Tatsächlich: Bild unter Leiste (auch minimiert) und Inhalt, 20 und 60 deutlich verschieden, Chattext lesbar, angepinnte
+Nachricht deckend lesbar. Hinweis: die deckenden Verläufe hinter TL;DR-Karte und angepinnter Nachricht decken das
+Inhaltsbild in einem Streifen von etwa y 48–210 ab (Grenze laut ADR 086). Bei 60 % auf dem grellen Testbild sind die
+gedämpften Texte (Zeitstempel, „2 Sessions“, „Ctrl N“, „60 %“) schwach, Fließtext bleibt lesbar.
+Mein erstes content.png war einfarbig grau (Fehler meines Generators, die App zeigte es richtig); ersetzt über den Dialog,
+die neue Datei erschien sofort (Cache-Bruch über ?v=changedAt).
+
+P5 Ebenen — belegt
+Weg: Theme aktiv, beide Bilder bei 60, dunkel; echte Klicks: Kontingent (Leiste), Tempo (Leiste), Tempo der Session
+(Kopf), Warteschlange (Balken „2/4“; die Belegung dafür im Store gesetzt, weil kein Agent läuft), Zeilenmenü
+(Rechtsklick auf „Zweite Session“), Kopf-Popover „Kontext, Prompt-Cache und Laufzeit“, Dashboard mit Lesebereich.
+Beleg: p5-dunkel-{kontingent,tempo-leiste,tempo-kopf,warteschlange,zeilenmenue,kopfmenue,dashboard-lesebereich}.png
+Tatsächlich: jedes Popover liegt über Chat, Eingabe und Kopf; Kontingent und Warteschlange ragen über den Rand der
+Leiste in den Inhalt und liegen darüber. Nichts verdeckt. Ein sehr schmales Fenster habe ich nicht geprüft.
+
+P6 Symbol (X11) — belegt
+Weg: xprop -f _NET_WM_ICON 32c, Daten als PNG gerendert.
+Beleg: p6-symbole.png, p6-*-{64,32}.png, p6-*.txt
+  Theme mit icon.png aktiv: 64x64 (magenta) (Pixeldaten A)
+  „Standard“: 32x32 eingebautes Symbol (Pixeldaten B)
+  wieder aktiv: 64x64, Pixeldaten A
+  „Fenster-Symbol entfernen“: 32x32, Pixeldaten B
+GIF und WebP über den Dateidialog: „Diese Datei geht hier nicht: erwartet wird PNG oder ICO.“ (p6-5-gif-abgelehnt,
+p6-6-webp-abgelehnt); icon bleibt null, kein Rest im Paketordner, Fenster behält das eingebaute Symbol.
+
+P7 ZIP — belegt
+Weg: „Exportieren …“ → GTK-Speichern-Dialog mit Vorschlag „Probe Theme.zip“, Name „~/probe-export“ → Datei
+probe-export.zip im Wegwerf-HOME (Meldung „„Probe Theme“ exportiert.“). Inhalt: skin.json (format 1, kind style,
+eingerückt) und bilder/content.png, bilder/icon.png, bilder/sidebar.png. „Importieren …“ derselben Datei.
+Dann drei kaputte Archive aus dem Export, jedes in eigenem Ordner (die GTK-Autovervollständigung verdoppelte sonst
+das gemeinsame Präfix „kaputt-“; die ersten drei Versuche fanden die Datei nicht).
+Beleg: p7-01-speichern-dialog, p7-03-importiert, p7-kaputt-{parent,fremd,65}.png
+  Import: „Probe Theme (2)“, Daten gleich (True), drei Dateien mit gleichen SHA-256 wie das Original.
+  ../x.png:   „Das Archiv enthält den unzulässigen Eintrag „../x.png“.“
+  notes.txt:  „Das Archiv enthält den unerwarteten Eintrag „notes.txt“: erlaubt sind nur skin.json und bilder/<Datei>.“
+  65 Einträge: „Das Archiv hat mehr als 64 Einträge.“
+  ls -la <HOME>/.verwalter/skins danach: nur die Ordner der zwei Themes, kein .import-*.
+
+P8 Kein Aufblitzen — belegt (mit Hinweis)
+Weg: App mit aktivem Theme (dunkel, Bilder 60) beendet und mit demselben HOME neu gestartet; ab dem ersten sichtbaren
+Fenster 20 s lang Bilder (87, Abstand etwa 200 ms). Kontrolle: derselbe Neustart mit „Standard“ (63 Bilder).
+Beleg: p8-neustart-mit-theme.png, p8-kontrolle-ohne-theme.png
+  mit Theme:  0–0,4 s schwarz (#000000), 0,4–3,8 s einfarbig weiß (#ffffff), ab 3,98 s Theme-Grund #102a44,
+              4,18 s Leiste #0b1d30, 4,62 s Bilder.
+  ohne Theme: 0–0,7 s schwarz, 0,74 s grau #353535, 0,93–3,8 s einfarbig weiß, ab 3,97 s #1f1f1f, dann #181818.
+Tatsächlich: kein Bild zeigt die eingebauten Farben (#1f1f1f/#181818); das erste gestaltete Bild trägt schon den Theme-
+Grund. Das weiße Bild davor ist das WebView vor dem Dokument und kommt genauso ohne Theme (Dev-Server lädt die Module).
+
+P9 Terminal — belegt
+Weg: Terminal per „>_“ geöffnet, `echo terminal-probe`; Theme-Wechsel per Klick in den Einstellungen, zurück zur Session.
+Beleg: p9-1-theme, p9-2-standard, p9-3-theme-wieder, p9-4-farbe-live
+  Theme aktiv: Terminal #102a44; „Standard“: #1f1f1f; wieder Theme: #102a44; Grund des aktiven Themes im Editor auf
+  #301040 geändert: Terminal #301040.
+
+Vergleich mit dem Entwurf (entwurf-hell.png, entwurf-dunkel.png, gerendert mit headless Chromium)
+- Befund (klein): „Löschen“ in der Theme-Liste ist grau (rgb 176,176,176) statt rot wie im Entwurf und wie „Löschen“
+  bei Endpunkten und Agententypen. src/features/skins/SkinPackList.css:80 `&__danger` (eine Klasse) unterliegt
+  `.settings-view__button`; die anderen Listen nutzen `&__danger.settings-view__button` („gleiche Gewichtung, also
+  zwei Klassen“, AgentTypesRow.css:118).
+- Abweichung ohne Eintrag im README: der Regler „Deckkraft“ steht in einer eigenen Zeile unter dem Bild statt rechts
+  neben „Wählen … / Entfernen“.
+- Sonst wie Entwurf und README (Standard ohne Streifen, Knöpfe rechts über der Liste, nativer Farbwähler).
+
+Nachprüfung nach Fix-Runde 2 (ui-7), Mi 2. Dez 11:35 UTC 2026 — belegt
+Umfeld: wie oben (Xvfb :81, Vite 1481 --strictPort, Wegwerf-HOME im Scratchpad, VERWALTER_CLAUDE_PATH=/bin/false).
+Diff seit den Belegen oben: nur SkinPackList.css (`&__danger.settings-view__button`) und README (Satz zum Regler).
+Weg: Theme „Probe Theme“ über skins_create/skins_save, aktiviert und wieder „Standard“ über settings_update skinStyle,
+  Farbschema per Klick auf „Dunkel“ in Einstellungen › Darstellung; Knopf „Löschen“ bei 1143,409 (77×30).
+Beleg: f2-loeschen-{hell,dunkel}-{ohne,mit}-theme.png (Ausschnitt 700×260+620+250); Pixel genau --color-status-error im Knopf:
+  hell ohne Theme: color rgb(210,59,51) = #d23b33, 16 Pixel #d23b33, Grund #ffffff
+  hell mit Theme:  color rgb(210,59,51) = #d23b33, 16 Pixel #d23b33, Grund #eef6ff (Theme)
+  dunkel mit Theme:  color rgb(244,112,103) = #f47067, 12 Pixel #f47067, Grund #102a44 (Theme)
+  dunkel ohne Theme: color rgb(244,112,103) = #f47067, 12 Pixel #f47067, Grund #1f1f1f
+  Nachbarn „Bearbeiten“, „Exportieren …“, „＋ Theme“, „Importieren …“ bleiben rgb(176,176,176).
+Der Befund oben („Löschen“ grau) ist behoben.

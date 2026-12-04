@@ -10,7 +10,7 @@ import { Sidebar } from '@/app/Sidebar';
 import { useAppUpdateCheck } from '@/features/appupdate/useAppUpdate';
 import { useEnvironmentCheck } from '@/features/environment/useEnvironment';
 import { ArchiveDialog } from '@/features/archive/ArchiveDialog';
-import { BackgroundPanel } from '@/features/background/BackgroundPanel';
+import { ActivityArea } from '@/features/background/ActivityArea';
 import { countRunning, indexByToolUseId } from '@/features/background/backgroundItems';
 import { useSessionBackground } from '@/features/background/useSessionBackground';
 import { IMPLEMENTATION_ARTIFACTS_HEADING } from '@/features/artifacts/artifactTexts';
@@ -24,6 +24,8 @@ import {
   implementationAnchor,
   implementationArtifacts,
 } from '@/features/implementation/implementationArtifacts';
+import { NoteView } from '@/features/notes/NoteView';
+import { useNotePlacement } from '@/features/notes/useNotePlacement';
 import { ImplementationView as ImplementationMain } from '@/features/implementation/ImplementationView';
 import { StationTrail } from '@/features/implementation/StationTrail';
 import { useInquiry } from '@/features/implementation/useInquiry';
@@ -64,6 +66,8 @@ import { useProjectTerminals } from '@/features/terminal/useProjectTerminals';
 import { useViewedSession } from '@/features/sessions/useViewedSession';
 import { SettingsView } from '@/features/settings/SettingsView';
 import { useSettings } from '@/features/settings/useSettings';
+import { SkinBackdrop } from '@/features/skins/SkinBackdrop';
+import { useActiveSkins } from '@/features/skins/useActiveSkins';
 import { UsageAlertBar } from '@/features/usage/UsageAlertBar';
 import { useVoiceModel } from '@/features/voice/useVoiceModel';
 import { useWaitingJump } from '@/features/waiting/useWaitingJump';
@@ -89,7 +93,13 @@ import { providerOf, type Provider } from '@/lib/provider';
 import { usePanelCollapsed } from '@/lib/usePanelCollapsed';
 import { usePanelWidth } from '@/lib/usePanelWidth';
 import { useArtifactsStore } from '@/stores/artifacts';
-import { useBackgroundStore } from '@/stores/background';
+import {
+  setActivityOpen,
+  toggleActivityOpen,
+  useActivityOpen,
+  useActivityPlacement,
+} from '@/lib/activityArea';
+import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
 import { useImplementationStore } from '@/stores/implementation';
 import { useReviewStore } from '@/stores/review';
 import {
@@ -156,13 +166,14 @@ export function App(): ReactElement {
   const openSettings = useSessionsStore((state) => state.openSettings);
   const openDashboard = useSessionsStore((state) => state.openDashboard);
   const [isArchiveOpen, setIsArchiveOpen] = useState<boolean>(false);
-  const isBackgroundOpen: boolean = useBackgroundStore((state) => state.isOpen);
-  const toggleBackground = useBackgroundStore((state) => state.toggle);
+  const isActivityOpen: boolean = useActivityOpen();
+  const activityPlacement: ReaderPlacement = useActivityPlacement();
   const {
     overview: settingsOverview,
     error: settingsError,
     reload: reloadSettings,
   } = useSettings();
+  useActiveSkins();
   // Kontingent-Warnungen kommen nur von der Claude-Kommandozeile mit dem Claude-Abo.
   const isClaude: boolean = useSettingsStore(
     (state) => (state.settings?.operatingMode ?? 'claude') === 'claude',
@@ -190,6 +201,7 @@ export function App(): ReactElement {
   const sidebarCollapsed = usePanelCollapsed('sidebar');
   const toggleSidebar = sidebarCollapsed.toggle;
   const backgroundWidth = usePanelWidth('background');
+  const activityHeight = usePanelWidth('activityHeight');
   useVoiceModel();
   useRetroProgress();
   // Die Abfrage beim Start füllt den Store; der Punkt an „Einstellungen“ liest ihn.
@@ -403,6 +415,20 @@ export function App(): ReactElement {
   const isArtifactsView: boolean = isOverview
     ? !isImplementation && projectView === 'artifacts' && artifactCount > 0
     : !isMainReplaced && activeView === 'artifacts' && artifactCount > 0;
+  // Die Notiz oben gehört dem Vorhaben der Übersicht bzw. der Session. Ohne Vorhaben (Sprint), bei einem Vorhaben
+  // eines anderen Rechners und ohne die Einstellung „Als Reiter oben“ fällt ein gemerkter Reiter „Notiz“ zurück.
+  // Die Umsetzung entscheidet das selbst (`ImplementationView`).
+  const noteProjectId: string | null = isMainReplaced
+    ? null
+    : isOverview
+      ? (overviewProject?.id ?? null)
+      : (currentSession?.projectId ?? null);
+  const isNoteOffered: boolean = useNotePlacement(noteProjectId) === 'tab';
+  const isNoteTab: boolean =
+    isNoteOffered &&
+    (isOverview
+      ? !isImplementation && projectView === 'note'
+      : shownSprint === undefined && activeView === 'note');
   // Die Umsetzung liest ihre Changes über eine ihrer Sessions; das Vorhaben über die neueste.
   const anchorSession: SessionSummary | null = useMemo(
     () =>
@@ -469,26 +495,17 @@ export function App(): ReactElement {
   const isTerminalOpen: boolean = useTerminalStore((state) => state.isOpen);
   const isTerminalMaximized: boolean = useTerminalStore((state) => state.isMaximized);
   const toggleTerminalOpen = useTerminalStore((state) => state.toggle);
-  const closeTerminalDock = useTerminalStore((state) => state.close);
-  const closeBackground = useBackgroundStore((state) => state.close);
   const isDockShown: boolean = isTerminalOpen && terminalProjectId !== null;
   const isDockFilling: boolean =
     isDockShown && isTerminalMaximized && terminalPlacement === 'bottom';
 
-  // Rechts teilen sich Dock und Hintergrund-Panel den Platz: das eine schließt das andere.
+  // Liegen Dock und Bereich „Aktivität“ in derselben Lage, teilen sie sich den Platz: das eine schließt das andere.
   const handleToggleTerminal = useCallback((): void => {
-    if (!isTerminalOpen && terminalPlacement === 'right') {
-      closeBackground();
+    if (!isTerminalOpen && isActivityOpen && terminalPlacement === activityPlacement) {
+      setActivityOpen(false);
     }
     toggleTerminalOpen();
-  }, [isTerminalOpen, terminalPlacement, closeBackground, toggleTerminalOpen]);
-
-  function handleToggleBackground(): void {
-    if (!isBackgroundOpen && terminalPlacement === 'right') {
-      closeTerminalDock();
-    }
-    toggleBackground();
-  }
+  }, [isTerminalOpen, isActivityOpen, terminalPlacement, activityPlacement, toggleTerminalOpen]);
 
   useEffect(() => {
     if (terminalProjectId === null) {
@@ -525,7 +542,9 @@ export function App(): ReactElement {
   // Strg+; öffnet die Nebenfrage der Session, deren Chat gerade vor der Eingabeleiste steht. Auf deutscher
   // Tastatur liegt das Semikolon auf Umschalt+Komma: `shiftKey` darf die Abfrage nicht ausschließen.
   const chatSessionId: string | null =
-    visibleSession !== null && !isChangesView && !isArtifactsView ? visibleSession.id : null;
+    visibleSession !== null && !isChangesView && !isArtifactsView && !isNoteTab
+      ? visibleSession.id
+      : null;
   // Die Nebenfrage fragt den Anbieter der Session ab: mit Endpunkt der Endpunkt, sonst die Betriebsart, in
   // der sie läuft (bei einem Host die seine).
   const chatProvider: Provider = providerOf(
@@ -729,6 +748,9 @@ export function App(): ReactElement {
   }
 
   function projectViewShown(): ProjectView {
+    if (isNoteTab) {
+      return 'note';
+    }
     if (isArtifactsView) {
       return 'artifacts';
     }
@@ -739,6 +761,9 @@ export function App(): ReactElement {
     project: ProjectSummary,
     latestSession: SessionSummary,
   ): ReactElement {
+    if (isNoteTab) {
+      return <NoteView projectId={project.id} />;
+    }
     if (isArtifactsView && artifacts !== null) {
       return (
         <ArtifactsView
@@ -777,6 +802,9 @@ export function App(): ReactElement {
   }
 
   function sessionViewShown(): SessionView {
+    if (isNoteTab) {
+      return 'note';
+    }
     if (isArtifactsView) {
       return 'artifacts';
     }
@@ -784,6 +812,9 @@ export function App(): ReactElement {
   }
 
   function renderSessionBody(session: SessionSummary): ReactElement {
+    if (isNoteTab && session.projectId !== null) {
+      return <NoteView projectId={session.projectId} />;
+    }
     if (isArtifactsView && artifacts !== null) {
       return (
         <ArtifactsView
@@ -901,9 +932,9 @@ export function App(): ReactElement {
             changes={changes}
             gitStatus={gitStatus}
             artifactCount={artifactCount}
-            runningBackgroundCount={countRunning(backgroundItems)}
-            isBackgroundOpen={isBackgroundOpen}
-            onToggleBackground={handleToggleBackground}
+            runningActivityCount={countRunning(backgroundItems)}
+            isActivityOpen={isActivityOpen}
+            onToggleActivity={toggleActivityOpen}
             terminalCount={runningTerminalCount}
             isTerminalOpen={isTerminalOpen}
             onToggleTerminal={handleToggleTerminal}
@@ -932,7 +963,29 @@ export function App(): ReactElement {
           <SessionActionError sessionId={currentSession.id} />
           {isClaude && <UsageAlertBar />}
           <OverlapBar sessionId={currentSession.id} projectId={homeIdOf(currentSession)} />
-          {renderSessionBody(currentSession)}
+          <div className="app__session-split">
+            <div className="app__session-body" data-resize-fill>
+              {renderSessionBody(currentSession)}
+            </div>
+            {isActivityOpen && activityPlacement === 'bottom' && (
+              <>
+                <ResizeHandle
+                  edge="start"
+                  axis="y"
+                  label="Höhe der Aktivität"
+                  {...activityHeight.handleProps}
+                />
+                <ActivityArea
+                  key={currentSession.id}
+                  placement="bottom"
+                  size={activityHeight.width}
+                  session={currentSession}
+                  background={background}
+                  error={backgroundError}
+                />
+              </>
+            )}
+          </div>
         </Fragment>
       );
     }
@@ -980,6 +1033,7 @@ export function App(): ReactElement {
         <ResizeHandle edge="end" label="Breite der Seitenleiste" {...sidebarWidth.handleProps} />
       )}
       <main className="app__main" data-resize-fill>
+        <SkinBackdrop area="content" />
         <div className={`app__content${isDockFilling ? ' app__content--hidden' : ''}`}>
           {renderMain()}
         </div>
@@ -987,16 +1041,17 @@ export function App(): ReactElement {
         <WaitingJumpNotice text={waitingNotice} />
       </main>
       {isDockShown && terminalPlacement === 'right' && renderTerminalDock()}
-      {isBackgroundOpen && visibleSession !== null && (
+      {isActivityOpen && activityPlacement === 'right' && visibleSession !== null && (
         <>
           <ResizeHandle
             edge="start"
-            label="Breite des Hintergrunds"
+            label="Breite der Aktivität"
             {...backgroundWidth.handleProps}
           />
-          <BackgroundPanel
+          <ActivityArea
             key={visibleSession.id}
-            width={backgroundWidth.width}
+            placement="right"
+            size={backgroundWidth.width}
             session={visibleSession}
             background={background}
             error={backgroundError}

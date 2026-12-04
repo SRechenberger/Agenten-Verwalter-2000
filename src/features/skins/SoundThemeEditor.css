@@ -1,0 +1,92 @@
+.sound-theme {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: var(--space-xs) var(--space-sm);
+    border-bottom: 1px solid var(--color-border-subtle);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  thead th {
+    border-bottom-color: var(--color-border);
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+  }
+
+  &__tier th {
+    padding-top: var(--space-lg);
+    border-bottom-color: var(--color-border);
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  &__hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  &__select {
+    width: 164px;
+    padding: 1px var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-flat);
+    background: var(--color-bg-base);
+    color: var(--color-fg-primary);
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+  }
+
+  &__file {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-md);
+    min-width: 100px;
+    /* Ein Knopf allein ändert die Zeilenhöhe nicht. */
+    min-height: 24px;
+  }
+
+  &__name {
+    max-width: 104px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__button {
+    padding: 1px var(--space-lg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-flat);
+    background: transparent;
+    color: var(--color-fg-primary);
+    font: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+  }
+
+  &__error {
+    color: var(--color-status-error);
+    font-size: var(--font-size-xs);
+  }
+
+  &__hint {
+    color: var(--color-status-waiting);
+    font-size: var(--font-size-xs);
+  }
+}

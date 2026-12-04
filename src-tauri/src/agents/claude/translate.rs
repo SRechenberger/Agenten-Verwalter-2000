@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use super::protocol::{
     AssistantMessage, CacheCreation, ContentBlock, ControlRequestLine, ControlResponseLine,
     Incoming, MessageLine, ModelUsage, PermissionDenialLine, RateLimitInfoLine, RateLimitLine,
-    ResultLine, SystemLine, Usage, UserContent, UserMessage, WindowLine,
+    ResultLine, SystemLine, TaskPatch, Usage, UserContent, UserMessage, WindowLine,
 };
 use super::{mcp, stats};
 use crate::agents::event::{
@@ -30,6 +30,7 @@ const GIT_WORD: &str = "git";
 const ABORTED_REASON: &str = "aborted_streaming";
 const TASK_TYPE_BASH: &str = "local_bash";
 const TASK_TYPE_AGENT: &str = "local_agent";
+const MOVED_TO_BACKGROUND_MARKER: &str = "was moved to the background (ID: ";
 const OUTPUT_FILE_MARKER: &str = "Output is being written to: ";
 const EXIT_CODE_PREFIX: &str = "Exit code ";
 const RESOLVED_MODEL_FIELD: &str = "resolvedModel";
@@ -71,6 +72,9 @@ pub struct Translator {
     /// der beiden ist nicht belegt, ohne Eintrag gingen Ausgabedatei und Modell verloren.
     /// `task_started` schickt sie noch einmal hinterher.
     early_task_events: HashMap<String, Vec<AgentEvent>>,
+    /// Vorgänge von Vordergrund-Befehlen (`task_id` → `tool_use_id`), bis ihr Ende oder ihr Wechsel
+    /// in den Hintergrund kommt. Sie werden kein eigener Hintergrund-Eintrag.
+    foreground_tasks: HashMap<String, String>,
     /// Laufende Bash-/PowerShell-Aufrufe mit `git` im Befehl (Hauptagent und Subagenten, nur
     /// Vordergrund) nach `tool_use_id` → Eingang in ms; ihr Ergebnis schließt das Zeitfenster für
     /// die Commit-Suche (ADR 014).
@@ -174,6 +178,8 @@ impl Translator {
                 let verdict = std::mem::take(&mut self.quota).verdict(&result);
                 let (source, quota_end) = verdict.unzip();
                 self.last_quota_source = source;
+                // Ein Zug, der beim Denken endet (Abbruch mit Esc), hat keinen `thinking`-Block, der die Phase schließt.
+                self.thinking_started = None;
                 vec![turn_ended(result, quota_end)]
             }
             Incoming::ControlResponse(line) => control_answered(line),
@@ -241,12 +247,24 @@ impl Translator {
                 events
             }
             "thinking_tokens" => {
-                self.thinking_started.get_or_insert_with(Instant::now);
-                Vec::new()
+                if self.thinking_started.is_some() {
+                    return Vec::new();
+                }
+                self.thinking_started = Some(Instant::now());
+                vec![AgentEvent::ThinkingStarted]
             }
             "task_started" => self.task_started(system),
+            "task_updated" => self.task_updated(system),
             "task_progress" => task_progress(system).into_iter().collect(),
-            "task_notification" => task_ended(system).into_iter().collect(),
+            "task_notification" => {
+                // Ende eines Vordergrund-Befehls: das meldet sein Werkzeug-Ergebnis.
+                if let Some(task_id) = &system.task_id
+                    && self.foreground_tasks.remove(task_id).is_some()
+                {
+                    return Vec::new();
+                }
+                task_ended(system).into_iter().collect()
+            }
             "compact_boundary" => {
                 self.awaiting_compact_summary = true;
                 vec![compacted(system)]
@@ -276,11 +294,30 @@ impl Translator {
             Some(TASK_TYPE_AGENT) => TaskKind::Subagent,
             _ => return Vec::new(),
         };
+        let is_foreground_command = kind == TaskKind::Process
+            && system.is_backgrounded == Some(false)
+            && self
+                .bash_calls
+                .get(&tool_use_id)
+                .is_some_and(|call: &BashCall| !call.background);
+        if is_foreground_command {
+            self.foreground_tasks
+                .insert(task_id.clone(), tool_use_id.clone());
+            return vec![AgentEvent::CommandTask {
+                tool_use_id,
+                task_id,
+            }];
+        }
         let description = system.description.unwrap_or_default();
         let title = match kind {
-            TaskKind::Process => self.process_title(&tool_use_id, description),
-            TaskKind::Subagent => description,
+            TaskKind::Process => self.process_title(&tool_use_id, description.clone()),
+            TaskKind::Subagent => description.clone(),
         };
+        // Bei einem Prozess ersetzt der Befehl die Beschreibung als Titel; sie bleibt als eigener
+        // Text. Fehlt der Befehl, ist die Beschreibung schon der Titel und braucht keine Kopie.
+        let description = Some(description.trim().to_owned()).filter(|text: &String| {
+            kind == TaskKind::Process && !text.is_empty() && *text != title
+        });
         self.started_tasks.insert(tool_use_id.clone());
         let output_file = system.output_file;
         let mut events = vec![AgentEvent::TaskStarted {
@@ -289,6 +326,7 @@ impl Translator {
             kind,
             title,
             subagent_type: system.subagent_type,
+            description,
         }];
         if let Some(path) = output_file.filter(|path: &String| !path.is_empty()) {
             events.push(AgentEvent::TaskOutputFile {
@@ -302,6 +340,31 @@ impl Translator {
                 .unwrap_or_default(),
         );
         events
+    }
+
+    /// Ein Vordergrund-Befehl, der sein Zeitlimit überschreitet, läuft als Hintergrundprozess
+    /// weiter. Ab hier gilt er als Vorgang: sein Werkzeug-Ergebnis beendet ihn nicht mehr, sondern
+    /// liefert nur die Ausgabedatei. Kam das Ergebnis schon vorher, beendet es den Befehl nur, wenn es
+    /// nicht den Wechsel mit dem eigenen Vorgang meldet (der Vorgang ist ab `task_started` bekannt).
+    fn task_updated(&mut self, system: SystemLine) -> Vec<AgentEvent> {
+        let is_backgrounded = system
+            .patch
+            .and_then(|patch: TaskPatch| patch.is_backgrounded)
+            == Some(true);
+        let Some(task_id) = system.task_id.filter(|_: &String| is_backgrounded) else {
+            return Vec::new();
+        };
+        let Some(tool_use_id) = self.foreground_tasks.remove(&task_id) else {
+            return Vec::new();
+        };
+        // Ohne Eintrag in `bash_calls` erkennt `handle_user` den Aufruf über `started_tasks` als
+        // Vorgang.
+        self.bash_calls.remove(&tool_use_id);
+        self.started_tasks.insert(tool_use_id.clone());
+        vec![AgentEvent::CommandBackgrounded {
+            tool_use_id,
+            task_id,
+        }]
     }
 
     /// Der Befehl des Bash-Aufrufs, sonst die `description` der Kommandozeile. Ein Aufruf aus dem
@@ -411,6 +474,7 @@ impl Translator {
         Some(AgentEvent::CommandStarted {
             tool_use_id: id.clone(),
             command,
+            description: description_of(name, input),
         })
     }
 
@@ -454,7 +518,22 @@ impl Translator {
                 failed,
             });
             let text = result_text(content.as_ref());
+            let own_task =
+                self.foreground_tasks
+                    .iter()
+                    .find_map(|(task, call): (&String, &String)| {
+                        (*call == tool_use_id).then_some(task)
+                    });
             let is_background_bash = match self.bash_calls.get(&tool_use_id) {
+                // Zeitlimit: der Befehl läuft weiter, das Ergebnis meldet nur den Wechsel mit dem
+                // eigenen Vorgang. Der Aufruf bleibt gemerkt; `task_updated` macht ihn zum Vorgang.
+                Some(call)
+                    if !call.background
+                        && own_task
+                            .is_some_and(|task: &String| moved_to_background(&text, task)) =>
+                {
+                    true
+                }
                 Some(call) if !call.background => {
                     self.bash_calls.remove(&tool_use_id);
                     events.push(command_finished(tool_use_id.clone(), &text, failed));
@@ -643,12 +722,14 @@ fn translate_tool_use(id: String, name: String, input: &Value) -> Option<AgentEv
         ASK_USER_TOOL => None,
         _ => {
             let target = target_of(&name, input);
+            let description = description_of(&name, input);
             let (detail_input, input_truncated) =
                 head_text(&input_text(&name, input), MAX_TOOL_INPUT_BYTES);
             Some(AgentEvent::ToolStarted {
                 tool_use_id: id,
                 tool: name,
                 target,
+                description,
                 used_paths: used_paths(input),
                 input: detail_input,
                 input_truncated,
@@ -659,6 +740,19 @@ fn translate_tool_use(id: String, name: String, input: &Value) -> Option<AgentEv
 
 fn is_shell_tool(name: &str) -> bool {
     name == BASH_TOOL || name == POWERSHELL_TOOL
+}
+
+/// Was der Befehl bewirkt, in den Worten des Agenten (`description` der Eingabe); nur bei Bash und
+/// PowerShell. Leer oder fehlend → `None`, lange Texte werden auf eine Zeile gekürzt.
+fn description_of(name: &str, input: &Value) -> Option<String> {
+    if !is_shell_tool(name) {
+        return None;
+    }
+    let text = input.get("description").and_then(Value::as_str)?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some(shorten_to_line(text))
 }
 
 /// Bei Bash/PowerShell der Befehl wie geschrieben, sonst die ganze Eingabe als JSON.
@@ -781,6 +875,13 @@ fn command_finished(tool_use_id: String, text: &str, failed: bool) -> AgentEvent
             exit_code: None,
         },
     }
+}
+
+/// Das Ergebnis eines Vordergrund-Befehls, der sein Zeitlimit überschritten hat: „… was moved to the
+/// background (ID: <task_id>) …“ mit dem Vorgang dieses Aufrufs. Kein Ende: der Befehl läuft als
+/// Hintergrundprozess weiter. Ein Ergebnis, das den Satz nur zitiert (`grep`), zählt nicht.
+fn moved_to_background(text: &str, task_id: &str) -> bool {
+    text.contains(&format!("{MOVED_TO_BACKGROUND_MARKER}{task_id})"))
 }
 
 /// Aus „… Output is being written to: <Datei>“ im sofortigen Ergebnis eines Hintergrund-Aufrufs.
@@ -1012,4 +1113,200 @@ fn string_field(value: &Value, field: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FOREGROUND: &str = include_str!("testdata/vordergrund.jsonl");
+    const TIMEOUT: &str = include_str!("testdata/zeitlimit.jsonl");
+
+    fn events(recording: &str) -> Vec<AgentEvent> {
+        let mut translator = Translator::default();
+        recording
+            .lines()
+            .flat_map(|line: &str| translator.handle_line(line))
+            .collect()
+    }
+
+    #[test]
+    fn a_foreground_command_gets_no_background_entry_of_its_own() {
+        let events = events(FOREGROUND);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event: &&AgentEvent| matches!(event, AgentEvent::CommandTask { .. }))
+                .count(),
+            1
+        );
+        assert!(!events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::TaskStarted { .. } | AgentEvent::TaskEnded { .. }
+        )));
+    }
+
+    #[test]
+    fn a_command_past_its_time_limit_is_reported_as_backgrounded() {
+        let events = events(TIMEOUT);
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::CommandBackgrounded { task_id, .. } if task_id == "benonhjwg"
+        )));
+    }
+
+    /// Die Aufzeichnung mit vertauschtem `task_updated` und `tool_result` des Zeitlimits.
+    fn timeout_swapped() -> Vec<AgentEvent> {
+        let mut lines: Vec<&str> = TIMEOUT.lines().take(10).collect();
+        lines.swap(4, 5);
+        let mut translator = Translator::default();
+        lines
+            .into_iter()
+            .flat_map(|line: &str| translator.handle_line(line))
+            .collect()
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_does_not_end_in_either_order() {
+        let in_order = events(TIMEOUT);
+        for (name, events) in [
+            ("aufgezeichnet", in_order),
+            ("vertauscht", timeout_swapped()),
+        ] {
+            let finished = events
+                .iter()
+                .any(|event: &AgentEvent| matches!(event, AgentEvent::CommandFinished { .. }));
+            assert!(!finished, "{name}: das Zeitlimit ist kein Ende");
+            assert!(
+                events.iter().any(|event: &AgentEvent| matches!(
+                    event,
+                    AgentEvent::CommandBackgrounded { task_id, .. } if task_id == "benonhjwg"
+                )),
+                "{name}: der Wechsel kommt an"
+            );
+        }
+    }
+
+    fn bash_result_after(task_started: &str, result: &str) -> Vec<AgentEvent> {
+        let mut translator = Translator::default();
+        let mut events = translator.handle_line(&bash_line(r#"{"command":"grep -rn x ."}"#));
+        events.extend(translator.handle_line(task_started));
+        events.extend(translator.handle_line(&format!(
+            r#"{{"type":"user","message":{{"content":[{{"tool_use_id":"t1","type":"tool_result","content":"{result}"}}]}}}}"#
+        )));
+        events
+    }
+
+    fn finished(events: &[AgentEvent]) -> bool {
+        events
+            .iter()
+            .any(|event: &AgentEvent| matches!(event, AgentEvent::CommandFinished { .. }))
+    }
+
+    #[test]
+    fn a_result_quoting_the_time_limit_sentence_without_a_task_ends_the_command() {
+        let events = bash_result_after("{}", "M = was moved to the background (ID: ");
+        assert!(finished(&events));
+    }
+
+    #[test]
+    fn a_result_quoting_the_time_limit_sentence_of_another_task_ends_the_command() {
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"d","is_backgrounded":false,"task_type":"local_bash"}"#;
+        let events = bash_result_after(started, "x was moved to the background (ID: other) y");
+        assert!(finished(&events));
+        let own = bash_result_after(started, "x was moved to the background (ID: b1) y");
+        assert!(!finished(&own));
+    }
+
+    #[test]
+    fn several_thinking_tokens_of_one_phase_start_the_thinking_once() {
+        let mut translator = Translator::default();
+        let started = (0..3)
+            .flat_map(|_| {
+                translator.handle_line(r#"{"type":"system","subtype":"thinking_tokens"}"#)
+            })
+            .filter(|event: &AgentEvent| matches!(event, AgentEvent::ThinkingStarted))
+            .count();
+        assert_eq!(started, 1);
+    }
+
+    #[test]
+    fn thinking_starts_again_after_a_turn_ended_while_thinking() {
+        let mut translator = Translator::default();
+        let thinking = r#"{"type":"system","subtype":"thinking_tokens"}"#;
+        let result = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming"}"#;
+        let mut started = 0;
+        for line in [thinking, result, thinking] {
+            started += translator
+                .handle_line(line)
+                .iter()
+                .filter(|event: &&AgentEvent| matches!(event, AgentEvent::ThinkingStarted))
+                .count();
+        }
+        assert_eq!(started, 2);
+    }
+
+    fn bash_line(input: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","message":{{"id":"m","content":[{{"type":"tool_use","id":"t1","name":"Bash","input":{input}}}]}},"parent_tool_use_id":null}}"#
+        )
+    }
+
+    #[test]
+    fn the_description_of_a_shell_call_reaches_the_command_event() {
+        let events = Translator::default().handle_line(&bash_line(
+            r#"{"command":"ls","description":" Dateien listen "}"#,
+        ));
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::CommandStarted { description: Some(text), .. } if text == "Dateien listen"
+        )));
+    }
+
+    #[test]
+    fn an_empty_description_counts_as_none() {
+        let events =
+            Translator::default().handle_line(&bash_line(r#"{"command":"ls","description":""}"#));
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::CommandStarted {
+                description: None,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn a_process_without_a_known_call_has_the_description_as_title() {
+        let events = Translator::default()
+            .handle_line(&bash_line(
+                r#"{"command":"npm run dev","description":"Dev-Server starten","run_in_background":true}"#,
+            ))
+            .into_iter()
+            .chain(Translator::default().handle_line(
+                r#"{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"Dev-Server starten","task_type":"local_bash"}"#,
+            ))
+            .collect::<Vec<AgentEvent>>();
+        // Ohne Aufruf davor (zweiter Übersetzer) ist die Beschreibung schon der Titel.
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::TaskStarted { title, description: None, .. } if title == "Dev-Server starten"
+        )));
+    }
+
+    #[test]
+    fn a_process_started_after_its_call_has_the_command_as_title_and_the_description_aside() {
+        let mut translator = Translator::default();
+        translator.handle_line(&bash_line(
+            r#"{"command":"npm run dev","description":"Dev-Server starten","run_in_background":true}"#,
+        ));
+        let events = translator.handle_line(
+            r#"{"type":"system","subtype":"task_started","task_id":"b1","tool_use_id":"t1","description":"Dev-Server starten","task_type":"local_bash"}"#,
+        );
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::TaskStarted { title, description: Some(text), .. }
+                if title == "npm run dev" && text == "Dev-Server starten"
+        )));
+    }
 }

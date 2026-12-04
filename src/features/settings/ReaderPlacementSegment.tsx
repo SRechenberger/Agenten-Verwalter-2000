@@ -11,19 +11,31 @@ const READER_OPTIONS: readonly ReaderOption[] = [
   { id: 'bottom', label: 'unter dem Postfach' },
 ] as const;
 
+const ACTIVITY_OPTIONS: readonly ReaderOption[] = [
+  { id: 'right', label: 'rechts neben dem Chat' },
+  { id: 'bottom', label: 'unter dem Chat' },
+] as const;
+
 interface ReaderPlacementSegmentProps {
+  /** Welcher Bereich gemeint ist; Standard der Lesebereich im Dashboard. */
+  target?: 'dashboard' | 'activity';
   value: ReaderPlacement;
   onChange: (placement: ReaderPlacement) => void;
 }
 
 /** Stile stehen in `SettingsView.css` unter `settings-view__segment`. */
 export function ReaderPlacementSegment({
+  target = 'dashboard',
   value,
   onChange,
 }: ReaderPlacementSegmentProps): ReactElement {
   return (
-    <div className="settings-view__segment" role="group" aria-label="Lesebereich im Dashboard">
-      {READER_OPTIONS.map((option: ReaderOption) => {
+    <div
+      className="settings-view__segment"
+      role="group"
+      aria-label={target === 'activity' ? 'Bereich Aktivität' : 'Lesebereich im Dashboard'}
+    >
+      {(target === 'activity' ? ACTIVITY_OPTIONS : READER_OPTIONS).map((option: ReaderOption) => {
         const isPressed: boolean = option.id === value;
         return (
           <button

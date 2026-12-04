@@ -65,6 +65,9 @@ pub enum CommandError {
     /// Ein Satz über ein Terminal (ADR 055).
     #[error("{0}")]
     Terminal(String),
+    // Ein Satz über ein Paket oder Theme (ADR 086), so wie die Oberfläche ihn zeigt.
+    #[error("{0}")]
+    Skin(String),
     /// Ein Satz über einen Endpunkt (ADR 083), so wie die Oberfläche ihn zeigt.
     #[error("{0}")]
     Endpoint(String),

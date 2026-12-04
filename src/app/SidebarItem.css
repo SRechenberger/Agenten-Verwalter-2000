@@ -22,6 +22,12 @@
       background: var(--color-bg-hover);
     }
 
+    &--two-lines {
+      height: auto;
+      min-height: 26px;
+      padding-block: var(--space-xs);
+    }
+
     &--active,
     &--active:hover {
       background: var(--color-bg-selected);
@@ -66,12 +72,19 @@
     font-size: var(--font-size-2xs);
   }
 
-  &__clock {
-    flex-shrink: 0;
-    margin-left: auto;
+  &__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__activity {
+    overflow: hidden;
     font-size: var(--font-size-2xs);
     color: var(--color-fg-muted);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   &__overlap {
@@ -116,9 +129,7 @@
     white-space: nowrap;
   }
 
-  &__clock + &__overlap,
   &__overlap + &__unread,
-  &__clock + &__unread,
   &__queue + &__overlap,
   &__queue + &__unread,
   &__compact + &__compact-waiting,

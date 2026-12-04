@@ -3,7 +3,8 @@ import type { ToolEntry } from '@/features/chat/buildBlocks';
 import { SessionLink } from '@/features/chat/SessionLink';
 import { ToolDetail } from '@/features/chat/ToolDetail';
 import type { ToolLink } from '@/features/chat/sessionLinks';
-import { groupDot, groupSummary, groupTitle } from '@/features/chat/toolSummary';
+import { formatCommandDuration } from '@/features/runs/runTexts';
+import { groupDot, groupSummary, groupTitle, toolLabel } from '@/features/chat/toolSummary';
 import { useToolLinks } from '@/features/chat/useToolLinks';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import './ToolGroup.css';
@@ -13,6 +14,8 @@ const TOOL_TOGGLE_HINT = 'Eingabe und Ausgabe dieses Aufrufs ein-/ausblenden';
 interface ToolGroupProps {
   sessionId: string;
   tools: readonly ToolEntry[];
+  /** Dauer beendeter Befehle (ms) nach `toolUseId`. */
+  durationByToolUseId: ReadonlyMap<string, number>;
   /** Liste der Sessions: Nur wer noch darin steht, ist ein Sprungziel. */
   sessions: readonly SessionSummary[];
   isExpanded: boolean;
@@ -53,6 +56,7 @@ interface Resolved {
 interface ToolLineProps {
   sessionId: string;
   tool: ToolEntry;
+  durationMs: number | undefined;
   sessions: readonly SessionSummary[];
   isOpen: boolean;
   onToggle: () => void;
@@ -60,7 +64,14 @@ interface ToolLineProps {
 
 /** Eine Zeile der Gruppe. Kennt die Ausgabe Empfänger oder ein Ziel, stehen sie als Links neben dem Knopf zum
  *  Aufklappen — ein Knopf in einem Knopf wäre kein gültiges HTML. Sonst bleibt die Zeile ein einziger Knopf. */
-function ToolLine({ sessionId, tool, sessions, isOpen, onToggle }: ToolLineProps): ReactElement {
+function ToolLine({
+  sessionId,
+  tool,
+  durationMs,
+  sessions,
+  isOpen,
+  onToggle,
+}: ToolLineProps): ReactElement {
   // Ein Ziel, das weder in der Liste steht noch einen Titel nennt, hat nichts zu zeigen.
   const links: Resolved[] = useToolLinks(sessionId, tool).flatMap((link: ToolLink): Resolved[] => {
     const known: SessionSummary | undefined = sessions.find(
@@ -73,9 +84,17 @@ function ToolLine({ sessionId, tool, sessions, isOpen, onToggle }: ToolLineProps
     <>
       <span className="tool-group__branch">⎿</span>
       <span className="tool-group__tool">{tool.tool}</span>
-      <span className="tool-group__target">{tool.target}</span>
+      <span
+        className="tool-group__target"
+        title={tool.description === undefined ? undefined : tool.target}
+      >
+        {toolLabel(tool)}
+      </span>
       {tool.state === 'interrupted' && (
         <span className="tool-group__interrupted">unterbrochen</span>
+      )}
+      {durationMs !== undefined && (
+        <span className="tool-group__duration">{formatCommandDuration(durationMs)}</span>
       )}
     </>
   );
@@ -149,6 +168,7 @@ function ToolLine({ sessionId, tool, sessions, isOpen, onToggle }: ToolLineProps
 export function ToolGroup({
   sessionId,
   tools,
+  durationByToolUseId,
   sessions,
   isExpanded,
   onToggle,
@@ -177,6 +197,7 @@ export function ToolGroup({
                 <ToolLine
                   sessionId={sessionId}
                   tool={tool}
+                  durationMs={durationByToolUseId.get(tool.toolUseId)}
                   sessions={sessions}
                   isOpen={isOpen}
                   onToggle={(): void => {

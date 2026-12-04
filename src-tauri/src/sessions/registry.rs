@@ -79,11 +79,12 @@ use crate::review::{
     self,
     model::{CommentTarget, ReviewComment},
 };
+use crate::runs::{self, model::RunStatus};
 use crate::session_tools::model::SelfRelease;
 use crate::sessions::auto_resume::{self, ArmedResume};
 use crate::sessions::model::{
-    AwaitedScript, ChatEntryEvent, ChatPage, CompactPhase, HandoffLine, PauseReason, QuestionRelay,
-    SendOutcome, SessionOverlap, SessionStatus, SessionSummary, WaitingMessage,
+    ActivityCount, AwaitedScript, ChatEntryEvent, ChatPage, CompactPhase, HandoffLine, PauseReason,
+    QuestionRelay, SendOutcome, SessionOverlap, SessionStatus, SessionSummary, WaitingMessage,
 };
 use crate::sessions::{MAX_NAME_CHARS, handoff, name_from_task};
 use crate::settings;
@@ -110,6 +111,7 @@ mod queue;
 mod remote;
 mod restore;
 mod retro;
+mod run_watch;
 mod session_tools;
 mod sprint;
 mod sprint_freedoms;
@@ -137,7 +139,13 @@ const CHAT_ENTRY_EVENT: &str = "chat://entry";
 const BACKGROUND_CHANGED_EVENT: &str = "background://changed";
 const CONTEXT_CHANGED_EVENT: &str = "context://changed";
 const MAX_SUBAGENT_STEPS: usize = 200;
+/// Länge eines Textschritts in Zeichen (E6).
+const MAX_STEP_TEXT_CHARS: usize = 2000;
 const MS_PER_SECOND: f64 = 1000.0;
+/// Ordner neben dem Scratchpad der Kommandozeile mit der Ausgabe ihrer Vorgänge (gemessen mit
+/// Claude Code 2.1.322 unter Windows).
+const CLI_TASKS_DIR: &str = "tasks";
+const CLI_TASK_OUTPUT_SUFFIX: &str = ".output";
 /// Werkzeuge, mit denen der Agent Dateien schreibt (ADR 014).
 const WRITING_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const KILL_GRACE: Duration = Duration::from_secs(5);
@@ -406,6 +414,9 @@ struct SessionState {
     /// Stand der Kettenbremse (ADR 052): selbst freigegebene Aufrufe in Folge; 0 = von dir gestartet.
     /// Nur im Speicher.
     auto_chain: u32,
+    /// Seit wann der Agent denkt (ms seit Epoche), bis Gedankengang, Werkzeug, Text oder das Ende
+    /// des Laufens kommt; nur im Speicher.
+    thinking_since: Option<f64>,
     /// Begründung von `Paused` (ADR 051); nur im Speicher, gesetzt nur zusammen mit `Paused`.
     pause_reason: Option<PauseReason>,
     /// Der Status `Error` kam in diesem Lauf der App; nur im Speicher. „Bei Fehler“ einer Station startet
@@ -498,6 +509,12 @@ struct SessionState {
     /// Befehle, Prozesse und Subagenten, nach `started_at` aufsteigend. Wird mit dem Verlauf geladen.
     background: Vec<BackgroundItem>,
     scratchpad_dir: Option<String>,
+    /// Ordner `tasks` neben dem Scratchpad, das die Kommandozeile selbst meldet: dort schreibt sie
+    /// die Ausgabe laufender Vordergrund-Befehle nach `<task_id>.output`. Nicht dokumentiert, nur
+    /// im Speicher.
+    cli_tasks_dir: Option<PathBuf>,
+    /// Einträge, deren Ausgabedatei gerade ein Wächter liest (`run_watch`); höchstens einer je Eintrag.
+    watched_runs: HashSet<String>,
     /// Ordner `.artefakte` des Vorhabens, gesetzt bei jedem Agent-Start; daran erkennt `apply_event`
     /// Artefakte.
     artifacts_dir: Option<PathBuf>,
@@ -702,12 +719,32 @@ enum PlanTurn {
     Reminder,
 }
 
+/// Angaben für einen neuen Eintrag im Hintergrund-Panel (`start_new_background`).
+struct NewBackground {
+    id: String,
+    tool_use_id: String,
+    kind: BackgroundKind,
+    title: String,
+    subagent_type: Option<String>,
+    description: Option<String>,
+}
+
 /// Was nach dem Freigeben der Sperre hinausgeht.
 #[derive(Default)]
 struct Outbox {
     entries: Vec<ChatEntry>,
     summary_dirty: bool,
     summary: Option<SessionSummary>,
+    /// Fortschritt oder letzte Zeile eines laufenden Eintrags hat sich geändert: nur die Oberfläche
+    /// erfährt es, gespeichert wird nichts.
+    live_changed: bool,
+    /// Neu zu beobachtende Ausgabedateien als (ID des Eintrags, Datei); die Wächter starten nach
+    /// dem Freigeben der Sperre.
+    run_watches: Vec<(String, String)>,
+    /// IDs neu gestarteter Einträge der Art Befehl oder Prozess; `persist` schätzt ihre Dauer.
+    run_starts: Vec<String>,
+    /// Erfolgreiche Läufe als (Befehl, Dauer ms, Ende ms) fürs Laufzeit-Gedächtnis.
+    run_records: Vec<(String, f64, f64)>,
     lines: Vec<String>,
     process: Option<Arc<ClaudeProcess>>,
     retire: bool,
@@ -2802,6 +2839,13 @@ impl SessionRegistry {
             ..TextPreview::default()
         };
         match item.kind {
+            // Solange der Befehl läuft, schreibt die Kommandozeile seine Ausgabe in die Datei und
+            // löscht sie am Ende; danach gilt die gespeicherte Ausgabe.
+            BackgroundKind::Command if item.is_running() && item.output_file.is_some() => {
+                Ok(item.output_file.map_or(missing, |file: String| {
+                    read_tail(Path::new(&file), MAX_PREVIEW_BYTES)
+                }))
+            }
             BackgroundKind::Command => {
                 let stored = session.database.with(|connection| {
                     background_rows::load_output(connection, &session.id, &item.id)
@@ -2853,13 +2897,10 @@ impl SessionRegistry {
             app,
             &session,
             |state: &mut SessionState, outbox: &mut Outbox| {
-                let is_stoppable = state.background.iter().any(|item: &BackgroundItem| {
-                    item.id == item_id && item.kind != BackgroundKind::Command && item.is_running()
-                });
-                if !is_stoppable {
+                let Some(task_ref) = state.stop_target(item_id) else {
                     return Err(CommandError::Internal("Eintrag läuft nicht".to_owned()));
-                }
-                state.send_control(outbox, stop_task(item_id))
+                };
+                state.send_control(outbox, stop_task(&task_ref))
             },
         )
     }
@@ -3141,6 +3182,7 @@ impl SessionState {
             last_activity_at: now,
             handoff_lines: Vec::new(),
             auto_chain: 0,
+            thinking_since: None,
             pause_reason: None,
             fresh_error: false,
             continues_by_itself: false,
@@ -3188,6 +3230,8 @@ impl SessionState {
             next_request: 0,
             background: Vec::new(),
             scratchpad_dir: None,
+            cli_tasks_dir: None,
+            watched_runs: HashSet::new(),
             artifacts_dir: None,
             ticket_roots: Vec::new(),
             ticket_worktrees: Vec::new(),
@@ -3340,12 +3384,8 @@ impl SessionState {
     /// Jede Änderung eines Hintergrund-Eintrags geht hierüber: speichern und die Oberfläche benachrichtigen.
     fn touch_background(&self, outbox: &mut Outbox, index: usize) {
         if let Some(item) = self.background.get(index) {
-            if matches!(
-                item.kind,
-                BackgroundKind::Subagent | BackgroundKind::Process
-            ) {
-                outbox.summary_dirty = true;
-            }
+            // Jede Art: `activity` und `running_command` hängen auch an Befehlen.
+            outbox.summary_dirty = true;
             outbox.background.push(item.clone());
             outbox.background_changed = true;
         }
@@ -3571,6 +3611,51 @@ impl SessionState {
             title: oldest.title.clone(),
             started_at: oldest.started_at,
             count,
+            description: oldest.description.clone(),
+            expected_ms: oldest.expected_ms,
+            progress: oldest.progress,
+            last_line: oldest.last_line.clone(),
+        })
+    }
+
+    /// Laufende Subagenten und Skripte (Befehl oder Prozess ohne Adresse); ein Server mit Adresse zählt nicht.
+    fn activity(&self) -> Option<ActivityCount> {
+        let (mut agents, mut scripts) = (0_u32, 0_u32);
+        let mut since: Option<f64> = None;
+        for item in self.background.iter().filter(|item| item.is_running()) {
+            match item.kind {
+                BackgroundKind::Subagent => agents += 1,
+                _ if item.url.is_none() => scripts += 1,
+                _ => continue,
+            }
+            since = Some(since.map_or(item.started_at, |oldest: f64| oldest.min(item.started_at)));
+        }
+        Some(ActivityCount {
+            agents,
+            scripts,
+            since: since?,
+        })
+    }
+
+    /// Der älteste laufende Vordergrund-Befehl des Hauptagenten.
+    fn running_command(&self) -> Option<RunStatus> {
+        let oldest = self
+            .background
+            .iter()
+            .filter(|item: &&BackgroundItem| {
+                item.kind == BackgroundKind::Command && item.is_running()
+            })
+            .min_by(|left: &&BackgroundItem, right: &&BackgroundItem| {
+                left.started_at.total_cmp(&right.started_at)
+            })?;
+        Some(RunStatus {
+            tool_use_id: oldest.tool_use_id.clone(),
+            description: oldest.description.clone(),
+            command: oldest.title.clone(),
+            started_at: oldest.started_at,
+            expected_ms: oldest.expected_ms,
+            progress: oldest.progress,
+            last_line: oldest.last_line.clone(),
         })
     }
 
@@ -3732,6 +3817,13 @@ impl SessionState {
         outbox.summary_dirty = true;
     }
 
+    /// Das Denken ist vorbei (Gedankengang, Werkzeug, Text, Zugende); meldet nur, wenn es lief.
+    fn stop_thinking(&mut self, outbox: &mut Outbox) {
+        if self.thinking_since.take().is_some() {
+            outbox.summary_dirty = true;
+        }
+    }
+
     fn set_status(&mut self, outbox: &mut Outbox, status: SessionStatus) {
         // Auch ohne Wechsel: Ein Zugende nach dem Hintergrund-Eintrag beendet das Weitermachen.
         self.continues_by_itself = false;
@@ -3751,6 +3843,9 @@ impl SessionState {
             matches!(status, SessionStatus::Completed | SessionStatus::Paused).then_some(now);
         self.paused_since = (status == SessionStatus::Paused).then_some(now);
         self.status = status;
+        if status != SessionStatus::Running {
+            self.thinking_since = None;
+        }
         if status != SessionStatus::Paused {
             self.pause_reason = None;
         }
@@ -4101,8 +4196,16 @@ impl SessionState {
                     self.set_status(outbox, SessionStatus::Running);
                 }
             }
+            AgentEvent::ThinkingStarted => {
+                self.wake_if_idle(outbox);
+                if self.status == SessionStatus::Running && self.thinking_since.is_none() {
+                    self.thinking_since = Some(now_ms());
+                    outbox.summary_dirty = true;
+                }
+            }
             AgentEvent::Text(text) => {
                 self.wake_if_idle(outbox);
+                self.stop_thinking(outbox);
                 let lines: Vec<HandoffLine> = handoff::handoff_lines(&text);
                 if self.handoff_lines != lines {
                     self.handoff_lines = lines;
@@ -4118,6 +4221,7 @@ impl SessionState {
             }
             AgentEvent::Thinking { text, seconds } => {
                 self.wake_if_idle(outbox);
+                self.stop_thinking(outbox);
                 self.push_entry(outbox, |seq: u32| ChatEntry::Thinking {
                     seq,
                     text,
@@ -4129,11 +4233,13 @@ impl SessionState {
                 tool_use_id,
                 tool,
                 target,
+                description,
                 used_paths,
                 input,
                 input_truncated,
             } => {
                 self.wake_if_idle(outbox);
+                self.stop_thinking(outbox);
                 outbox
                     .tool_inputs
                     .push((tool_use_id.clone(), input, input_truncated));
@@ -4156,6 +4262,7 @@ impl SessionState {
                     target,
                     state: ToolState::Running,
                     at: None,
+                    description,
                 });
                 self.tool_seqs.insert(tool_use_id, seq);
                 if is_write {
@@ -4200,7 +4307,10 @@ impl SessionState {
                 context_window,
                 denials,
                 total_cost_usd,
-            } => self.end_turn(outbox, end, context_window, denials, total_cost_usd),
+            } => {
+                self.stop_thinking(outbox);
+                self.end_turn(outbox, end, context_window, denials, total_cost_usd);
+            }
             AgentEvent::CacheUsed {
                 message_id,
                 tokens,
@@ -4269,40 +4379,68 @@ impl SessionState {
                 self.mcp_answered(outbox, &request_id, Some(error));
             }
             // Den Ordner gibt die App vor (`use_scratchpad`); meldet die Kommandozeile doch einen
-            // eigenen, schreibt der Agent trotzdem in den vorgegebenen.
-            AgentEvent::ScratchpadDir(_) => {}
+            // eigenen, schreibt der Agent trotzdem in den vorgegebenen. Gebraucht wird der gemeldete
+            // nur für den Ordner `tasks` daneben, in dem die Ausgabe laufender Befehle liegt.
+            AgentEvent::ScratchpadDir(dir) => {
+                self.cli_tasks_dir = Path::new(&dir)
+                    .parent()
+                    .map(|parent: &Path| parent.join(CLI_TASKS_DIR));
+            }
             AgentEvent::CommandStarted {
                 tool_use_id,
                 command,
-            } => self.start_background(
+                description,
+            } => self.start_new_background(
                 outbox,
-                tool_use_id.clone(),
-                tool_use_id,
-                BackgroundKind::Command,
-                command,
-                None,
+                NewBackground {
+                    id: tool_use_id.clone(),
+                    tool_use_id,
+                    kind: BackgroundKind::Command,
+                    title: command,
+                    subagent_type: None,
+                    description,
+                },
             ),
             AgentEvent::CommandFinished {
                 tool_use_id,
                 output,
                 exit_code,
             } => self.finish_command(outbox, &tool_use_id, &output, exit_code),
+            AgentEvent::CommandTask {
+                tool_use_id,
+                task_id,
+            } => self.attach_command_task(outbox, &tool_use_id, task_id),
+            AgentEvent::CommandBackgrounded {
+                tool_use_id,
+                task_id,
+            } => self.background_command(outbox, &tool_use_id, task_id),
             AgentEvent::TaskStarted {
                 task_id,
                 tool_use_id,
                 kind,
                 title,
                 subagent_type,
+                description,
             } => {
                 if self
-                    .background_index(|item: &BackgroundItem| item.id == task_id)
+                    .background_index(|item: &BackgroundItem| item.matches_task(&task_id))
                     .is_none()
                 {
                     let kind = match kind {
                         TaskKind::Process => BackgroundKind::Process,
                         TaskKind::Subagent => BackgroundKind::Subagent,
                     };
-                    self.start_background(outbox, task_id, tool_use_id, kind, title, subagent_type);
+                    self.start_new_background(
+                        outbox,
+                        NewBackground {
+                            id: task_id,
+                            tool_use_id,
+                            kind,
+                            title,
+                            subagent_type,
+                            description,
+                        },
+                    );
                 }
             }
             AgentEvent::TaskOutputFile { tool_use_id, path } => {
@@ -4311,11 +4449,12 @@ impl SessionState {
                 }) {
                     self.background[index].output_file = Some(path);
                     self.touch_background(outbox, index);
+                    self.watch_run(outbox, index);
                 }
             }
             AgentEvent::TaskProgress { task_id, tool_uses } => {
                 if let Some(index) =
-                    self.background_index(|item: &BackgroundItem| item.id == task_id)
+                    self.background_index(|item: &BackgroundItem| item.matches_task(&task_id))
                 {
                     self.background[index].tool_uses = tool_uses;
                     self.touch_background(outbox, index);
@@ -4341,10 +4480,14 @@ impl SessionState {
                 self.note_touched_files(outbox, &tool, &used_paths);
                 if let Some(index) = self.subagent_index(&parent_tool_use_id) {
                     let steps = &mut self.background[index].steps;
-                    steps.push(SubagentStep { tool, target });
-                    if steps.len() > MAX_SUBAGENT_STEPS {
-                        steps.remove(0);
-                    }
+                    push_step(
+                        steps,
+                        SubagentStep {
+                            tool,
+                            target,
+                            text: None,
+                        },
+                    );
                     self.touch_background(outbox, index);
                 }
             }
@@ -4353,7 +4496,16 @@ impl SessionState {
                 text,
             } => {
                 if let Some(index) = self.subagent_index(&parent_tool_use_id) {
-                    self.background[index].result = Some(text);
+                    let item = &mut self.background[index];
+                    push_step(
+                        &mut item.steps,
+                        SubagentStep {
+                            tool: String::new(),
+                            target: String::new(),
+                            text: Some(clip_step_text(&text)),
+                        },
+                    );
+                    item.result = Some(text);
                     self.touch_background(outbox, index);
                 }
             }
@@ -4434,6 +4586,8 @@ impl SessionState {
         })
     }
 
+    /// Die Form ohne Beschreibung; nur die Tests legen Einträge so an.
+    #[cfg(test)]
     fn start_background(
         &mut self,
         outbox: &mut Outbox,
@@ -4443,22 +4597,44 @@ impl SessionState {
         title: String,
         subagent_type: Option<String>,
     ) {
+        self.start_new_background(
+            outbox,
+            NewBackground {
+                id,
+                tool_use_id,
+                kind,
+                title,
+                subagent_type,
+                description: None,
+            },
+        );
+    }
+
+    fn start_new_background(&mut self, outbox: &mut Outbox, new: NewBackground) {
+        if matches!(new.kind, BackgroundKind::Command | BackgroundKind::Process) {
+            outbox.run_starts.push(new.id.clone());
+        }
         self.background.push(BackgroundItem {
-            id,
-            tool_use_id,
-            kind,
+            id: new.id,
+            tool_use_id: new.tool_use_id,
+            kind: new.kind,
             state: BackgroundState::Running,
-            title,
+            title: new.title,
             started_at: now_ms(),
             ended_at: None,
             exit_code: None,
             url: None,
             output_file: None,
-            subagent_type,
+            subagent_type: new.subagent_type,
             model: None,
             tool_uses: 0,
             steps: Vec::new(),
             result: None,
+            task_id: None,
+            description: new.description,
+            expected_ms: None,
+            progress: None,
+            last_line: None,
         });
         self.touch_background(outbox, self.background.len() - 1);
     }
@@ -4482,10 +4658,118 @@ impl SessionState {
             BackgroundState::Failed
         };
         item.exit_code = exit_code;
-        item.ended_at = Some(now_ms());
+        let ended_at = now_ms();
+        item.ended_at = Some(ended_at);
+        if exit_code == Some(0) {
+            outbox
+                .run_records
+                .push((item.title.clone(), ended_at - item.started_at, ended_at));
+        }
         let (tail, truncated) = tail_text(output, MAX_COMMAND_OUTPUT_BYTES);
         outbox.outputs.push((item.id.clone(), tail, truncated));
         self.touch_background(outbox, index);
+    }
+
+    /// Der Befehl kennt ab hier seinen Vorgang und, falls der Ordner der Kommandozeile bekannt ist,
+    /// die Datei mit seiner laufenden Ausgabe.
+    fn attach_command_task(&mut self, outbox: &mut Outbox, tool_use_id: &str, task_id: String) {
+        let Some(index) = self.background_index(|item: &BackgroundItem| {
+            item.kind == BackgroundKind::Command && item.id == tool_use_id
+        }) else {
+            return;
+        };
+        let output_file = self.cli_tasks_dir.as_ref().map(|dir: &PathBuf| {
+            dir.join(format!("{task_id}{CLI_TASK_OUTPUT_SUFFIX}"))
+                .to_string_lossy()
+                .into_owned()
+        });
+        let item = &mut self.background[index];
+        item.task_id = Some(task_id);
+        if output_file.is_some() {
+            item.output_file = output_file;
+        }
+        self.touch_background(outbox, index);
+        self.watch_run(outbox, index);
+    }
+
+    /// Der laufende Eintrag, den „Anhalten“ trifft, als Vorgang des Agenten; ein Befehl im
+    /// Vordergrund hat keinen.
+    fn stop_target(&self, item_id: &str) -> Option<String> {
+        self.background
+            .iter()
+            .find(|item: &&BackgroundItem| {
+                item.id == item_id && item.kind != BackgroundKind::Command && item.is_running()
+            })
+            .map(|item: &BackgroundItem| item.task_ref().to_owned())
+    }
+
+    /// Der Befehl läuft nach seinem Zeitlimit als Prozess weiter. Kam sein Werkzeug-Ergebnis vor
+    /// diesem Wechsel und hat ihn nicht gemeldet, hat es ihn beendet — er wird deshalb wieder
+    /// laufend (ein Ergebnis mit dem Wechsel des eigenen Vorgangs beendet ihn nicht). Ein
+    /// unterbrochener bleibt unterbrochen.
+    fn background_command(&mut self, outbox: &mut Outbox, tool_use_id: &str, task_id: String) {
+        let Some(index) = self.background_index(|item: &BackgroundItem| {
+            item.id == tool_use_id && item.state != BackgroundState::Interrupted
+        }) else {
+            return;
+        };
+        let item = &mut self.background[index];
+        item.kind = BackgroundKind::Process;
+        item.task_id = Some(task_id);
+        item.state = BackgroundState::Running;
+        item.ended_at = None;
+        item.exit_code = None;
+        self.touch_background(outbox, index);
+        // Gleiche ID, gleiche Datei: ein laufender Wächter liest einfach weiter.
+        self.watch_run(outbox, index);
+    }
+
+    /// Startet nach dem Freigeben der Sperre einen Wächter für die Ausgabedatei des Eintrags, wenn
+    /// er läuft, die Datei kennt und noch keiner ihn beobachtet.
+    fn watch_run(&mut self, outbox: &mut Outbox, index: usize) {
+        let Some(item) = self.background.get(index) else {
+            return;
+        };
+        let Some(file) = item
+            .output_file
+            .clone()
+            .filter(|_: &String| item.is_running())
+        else {
+            return;
+        };
+        if self.watched_runs.insert(item.id.clone()) {
+            outbox.run_watches.push((item.id.clone(), file));
+        }
+    }
+
+    /// Übernimmt den Stand eines Wächters. `false`: der Eintrag läuft nicht mehr, der Wächter
+    /// endet. Der Stand liegt nur im Speicher; gespeichert wird er mit der nächsten anderen
+    /// Änderung des Eintrags, spätestens an seinem Ende.
+    fn apply_live_run(
+        &mut self,
+        outbox: &mut Outbox,
+        item_id: &str,
+        reading: run_watch::LiveReading,
+    ) -> bool {
+        let Some(item) = self
+            .background
+            .iter_mut()
+            .find(|item: &&mut BackgroundItem| item.id == item_id && item.is_running())
+        else {
+            self.watched_runs.remove(item_id);
+            return false;
+        };
+        let Some((progress, last_line)) = reading else {
+            return true;
+        };
+        if item.progress != progress || item.last_line != last_line {
+            item.progress = progress;
+            item.last_line = last_line;
+            outbox.live_changed = true;
+            // Die Karten laden über das bestehende Ereignis nach; gespeichert wird später.
+            outbox.background_changed = true;
+        }
+        true
     }
 
     /// Nur ein laufender Eintrag endet: ein unterbrochener bleibt unterbrochen, auch wenn der
@@ -4498,9 +4782,9 @@ impl SessionState {
         summary: Option<String>,
         output_file: Option<String>,
     ) {
-        let Some(index) =
-            self.background_index(|item: &BackgroundItem| item.id == task_id && item.is_running())
-        else {
+        let Some(index) = self.background_index(|item: &BackgroundItem| {
+            item.matches_task(task_id) && item.is_running()
+        }) else {
             return;
         };
         let awaited = self.awaits_background();
@@ -4510,7 +4794,8 @@ impl SessionState {
             TaskEnd::Failed => BackgroundState::Failed,
             TaskEnd::Stopped => BackgroundState::Stopped,
         };
-        item.ended_at = Some(now_ms());
+        let ended_at = now_ms();
+        item.ended_at = Some(ended_at);
         if output_file.is_some() {
             item.output_file = output_file;
         }
@@ -4521,6 +4806,13 @@ impl SessionState {
                     (None, TaskEnd::Completed) => Some(0),
                     (code, _) => code,
                 };
+                if end == TaskEnd::Completed && item.exit_code == Some(0) {
+                    outbox.run_records.push((
+                        item.title.clone(),
+                        ended_at - item.started_at,
+                        ended_at,
+                    ));
+                }
             }
             BackgroundKind::Subagent => {
                 if item.result.is_none() && end == TaskEnd::Completed {
@@ -5096,7 +5388,7 @@ fn update<R>(
             outbox.station_idle = state.reporting_for();
         }
         // Auch bei einem Fehler: die Closure kann den Zustand schon verändert haben.
-        persist(session, &mut state, &outbox);
+        persist(session, &mut state, &mut outbox);
         outbox.summary = changed_summary(session, &state, &outbox);
         result
     };
@@ -5118,6 +5410,9 @@ fn update<R>(
     let windows = std::mem::take(&mut outbox.commit_windows);
     if !windows.is_empty() {
         commit_scan::schedule(Arc::clone(session), windows);
+    }
+    for (item_id, file) in std::mem::take(&mut outbox.run_watches) {
+        run_watch::schedule(app.clone(), Arc::clone(session), item_id, file);
     }
     // Die Session-Sperre ist hier frei: Der Durchgang nimmt seine Sperren selbst. Die Haken einer
     // Station lassen ihn selbst laufen.
@@ -5170,7 +5465,7 @@ fn changed_summary(
     state: &SessionState,
     outbox: &Outbox,
 ) -> Option<SessionSummary> {
-    (outbox.summary_dirty && !session.deleted.load(Ordering::SeqCst))
+    ((outbox.summary_dirty || outbox.live_changed) && !session.deleted.load(Ordering::SeqCst))
         .then(|| summarize(session, state))
 }
 
@@ -5258,10 +5553,13 @@ fn row_of(session: &Session, state: &SessionState) -> SessionRow {
 /// Schreibt, was der `Outbox` an Änderungen trägt, in die Datenbank — unter der Session-Sperre,
 /// damit zwei Änderungen derselben Session nicht in vertauschter Reihenfolge ankommen.
 /// Ein Fehler landet im Protokoll der Session; die Session läuft weiter.
-fn persist(session: &Session, state: &mut SessionState, outbox: &Outbox) {
+fn persist(session: &Session, state: &mut SessionState, outbox: &mut Outbox) {
     if session.deleted.load(Ordering::SeqCst) {
         return;
     }
+    // Geschätzt wird hier, weil nur `persist` den Zustand und die Datenbank zugleich hält — und
+    // vor dem Schreiben, damit die gespeicherte Nutzlast die Schätzung schon trägt.
+    estimate_run_starts(session, state, outbox);
     let saved = session.database.with(|connection| {
         // Erst die Session, dann ihre Einträge: die Einträge verweisen auf die Zeile.
         if outbox.summary_dirty {
@@ -5300,6 +5598,88 @@ fn persist(session: &Session, state: &mut SessionState, outbox: &Outbox) {
     });
     if let Err(error) = saved {
         state.push_log(format!("Speichern fehlgeschlagen: {error}"));
+    }
+    record_runs(session, state, outbox);
+}
+
+/// Trägt die Schätzung in neu gestartete Einträge ein — im Zustand und in den Kopien der `Outbox`.
+/// Ein Fehler bricht das Speichern der übrigen Änderungen nicht ab.
+fn estimate_run_starts(session: &Session, state: &mut SessionState, outbox: &mut Outbox) {
+    // Eine Session ohne Vorhaben (Sprint-Master) hat kein Gedächtnis.
+    let Some(project_id) = session.project_id.as_deref() else {
+        return;
+    };
+    if outbox.run_starts.is_empty() {
+        return;
+    }
+    let estimated = session.database.with(|connection| {
+        let mut found: Vec<(String, f64)> = Vec::new();
+        for id in &outbox.run_starts {
+            let Some(item) = state
+                .background
+                .iter()
+                .find(|item: &&BackgroundItem| item.id == *id)
+            else {
+                continue;
+            };
+            if let Some(expected_ms) = runs::estimate(connection, project_id, &item.title)? {
+                found.push((id.clone(), expected_ms));
+            }
+        }
+        Ok(found)
+    });
+    let found = match estimated {
+        Ok(found) => found,
+        Err(error) => {
+            state.push_log(format!("Schätzung fehlgeschlagen: {error}"));
+            return;
+        }
+    };
+    for (id, expected_ms) in found {
+        for item in state
+            .background
+            .iter_mut()
+            .chain(outbox.background.iter_mut())
+        {
+            if item.id == id {
+                item.expected_ms = Some(expected_ms);
+            }
+        }
+    }
+}
+
+/// Merkt die erfolgreichen Läufe dieser Änderung; ein Fehler bleibt im Protokoll der Session.
+fn record_runs(session: &Session, state: &mut SessionState, outbox: &Outbox) {
+    let Some(project_id) = session.project_id.as_deref() else {
+        return;
+    };
+    if outbox.run_records.is_empty() {
+        return;
+    }
+    let recorded = session.database.with(|connection| {
+        for (command, duration_ms, finished_at) in &outbox.run_records {
+            runs::record(connection, project_id, command, *duration_ms, *finished_at)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = recorded {
+        state.push_log(format!("Lauf nicht gemerkt: {error}"));
+    }
+}
+
+/// Hängt einen Schritt an; Text- und Werkzeugschritte teilen sich `MAX_SUBAGENT_STEPS`, die ältesten fallen weg.
+fn push_step(steps: &mut Vec<SubagentStep>, step: SubagentStep) {
+    steps.push(step);
+    if steps.len() > MAX_SUBAGENT_STEPS {
+        steps.remove(0);
+    }
+}
+
+/// Kürzt einen Zwischentext an einer Zeichengrenze auf `MAX_STEP_TEXT_CHARS` und hängt „…“ an.
+fn clip_step_text(text: &str) -> String {
+    match text.char_indices().nth(MAX_STEP_TEXT_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
 }
 
@@ -5342,6 +5722,9 @@ fn summarize(session: &Session, state: &SessionState) -> SessionSummary {
         handoff_lines: state.handoff_lines.clone(),
         awaited_script: state.awaited_script(),
         pause_reason: state.pause_reason.clone(),
+        running_command: state.running_command(),
+        thinking_since: state.thinking_since,
+        activity: state.activity(),
         station_of: state.station_of.clone(),
         inquiry_of: state.inquiry_of.clone(),
         question_relay: state.open_relay().cloned(),
@@ -10929,5 +11312,702 @@ mod tests {
                 .is_err()
         );
         fs::remove_dir_all(&base).ok();
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    use crate::agents::claude::translate::Translator;
+    use crate::runs::model::{ProgressUnit, RunProgress};
+
+    const FOREGROUND: &str = include_str!("../agents/claude/testdata/vordergrund.jsonl");
+    const TIMEOUT: &str = include_str!("../agents/claude/testdata/zeitlimit.jsonl");
+
+    fn state() -> SessionState {
+        SessionState::new(
+            "Test".to_owned(),
+            ModelId::Sonnet,
+            Effort::Medium,
+            Mode::Manual,
+        )
+    }
+
+    /// Spielt die Zeilen einer Aufzeichnung durch den Übersetzer in den Zustand einer Session.
+    fn replay(lines: &[&str]) -> SessionState {
+        let mut translator = Translator::default();
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        for line in lines {
+            for event in translator.handle_line(line) {
+                state.apply_event(&mut outbox, event);
+            }
+        }
+        state
+    }
+
+    fn index_of(recording: &str, needle: &str) -> usize {
+        recording
+            .lines()
+            .position(|line: &str| line.contains(needle))
+            .expect("Zeile der Aufzeichnung")
+    }
+
+    #[test]
+    fn a_foreground_command_shows_up_once_with_its_task() {
+        let lines: Vec<&str> = FOREGROUND.lines().collect();
+        let state = replay(&lines);
+        assert_eq!(state.background.len(), 1);
+        let item = &state.background[0];
+        assert_eq!(item.kind, BackgroundKind::Command);
+        assert_eq!(item.state, BackgroundState::Completed);
+        assert_eq!(item.task_id.as_deref(), Some("bfkgtw9z1"));
+    }
+
+    #[test]
+    fn a_command_past_its_time_limit_becomes_the_same_process() {
+        let lines: Vec<&str> = TIMEOUT.lines().collect();
+        let state = replay(&lines);
+        assert_eq!(state.background.len(), 1);
+        let item = &state.background[0];
+        assert_eq!(item.kind, BackgroundKind::Process);
+        assert_eq!(item.task_id.as_deref(), Some("benonhjwg"));
+        // Das Ende kommt erst mit `task_notification` am Schluss der Aufzeichnung.
+        assert_eq!(item.state, BackgroundState::Completed);
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_stays_running_in_both_orders() {
+        let lines: Vec<&str> = TIMEOUT.lines().collect();
+        let updated = index_of(TIMEOUT, "\"is_backgrounded\":true");
+        let result = index_of(TIMEOUT, "\"type\":\"tool_result\"");
+        let end = index_of(TIMEOUT, "\"subtype\":\"task_notification\"");
+        for swap in [false, true] {
+            let mut order: Vec<&str> = lines[..end].to_vec();
+            if swap {
+                order.swap(updated, result);
+            }
+            let state = replay(&order);
+            assert_eq!(state.background.len(), 1, "swap {swap}");
+            let item = &state.background[0];
+            assert_eq!(item.kind, BackgroundKind::Process, "swap {swap}");
+            assert!(item.is_running(), "swap {swap}: {:?}", item.state);
+        }
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_leaves_no_run_record_in_either_order() {
+        let lines: Vec<&str> = TIMEOUT.lines().collect();
+        let end = index_of(TIMEOUT, "\"subtype\":\"task_notification\"");
+        for swap in [false, true] {
+            let mut order: Vec<&str> = lines[..end].to_vec();
+            if swap {
+                order.swap(
+                    index_of(TIMEOUT, "\"is_backgrounded\":true"),
+                    index_of(TIMEOUT, "\"type\":\"tool_result\""),
+                );
+            }
+            let mut translator = Translator::default();
+            let mut state = state();
+            let mut outbox = Outbox::default();
+            for line in order {
+                for event in translator.handle_line(line) {
+                    state.apply_event(&mut outbox, event);
+                }
+            }
+            assert!(outbox.run_records.is_empty(), "swap {swap}");
+            assert_eq!(state.background.len(), 1, "swap {swap}");
+            assert_eq!(state.background[0].kind, BackgroundKind::Process);
+            assert!(state.background[0].is_running(), "swap {swap}");
+        }
+    }
+
+    #[test]
+    fn a_command_moved_to_the_background_is_stopped_by_its_task() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        for id in ["t1", "t2"] {
+            state.apply_event(
+                &mut outbox,
+                AgentEvent::CommandStarted {
+                    tool_use_id: id.to_owned(),
+                    command: "make".to_owned(),
+                    description: None,
+                },
+            );
+        }
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandBackgrounded {
+                tool_use_id: "t1".to_owned(),
+                task_id: "task9".to_owned(),
+            },
+        );
+        assert_eq!(
+            state.stop_target("t1").as_deref(),
+            Some("task9"),
+            "angehalten wird der Vorgang"
+        );
+        assert_eq!(state.stop_target("t2"), None, "ein Befehl im Vordergrund");
+    }
+
+    #[test]
+    fn the_description_of_a_command_arrives_at_its_background_item() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "cargo test".to_owned(),
+                description: Some("Tests laufen lassen".to_owned()),
+            },
+        );
+        assert_eq!(state.background[0].title, "cargo test");
+        assert_eq!(
+            state.background[0].description.as_deref(),
+            Some("Tests laufen lassen")
+        );
+    }
+
+    #[test]
+    fn an_old_item_without_the_new_fields_still_loads() {
+        let json = r#"{"id":"a","toolUseId":"t","kind":"command","state":"completed","title":"ls","startedAt":1.0,"endedAt":null,"exitCode":0,"url":null,"outputFile":null,"subagentType":null,"model":null,"toolUses":0,"steps":[],"result":null}"#;
+        let item: BackgroundItem = serde_json::from_str(json).expect("alter Eintrag liest");
+        assert_eq!(item.task_id, None);
+        assert_eq!(item.description, None);
+        let entry =
+            r#"{"kind":"tool","seq":0,"toolUseId":"t","tool":"Bash","target":"ls","state":"done"}"#;
+        let entry: ChatEntry = serde_json::from_str(entry).expect("alter Eintrag liest");
+        assert!(matches!(
+            entry,
+            ChatEntry::Tool {
+                description: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_running_command_is_the_oldest_foreground_command_that_still_runs() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        assert!(state.running_command().is_none());
+        for id in ["t1", "t2"] {
+            state.apply_event(
+                &mut outbox,
+                AgentEvent::CommandStarted {
+                    tool_use_id: id.to_owned(),
+                    command: format!("cmd {id}"),
+                    description: None,
+                },
+            );
+        }
+        state.background[0].started_at = 1.0;
+        state.background[1].started_at = 2.0;
+        assert_eq!(
+            state.running_command().map(|run| run.command),
+            Some("cmd t1".to_owned())
+        );
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandFinished {
+                tool_use_id: "t1".to_owned(),
+                output: String::new(),
+                exit_code: Some(0),
+            },
+        );
+        assert_eq!(
+            state.running_command().map(|run| run.command),
+            Some("cmd t2".to_owned())
+        );
+        assert_eq!(outbox.run_records.len(), 1);
+        assert!(outbox.summary_dirty);
+    }
+
+    fn running_process(state: &mut SessionState, outbox: &mut Outbox) {
+        state.apply_event(
+            outbox,
+            AgentEvent::TaskStarted {
+                task_id: "b1".to_owned(),
+                tool_use_id: "t1".to_owned(),
+                kind: TaskKind::Process,
+                title: "make".to_owned(),
+                subagent_type: None,
+                description: None,
+            },
+        );
+        state.apply_event(
+            outbox,
+            AgentEvent::TaskOutputFile {
+                tool_use_id: "t1".to_owned(),
+                path: "out.output".to_owned(),
+            },
+        );
+    }
+
+    #[test]
+    fn a_process_with_an_output_file_gets_exactly_one_watcher() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        assert_eq!(
+            outbox.run_watches,
+            vec![("b1".to_owned(), "out.output".to_owned())]
+        );
+        // Derselbe Eintrag ein zweites Mal (etwa nach dem Wechsel in den Hintergrund): kein zweiter.
+        state.watch_run(&mut outbox, 0);
+        assert_eq!(outbox.run_watches.len(), 1);
+    }
+
+    #[test]
+    fn a_live_reading_marks_the_summary_only_when_it_changed() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        let reading = || {
+            Some((
+                Some(RunProgress {
+                    done: 1,
+                    total: 4,
+                    unit: ProgressUnit::Count,
+                }),
+                Some("[1/4]".to_owned()),
+            ))
+        };
+        outbox.background_changed = false;
+        outbox.background.clear();
+        assert!(state.apply_live_run(&mut outbox, "b1", reading()));
+        assert!(outbox.live_changed);
+        assert!(outbox.background_changed, "die Karten laden nach");
+        assert!(outbox.background.is_empty(), "gespeichert wird später");
+        outbox.live_changed = false;
+        outbox.background_changed = false;
+        assert!(state.apply_live_run(&mut outbox, "b1", reading()));
+        assert!(!outbox.live_changed, "gleicher Stand meldet nichts");
+        assert!(!outbox.background_changed, "gleicher Stand meldet nichts");
+        // Eine fehlende Datei lässt den Stand stehen.
+        assert!(state.apply_live_run(&mut outbox, "b1", None));
+        assert!(!outbox.live_changed);
+        assert_eq!(state.background[0].last_line.as_deref(), Some("[1/4]"));
+    }
+
+    #[test]
+    fn the_watcher_of_an_ended_entry_stops_and_clears_its_mark() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        state.background[0].state = BackgroundState::Completed;
+        assert!(!state.apply_live_run(&mut outbox, "b1", None));
+        assert!(!state.watched_runs.contains("b1"));
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+    use crate::runs::normalize::command_key;
+
+    fn state() -> SessionState {
+        SessionState::new(
+            "Test".to_owned(),
+            ModelId::Sonnet,
+            Effort::Medium,
+            Mode::Manual,
+        )
+    }
+
+    fn session(project_id: Option<&str>, state: SessionState) -> Session {
+        Session {
+            id: "s".to_owned(),
+            project_id: project_id.map(str::to_owned),
+            sprint_id: project_id.is_none().then(|| "sp".to_owned()),
+            number: 1,
+            workspace: PathBuf::new(),
+            repositories: RwLock::new(Vec::new()),
+            database: Arc::new(Database::open(Path::new(":memory:")).expect("Datenbank")),
+            state: Mutex::new(state),
+            deleted: AtomicBool::new(false),
+        }
+    }
+
+    fn start_command(state: &mut SessionState, outbox: &mut Outbox) {
+        state.apply_event(
+            outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "make".to_owned(),
+                description: None,
+            },
+        );
+    }
+
+    #[test]
+    fn the_summary_carries_the_activity_the_thinking_and_the_running_command() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.set_status(&mut outbox, SessionStatus::Running);
+        state.apply_event(&mut outbox, AgentEvent::ThinkingStarted);
+        start_command(&mut state, &mut outbox);
+        let session = session(Some("p"), state);
+        let summary = summarize(&session, &session.lock());
+        assert!(summary.thinking_since.is_some());
+        assert_eq!(
+            summary.running_command.map(|run| run.command).as_deref(),
+            Some("make")
+        );
+        assert_eq!(summary.activity.map(|count| count.scripts), Some(1));
+    }
+
+    #[test]
+    fn unset_optional_activity_fields_are_left_out_of_the_json_not_sent_as_null() {
+        let session = session(Some("p"), state());
+        let summary = serde_json::to_value(summarize(&session, &session.lock())).expect("json");
+        for key in ["activity", "runningCommand", "thinkingSince"] {
+            assert!(summary.get(key).is_none(), "{key} fehlt statt null");
+        }
+        let item = BackgroundItem {
+            id: "a".to_owned(),
+            tool_use_id: "t".to_owned(),
+            kind: BackgroundKind::Subagent,
+            state: BackgroundState::Running,
+            title: "x".to_owned(),
+            started_at: 0.0,
+            ended_at: None,
+            exit_code: None,
+            url: None,
+            output_file: None,
+            subagent_type: None,
+            model: None,
+            tool_uses: 0,
+            steps: vec![SubagentStep {
+                tool: String::new(),
+                target: String::new(),
+                text: None,
+            }],
+            result: None,
+            task_id: None,
+            description: None,
+            expected_ms: None,
+            progress: None,
+            last_line: None,
+        };
+        let json = serde_json::to_value(&item).expect("json");
+        for key in [
+            "taskId",
+            "description",
+            "expectedMs",
+            "progress",
+            "lastLine",
+        ] {
+            assert!(json.get(key).is_none(), "{key} fehlt statt null");
+        }
+        assert!(json["steps"][0].get("text").is_none());
+    }
+
+    #[test]
+    fn a_live_reading_alone_yields_a_changed_summary() {
+        let session = session(Some("p"), state());
+        let state = session.lock();
+        let mut outbox = Outbox::default();
+        assert!(changed_summary(&session, &state, &outbox).is_none());
+        outbox.live_changed = true;
+        assert!(changed_summary(&session, &state, &outbox).is_some());
+        session.deleted.store(true, Ordering::SeqCst);
+        assert!(
+            changed_summary(&session, &state, &outbox).is_none(),
+            "eine gelöschte Session sendet keine"
+        );
+    }
+
+    #[test]
+    fn the_start_of_a_command_dirties_the_summary() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        start_command(&mut state, &mut outbox);
+        assert!(outbox.summary_dirty);
+        assert!(state.running_command().is_some());
+    }
+
+    #[test]
+    fn interrupting_a_running_command_reports_the_summary_and_clears_the_activity() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        start_command(&mut state, &mut outbox);
+        outbox.summary_dirty = false;
+        state.interrupt_background(&mut outbox);
+        assert!(outbox.summary_dirty);
+        assert!(state.activity().is_none());
+        assert!(state.running_command().is_none());
+    }
+
+    #[test]
+    fn a_session_without_a_project_neither_estimates_nor_remembers_runs() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        start_command(&mut state, &mut outbox);
+        let session = session(None, state);
+        // Ein anderes Vorhaben hat „make“ schon gemerkt; ohne Vorhaben darf es nicht hineinreden.
+        session
+            .database
+            .with(|connection| runs::record(connection, "other", "make", 8000.0, 1.0))
+            .expect("Lauf eines anderen Vorhabens");
+        let mut state = session.lock();
+        estimate_run_starts(&session, &mut state, &mut outbox);
+        assert_eq!(state.background[0].expected_ms, None);
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandFinished {
+                tool_use_id: "t1".to_owned(),
+                output: String::new(),
+                exit_code: Some(0),
+            },
+        );
+        state.background[0].started_at = state.background[0].ended_at.unwrap_or(0.0) - 5000.0;
+        outbox.run_records[0].1 = 5000.0;
+        record_runs(&session, &mut state, &outbox);
+        let stored = session
+            .database
+            .with(|connection| {
+                Ok(
+                    crate::db::runs::recent_durations(connection, &command_key("make"), None, 10)?
+                        .len(),
+                )
+            })
+            .expect("lesen");
+        assert_eq!(stored, 1, "nur der Lauf des anderen Vorhabens");
+    }
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+
+    fn state() -> SessionState {
+        SessionState::new(
+            "Test".to_owned(),
+            ModelId::Sonnet,
+            Effort::Medium,
+            Mode::Manual,
+        )
+    }
+
+    fn running() -> (SessionState, Outbox) {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.set_status(&mut outbox, SessionStatus::Running);
+        (state, Outbox::default())
+    }
+
+    fn subagent(state: &mut SessionState, outbox: &mut Outbox, id: &str) {
+        state.start_background(
+            outbox,
+            id.to_owned(),
+            format!("use-{id}"),
+            BackgroundKind::Subagent,
+            "Aufgabe".to_owned(),
+            None,
+        );
+    }
+
+    fn step_text(state: &mut SessionState, outbox: &mut Outbox, text: &str) {
+        state.apply_event(
+            outbox,
+            AgentEvent::SubagentText {
+                parent_tool_use_id: "use-a".to_owned(),
+                text: text.to_owned(),
+            },
+        );
+    }
+
+    #[test]
+    fn a_text_step_comes_in_addition_to_the_result() {
+        let (mut state, mut outbox) = running();
+        subagent(&mut state, &mut outbox, "a");
+        step_text(&mut state, &mut outbox, "Ich prüfe zuerst die Tests.");
+        let item = &state.background[0];
+        assert_eq!(item.result.as_deref(), Some("Ich prüfe zuerst die Tests."));
+        assert_eq!(item.steps.len(), 1);
+        assert_eq!(
+            item.steps[0].text.as_deref(),
+            Some("Ich prüfe zuerst die Tests.")
+        );
+        assert!(item.steps[0].tool.is_empty() && item.steps[0].target.is_empty());
+    }
+
+    #[test]
+    fn a_text_step_is_cut_at_a_character_boundary() {
+        let (mut state, mut outbox) = running();
+        subagent(&mut state, &mut outbox, "a");
+        // Ein Mehrbyte-Zeichen steht genau an Position 2000 und dahinter.
+        let long = format!("{}ä{}", "a".repeat(MAX_STEP_TEXT_CHARS - 1), "ö".repeat(10));
+        step_text(&mut state, &mut outbox, &long);
+        let shown = state.background[0].steps[0].text.clone().expect("Text");
+        assert_eq!(shown.chars().count(), MAX_STEP_TEXT_CHARS + 1);
+        assert!(shown.ends_with("ä…"), "{shown}");
+        assert_eq!(state.background[0].result.as_deref(), Some(long.as_str()));
+        step_text(&mut state, &mut outbox, &"b".repeat(MAX_STEP_TEXT_CHARS));
+        assert_eq!(
+            state.background[0].steps[1].text.as_deref().map(str::len),
+            Some(MAX_STEP_TEXT_CHARS),
+            "genau 2000 Zeichen bleiben ungekürzt"
+        );
+    }
+
+    #[test]
+    fn text_and_tool_steps_share_the_limit_of_200() {
+        let (mut state, mut outbox) = running();
+        subagent(&mut state, &mut outbox, "a");
+        for number in 0..MAX_SUBAGENT_STEPS {
+            state.apply_event(
+                &mut outbox,
+                AgentEvent::SubagentStep {
+                    parent_tool_use_id: "use-a".to_owned(),
+                    tool: "Read".to_owned(),
+                    target: number.to_string(),
+                    used_paths: Vec::new(),
+                },
+            );
+        }
+        step_text(&mut state, &mut outbox, "neu");
+        let steps = &state.background[0].steps;
+        assert_eq!(steps.len(), MAX_SUBAGENT_STEPS);
+        assert_eq!(steps[0].target, "1", "der älteste fällt weg");
+        assert_eq!(steps[MAX_SUBAGENT_STEPS - 1].text.as_deref(), Some("neu"));
+    }
+
+    #[test]
+    fn an_old_step_without_text_still_loads() {
+        let step: SubagentStep =
+            serde_json::from_str(r#"{"tool":"Read","target":"a.rs"}"#).expect("alter Schritt");
+        assert_eq!(step.text, None);
+    }
+
+    fn thinking(state: &mut SessionState, outbox: &mut Outbox) {
+        state.apply_event(outbox, AgentEvent::ThinkingStarted);
+    }
+
+    #[test]
+    fn thinking_since_is_set_once_while_running() {
+        let (mut state, mut outbox) = running();
+        thinking(&mut state, &mut outbox);
+        let first = state.thinking_since.expect("gesetzt");
+        assert!(outbox.summary_dirty);
+        thinking(&mut state, &mut outbox);
+        assert_eq!(state.thinking_since, Some(first), "der Beginn bleibt");
+    }
+
+    #[test]
+    fn thinking_since_is_cleared_by_anything_else() {
+        let events: Vec<(&str, AgentEvent)> = vec![
+            ("Text", AgentEvent::Text("hallo".to_owned())),
+            (
+                "Thinking",
+                AgentEvent::Thinking {
+                    text: "x".to_owned(),
+                    seconds: 1,
+                },
+            ),
+            (
+                "ToolStarted",
+                AgentEvent::ToolStarted {
+                    tool_use_id: "t".to_owned(),
+                    tool: "Read".to_owned(),
+                    target: "a".to_owned(),
+                    description: None,
+                    used_paths: Vec::new(),
+                    input: String::new(),
+                    input_truncated: false,
+                },
+            ),
+            (
+                "TurnEnded",
+                AgentEvent::TurnEnded {
+                    end: TurnEnd::Completed,
+                    context_window: None,
+                    denials: Vec::new(),
+                    total_cost_usd: None,
+                },
+            ),
+        ];
+        for (name, event) in events {
+            let (mut state, mut outbox) = running();
+            thinking(&mut state, &mut outbox);
+            assert!(state.thinking_since.is_some(), "{name}: gesetzt");
+            outbox.summary_dirty = false;
+            state.apply_event(&mut outbox, event);
+            assert_eq!(state.thinking_since, None, "{name}: gelöscht");
+            assert!(outbox.summary_dirty, "{name}: gemeldet");
+        }
+    }
+
+    #[test]
+    fn thinking_since_is_cleared_by_every_status_but_running() {
+        for status in [
+            SessionStatus::Waiting,
+            SessionStatus::Completed,
+            SessionStatus::Paused,
+            SessionStatus::Error,
+            SessionStatus::Cancelled,
+        ] {
+            let (mut state, mut outbox) = running();
+            thinking(&mut state, &mut outbox);
+            state.set_status(&mut outbox, status);
+            assert_eq!(state.thinking_since, None, "{status:?}");
+        }
+    }
+
+    #[test]
+    fn thinking_since_is_not_set_without_running() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        assert_ne!(state.status, SessionStatus::Running);
+        thinking(&mut state, &mut outbox);
+        assert_eq!(state.thinking_since, None);
+    }
+
+    #[test]
+    fn the_activity_counts_agents_and_scripts_without_an_address() {
+        let (mut state, mut outbox) = running();
+        assert!(state.activity().is_none(), "ohne Einträge keine Zählung");
+        subagent(&mut state, &mut outbox, "a");
+        for (id, kind) in [
+            ("c", BackgroundKind::Command),
+            ("p", BackgroundKind::Process),
+            ("s", BackgroundKind::Process),
+        ] {
+            state.start_background(
+                &mut outbox,
+                id.to_owned(),
+                format!("use-{id}"),
+                kind,
+                "sleep 9".to_owned(),
+                None,
+            );
+        }
+        let server = state.background_index(|item: &BackgroundItem| item.id == "s");
+        state.background[server.expect("Server")].url = Some("http://localhost:5173".to_owned());
+        let count = state.activity().expect("Zählung");
+        assert_eq!((count.agents, count.scripts), (1, 2));
+        let oldest = state
+            .background
+            .iter()
+            .map(|item| item.started_at)
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (count.since - oldest).abs() < f64::EPSILON,
+            "ältester Start"
+        );
+    }
+
+    #[test]
+    fn the_activity_changes_when_an_entry_starts_or_ends() {
+        let (mut state, mut outbox) = running();
+        subagent(&mut state, &mut outbox, "a");
+        assert!(outbox.summary_dirty, "ein Start ändert die Zählung");
+        outbox.summary_dirty = false;
+        state.end_task(&mut outbox, "a", TaskEnd::Completed, None, None);
+        assert!(outbox.summary_dirty, "ein Ende ändert die Zählung");
+        assert!(state.activity().is_none(), "beendet zählt nicht");
     }
 }

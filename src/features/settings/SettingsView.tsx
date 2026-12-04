@@ -24,6 +24,8 @@ import { EnvironmentLinksRow } from '@/features/environment/EnvironmentLinksRow'
 import { EnvironmentMirrorRow } from '@/features/environment/EnvironmentMirrorRow';
 import { MasterDirRow } from '@/features/environment/MasterDirRow';
 import { useEnvironmentCheck } from '@/features/environment/useEnvironment';
+import { SoundThemesRow } from '@/features/skins/SoundThemesRow';
+import { ThemesRow } from '@/features/skins/ThemesRow';
 import { RemoteConnectRow } from '@/features/remote/RemoteConnectRow';
 import { RemoteDevicesRow } from '@/features/remote/RemoteDevicesRow';
 import { RemoteEnabledRow } from '@/features/remote/RemoteEnabledRow';
@@ -32,7 +34,9 @@ import { RemotePortRow } from '@/features/remote/RemotePortRow';
 import { RemoteStatusRow } from '@/features/remote/RemoteStatusRow';
 import { useKnownRepositories } from '@/features/repositories/useKnownRepositories';
 import { ColorSchemeSegment } from '@/features/settings/ColorSchemeSegment';
+import { SoundKindsRow, SoundVolumeRow } from '@/features/settings/SoundRows';
 import { ReaderPlacementSegment } from '@/features/settings/ReaderPlacementSegment';
+import { NotePlacementSegment } from '@/features/settings/NotePlacementSegment';
 import { TerminalPlacementSegment } from '@/features/settings/TerminalPlacementSegment';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
@@ -326,6 +330,8 @@ export function SettingsView({
             />
           </SettingRow>
         );
+      case 'themes':
+        return <ThemesRow settings={current} save={save} />;
       case 'terminalPlacement':
         return (
           <SettingRow id={id}>
@@ -333,6 +339,17 @@ export function SettingsView({
               value={current.terminalPlacement}
               onChange={(placement): void => {
                 save({ kind: 'terminalPlacement', value: placement }).catch(() => undefined);
+              }}
+            />
+          </SettingRow>
+        );
+      case 'notePlacement':
+        return (
+          <SettingRow id={id}>
+            <NotePlacementSegment
+              value={current.notePlacement}
+              onChange={(placement): void => {
+                save({ kind: 'notePlacement', value: placement }).catch(() => undefined);
               }}
             />
           </SettingRow>
@@ -348,6 +365,38 @@ export function SettingsView({
             />
           </SettingRow>
         );
+      case 'activityPlacement':
+        return (
+          <SettingRow id={id}>
+            <ReaderPlacementSegment
+              target="activity"
+              value={current.activityPlacement}
+              onChange={(placement): void => {
+                save({ kind: 'activityPlacement', value: placement }).catch(() => undefined);
+              }}
+            />
+          </SettingRow>
+        );
+      case 'sounds':
+        return (
+          <SettingRow id={id}>
+            <Switch
+              checked={current.sounds.enabled}
+              label="Töne"
+              onChange={(checked: boolean): void => {
+                save({ kind: 'sounds', value: { ...current.sounds, enabled: checked } }).catch(
+                  () => undefined,
+                );
+              }}
+            />
+          </SettingRow>
+        );
+      case 'soundVolume':
+        return <SoundVolumeRow sounds={current.sounds} save={save} />;
+      case 'soundThemes':
+        return <SoundThemesRow settings={current} save={save} />;
+      case 'soundKinds':
+        return <SoundKindsRow sounds={current.sounds} save={save} />;
       case 'operatingMode':
         return (
           <SettingRow id={id}>

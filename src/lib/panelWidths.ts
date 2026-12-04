@@ -5,6 +5,8 @@ import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
 const STORAGE_KEY = 'verwalter.panelWidths';
 const COLLAPSED_STORAGE_KEY = 'verwalter.collapsedPanels';
 const READER_PLACEMENT_STORAGE_KEY = 'verwalter.dashboardReaderPlacement';
+const ACTIVITY_PLACEMENT_STORAGE_KEY = 'verwalter.activityPlacement';
+const ACTIVITY_OPEN_STORAGE_KEY = 'verwalter.activityOpen';
 
 interface PanelBounds {
   /** Standardbreite in Pixeln. */
@@ -24,6 +26,8 @@ export const PANEL_BOUNDS: Readonly<Record<PanelId, PanelBounds>> = {
   implementationTimeline: { initial: 640, min: 380 },
   /** Eine Höhe, keine Breite: der Lesebereich des Dashboards unter dem Postfach. */
   dashboardReaderHeight: { initial: 320, min: 200 },
+  /** Eine Höhe: der Bereich „Aktivität“ unter dem Chat (ADR 085). */
+  activityHeight: { initial: 260, min: 140 },
 };
 
 /** Klemmt auf `[min, max]`; ist `max < min`, gilt `min`. */
@@ -48,6 +52,7 @@ const NO_WIDTHS: PanelWidths = {
   dashboardReader: null,
   implementationTimeline: null,
   dashboardReaderHeight: null,
+  activityHeight: null,
 };
 
 /** Spiegel der Datenbank, den die Leisten beim ersten Rendern lesen — sonst springen sie beim Start von der Standardbreite. */
@@ -84,6 +89,7 @@ export function readRememberedPanelWidths(): PanelWidths {
       dashboardReader: numberOrNull(record.dashboardReader),
       implementationTimeline: numberOrNull(record.implementationTimeline),
       dashboardReaderHeight: numberOrNull(record.dashboardReaderHeight),
+      activityHeight: numberOrNull(record.activityHeight),
     };
   } catch {
     return NO_WIDTHS;
@@ -127,5 +133,33 @@ export function readRememberedReaderPlacement(): ReaderPlacement {
     return localStorage.getItem(READER_PLACEMENT_STORAGE_KEY) === 'bottom' ? 'bottom' : 'right';
   } catch {
     return 'right';
+  }
+}
+
+/** Spiegel von Lage und Zustand des Bereichs „Aktivität“, gelesen beim ersten Rendern, damit er beim Start weder springt noch von selbst aufgeht. */
+export function rememberActivity(placement: ReaderPlacement, isOpen: boolean): void {
+  try {
+    localStorage.setItem(ACTIVITY_PLACEMENT_STORAGE_KEY, placement);
+    localStorage.setItem(ACTIVITY_OPEN_STORAGE_KEY, isOpen ? '1' : '0');
+  } catch (reason: unknown) {
+    console.error('Lage des Bereichs Aktivität nicht gemerkt', reason);
+  }
+}
+
+/** Ein unbekannter oder fehlender Wert gilt als `right`. */
+export function readRememberedActivityPlacement(): ReaderPlacement {
+  try {
+    return localStorage.getItem(ACTIVITY_PLACEMENT_STORAGE_KEY) === 'bottom' ? 'bottom' : 'right';
+  } catch {
+    return 'right';
+  }
+}
+
+/** Ein unbekannter oder fehlender Wert gilt als zu. */
+export function readRememberedActivityOpen(): boolean {
+  try {
+    return localStorage.getItem(ACTIVITY_OPEN_STORAGE_KEY) === '1';
+  } catch {
+    return false;
   }
 }

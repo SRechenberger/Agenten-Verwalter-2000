@@ -11,7 +11,7 @@ use crate::sessions::model::{PauseReason, SessionStatus};
 
 // Die Art einer Karte; die Reihenfolge der Varianten ist nicht die Reihenfolge der Ansicht
 // (`mod.rs`, `level`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum DashboardTaskKind {
     Question,
@@ -34,6 +34,27 @@ pub enum DashboardTaskKind {
 }
 
 impl DashboardTaskKind {
+    /// Alle Arten (für die Rollen eines Klangpakets, Taiga 368); eine neue Art gehört hierher und in `name`.
+    pub const ALL: [DashboardTaskKind; 17] = [
+        DashboardTaskKind::Question,
+        DashboardTaskKind::Permission,
+        DashboardTaskKind::SessionTool,
+        DashboardTaskKind::Blocked,
+        DashboardTaskKind::Asks,
+        DashboardTaskKind::Requests,
+        DashboardTaskKind::Review,
+        DashboardTaskKind::Answer,
+        DashboardTaskKind::PlanChange,
+        DashboardTaskKind::CancelRequest,
+        DashboardTaskKind::ByYou,
+        DashboardTaskKind::ReturnsExhausted,
+        DashboardTaskKind::MasterMissing,
+        DashboardTaskKind::Error,
+        DashboardTaskKind::Paused,
+        DashboardTaskKind::Ready,
+        DashboardTaskKind::Done,
+    ];
+
     /// Der Name, wie er in der Kennung einer Karte steht (gleich dem Namen in der Ansicht).
     pub fn name(self) -> &'static str {
         match self {
