@@ -230,8 +230,32 @@ fn vs_code_command(windows: bool, dir: &Path) -> std::process::Command {
     command
 }
 
+/// `code <Datei>`, mit Zeile `code --goto <Datei>:<Zeile>`; sonst wie `vs_code_command`.
+fn vs_code_file_command(windows: bool, file: &Path, line: Option<u32>) -> std::process::Command {
+    let mut command = processes::command(vs_code_program(windows));
+    match line {
+        Some(line) => {
+            let mut target = file.as_os_str().to_owned();
+            target.push(format!(":{line}"));
+            command.arg("--goto").arg(target);
+        }
+        None => {
+            command.arg(file);
+        }
+    }
+    command.stdin(Stdio::null());
+    command
+}
+
 pub fn open_in_vs_code(dir: &Path) -> Result<(), CommandError> {
-    let mut command = vs_code_command(cfg!(windows), dir);
+    run_code(vs_code_command(cfg!(windows), dir))
+}
+
+pub fn open_file_in_vs_code(file: &Path, line: Option<u32>) -> Result<(), CommandError> {
+    run_code(vs_code_file_command(cfg!(windows), file, line))
+}
+
+fn run_code(mut command: std::process::Command) -> Result<(), CommandError> {
     hide_console(&mut command);
     let not_found =
         || CommandError::Git("VS Code nicht gefunden (Befehl „code“ fehlt im PATH).".to_owned());
@@ -320,5 +344,22 @@ mod tests {
         let command = vs_code_command(false, Path::new("/tmp/a&b"));
         assert_eq!(command.get_program(), "code");
         assert_eq!(args(&command), ["/tmp/a&b"]);
+    }
+
+    #[test]
+    fn vs_code_opens_a_file_at_its_line_with_goto_and_without_a_shell() {
+        let file = Path::new("C:\\work").join("a&b.rs");
+        let with_line = vs_code_file_command(true, &file, Some(12));
+        assert_eq!(with_line.get_program(), "code.cmd");
+        assert_eq!(
+            args(&with_line),
+            [
+                "--goto".to_owned(),
+                format!("{}:12", file.to_string_lossy())
+            ]
+        );
+        let without = vs_code_file_command(false, Path::new("/x/y.rs"), None);
+        assert_eq!(without.get_program(), "code");
+        assert_eq!(args(&without), ["/x/y.rs"]);
     }
 }

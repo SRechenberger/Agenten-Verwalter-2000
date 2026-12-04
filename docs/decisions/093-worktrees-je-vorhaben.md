@@ -1,6 +1,6 @@
 # 093 — Worktrees je Vorhaben
 
-**Status:** in Umsetzung (Taiga 385, Version 0.83.0; Migration 050, vorläufig) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
+**Status:** in Umsetzung (Taiga 385, Version 0.83.0; Migration 051) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
 
 Der Kern (Task 394, Lane `kern`) und die Agenten (Task 395, Lane `agenten`: Rechte, Werkzeuge, Feld im Plan, Grenzen)
 stehen. „Überwachung und Karten“ ergänzt Lane `karten`, „Oberfläche“ Lane `ui`.
@@ -40,7 +40,7 @@ Einrichtungsbefehl.
 
 ## Buchführung
 
-Die Tabelle `worktrees` (Migration 050) führt eine Zeile je Worktree und behält sie nach dem Löschen: `released_at`
+Die Tabelle `worktrees` (Migration 051) führt eine Zeile je Worktree und behält sie nach dem Löschen: `released_at`
 trennt aktive von freigegebenen. `UNIQUE(path) WHERE released_at IS NULL` hält einen Ordner höchstens einmal aktiv. Die
 Zeile nennt Vorhaben, Repository (Haupt-Checkout oder inneres Repository), Ordner, Branch, Basis (ohne `origin/`; NULL
 bei einem vorhandenen Branch und bei Bestand), Herkunft (`tool`, `plan`, `user`, `adopted`), die anlegende Session

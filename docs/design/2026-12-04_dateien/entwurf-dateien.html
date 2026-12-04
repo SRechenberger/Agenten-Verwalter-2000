@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf Dateien (Fork)</title>
+<style>
+:root {
+  --bg: #ffffff; --bg-side: #f7f7f8; --bg-hover: #efeff1; --bg-sel: #eef1f5; --border: #e2e2e6; --border-subtle: #ececef;
+  --fg: #3a3a40; --fg-2: #55555c; --muted: #7a7a82; --accent: #ea580c; --accent-subtle: rgba(234,88,12,.10); --accent-text: #c2410c;
+  --add: #15803d; --del: #dc2626; --wait: #b45309; --wait-subtle: rgba(180,83,9,.10); --pop: #ffffff; --shadow: 0 6px 24px rgba(0,0,0,.12);
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; --mono: 'Cascadia Code', Consolas, ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #1f1f22; --bg-side: #19191b; --bg-hover: #2a2a2e; --bg-sel: #2c3039; --border: #34343a; --border-subtle: #2b2b30;
+  --fg: #dcdce0; --fg-2: #b8b8bf; --muted: #8b8b94; --accent: #f97316; --accent-subtle: rgba(249,115,22,.14); --accent-text: #fb923c;
+  --add: #4ade80; --del: #f87171; --wait: #f59e0b; --wait-subtle: rgba(245,158,11,.12); --pop: #26262a; --shadow: 0 6px 24px rgba(0,0,0,.5);
+} }
+:root[data-theme="dark"] {
+  --bg: #1f1f22; --bg-side: #19191b; --bg-hover: #2a2a2e; --bg-sel: #2c3039; --border: #34343a; --border-subtle: #2b2b30;
+  --fg: #dcdce0; --fg-2: #b8b8bf; --muted: #8b8b94; --accent: #f97316; --accent-subtle: rgba(249,115,22,.14); --accent-text: #fb923c;
+  --add: #4ade80; --del: #f87171; --wait: #f59e0b; --wait-subtle: rgba(245,158,11,.12); --pop: #26262a; --shadow: 0 6px 24px rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); }
+header.page { padding: 14px 16px 6px; border-bottom: 1px solid var(--border); background: var(--bg-side); }
+header.page h1 { font-size: 15px; margin: 0 0 4px; }
+header.page p { margin: 0 0 8px; color: var(--fg-2); max-width: 900px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--fg-2); padding: 4px 10px; font: inherit; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent-subtle); color: var(--accent-text); font-weight: 600; }
+main { padding: 16px; display: grid; gap: 22px; max-width: 1180px; }
+section.card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+section.card > h2 { margin: 0; padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border-subtle); background: var(--bg-side); }
+.crumbs { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.crumbs .title { color: var(--fg-2); }
+.tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.tabs span { padding: 4px 12px; color: var(--fg-2); }
+.tabs span.on { background: var(--accent-subtle); color: var(--accent-text); font-weight: 600; border-bottom: 2px solid var(--accent); }
+.tabs small { color: var(--muted); margin-left: 4px; }
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; position: relative; }
+.picker { position: relative; }
+.picker > button { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.picker > button .chev { color: var(--muted); }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 2; min-width: 300px; background: var(--pop); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; }
+.menu .grp { padding: 6px 10px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.menu .it { display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+.menu .it:hover { background: var(--bg-hover); }
+.menu .it.on { background: var(--bg-sel); font-weight: 600; }
+.menu .it small { color: var(--muted); font-weight: 400; }
+.menu .it .std { color: var(--accent-text); font-size: 11px; }
+.counts { color: var(--muted); }
+.add { color: var(--add); } .del { color: var(--del); }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; color: var(--muted); min-width: 200px; display: flex; justify-content: space-between; }
+.search kbd { font: 11px var(--mono); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.body { display: grid; grid-template-columns: 260px 1fr; min-height: 230px; }
+.tree { border-right: 1px solid var(--border-subtle); padding: 6px 0; background: var(--bg-side); }
+.tree .row { padding: 3px 12px; display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
+.tree .repo { font-weight: 600; }
+.tree .repo small { display: block; font-weight: 400; color: var(--muted); }
+.tree .ind1 { padding-left: 26px; } .tree .ind2 { padding-left: 40px; }
+.tree .mark { font: 11px var(--mono); color: var(--muted); }
+.pane { padding: 12px 16px; }
+.pane h3 { margin: 0 0 2px; font-size: 14px; }
+.hint { color: var(--fg-2); margin: 0 0 10px; }
+.hint.reach { display: inline-block; background: var(--wait-subtle); color: var(--wait); border-radius: 5px; padding: 2px 8px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-subtle); border-radius: 6px; margin-bottom: 12px; }
+.kpis div { padding: 8px 10px; border-right: 1px solid var(--border-subtle); } .kpis div:last-child { border-right: 0; }
+.kpis b { display: block; font-size: 16px; } .kpis span { color: var(--muted); font-size: 12px; }
+.hist .s { padding: 4px 0 4px 10px; border-left: 2px solid var(--border); margin-bottom: 6px; }
+.hist .s b { margin-right: 6px; } .hist .s small { color: var(--muted); }
+.filehead { display: flex; align-items: baseline; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.filehead .path { font: 13px var(--mono); }
+.filehead .meta { color: var(--muted); }
+.filehead .meta b { color: var(--fg-2); font-weight: 600; }
+.filehead .sw { margin-left: auto; }
+.code { font: 12px/1.6 var(--mono); padding: 8px 0; }
+.code div { padding: 0 12px; white-space: pre; } .code .n { color: var(--muted); display: inline-block; width: 36px; }
+.code .chg { background: var(--accent-subtle); }
+.links { padding: 12px; display: grid; gap: 8px; }
+.links .msg { background: var(--bg-side); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; }
+.links a { color: var(--accent-text); text-decoration: underline dotted; font-family: var(--mono); }
+.links .tip { display: inline-block; margin-left: 8px; font-size: 12px; background: var(--pop); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; box-shadow: var(--shadow); color: var(--fg); }
+.note { color: var(--muted); font-size: 12px; padding: 8px 12px; border-top: 1px solid var(--border-subtle); }
+@media (max-width: 720px) { .body { grid-template-columns: 1fr; } .tree { border-right: 0; border-bottom: 1px solid var(--border-subtle); } .kpis { grid-template-columns: repeat(2, 1fr); } .search { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Entwurf „Dateien“ — was der Fork anders macht als upstream</h1>
+  <p>Aufbau, Baum, Übersicht, Datei, Suche und Git-Seite folgen Upstreams Entwurf (Upstream-ADR 067). Dieser Entwurf legt nur die Abweichungen fest: Reichweiten-Wähler mit Standard je Ort (P4, P5), Hinweis der Reichweite, Größe und Zeit im Kopf einer Datei (P8), Beschriftung der Dateilinks (P9).</p>
+  <div class="seg" role="group" aria-label="Ort">
+    <button aria-pressed="true" data-ort="session">In der Session</button>
+    <button aria-pressed="false" data-ort="projekt">In der Übersicht</button>
+    <button aria-pressed="false" data-ort="umsetzung">In der Umsetzung</button>
+  </div>
+</header>
+<main>
+  <section class="card" aria-label="Reiter Dateien">
+    <h2>Reiter „Dateien“ · Wähler offen</h2>
+    <div class="crumbs"><span class="title" id="crumb">Skins › #9 Phase 8 — Tipps und Easter Eggs</span>
+      <span class="tabs"><span>Chat</span><span class="on">Dateien<small id="tabcount">12</small></span><span>Artefakte<small>3</small></span><span>Notiz</span></span></div>
+    <div class="toolbar">
+      <div class="picker">
+        <button type="button" aria-haspopup="listbox"><span id="pickLabel">Diese Session · #9</span><span class="chev">▾</span></button>
+        <div class="menu" role="listbox" id="menu"></div>
+      </div>
+      <span class="seg"><button aria-pressed="true">Alle</button><button aria-pressed="false">Uncommitted</button><button aria-pressed="false">Committed</button></span>
+      <span class="counts" id="counts">12 Dateien · <span class="add">+253</span> <span class="del">−7</span></span>
+      <span class="search">Datei suchen <kbd>Strg P</kbd></span>
+    </div>
+    <div class="body">
+      <div class="tree">
+        <div class="row"><span class="seg" style="font-size:12px"><button aria-pressed="true">Geändert <small id="chg">12</small></button><button aria-pressed="false">Alle Dateien</button></span></div>
+        <div class="row repo"><span>Agenten-Verwalter-2000<small>Codebasis main · 2 Worktrees</small></span><span class="add">+253</span></div>
+        <div class="row ind1"><span>src/features/skins</span><span class="mark">5</span></div>
+        <div class="row ind2"><span>tips.ts</span><span class="mark">+95 A</span></div>
+        <div class="row ind1"><span>docs/decisions</span><span class="mark">1</span></div>
+        <div class="row repo"><span>dev-vault<small>Codebasis main</small></span><span class="add">+12</span></div>
+      </div>
+      <div class="pane">
+        <h3 id="ovTitle">Diese Session · was sich geändert hat</h3>
+        <p class="hint reach" id="reachText">Nur, was diese Session geändert hat.</p>
+        <div class="kpis"><div><b id="k1">12</b><span>Dateien geändert</span></div><div><b>4</b><span>neu</span></div><div><b class="add">+253 <span class="del">−7</span></b><span>Zeilen</span></div><div><b id="k4">1</b><span>Commits</span></div></div>
+        <div class="hist" id="hist"></div>
+      </div>
+    </div>
+    <div class="note">Der Wähler ersetzt Upstreams „Ganzes Vorhaben · Session #n“. Die Wahl gilt nur in dieser Ansicht und wird nicht gespeichert. Ein Wechsel lädt „Geändert“ (<code>changes_load(reach)</code>) und den Verlauf (<code>files_history(reach)</code>) neu; „Alle Dateien“ ist von der Reichweite unabhängig.</div>
+  </section>
+
+  <section class="card" aria-label="Datei">
+    <h2>Datei · Kopf mit Größe und Zeit (Follow-up d)</h2>
+    <div class="filehead"><span class="path">src/app/Sidebar.tsx</span>
+      <span class="meta"><b>41,2 KB</b> · geändert 17.11., 00:37 · 446 Zeilen</span>
+      <span class="sw seg"><button aria-pressed="false">Änderung</button><button aria-pressed="true">Ganze Datei</button></span></div>
+    <div class="code"><div><span class="n">444</span>  const items = useSidebarItems();</div><div class="chg"><span class="n">445</span>  const tip = useTip(session);</div><div class="chg"><span class="n">446</span>  return &lt;Sidebar items={items} tip={tip} /&gt;;</div><div><span class="n">447</span>}</div></div>
+    <div class="note">Größe und Zeit kommen aus <code>files_read</code> (<code>bytes</code>, <code>modifiedAt</code>) und stehen jetzt auch bei Dateien aus Repositories, nicht nur bei Session-Dateien. Ohne Zeit vom Dateisystem fehlt nur dieser Teil.</div>
+  </section>
+
+  <section class="card" aria-label="Dateilinks">
+    <h2>Dateilinks im Chat · Beschriftung nach Ziel (Follow-up c)</h2>
+    <div class="links">
+      <div class="msg">Geändert in <a>src/app/App.tsx:446</a><span class="tip">In Dateien öffnen · Zeile 446</span></div>
+      <div class="msg">Bericht liegt unter <a>/home/…/.artefakte/bericht.html</a><span class="tip">Im Standardprogramm öffnen ↗</span></div>
+      <div class="msg">Siehe <a>README.md</a><span class="tip">Datei suchen</span></div>
+    </div>
+    <div class="note">Die Beschriftung kommt aus <code>file_link_resolve</code> (view, external, name), nicht aus der Endung. Der Kern löst den Link beim ersten Zeigen oder Fokus auf und merkt ihn sich je Pfad. Im Popup des Dashboards wechselt ein Klick zur Session und öffnet dort „Dateien“.</div>
+  </section>
+</main>
+<script>
+const ORTE = {
+  session: { crumb: 'Skins › #9 Phase 8 — Tipps und Easter Eggs', label: 'Diese Session · #9', on: 's9', title: 'Diese Session · was sich geändert hat', reach: 'Nur, was diese Session geändert hat.', n: 12, c: 1, hist: [['#9', 'Phase 8 — Tipps und Easter Eggs', '1 Commit']] },
+  projekt: { crumb: 'Skins · Übersicht', label: 'Ganzes Vorhaben', on: 'p', title: 'Ganzes Vorhaben · was sich geändert hat', reach: 'Was die Sessions dieses Vorhabens geändert haben.', n: 156, c: 9, hist: [['#9', 'Phase 8 — Tipps und Easter Eggs', '1 Commit'], ['#8', 'Phase 7 — Agenten-Werkzeuge', '1 Commit'], ['#2', 'Architekt', '0 Commits']] },
+  umsetzung: { crumb: 'Skins › Umsetzung „0.66 · Skins“', label: 'Umsetzung · 0.66 · Skins', on: 'u1', title: 'Umsetzung „0.66 · Skins“ · was sich geändert hat', reach: 'Was die Sessions dieser Umsetzung geändert haben.', n: 141, c: 8, hist: [['#9', 'Phase 8 — Tipps und Easter Eggs', '1 Commit'], ['#8', 'Phase 7 — Agenten-Werkzeuge', '1 Commit']] },
+};
+const STD = { session: 's9', projekt: 'p', umsetzung: 'u1' };
+const ITEMS = [
+  ['grp', 'Vorhaben'], ['p', 'Ganzes Vorhaben', '156 Dateien'],
+  ['grp', 'Umsetzungen'], ['u1', 'Umsetzung · 0.66 · Skins', '8 Sessions'], ['u2', 'Umsetzung · 0.67 · Nachzug', '2 Sessions'],
+  ['grp', 'Sessions'], ['s9', '#9 Phase 8 — Tipps und Easter Eggs', '12 Dateien'], ['s8', '#8 Phase 7 — Agenten-Werkzeuge', '20 Dateien'], ['s2', '#2 Architekt', '0 Dateien'],
+];
+function render(ort) {
+  const o = ORTE[ort];
+  document.querySelectorAll('[data-ort]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ort === ort)));
+  document.getElementById('crumb').textContent = o.crumb;
+  document.getElementById('pickLabel').textContent = o.label;
+  document.getElementById('ovTitle').textContent = o.title;
+  document.getElementById('reachText').textContent = o.reach;
+  document.getElementById('counts').firstChild.textContent = o.n + ' Dateien · ';
+  document.getElementById('tabcount').textContent = o.n; document.getElementById('chg').textContent = o.n;
+  document.getElementById('k1').textContent = o.n; document.getElementById('k4').textContent = o.c;
+  const menu = document.getElementById('menu'); menu.innerHTML = '';
+  for (const [id, label, sub] of ITEMS) {
+    const el = document.createElement('div');
+    if (id === 'grp') { el.className = 'grp'; el.textContent = label; }
+    else {
+      el.className = 'it' + (id === o.on ? ' on' : ''); el.setAttribute('role', 'option');
+      el.innerHTML = '<span>' + label + (id === STD[ort] ? ' <span class="std">Standard hier</span>' : '') + '</span><small>' + sub + '</small>';
+    }
+    menu.appendChild(el);
+  }
+  const hist = document.getElementById('hist'); hist.innerHTML = '';
+  for (const [n, name, c] of o.hist) { const d = document.createElement('div'); d.className = 's'; d.innerHTML = '<b>' + n + '</b>' + name + ' <small>· ' + c + '</small>'; hist.appendChild(d); }
+}
+document.querySelectorAll('[data-ort]').forEach(b => b.addEventListener('click', () => render(b.dataset.ort)));
+render('session');
+</script>
+</body>
+</html>

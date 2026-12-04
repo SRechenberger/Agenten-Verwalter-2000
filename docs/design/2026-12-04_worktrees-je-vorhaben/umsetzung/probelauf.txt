@@ -6,7 +6,7 @@ Stand: Branch der Umsetzung nach Fix-Runde 2 der Lane ui, Debug-Build per `pnpm 
 Aufbau (isoliert)
 - Xvfb :91 (1600x900) mit twm (RandomPlacement), Vite 1491 mit --strictPort, nie :0. Der MCP-Zugang der App
   lauscht wie immer auf einem Port, den das System vergibt (127.0.0.1:0).
-- Neues, leeres Wegwerf-HOME im Scratchpad: Die App legte die Datenbank selbst an (alle Migrationen bis 050).
+- Neues, leeres Wegwerf-HOME im Scratchpad: Die App legte die Datenbank selbst an (alle Migrationen bis 051).
   CARGO_HOME und RUSTUP_HOME zeigen auf die echten Ordner.
 - Daten (im Scratchpad, unten <daten>): Bare-Repository origin.git mit main und dev, Klon probe-repo auf dev als
   Haupt-Checkout, Ordner „ordner“ ohne Git mit innerem Klon ordner/innen auf dev. Einrichtungsbefehl für probe-repo:

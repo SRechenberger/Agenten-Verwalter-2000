@@ -2,6 +2,8 @@
 
 **Status:** angenommen · **Datum:** 2026-11-04
 
+Ergänzt durch ADR 090: Die Leiste „Dateibaum der Changes“ heißt `FilesTree` (Ansicht „Dateien“); die Speicherschlüssel `*.changes_tree` bleiben.
+
 ## Kontext
 
 Die vier festen Leisten — Seitenleiste (Vorhaben), Dateibaum der Changes, Liste der Artefakte, Hintergrund-Leiste — haben eine feste Breite. Wie in VS Code sollen sie einen Griff an ihrer Kante bekommen: ziehen ändert die Breite, Doppelklick stellt die Standardbreite wieder her, die Breite überlebt einen Neustart.
@@ -75,3 +77,7 @@ Im Dashboard lassen sich Ordnerspalte und Lesebereich unabhängig einklappen, un
 | Bereich „Aktivität“ (unten) | `activityHeight` | 260 | 140 | oberer Kante |
 
 Rechts neben dem Chat behält der Bereich die Breite `background` (440 px, mindestens 320 px).
+
+## Nachtrag: Dateibaum der Ansicht „Dateien“ (ADR 090, Taiga 291)
+
+Die Leiste „Dateibaum der Changes“ heißt jetzt „Dateibaum der Ansicht „Dateien““: `PanelId::ChangesTree` ist `PanelId::FilesTree` (`filesTree`), das Feld `changes_tree` von `PanelWidths` ist `files_tree`. Die Speicherschlüssel `panel_width.changes_tree` und `panel_collapsed.changes_tree` bleiben, damit gezogene Breiten und der Zustand „eingeklappt“ erhalten bleiben. Standard 360, Minimum 240, Griff an der rechten Kante wie zuvor.

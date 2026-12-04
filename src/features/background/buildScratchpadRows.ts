@@ -1,3 +1,4 @@
+import type { ArtifactKind } from '@/lib/bindings/ArtifactKind';
 import type { ScratchpadEntry } from '@/lib/bindings/ScratchpadEntry';
 
 /** Dieselben fünf Endungen, die auch Anhänge zu Bildern machen. */
@@ -9,6 +10,10 @@ export interface ScratchpadRow {
   depth: number;
   isDir: boolean;
   isImage: boolean;
+  /** Typ aus der Endung des Ziels; `null` für Ordner und für einen Host, der ihn nicht liefert. */
+  kind: ArtifactKind | null;
+  /** Das Standardprogramm ist gesperrt (ADR 091). */
+  executable: boolean;
   sizeBytes: number;
   modifiedMs: number;
 }
@@ -34,6 +39,8 @@ export function buildScratchpadRows(entries: readonly ScratchpadEntry[]): Scratc
     depth: entry.path.split('/').length - 1,
     isDir: entry.isDir,
     isImage: !entry.isDir && isImagePath(entry.path),
+    kind: entry.kind ?? null,
+    executable: entry.executable,
     sizeBytes: entry.sizeBytes,
     modifiedMs: entry.modifiedMs,
   }));

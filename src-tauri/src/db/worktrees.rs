@@ -230,15 +230,15 @@ mod tests {
     use super::*;
     use crate::db::migrations;
 
-    /// Eine Datenbank im Stand vor Migration 050 mit einer Station, dann gewandert.
+    /// Eine Datenbank im Stand vor Migration 051 mit einer Station, dann gewandert.
     fn migrated_from_before() -> Connection {
         let mut connection = Connection::open_in_memory().expect("Datenbank");
         connection
             .execute_batch("PRAGMA foreign_keys = ON")
             .expect("Fremdschlüssel");
         let before = migrations::first(usize::MAX)
-            .position(|script| script == include_str!("migrations/050_worktrees.sql"))
-            .expect("Migration 050 in der Liste");
+            .position(|script| script == include_str!("migrations/051_worktrees.sql"))
+            .expect("Migration 051 in der Liste");
         for script in migrations::first(before) {
             connection.execute_batch(script).expect("alte Migration");
         }
@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_050_adds_the_table_and_the_station_columns_to_an_older_database() {
+    fn migration_051_adds_the_table_and_the_station_columns_to_an_older_database() {
         let connection = migrated_from_before();
         let version: u32 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))

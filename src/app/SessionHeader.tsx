@@ -39,7 +39,7 @@ const MORE_MENU_WIDTH = 200;
 
 const VIEW_LABEL: Record<SessionView, string> = {
   chat: 'Chat',
-  changes: 'Changes',
+  files: 'Dateien',
   artifacts: 'Artefakte',
   note: 'Notiz',
 };
@@ -121,12 +121,12 @@ export function SessionHeader({
       ? session.runningMs
       : session.runningMs + Math.max(0, now - session.runningSince);
   const notePlacement = useNotePlacement(session.projectId);
-  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
+  // „Dateien“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
   // „Notiz“ nur mit der Einstellung „Als Reiter oben“ und bei einem eigenen Vorhaben.
   const views: readonly SessionView[] = SESSION_VIEWS.filter(
     (view: SessionView) =>
       view === 'chat' ||
-      (view === 'changes' && session.repositoryCount > 0) ||
+      (view === 'files' && session.repositoryCount > 0) ||
       (view === 'artifacts' && artifactCount > 0) ||
       (view === 'note' && notePlacement === 'tab'),
   );
@@ -307,7 +307,7 @@ export function SessionHeader({
           status={gitStatus}
           changes={changes}
           onOpenChanges={(): void => {
-            onShowView('changes');
+            onShowView('files');
           }}
         />
       </div>
@@ -331,7 +331,7 @@ export function SessionHeader({
                 {formatCount(reviewCount)}
               </span>
             )}
-            {view === 'changes' && changesCount !== null && changesCount > 0 && (
+            {view === 'files' && changesCount !== null && changesCount > 0 && (
               <span className="session-header__tab-count">{formatCount(changesCount)}</span>
             )}
             {view === 'artifacts' && (

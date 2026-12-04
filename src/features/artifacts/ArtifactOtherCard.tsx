@@ -9,6 +9,8 @@ interface ArtifactOtherCardProps {
   item: Artifact;
   /** `false` bei einem Artefakt eines Hosts: Es gibt dort weder ein Standardprogramm noch einen Dateimanager für dieses Gerät. */
   canOpen: boolean;
+  /** Zeile, die den gesperrten Knopf „Öffnen“ erklärt (`ExecutableLockHint`). */
+  lockId: string;
   onOpen: () => void;
   onReveal: () => void;
 }
@@ -18,6 +20,7 @@ interface ArtifactOtherCardProps {
 export function ArtifactOtherCard({
   item,
   canOpen,
+  lockId,
   onOpen,
   onReveal,
 }: ArtifactOtherCardProps): ReactElement {
@@ -34,7 +37,13 @@ export function ArtifactOtherCard({
         <p className="artifact-other-card__hint">Für diesen Typ gibt es hier noch keine Ansicht.</p>
         {canOpen && (
           <div className="artifact-other-card__actions">
-            <button type="button" className="artifact-other-card__button" onClick={onOpen}>
+            <button
+              type="button"
+              className="artifact-other-card__button"
+              disabled={item.executable}
+              aria-describedby={item.executable ? lockId : undefined}
+              onClick={onOpen}
+            >
               {openLabel(item.kind)}
             </button>
             <button type="button" className="artifact-other-card__button" onClick={onReveal}>

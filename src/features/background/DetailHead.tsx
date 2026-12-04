@@ -8,6 +8,8 @@ export interface DetailAction {
   isDanger: boolean;
   isDisabled: boolean;
   onClick: () => void;
+  /** Der Knopf nennt die Zeile mit dieser ID als Erklärung (`aria-describedby`), etwa den Grund einer Sperre. */
+  describedBy?: string;
 }
 
 interface DetailHeadProps {
@@ -44,6 +46,7 @@ export function DetailHead({
             className={`detail-head__action${action.isDanger ? ' detail-head__action--danger' : ''}`}
             title={action.hint}
             disabled={action.isDisabled}
+            aria-describedby={action.describedBy}
             onClick={action.onClick}
           >
             {action.label}
