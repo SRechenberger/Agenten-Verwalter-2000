@@ -620,8 +620,7 @@ export const SYSTEM_PROMPT_HINT =
   'Der Rollentext kommt aus dem Agententyp (Einstellungen) und wird beim Start festgeschrieben.';
 
 /** Tooltip der Zeile einer Station auf einem Endpunkt in der Zeitleiste. */
-export const ENDPOINT_META_TITLE =
-  'Läuft auf einem Endpunkt: <Endpunkt>/<Modell>. Der Denkaufwand gilt dort nicht.';
+export const ENDPOINT_META_TITLE = 'Läuft auf einem Endpunkt; der Denkaufwand gilt dort nicht.';
 
 /** „Standard: Opus“; ohne Wert „Standard: wie die Session“. */
 export function standardOption(text: string | null): string {
