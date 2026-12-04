@@ -54,6 +54,7 @@ import { WorkingIndicator } from '@/features/chat/WorkingIndicator';
 import { useSessionBackground } from '@/features/background/useSessionBackground';
 import type { RunView } from '@/features/runs/runTexts';
 import { useRunView } from '@/features/runs/useRunView';
+import type { LinkSession } from '@/features/files/openFromLink';
 import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
@@ -167,6 +168,11 @@ export function ChatTimeline({
   const { lock } = answering;
   // Ein Dateiverweis öffnete die Datei am Bildschirm des Hosts: Bei dessen Vorhaben bleibt der Pfad Text.
   const isRemote: boolean = useProjectIsRemote(session.projectId);
+  // Stabil, damit nicht jeder neue Eintrag alle Dateiverweise im Verlauf neu rendert.
+  const linkSession: LinkSession = useMemo(
+    () => ({ sessionId: session.id, projectId: homeIdOf(session) }),
+    [session],
+  );
   // „Session N“ und Session-IDs im Text werden Links (Taiga 108); Namen der Vorhaben für den Tooltip.
   const projects = useProjectAccessStore((state) => state.projects);
   const sessionRefs: SessionRefs = useMemo(
@@ -662,7 +668,7 @@ export function ChatTimeline({
           </p>
         )}
         <SessionRefsContext.Provider value={sessionRefs}>
-          <FileLinkSessionContext.Provider value={isRemote ? null : session.id}>
+          <FileLinkSessionContext.Provider value={isRemote ? null : linkSession}>
             <div
               className="chat-timeline__surface"
               style={{ height: `${String(Math.max(totalSize, containerHeight))}px` }}

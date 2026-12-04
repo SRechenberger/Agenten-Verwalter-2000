@@ -11,6 +11,7 @@ import {
   sessionRevealKeys,
 } from './buildSessionRows.ts';
 import type { SessionRow } from './buildSessionRows.ts';
+import { findSessionFile } from './resolveLink.ts';
 
 let failed = 0;
 function check(name: string, ok: boolean): void {
@@ -231,6 +232,40 @@ check(
   'Ohne Gruppen gibt es keine Zeilen',
   build(new Set(['sf']), null, { listing: { groups: [] } }).length === 0,
 );
+
+{
+  const winPath = (name: string): string => `C:\\Work\\${name}`;
+  const listing: SessionFilesListing = {
+    groups: [
+      group('s2', 2, [file({ name: 'a', origin: 'elsewhere', path: winPath('Report.md') })]),
+      group('s1', 1, [
+        file({ name: 'a', origin: 'elsewhere', path: winPath('report.md') }),
+        file({ name: 'b', origin: 'elsewhere', path: '/home/u/Notes.md' }),
+      ]),
+    ],
+  };
+  check(
+    'Der genaue Pfad gewinnt vor dem Pfad in anderer Schreibweise, auch aus einer späteren Gruppe',
+    findSessionFile(listing, winPath('report.md'))?.group.sessionId === 's1',
+  );
+  check(
+    'Unter Windows zählen Groß-/Kleinschreibung und Trennzeichen nicht',
+    findSessionFile(listing, 'c:/work/REPORT.md')?.group.sessionId === 's2',
+  );
+  check(
+    'Bei zwei Treffern in der Schreibweise gewinnt die erste Gruppe',
+    findSessionFile(listing, 'c:/WORK/Report.MD')?.file.path === winPath('Report.md'),
+  );
+  check(
+    'Ein Pfad außerhalb von Windows unterscheidet die Schreibweise',
+    findSessionFile(listing, '/home/u/notes.md') === null &&
+      findSessionFile(listing, '/home/u/Notes.md')?.file.name === 'b',
+  );
+  check(
+    'Ohne Eintrag in der Liste gibt es keinen Treffer',
+    findSessionFile(listing, '/tmp/fehlt.md') === null,
+  );
+}
 
 if (failed > 0) {
   throw new Error(`${String(failed)} Fälle fehlgeschlagen`);

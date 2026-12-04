@@ -34,9 +34,12 @@ export interface OpenTarget {
   ownerId: string | null;
 }
 
-/** Ein Dateilink aus dem Chat, den `FilesView` auflöst, sobald Changes und Bäume geladen sind. */
+/** Ein Dateilink aus dem Chat, den `FilesView` auflöst, sobald Changes und Bäume (bei `session` die
+ *  Session-Dateien) geladen sind. `path` ist der absolute Pfad, so wie die Liste ihn führt. */
 export type PendingLink =
-  { kind: 'view'; key: string; path: string; line: number | null } | { kind: 'name'; name: string };
+  | { kind: 'view'; key: string; path: string; line: number | null }
+  | { kind: 'name'; name: string }
+  | { kind: 'session'; path: string; line: number | null };
 
 /** Aufgeklappte Ordner je Modus als `<Gruppe>:<Ordnerpfad>`, der Knoten selbst als `<Gruppe>:`; `null`: noch
  *  nichts angefasst, es gilt die Vorgabe (in „Geändert“ die ersten zwei Ordnerebenen, in „Alle Dateien“ nur die

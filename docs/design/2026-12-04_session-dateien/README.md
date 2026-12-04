@@ -35,8 +35,9 @@ und Datei-Ansicht, `u2-*.png` Sprung und Form ohne Repository. Sie stammen aus d
   einem Unterordner; `u1-gesperrt`: Skript mit gesperrtem „Mit Standardprogramm öffnen“ und dem Satz darunter;
   `u1-weitere-orte`: „Weitere Orte“ mit Ordner als ganzem Pfad und der Marke „verlinkt“;
 - `u1-uebersicht`: Ort Übersicht, alle Gruppen zu, ohne „diese Session“; `u1-umsetzung`: Ort Umsetzung, ohne Knoten.
+- `u2-ohne-repository-leer`, `-datei`, `-uebersicht`: schlanke Form im Vorhaben „Notizen“ ohne Repository, in der Session ohne und mit geöffneter Datei und in der Übersicht (Gruppe zu). `u1-gesperrt` zeigt seit ui-2 den gesperrten Knopf blass mit Sperr-Zeiger.
 
-Nur von Hand zu prüfen sind der Gast (er ist ein zweites Gerät mit Fernsteuerung; die Sperre der Knöpfe am Gast sitzt
+Nur von Hand zu prüfen sind der Sprung aus dem Chat (er braucht einen Verlauf mit Dateilink), der Gast (er ist ein zweites Gerät mit Fernsteuerung; die Sperre der Knöpfe am Gast sitzt
 in `SessionFileViewer`, Bedingung `useSessionIsRemote`), das Aufklappen mit sehr langen Listen und der gelöschte Zustand
 einer offenen Datei. Auf dem Xvfb zeigt WebKit den Inhalt einer PDF im Betrachter nicht, die Kopfzeile des Betrachters
 steht. Abweichungen vom Entwurf stehen im Abschnitt „Oberfläche“ des Nachtrags in ADR 091.
