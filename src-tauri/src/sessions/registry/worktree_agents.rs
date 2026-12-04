@@ -304,7 +304,7 @@ fn inside_main_checkout(
 }
 
 impl SessionRegistry {
-    fn lock_station_waits(&self) -> MutexGuard<'_, HashMap<String, StationWait>> {
+    pub(super) fn lock_station_waits(&self) -> MutexGuard<'_, HashMap<String, StationWait>> {
         self.station_waits
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

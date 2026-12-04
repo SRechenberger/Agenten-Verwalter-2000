@@ -231,6 +231,8 @@ pub fn run() {
             commands::worktrees::worktree_release,
             commands::worktrees::worktree_adopt,
             commands::worktrees::worktree_forget,
+            commands::worktrees::worktree_answer,
+            commands::worktrees::disk_answer,
             commands::projects::project_group_list,
             commands::projects::project_group_create,
             commands::projects::project_group_rename,

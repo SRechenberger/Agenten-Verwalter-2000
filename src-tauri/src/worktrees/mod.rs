@@ -11,6 +11,7 @@ use crate::filesystem::native_path;
 use crate::git;
 use model::WorktreeAccess;
 
+pub mod cleanup;
 pub mod managed;
 pub mod model;
 pub mod space;
@@ -19,6 +20,7 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 pub mod tools;
+pub mod watch;
 
 /// Namensregel eines Ticket-Worktrees: Nachbarordner `<Ordner des Repositorys>-wt-<Name>`.
 pub const TICKET_WORKTREE_INFIX: &str = "-wt-";

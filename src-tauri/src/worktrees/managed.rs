@@ -445,6 +445,21 @@ fn not_safe(
     }
 }
 
+/// Dateien und nicht gepushte Commits für die Karte „Worktree freigeben?“, je höchstens `LISTED_LINES`
+/// Zeilen (wie `NotSafe`).
+pub fn unsafe_lists(
+    repository: &Path,
+    path: &Path,
+    branch: &str,
+    base: Option<&str>,
+    state: &WorktreeState,
+) -> (Vec<String>, Vec<String>) {
+    match not_safe(path, branch, base, repository, state) {
+        Released::NotSafe { files, commits, .. } => (files, commits),
+        Released::Deleted { .. } => (Vec::new(), Vec::new()),
+    }
+}
+
 /// Die `-wt-`-Ordner des Repositorys, die Git als Worktree führt: der Bestand, bevor der Verwalter
 /// ihn kennt (ohne den Haupt-Checkout selbst). Scheitert Git, keine.
 pub fn wt_folders(repository: &Path) -> Vec<WorktreeEntry> {

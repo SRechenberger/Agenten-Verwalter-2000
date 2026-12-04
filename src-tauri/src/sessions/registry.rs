@@ -98,6 +98,7 @@ use crate::tldr::model::{ProjectTldr, SessionTldr};
 use crate::tldr::transcript::with_project_tldr;
 use crate::usage::{UsageService, reset_text};
 use crate::worktrees::model::SpaceRefusal;
+use crate::worktrees::watch::DiskWatch;
 use crate::worktrees::{self, SessionRepository, TicketRoot, WorktreeCheck};
 
 mod artifacts;
@@ -127,6 +128,7 @@ mod tldr;
 mod warm;
 mod worktree;
 mod worktree_agents;
+mod worktree_cards;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
@@ -140,6 +142,7 @@ pub use self::worktree::{
 };
 use self::worktree_agents::StationWait;
 pub use self::worktree_agents::{ONLY_NON_STATIONS, WorktreeStart};
+pub use self::worktree_cards::{SessionNotice, SpaceWait};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -221,6 +224,10 @@ pub struct SessionRegistry {
     /// Je Ordner (`worktrees::normalized_dir`) der Anspruch einer startenden Station mit `write` (ADR 093):
     /// Station und Anzeige, von der Prüfung bis `release_start`. Er zählt nur, solange sie startet.
     worktree_claims: Mutex<HashMap<String, (String, String)>>,
+    /// Der Merker der Karte „Plattenplatz knapp“ je Vorhaben und Dateisystem (ADR 093); nur im Speicher.
+    worktree_disk_watch: Mutex<DiskWatch>,
+    /// Eine Messung des Takts läuft: Es läuft nie eine zweite.
+    worktree_disk_measuring: AtomicBool,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -863,6 +870,8 @@ impl SessionRegistry {
             worktree_creation: Mutex::new(()),
             station_waits: Mutex::new(HashMap::new()),
             worktree_claims: Mutex::new(HashMap::new()),
+            worktree_disk_watch: Mutex::new(DiskWatch::default()),
+            worktree_disk_measuring: AtomicBool::new(false),
         }
     }
 
@@ -3028,6 +3037,8 @@ impl SessionRegistry {
                     registry.quota_tick(&app);
                     // Prompt-Cache der ruhenden Master warmhalten (ADR 082).
                     registry.warm_tick(&app);
+                    // Freier Platz der Worktrees prüfen, wenn es fällig ist (ADR 093).
+                    registry.disk_tick(&app);
                 }
             });
         // Ohne den Reaper laufen ruhende Agenten nur länger — kein Grund, die App zu beenden.

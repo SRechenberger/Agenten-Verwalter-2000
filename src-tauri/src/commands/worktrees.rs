@@ -1,8 +1,11 @@
 //! Worktrees je Vorhaben (ADR 093): die Befehle der Oberfläche. Jeder ändernde meldet danach
 //! `worktrees://changed`.
 use crate::error::CommandError;
+use crate::sessions::registry::{SessionNotice, schedule_pass};
 use crate::sessions::registry::{SessionRegistry, emit_worktrees_changed};
-use crate::worktrees::model::{ProjectWorktrees, ReleaseOutcome, WorktreeView};
+use crate::worktrees::model::{
+    DiskAnswer, DiskCleanup, ProjectWorktrees, ReleaseAnswer, ReleaseOutcome, WorktreeView,
+};
 
 // Die Commands sind `async`, damit Git und Dateisystem nicht auf dem Haupt-Thread laufen.
 
@@ -68,4 +71,57 @@ pub async fn worktree_forget(
     let forgotten = registry.worktree_forget(&project_id, worktree_id);
     emit_worktrees_changed(&app, &project_id);
     forgotten
+}
+
+/// Stellt die Nachrichten des Verwalters zu; eine Session, die es nicht mehr gibt, ändert nichts an der
+/// Antwort des Nutzers.
+fn deliver(
+    app: &tauri::AppHandle,
+    registry: &tauri::State<'_, SessionRegistry>,
+    notices: Vec<SessionNotice>,
+) {
+    for notice in notices {
+        if let Err(reason) = registry.send_station_message(app, &notice.session_id, &notice.text) {
+            eprintln!(
+                "Nachricht an die Session {} nicht zugestellt: {reason}",
+                notice.session_id
+            );
+        }
+    }
+}
+
+/// Antwort auf die Karte „Worktree freigeben?“ (ADR 093): `keep`, `back` oder `delete`; die anfordernde
+/// Session bekommt die Nachricht.
+#[tauri::command]
+pub async fn worktree_answer(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    worktree_id: i64,
+    answer: ReleaseAnswer,
+) -> Result<(), CommandError> {
+    let answered = registry.answer_release(&project_id, worktree_id, answer);
+    emit_worktrees_changed(&app, &project_id);
+    deliver(&app, &registry, answered?);
+    Ok(())
+}
+
+/// Antwort auf die Karte „Plattenplatz knapp“ (ADR 093): `cleanup` löscht die gewählten Einträge des
+/// Aufräumvorschlags, `later` blendet die Karte aus. Nach `cleanup` bekommen abgelehnte Sessions die
+/// Nachricht, und ein Durchgang der Warteschlange versucht wartende Stationen erneut.
+#[tauri::command]
+pub async fn disk_answer(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    answer: DiskAnswer,
+) -> Result<DiskCleanup, CommandError> {
+    let answered = registry.answer_disk(&project_id, &answer);
+    emit_worktrees_changed(&app, &project_id);
+    let (cleaned, notices) = answered?;
+    deliver(&app, &registry, notices);
+    if matches!(answer, DiskAnswer::Cleanup { .. }) {
+        schedule_pass(&app);
+    }
+    Ok(cleaned)
 }

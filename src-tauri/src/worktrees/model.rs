@@ -247,3 +247,91 @@ impl From<WorktreeError> for CommandError {
 pub struct WorktreesChangedEvent {
     pub project_id: String,
 }
+
+// Die Antwort des Nutzers auf die Karte „Worktree freigeben?“: `keep` behält den Ordner, `back` bittet den
+// Agenten zu sichern, `delete` löscht wie `force`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ReleaseAnswer {
+    Keep,
+    Back,
+    Delete,
+}
+
+// Die Antwort auf die Karte „Plattenplatz knapp“: `cleanup` löscht die genannten Einträge des
+// Aufräumvorschlags, `later` blendet die Karte aus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DiskAnswer {
+    Cleanup { items: Vec<String> },
+    Later,
+}
+
+// Was `cleanup` tat: wie viel Platz frei wurde und welche Einträge sich nicht löschen ließen (oder nicht
+// mehr im Vorschlag standen).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskCleanup {
+    pub freed_bytes: f64,
+    pub failed: Vec<String>,
+}
+
+// Eine abgelehnte Anforderung auf der Karte „Plattenplatz knapp“.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RefusedRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session_id: Option<String>,
+    pub branch: String,
+    pub need_bytes: f64,
+    pub free_bytes: f64,
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CleanupKind {
+    Worktree,
+    Unmanaged,
+    Build,
+}
+
+// Ein Eintrag des Aufräumvorschlags. `id` ist `worktree:<id>`, `unmanaged:<Pfad>` oder `build:<Pfad>`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupItem {
+    pub id: String,
+    pub kind: CleanupKind,
+    pub path: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub size_bytes: Option<f64>,
+    pub preselected: bool,
+}
+
+// Der Inhalt der Karte `worktree` im Postfach: `release` fragt, ob ein ungesicherter Worktree weg darf,
+// `disk` zeigt den knappen Platz mit Aufräumvorschlag.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "case",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum WorktreeCard {
+    Release {
+        worktree: WorktreeView,
+        files: Vec<String>,
+        commits: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        requested_by_session_id: Option<String>,
+    },
+    Disk {
+        disk: DiskSpace,
+        refused: Vec<RefusedRequest>,
+        waiting: Vec<String>,
+        proposal: Vec<CleanupItem>,
+    },
+}

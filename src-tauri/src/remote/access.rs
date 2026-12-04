@@ -213,6 +213,9 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "worktree_release",
             "worktree_adopt",
             "worktree_forget",
+            // Die Antworten auf die Karten der Worktrees (ADR 093): löschen Ordner auf dem Host.
+            "worktree_answer",
+            "disk_answer",
         ],
     ),
     (

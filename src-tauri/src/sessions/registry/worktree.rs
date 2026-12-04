@@ -197,10 +197,20 @@ impl SessionRegistry {
         repository: &WorktreeRepository,
         settings: &Settings,
     ) -> Result<Option<DiskSpace>, CommandError> {
+        self.disk_of_with(repository, settings, &space::free_space)
+    }
+
+    /// Wie `disk_of`, mit vorgegebener Platzmessung (Tests, Takt).
+    pub(super) fn disk_of_with(
+        &self,
+        repository: &WorktreeRepository,
+        settings: &Settings,
+        free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
+    ) -> Result<Option<DiskSpace>, CommandError> {
         let Some(parent) = repository.path.parent() else {
             return Ok(None);
         };
-        let Ok((free, total, volume)) = space::free_space(parent) else {
+        let Ok((free, total, volume)) = free_space(parent) else {
             return Ok(None);
         };
         let need = self.need_bytes(repository, settings)?;
@@ -245,7 +255,7 @@ impl SessionRegistry {
         self.lock_worktree_refusals().remove(project_id);
     }
 
-    fn lock_worktree_refusals(
+    pub(super) fn lock_worktree_refusals(
         &self,
     ) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Vec<SpaceRefusal>>> {
         self.worktree_refusals
@@ -522,7 +532,11 @@ impl SessionRegistry {
         release_row(&self.database, &row, who)
     }
 
-    fn active_row(&self, project_id: &str, worktree_id: i64) -> Result<WorktreeRow, CommandError> {
+    pub(super) fn active_row(
+        &self,
+        project_id: &str,
+        worktree_id: i64,
+    ) -> Result<WorktreeRow, CommandError> {
         self.database
             .with(|connection| worktree_rows::get(connection, worktree_id))?
             .filter(|row: &WorktreeRow| row.project_id == project_id && row.released_at.is_none())
@@ -731,7 +745,7 @@ pub(super) fn find_repository<'a>(
 }
 
 /// Die Ansicht einer Zeile mit dem Zustand aus Git (ohne Abruf von `origin`).
-fn view_of(row: &WorktreeRow, repositories: &[WorktreeRepository]) -> WorktreeView {
+pub(super) fn view_of(row: &WorktreeRow, repositories: &[WorktreeRepository]) -> WorktreeView {
     let repository_path = Path::new(&row.repository_path);
     let repository = repositories
         .iter()

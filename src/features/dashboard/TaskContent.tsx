@@ -10,6 +10,7 @@ import {
   ReadyBody,
   RequestBody,
   ReturnsExhaustedBody,
+  WorktreeBody,
   type PopupProps,
 } from '@/features/dashboard/PopupBodies';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
@@ -41,6 +42,8 @@ function renderBody(props: PopupProps): ReactElement {
       return <PausedBody {...props} />;
     case 'ready':
       return <ReadyBody {...props} />;
+    case 'worktree':
+      return <WorktreeBody {...props} />;
     case 'asks':
     case 'requests':
     case 'done':

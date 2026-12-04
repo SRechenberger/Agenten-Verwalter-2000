@@ -16,7 +16,7 @@ use crate::sessions::model::{PauseReason, SessionStatus};
 use model::{
     AnswerKind, DashboardFlow, DashboardFlowState, DashboardSession, DashboardSessionState,
     DashboardTask, DashboardTaskKind, DashboardView, FlowFacts, PendingFacts, ProjectFacts,
-    RequestFacts, SessionFacts, Snapshot, StationFacts,
+    RequestFacts, SessionFacts, Snapshot, StationFacts, WorktreeCardFacts,
 };
 
 /// Höchstlänge des Auszugs der letzten Antwort in Zeichen, samt „…“.
@@ -86,7 +86,7 @@ fn level(task: &DashboardTask) -> u8 {
         | DashboardTaskKind::Permission
         | DashboardTaskKind::SessionTool => 0,
         DashboardTaskKind::Blocked => 1,
-        DashboardTaskKind::Asks => 2,
+        DashboardTaskKind::Asks | DashboardTaskKind::Worktree => 2,
         DashboardTaskKind::Requests => 3,
         DashboardTaskKind::Review => 4,
         DashboardTaskKind::Answer => 5,
@@ -172,6 +172,7 @@ impl<'a> Context<'a> {
             reported: false,
             seen_at: None,
             detail: None,
+            worktree: None,
         }
     }
 
@@ -240,6 +241,18 @@ pub fn build(snapshot: &Snapshot, now: f64) -> DashboardView {
             flow_tasks(&context, project, flow, &mut tasks, &mut read);
         }
     }
+    tasks.extend(snapshot.worktrees.iter().map(|facts: &WorktreeCardFacts| {
+        let mut task = context.card(
+            &facts.project,
+            DashboardTaskKind::Worktree,
+            facts.id.clone(),
+            facts.since,
+            facts.title.clone(),
+        );
+        task.detail.clone_from(&facts.detail);
+        task.worktree = Some(facts.card.clone());
+        task
+    }));
     sort_tasks(&mut tasks);
     // Zustand und Zahl eines Ablaufs zählen die gelesenen Karten mit.
     let flows = flows_of(snapshot, &context, &tasks, now);

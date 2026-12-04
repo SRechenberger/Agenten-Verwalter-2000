@@ -227,6 +227,51 @@ Standard `write`). Gespeichert ist das Feld als JSON in `implementation_stations
   Regeln beim Fragen neu. Kam seit dem Start des Hauptprozesses ein Worktree dazu, weichen ihre Argumente bis zu
   dessen Neustart ab, und sie verfehlt dann seinen Prompt-Cache (ADR 044).
 
+## Überwachung und Karten
+
+Der Reaper-Thread (alle 15 s) ruft `disk_tick`. Der Takt prüft nicht jedes Mal, sondern wenn `worktree_check_minutes`
+vergangen sind oder die Zahl der Ablehnungen und wartenden Stationen sich geändert hat (dann sofort). Die Messung läuft
+in einem eigenen Thread, nie zwei zugleich (`claim_measuring`), und hält dabei keine Sperre der Registry: Sie misst den
+freien Platz je Vorhaben und Dateisystem (`volume`), zählt die Größe der aktiven Worktrees nach (`size_bytes`,
+`measured_at`) und trägt das Ergebnis in den Merker `DiskWatch` ein. Danach sendet sie `worktrees://changed` je Vorhaben.
+Laufendes läuft weiter: Der Takt hält keine Station an und startet keine; wartende Stationen versucht der Durchgang der
+Warteschlange wie bisher neu.
+
+- **Karte `worktree`** (`DashboardTaskKind::Worktree`, Stufe und Standardton wie `asks`, in `ALL` und `name()`) mit dem
+  Feld `DashboardTask.worktree` (`WorktreeCard`). Sie wird wie jede Karte aus der Momentaufnahme abgeleitet, nicht
+  gespeichert; die Momentaufnahme trägt die fertig berechneten Karten (`Snapshot.worktrees`), denn Git und die
+  Platzmessung gehören nicht in `dashboard::build`. Ein Gast bekommt nur die Karten der Vorhaben, die sein Gerät hält.
+- **„Worktree freigeben?“** (`release`): je aktiver Zeile mit `release_requested_at`, auch für ein archiviertes
+  Vorhaben. Kennung `worktree:<Vorhaben>:release:<Nummer>`. Sie zeigt Ordner, Branch, Grund, die Dateien und die nicht
+  gepushten Commits (je höchstens 20 Zeilen, wie `NotSafe`) und die anfordernde Session. `worktree_answer`:
+  `keep` setzt die Bitte zurück („Der Nutzer behält <Ordner>.“), `back` ebenfalls („Der Nutzer bittet: committe und
+  pushe in <Ordner>, dann gib ihn erneut frei (worktree_release).“; ohne anfordernde Session, beim Archivieren, gibt es
+  kein `back`), `delete` löscht wie `force` („Der Nutzer hat <Ordner> gelöscht; Branch <b> bleibt.“). Die Nachricht
+  geht als Verwalter an die anfordernde Session (`send_station_message`, wie die Stationen „Nachricht“, ADR 073).
+- **„Plattenplatz knapp“** (`disk`): je Vorhaben und `volume`, Kennung `worktree:<Vorhaben>:disk:<volume>`. Sie gilt,
+  sobald der freie Platz unter der Warnschwelle liegt oder für das Vorhaben auf diesem Dateisystem eine Anforderung
+  abgelehnt wurde oder eine Station auf Platz wartet, und **einmal je Unterschreitung**: weitere Messungen darunter
+  ändern `since` nicht. Sie verschwindet, wenn nichts davon mehr gilt, und erscheint bei der nächsten Unterschreitung
+  neu. Jeder Branch steht genau einmal darauf: eine Ablehnung ist nur ein Eintrag je Branch (die jüngste), und steht der
+  Branch bei den wartenden Stationen (`space_waits`, der Branch kommt aus dem Plan), fällt die Ablehnung weg.
+- **Aufräumvorschlag** (`worktrees::cleanup`, ohne Tauri): sichere Worktrees des Vorhabens ohne laufende Station
+  (`id` `worktree:<Nummer>`, vorgewählt), Bestand (`unmanaged:<Pfad>`, vorgewählt, wenn sauber und gemergt) und
+  Build-Ordner (`build:<Pfad>`, `target` mit `CACHEDIR.TAG` bis Tiefe 2) in Worktrees, deren Station fertig gemeldet hat,
+  nie vorgewählt (E15). Ein unsicherer oder verwaister Worktree und einer mit laufender Station steht nicht darin. Der
+  Takt baut den Vorschlag mit Größen; die Karte zeigt nur Einträge auf ihrem Dateisystem, denn nur dort schaffen sie
+  Platz.
+- **`disk_answer`:** `cleanup` löscht die gewählten Einträge, **aber nur, was ausdrücklich gewählt und im Vorschlag
+  von jetzt ist**: Der Vorschlag wird beim Antworten neu gebaut. Was nicht mehr darin steht (der Worktree wurde
+  beschrieben, die Station läuft wieder) oder sich nicht löschen lässt, steht in `DiskCleanup.failed`, und nichts davon
+  wird angefasst. Worktrees gibt der Nutzer wie in „Freigeben“ ohne `force` frei, Bestand geht über
+  `git worktree remove` ohne `--force`, Build-Ordner werden gelöscht (erst Build-Ordner, dann Bestand, zuletzt
+  Worktrees). Danach bekommt jede abgelehnte Session, deren Bedarf jetzt passt, „Platz ist frei (<x> GB). Fordere den
+  Worktree erneut an.“ und ihre Ablehnung ist erledigt; eine, deren Bedarf noch nicht passt, bleibt abgelehnt. Ein
+  Durchgang der Warteschlange versucht wartende Stationen erneut. `later` blendet alle Karten des Vorhabens aus, bis der
+  Platz um einen weiteren Mindestbedarf sinkt oder über die Schwelle steigt und erneut darunter fällt.
+- **Grenzen:** Die Prüfung der Schwelle misst alle `worktree_check_minutes` für alle Dateisysteme zugleich (nicht je
+  Dateisystem einzeln). Ablehnungen und wartende Stationen stehen nur im Speicher; ein Neustart der App vergisst sie.
+
 ## Ort für #105
 
 Das Vorhaben „Ordner“ (Taiga 105) zeigt den Worktree einer Station später als Ordner in ihren Changes; E10 wird hier nicht
@@ -242,4 +287,4 @@ und `StationView.worktreePath` (Lane `agenten`). Die Worktrees eines Vorhabens s
   und der Patch-ID, nicht am Urteil des Agenten.
 - Verlassene Worktrees tauchen als Bestand oder verwaist auf, statt still Platz zu belegen.
 - Ein Agent schreibt nur noch in Worktrees seines Vorhabens; der Haupt-Checkout ist für ihn nur lesbar (Critical Rule 5).
-- Offen für die folgenden Lanes: die Karten, der Takt und die Oberfläche.
+- Offen für die folgende Lane: die Oberfläche (Karten im Postfach, Dialoge, Einstellungen).

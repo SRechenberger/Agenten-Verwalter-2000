@@ -1,6 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event';
+import type { DiskAnswer } from '@/lib/bindings/DiskAnswer';
+import type { DiskCleanup } from '@/lib/bindings/DiskCleanup';
 import type { ProjectWorktrees } from '@/lib/bindings/ProjectWorktrees';
+import type { ReleaseAnswer } from '@/lib/bindings/ReleaseAnswer';
 import type { ReleaseOutcome } from '@/lib/bindings/ReleaseOutcome';
 import type { WorktreesChangedEvent } from '@/lib/bindings/WorktreesChangedEvent';
 import type { WorktreeView } from '@/lib/bindings/WorktreeView';
@@ -49,6 +52,26 @@ export function adoptWorktrees(projectId: string, paths: string[]): Promise<Proj
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (der Ordner besteht noch) */
 export function forgetWorktree(projectId: string, worktreeId: number): Promise<ProjectWorktrees> {
   return invoke<ProjectWorktrees>('worktree_forget', { projectId, worktreeId });
+}
+
+/** Antwortet auf die Karte „Worktree freigeben?“: `keep` behält den Ordner, `back` bittet die Session zu sichern
+ *  (nur mit anfordernder Session), `delete` löscht ihn (der Branch bleibt). Die anfordernde Session bekommt eine
+ *  Nachricht des Verwalters.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (unbekannt, eine Station arbeitet noch darin) */
+export async function answerWorktree(
+  projectId: string,
+  worktreeId: number,
+  answer: ReleaseAnswer,
+): Promise<void> {
+  await invoke('worktree_answer', { projectId, worktreeId, answer });
+}
+
+/** Antwortet auf die Karte „Plattenplatz knapp“: `cleanup` löscht die genannten Einträge des Aufräumvorschlags
+ *  (was nicht mehr vorgeschlagen würde, steht in `failed`), `later` blendet die Karte aus, bis der Platz um einen
+ *  weiteren Mindestbedarf sinkt. Abgelehnte Sessions bekommen eine Nachricht, wartende Stationen versuchen es erneut.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree`, `database` */
+export function answerDisk(projectId: string, answer: DiskAnswer): Promise<DiskCleanup> {
+  return invoke<DiskCleanup>('disk_answer', { projectId, answer });
 }
 
 /** Meldet nach jedem Anlegen, Freigeben, Übernehmen, Austragen und jeder neuen Messung, welches Vorhaben sich

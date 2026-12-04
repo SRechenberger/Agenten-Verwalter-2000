@@ -1785,6 +1785,40 @@ pub fn working_in_worktree(
     Ok(rows)
 }
 
+/// Die Angabe `worktree` einer Station aus dem Plan (ADR 093); `None` ohne Station oder Angabe.
+pub fn station_worktree_spec(
+    connection: &Connection,
+    station_id: &str,
+) -> Result<Option<StationWorktree>, CommandError> {
+    let json: Option<Option<String>> = connection
+        .query_row(
+            "SELECT worktree FROM implementation_stations WHERE id = ?1",
+            params![station_id],
+            |row: &Row<'_>| row.get(0),
+        )
+        .optional()?;
+    Ok(json
+        .flatten()
+        .and_then(|json: String| serde_json::from_str(&json).ok()))
+}
+
+/// Eine Station dieses Worktrees hat gemeldet oder ist fertig (ADR 093): Ihr Build-Ordner steht im
+/// Aufräumvorschlag.
+pub fn worktree_has_finished_station(
+    connection: &Connection,
+    worktree_id: i64,
+) -> Result<bool, CommandError> {
+    let found: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM implementation_stations WHERE worktree_id = ?1 \
+             AND (reported_at IS NOT NULL OR completed_at IS NOT NULL) LIMIT 1",
+            params![worktree_id],
+            |row: &Row<'_>| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
 /// `true`, solange die Station noch starten kann (ADR 093, Warten auf ihren Worktree): Sie besteht, ist weder
 /// gestartet noch fertig, und ihre Umsetzung läuft. Eine entfernte Station ist es nicht.
 pub fn station_may_start(connection: &Connection, station_id: &str) -> Result<bool, CommandError> {
