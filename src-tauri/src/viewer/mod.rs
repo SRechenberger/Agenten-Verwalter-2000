@@ -92,10 +92,15 @@ mod tests {
             }
         }
 
+        /// Der Pfad in der Form, die die App an `resolve` gibt (ohne `\\?\`).
+        fn app_path(path: &Path) -> String {
+            crate::filesystem::display_path(&path.to_string_lossy())
+        }
+
         fn file(&self, folder: &str, name: &str) -> String {
             let path = self.root.join(folder).join(name);
             fs::write(&path, "x").expect("Datei");
-            path.to_string_lossy().into_owned()
+            Setup::app_path(&path)
         }
 
         fn allowed(&self) -> Vec<PathBuf> {
@@ -115,7 +120,7 @@ mod tests {
         let path = setup.file("workspace", "bild.png");
         assert_eq!(
             resolve(&path, &setup.allowed()).expect("erlaubt"),
-            Path::new(&path)
+            setup.workspace.join("bild.png")
         );
     }
 
@@ -142,7 +147,7 @@ mod tests {
         setup.file("draussen", "geheim.png");
         let path = format!(
             "{}/../draussen/geheim.png",
-            setup.workspace.to_string_lossy()
+            Setup::app_path(&setup.workspace)
         );
         assert!(matches!(
             resolve(&path, &setup.allowed()),
@@ -158,7 +163,7 @@ mod tests {
         let link = setup.workspace.join("link.png");
         std::os::unix::fs::symlink(&outside, &link).expect("Symlink");
         assert!(matches!(
-            resolve(&link.to_string_lossy(), &setup.allowed()),
+            resolve(&Setup::app_path(&link), &setup.allowed()),
             Err(CommandError::FileNotAllowed(_))
         ));
     }
@@ -171,8 +176,8 @@ mod tests {
         let link = setup.workspace.join("link.png");
         std::os::unix::fs::symlink(&real, &link).expect("Symlink");
         assert_eq!(
-            resolve(&link.to_string_lossy(), &setup.allowed()).expect("erlaubt"),
-            Path::new(&real)
+            resolve(&Setup::app_path(&link), &setup.allowed()).expect("erlaubt"),
+            setup.workspace.join("echt.png")
         );
     }
 
@@ -199,14 +204,14 @@ mod tests {
     #[test]
     fn a_folder_and_a_missing_file_are_not_found() {
         let setup = Setup::new();
-        let folder = setup.workspace.to_string_lossy().into_owned();
+        let folder = Setup::app_path(&setup.workspace);
         assert!(matches!(
             resolve(&folder, &setup.allowed()),
             Err(CommandError::FileNotFound(_))
         ));
         let missing = setup.workspace.join("weg.png");
         assert!(matches!(
-            resolve(&missing.to_string_lossy(), &setup.allowed()),
+            resolve(&Setup::app_path(&missing), &setup.allowed()),
             Err(CommandError::FileNotFound(_))
         ));
     }
