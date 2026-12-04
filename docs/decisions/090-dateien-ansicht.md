@@ -38,7 +38,7 @@ Gespeichert ist der Schlüssel nur in `session_files.path`. Ohne Umbau fände ke
 
 - Je Zeile `\` → `/`, dann Bestandteil für Bestandteil ab `/` die Schreibung vom Dateisystem: der genaue Treffer im Ordner zuerst, sonst der eine Treffer ohne Rücksicht auf die Schreibung. Bei zwei Treffern oder keinem bleibt der Rest, wie er war (klein, mit `/`): eine nicht mehr vorhandene Datei verliert nichts, sie findet nur kein Gegenstück mehr.
 - Fallen zwei Zeilen einer Session auf denselben Schlüssel, gilt `touched_at` = das spätere und `first_touched_at` = das frühere (ein fehlender Wert zählt nicht).
-- Jeder Ordner wird einmal gelesen, nicht je Zeile; die Laufzeit hängt an der Zahl der Ordner, nicht der Zeilen.
+- Jeder Ordner wird einmal gelesen, nicht je Zeile; die Zugriffe auf das Dateisystem hängen an der Zahl der Ordner. Je Zeile laufen drei SQL-Anweisungen. Gemessen an der echten Tabelle eines Entwicklungsrechners: 2915 Zeilen in 0,14 s.
 - Bestehende Migrationsdateien bleiben unverändert.
 
 ## Kommentare
