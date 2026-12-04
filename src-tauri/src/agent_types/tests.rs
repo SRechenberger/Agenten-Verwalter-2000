@@ -1087,10 +1087,14 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_mo
             panic!("{name}: genau ein --append-system-prompt erwartet, da: {appended:?}");
         };
         let appended = appended.clone();
-        assert!(
-            appended.starts_with("Scratchpad dieser Session: scratchpad\n"),
-            "{name}: die Vorgaben des Verwalters zuerst"
-        );
+        // Bei Claude steht der Kern der Anleitung vor den Vorgaben des Verwalters (ADR 092).
+        let managers_first = if name == "Claude" {
+            appended.starts_with("Du arbeitest im Agenten Verwalter.")
+                && appended.contains("\n\nScratchpad dieser Session: scratchpad\n")
+        } else {
+            appended.starts_with("Scratchpad dieser Session: scratchpad\n")
+        };
+        assert!(managers_first, "{name}: die Vorgaben des Verwalters zuerst");
         assert!(
             appended.ends_with("\n\nDu prüfst.\n\nPrüfe besonders streng."),
             "{name}: der Systemprompt der Station zuletzt"

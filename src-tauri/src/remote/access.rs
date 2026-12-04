@@ -321,6 +321,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "voice_model_cancel_download",
             // Tonsignal (ADR 088): Ein Gast spielt auf seinem eigenen Rechner.
             "sound_play",
+            // Anleitung für Agenten (ADR 092): gehört zu den Einstellungen des Hosts.
+            "guide_topics",
             "voice_start",
             "voice_stop",
             "voice_cancel",

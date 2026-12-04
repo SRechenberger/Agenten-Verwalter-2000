@@ -38,6 +38,7 @@ impl OpenCall<'_> {
             app,
             session_id: &caller.session_id,
             kind: caller.kind,
+            session_tools: caller.session_tools,
             call_id: &self.call_id(),
             tool_use_id: self.meta.get(TOOL_USE_ID_KEY).and_then(Value::as_str),
             name: &self.name,

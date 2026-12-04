@@ -67,4 +67,4 @@ activityPlacement: ReaderPlacement,
 /**
  * Der Bereich „Aktivität“ ist offen; er öffnet sich nie von selbst (ADR 085).
  */
-activityOpen: boolean, sounds: SoundSettings, };
+activityOpen: boolean, sounds: SoundSettings, guideAddenda: { [key in string]: string }, };

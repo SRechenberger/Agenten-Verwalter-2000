@@ -25,6 +25,7 @@ use tauri::AppHandle;
 use crate::agent_types::tools::AgentTypeTools;
 use crate::artifacts::tools::ArtifactTools;
 use crate::filesystem::workspace::data_dir;
+use crate::guide::tools::GuideTools;
 use crate::implementation::tools::ImplementationTools;
 use crate::prompt_templates::tools::PromptTemplateTools;
 use crate::session_tools::tools::SessionTools;
@@ -59,6 +60,7 @@ pub fn tool_sets() -> Vec<Box<dyn ToolSet>> {
         Box::new(AgentTypeTools),
         Box::new(PromptTemplateTools),
         Box::new(SprintTools),
+        Box::new(GuideTools),
     ]
 }
 

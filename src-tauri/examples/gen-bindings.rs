@@ -47,6 +47,7 @@ use verwalter_lib::{
         GitBranch, GitBusySession, GitEntryStatus, GitForeignFile, GitLog, GitLogCommit,
         GitOpenTarget, GitOperation, GitOwnCommit, GitSessionStatus, GitSwitchMode,
     },
+    guide::{GuideTopicView, prompt::PromptPart},
     implementation::model::{
         BriefChange, BriefChangeKind, ChangeSummary, ChangeView, ImplementationChangedEvent,
         ImplementationRemovedEvent, ImplementationView, InquiryCreated, OnError, PendingChange,
@@ -249,6 +250,8 @@ fn main() -> Result<(), ts_rs::ExportError> {
     BuiltinSound::export_all(&cfg)?;
     SoundKindOverride::export_all(&cfg)?;
     SoundSettings::export_all(&cfg)?;
+    GuideTopicView::export_all(&cfg)?;
+    PromptPart::export_all(&cfg)?;
     SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;

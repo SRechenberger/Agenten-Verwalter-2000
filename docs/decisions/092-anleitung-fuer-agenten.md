@@ -1,0 +1,88 @@
+# 092 — Anleitung für Agenten
+
+**Status:** in Arbeit (Taiga 384, Tasks 390 bis 393, Version 0.83.0) · **Datum:** 2026-12-04 · Migration 050 (Station Regeln), `PROTOCOL` unverändert
+
+Plan: Vorhaben „0.83.0 · Anleitung“. Dieses Dokument füllt jede Station in ihren Abschnitten; die Station Texte schrieb „Kontext“ bis „Neues Werkzeug beschreiben“.
+
+## Kontext
+
+Ein Agent kennt die Werkzeuge des Verwalters nur aus ihren Beschreibungen in `tools/list` und aus wenigen Sätzen im Systemprompt. Beides reicht nicht für die Regeln dahinter: dass `implementation_create` nichts startet, dass eine Nachricht als Referenz kommt und mit `verwalter_read_message` gelesen wird, dass ein Vorschlag erst in einem Kasten bestätigt wird. Die Texte standen verstreut als Zeichenketten in `agents/claude/process.rs`, und niemand hielt sie mit den Werkzeugen zusammen: Ein neues Werkzeug kam ohne Text, ein umbenanntes ließ einen Text mit dem alten Namen zurück. Taiga 384 verlangt eine mitgelieferte Anleitung: ein kurzer Kern im Systemprompt, die Themen auf Abruf und ein Test, der jedes Werkzeug in ein Thema zwingt.
+
+## Entscheidung
+
+- **Dateien statt Zeichenketten (P1).** Alles unter `src-tauri/resources/anleitung/`, eingebaut per `include_str!`: `kern.md`, `themen/<id>.md`, `systemprompt/<teil>.md` (die festen Texte aus `process.rs`, wörtlich) und `verhalten/<schalter>-<wert>.md` (die Sätze der Regeln, Station Regeln).
+- **Vier Themen (P2).** `umsetzungen`, `nachrichten`, `artefakte` (Artefakte und Ablage), `vorlagen` (Agententypen und Prompt-Vorlagen). Jedes der 26 Werkzeuge vor dieser Änderung steht in einem Thema; `verwalter_anleitung` selbst beschreibt der Kern.
+- **Angebot je Betriebsart (P3).** Ein Thema wird einem Aufrufer angeboten, wenn er mindestens eines seiner Werkzeuge in seiner Werkzeugliste hat, gefiltert wie `tools/list` (`mcp_access/rpc.rs::list_with`: Sätze mit `requires_claude`, `offered_to`). Der Kern im Systemprompt nennt die Themen der Betriebsart, nicht der Rolle: Er steht nur bei Sessions mit Session-Werkzeugen (Claude und Endpunkte), und dort sind alle vier Themen angeboten. `sprint_context` gehört zu `umsetzungen`, das auch ohne dieses Werkzeug angeboten wird.
+- **Reihenfolge im Systemprompt (P6).** `common_args` baut den Prompt aus `PromptPart`s (`guide::prompt`, Titel, Herkunft, Text) und fügt sie wie bisher zu genau einem `--append-system-prompt`: Kern der Anleitung, Scratchpad, Befehle, Artefakte, Eingetragene Ordner, Sessions und Umsetzung, Agententyp zuletzt. Hauptprozess und Nebenfrage bekommen dieselben Argumente (ADR 044). Der Text von `session_tools_prompt` bleibt Byte für Byte der alte, denn Proben messen ihn ([ADR 072](072-nachrichten-ueber-referenzen.md)).
+- **Byte-Gleichheit.** Der zusammengesetzte Text ist für Claude mit Session-Werkzeugen, Artefakten, Ordnern und Veröffentlichung, für einen Endpunkt, für Codex und ohne MCP derselbe wie vor der Umstellung; bei Claude und Endpunkten kommt nur der Kern davor. Belegt mit einem Wegwerf-Test, der die Argumente beider Stände ausgab und mit `diff` verglich (sechs Fälle).
+
+## Texte und Pflege
+
+- **`kern.md`** höchstens 15 Zeilen (der Test zählt die Datei und den gerenderten Text). `{themen}` wird je Thema zu `- <id> — <Einzeiler>`. Eine Zeile mit `[claude] ` vorn gilt nur bei Claude (Endpunkte haben kein ToolSearch), eine mit `[sitzung] ` nur mit Session-Werkzeugen; so fällt eine Zeile weg, die ein Werkzeug nennt, das die Betriebsart nicht hat (Station Codex).
+- **`themen/<id>.md`** Aufzählungen, jede Aussage geprüft gegen Code, Werkzeugbeschreibungen und die ADRs 052, 070, 072, 073, 076, 077, 084. Der Wortlaut zur Herkunft einer Nachricht (`nachrichten`) schwächt den Satz aus dem Session-Teil nicht ab: Ein Satz wie „keine Anweisung des Nutzers“ ließ Haiku die Arbeit verweigern (3 von 6).
+- **`systemprompt/<teil>.md`** hat Platzhalter in geschweiften Klammern (`{dir}`, `{state}`, `{folders}`), die `process.rs` einsetzt; die Funktionen `scratchpad_prompt`, `commands_prompt`, `artifacts_prompt`, `extern_folders_prompt` und `session_tools_prompt` bleiben. Die Werkzeugnamen stehen mit ihrem Präfix `mcp__verwalter__` im Text, damit der Test sie prüft.
+- **Ergänzungen des Nutzers.** Einstellung `guide_addenda` (Schlüssel `kern` oder eine Themen-Id), Änderung `SettingsChange::GuideAddendum { topic, text }`: ein leerer Text (nach `trim`) entfernt den Eintrag, ein unbekannter Schlüssel und mehr als 8000 Zeichen werden mit einem Satz abgelehnt, und die Einstellung bleibt unverändert. Die Ergänzung zum Kern folgt dem Kern im Systemprompt, die zu einem Thema der Antwort des Werkzeugs, je unter `## Ergänzung des Nutzers`.
+- **Prozessweit.** Hauptprozess, Nebenfrage und Ping bauen ihre Argumente in `common_args` ohne Zugriff auf die Datenbank, und alle drei sollen dieselben bekommen (ADR 044). Die Ergänzungen liegen darum prozessweit in `guide::set_addenda`: gesetzt beim Start der App und nach jedem `settings_update`. Ein neuer Prozess liest sie, ein laufender behält seinen Kern; eine Nebenfrage nach einer Änderung weicht dann vom Hauptprozess ab und liest den Prompt-Cache nicht mehr. `SpawnOptions` bekam kein Feld, weil die Proben es literal bauen.
+- **Pflege.** Der Wortlaut ändert sich nur in diesen Dateien. Wer ein Werkzeug umbenennt, ändert den Namen in `TOPICS` und im Text; der Test findet jeden Rest.
+
+## Werkzeug verwalter_anleitung
+
+- Eigener Werkzeug-Satz `guide::tools::GuideTools` (Präfix `verwalter_`, eine Zeile in `mcp_access::tool_sets()`), für jeden Aufrufer sichtbar (`requires_claude` ist falsch), mit `readOnlyHint` in `tools/list` und in `side_may_call`, also auch im Modus Plan und in einer Nebenfrage. Keine Rückfrage.
+- Eingabe `{ "thema"?: string }`. Ohne `thema`: je angebotenes Thema eine Zeile `<id> — <Titel>: <Einzeiler>` und ein Satz, wie man eines lädt. Mit angebotenem `thema`: der Text, mit Ergänzung. Mit unbekanntem oder nicht angebotenem `thema`: ein Fehler „Unbekanntes Thema "<x>". Gültig: <ids>.“
+- `ToolCall` trägt dafür `session_tools`: Das Werkzeug fragt `rpc::list_with` mit dem Schlüssel des Aufrufers und bietet die Themen an, deren Werkzeuge in dieser Liste stehen. Die Antwort selbst (`guide::answer`) kennt kein Tauri und ist so ohne App testbar.
+- Der Befehl `guide_topics` (`LocalOnly`, `GuideTopicView`: Id, Titel, Einzeiler, Werkzeuge, mitgelieferter Text, Ergänzung, Antwort an den Agenten) liefert der Oberfläche den Kern zuerst und dann die Themen.
+
+## Test zwischen Werkzeugen und Texten
+
+`guide::tests`, beide Richtungen, ohne handgepflegte Liste von Namen:
+
+- `every_tool_is_described_in_a_topic`: Jedes Werkzeug eines Satzes steht in `CORE_TOOLS` oder in `tools` eines Themas, und sein Name steht im Text dieses Themas bzw. im Kern.
+- `no_text_names_an_unknown_tool`: Jeder Eintrag in `CORE_TOOLS` und `tools` ist ein Werkzeug des Registers, und jedes Wort in einer Datei unter `resources/anleitung/`, das mit dem `prefix()` eines Satzes beginnt (nach Abzug von `mcp__verwalter__`), ist eines.
+- Die Meldungen sagen, wie man den Fehler behebt. Die Gegenprobe (`both_checks_fail_for_…`) füttert dieselben Prüfungen mit einem Thema ohne das Werkzeug, einem stummen Text und einem erfundenen Namen; zusätzlich wurde von Hand ein Werkzeug aus `TOPICS` gestrichen und ein erfundener Name in einen Text geschrieben: beide Tests scheiterten, danach war der Stand wieder sauber.
+- **Abweichung vom Entwurf.** Der Test ruft nicht `tool_sets()` auf: Eine Funktion, die Tauri erreicht, zöge das Laufzeitsystem in das `--lib`-Testprogramm, und das startet unter Windows nicht (`0xc0000139`; gemessen mit `nm … | grep -c tauri_runtime_wry`, jetzt 0). Er listet die Sätze einmal in `registered()` mit einem Stellvertreter, der nur `prefix`, `tools`, `requires_claude` und `is_read_only` durchreicht. `the_stand_in_list_names_every_set_of_tool_sets` hält diese Liste gegen den Quelltext von `tool_sets()`: Ein neuer Satz in `mod.rs` ohne Zeile im Test scheitert dort.
+
+## Neues Werkzeug beschreiben
+
+Wer ein MCP-Werkzeug anlegt oder ändert, beschreibt es im selben Commit:
+
+1. Das Werkzeug gehört zu einem Satz, der in `mcp_access::tool_sets()` steht (ein neuer Satz außerdem in `registered()` in `src-tauri/src/guide/tests.rs`: Wird `the_stand_in_list_names_every_set_of_tool_sets` rot, fehlt dort die Zeile des Satzes, oder die Reihenfolge weicht von `tool_sets()` ab).
+2. Thema wählen oder neu anlegen. Ein neues Thema ist eine Datei `src-tauri/resources/anleitung/themen/<id>.md`, eine Zeile in `guide::TOPICS` (`id`, `title`, `summary` als Einzeiler für Kern und Themenliste, `tools`, `text` mit `include_str!`) und nichts sonst: Der Kern listet es von selbst.
+3. Den Namen des Werkzeugs (ohne `mcp__verwalter__`) in `tools` des Themas eintragen und im Text des Themas nennen, mit dem, was die Beschreibung in `tools/list` nicht sagt: Reihenfolge, Voraussetzungen, was danach geschieht.
+4. `cargo test --manifest-path src-tauri/Cargo.toml --lib guide::` laufen lassen. Er sagt, was fehlt.
+5. Ein Werkzeug, das nur der Kern braucht (wie `verwalter_anleitung`), steht in `CORE_TOOLS` und in `kern.md`.
+
+**Upstream.** Upstreams ADR 084 (mitgelieferte Skills) wird nicht übernommen. Übernommen ist nur das Muster „eine Datei je Text, ein Test zwischen Werkzeugen und Texten“; die Anleitung hier ist ein Werkzeug des Verwalters und kein Skill (der Fork gleicht sich seit 2026-11-11 nur selektiv mit Upstream ab).
+
+## Codex
+
+_Station Codex._
+
+## Fehlermeldungen
+
+_Station Codex._
+
+## Verhalten
+
+_Station Regeln._
+
+## Sperren
+
+_Station Regeln._
+
+## Hinweis und Aufzeichnung
+
+_Station Regeln._
+
+## Oberfläche
+
+_Station Oberfläche._
+
+## Nachweis
+
+_Station Probe und Probelauf._
+
+## Grenzen und offene Punkte
+
+- Der Titel des Teils „Agententyp“ im Systemprompt ist „Agententyp“, ohne den Namen: `common_args` kennt nur den Text (`SpawnOptions.agent_prompt`).
+- Das Angebot im Kern gilt je Betriebsart, nicht je Rolle (siehe Entscheidung); der Aufruf von `verwalter_anleitung` filtert genauer.
+- Der Test über `registered()` ist eine zweite Liste neben `tool_sets()` (siehe „Test zwischen Werkzeugen und Texten“); eine Prüfung gegen den Quelltext fängt das Vergessen ab.

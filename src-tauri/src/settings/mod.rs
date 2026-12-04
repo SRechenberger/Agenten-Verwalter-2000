@@ -2,7 +2,7 @@
 //! unlesbar, gilt der Standardwert, ohne dass der gespeicherte Text überschrieben wird.
 pub mod model;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::de::DeserializeOwned;
 use tauri::AppHandle;
@@ -60,6 +60,8 @@ const KEY_DASHBOARD_READER_PLACEMENT: &str = "dashboard_reader_placement";
 const KEY_ACTIVITY_PLACEMENT: &str = "activity_placement";
 const KEY_ACTIVITY_OPEN: &str = "activity_open";
 const KEY_SOUNDS: &str = "sounds";
+/// JSON-Objekt Schlüssel → Text (ADR 092): die Ergänzungen zur Anleitung für Agenten.
+const KEY_GUIDE_ADDENDA: &str = "guide_addenda";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
 const KEY_TERMINAL_WIDTH: &str = "terminal_width";
 const KEY_REMOTE_ENABLED: &str = "remote_enabled";
@@ -178,6 +180,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     activity_placement: ReaderPlacement::Right,
     activity_open: false,
     sounds: SoundSettings::DEFAULT,
+    guide_addenda: BTreeMap::new(),
 };
 
 /// Die gespeicherte ID eines Pakets der Art `kind`; `None`, wenn nichts gewählt ist oder das Paket
@@ -347,6 +350,10 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_SOUNDS)
             .and_then(|text: &String| serde_json::from_str::<SoundSettings>(text).ok())
             .map_or(SoundSettings::DEFAULT, SoundSettings::normalized),
+        guide_addenda: stored
+            .get(KEY_GUIDE_ADDENDA)
+            .and_then(|text: &String| serde_json::from_str(text).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -534,6 +541,21 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                 let text = serde_json::to_string(&value.normalized())
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
                 setting_rows::write(&transaction, KEY_SOUNDS, &text)?;
+            }
+            SettingsChange::GuideAddendum { topic, text } => {
+                let mut addenda: BTreeMap<String, String> = setting_rows::read_all(&transaction)?
+                    .get(KEY_GUIDE_ADDENDA)
+                    .and_then(|stored: &String| serde_json::from_str(stored).ok())
+                    .unwrap_or_default();
+                match crate::guide::checked_addendum(&topic, &text)
+                    .map_err(CommandError::Internal)?
+                {
+                    Some(checked) => addenda.insert(topic, checked),
+                    None => addenda.remove(&topic),
+                };
+                let text = serde_json::to_string(&addenda)
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_GUIDE_ADDENDA, &text)?;
             }
             SettingsChange::NotePlacement { value } => {
                 setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;
