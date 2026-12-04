@@ -2,6 +2,8 @@
 
 **Status:** angenommen · **Datum:** 2026-10-06
 
+Ergänzt durch ADR 090: Die Git-Werkzeuge stehen auf der Git-Seite je Repository in der Ansicht „Dateien“ statt in den Changes; Bausteine, Sperre und Regeln bleiben.
+
 ## Kontext
 
 Bisher zeigt der Verwalter nur, was sich geändert hat; committen, pushen, pullen oder den Branch wechseln geht nur über den Agenten oder ein zweites Programm. Gewünscht ist die Bedienung von „Source Control“ aus VS Code im Verwalter. Dabei teilen alle Sessions eines Vorhabens dieselben Ordner, und der Agent kann jederzeit selbst Git benutzen. Der Zustand, den die Oberfläche zeigt, muss aus Git kommen, nie aus Aussagen des Agenten (AGENTS.md, Regel 2).

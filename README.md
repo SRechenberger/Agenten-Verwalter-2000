@@ -2,7 +2,7 @@
 
 Eine ruhige, lokale Desktop-Oberfläche, um mehrere Coding-Agenten parallel zu führen. Ein **Vorhaben** steht für eine Aufgabe und umfasst beliebig viele Git-Repositories; darin laufen nacheinander eine oder mehrere **Sessions**, jede mit frischem Kontext, alle mit demselben Workspace.
 
-Du arbeitest im Chat mit dem Agenten, beantwortest seine Rückfragen direkt dort und siehst in der Changes-Ansicht, was er über alle betroffenen Repositories geändert hat. Alles läuft lokal: Tauri, React, Rust und SQLite — kein Server, keine Cloud, keine Telemetrie.
+Du arbeitest im Chat mit dem Agenten, beantwortest seine Rückfragen direkt dort und siehst im Reiter „Dateien“, was er über alle betroffenen Repositories geändert hat. Alles läuft lokal: Tauri, React, Rust und SQLite — kein Server, keine Cloud, keine Telemetrie.
 
 Leitsatz: **Chat first, Changes second.** Was dem Agent-Workflow nicht aktiv hilft, gehört nicht dauerhaft auf den Bildschirm.
 

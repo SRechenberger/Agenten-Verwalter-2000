@@ -62,6 +62,7 @@ use crate::db::{
 use crate::endpoints::Provider;
 use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
+use crate::files::history::{HistoryInput, SessionRef as HistorySessionRef};
 use crate::filesystem::workspace::{home_dir, new_session_workspace, stored_session_workspace};
 use crate::git::model::GitBusySession;
 use crate::implementation::plan::{
@@ -2566,7 +2567,7 @@ impl SessionRegistry {
             .iter()
             .any(|comment: &ReviewComment| matches!(&comment.target, CommentTarget::Diff))
         {
-            let Ok(input) = self.changes_input(session_id, ChangesReach::Session) else {
+            let Ok(input) = self.changes_input(session_id, ChangesReach::Project) else {
                 return vec![None; comments.len()];
             };
             sources::sources(&input)
@@ -2674,6 +2675,30 @@ impl SessionRegistry {
         })
     }
 
+    /// Die Sessions der Umsetzung, zu der `session` gehört: Stationen und Rückfragen derselben
+    /// Umsetzung im Zuhause der Session; ohne Umsetzung ein Fehler. Eine Session ohne Umsetzung zählt nicht.
+    fn implementation_members(&self, session: &Session) -> Result<Vec<Arc<Session>>, CommandError> {
+        let implementation_id = {
+            let state = session.lock();
+            state
+                .station_of
+                .clone()
+                .or_else(|| state.inquiry_of.clone())
+        }
+        .ok_or_else(|| {
+            CommandError::Internal("Die Session gehört zu keiner Umsetzung.".to_owned())
+        })?;
+        Ok(self
+            .home_members(session)
+            .into_iter()
+            .filter(|member: &Arc<Session>| {
+                let state = member.lock();
+                state.station_of.as_deref() == Some(implementation_id.as_str())
+                    || state.inquiry_of.as_deref() == Some(implementation_id.as_str())
+            })
+            .collect())
+    }
+
     /// Workspace, Repositories, Ticket-Worktrees und eigene Commits/Dateien der Reichweite. Nie zwei
     /// Session-Sperren zugleich; die Datenbank erst nach den Sperren.
     pub fn changes_input(
@@ -2706,29 +2731,8 @@ impl SessionRegistry {
                 )
             }
             ChangesReach::Implementation => {
-                let (implementation_id, ticket_roots) = {
-                    let state = session.lock();
-                    (
-                        state
-                            .station_of
-                            .clone()
-                            .or_else(|| state.inquiry_of.clone()),
-                        state.ticket_roots.clone(),
-                    )
-                };
-                let implementation_id = implementation_id.ok_or_else(|| {
-                    CommandError::Internal("Die Session gehört zu keiner Umsetzung.".to_owned())
-                })?;
-                // Stationen und Rückfragen derselben Umsetzung; eine Session ohne Umsetzung zählt nicht.
-                let members: Vec<Arc<Session>> = self
-                    .home_members(&session)
-                    .into_iter()
-                    .filter(|member: &Arc<Session>| {
-                        let state = member.lock();
-                        state.station_of.as_deref() == Some(implementation_id.as_str())
-                            || state.inquiry_of.as_deref() == Some(implementation_id.as_str())
-                    })
-                    .collect();
+                let members = self.implementation_members(&session)?;
+                let ticket_roots = session.lock().ticket_roots.clone();
                 let since_ms = members
                     .iter()
                     .map(|member: &Arc<Session>| member.lock().created_at)
@@ -2778,6 +2782,40 @@ impl SessionRegistry {
             since_ms,
             own,
         })
+    }
+
+    /// Für den Verlauf: das `ChangesInput` der Reichweite, deren Sessions (wie in `changes_input`) und die
+    /// Paare `(Session, Commit)`.
+    pub fn history_input(
+        &self,
+        session_id: &str,
+        reach: ChangesReach,
+    ) -> Result<HistoryInput, CommandError> {
+        let input = self.changes_input(session_id, reach)?;
+        let session = self.get(session_id)?;
+        let members = match reach {
+            ChangesReach::Session => vec![Arc::clone(&session)],
+            ChangesReach::Implementation => self.implementation_members(&session)?,
+            ChangesReach::Project => self.home_members(&session),
+        };
+        let mut sessions: Vec<HistorySessionRef> = Vec::new();
+        for member in members {
+            let state = member.lock();
+            sessions.push(HistorySessionRef {
+                id: member.id.clone(),
+                number: member.number,
+                name: state.name.clone(),
+                created_at: state.created_at,
+            });
+        }
+        let ids: Vec<String> = sessions
+            .iter()
+            .map(|session: &HistorySessionRef| session.id.clone())
+            .collect();
+        let pairs = self
+            .database
+            .with(|connection| session_commits::load_by_session(connection, &ids))?;
+        Ok((input, sessions, pairs))
     }
 
     /// Name und Arbeitsordner jedes Repositorys der Session — dort suchen Skills und Befehle.
@@ -11325,6 +11363,243 @@ mod tests {
                 .changes_input("x", ChangesReach::Implementation)
                 .is_err()
         );
+        fs::remove_dir_all(&base).ok();
+    }
+
+    // Ab hier Taiga-Story 291: Ansicht „Dateien“.
+
+    /// Ein Repository mit einem Commit und eine Registry mit den Sessions `(Kennung, Station von)` im
+    /// Vorhaben `p` (dazu `m` aus `registry_with_one_slot`); jede Session hat das Repository.
+    fn project_with_repo(sessions: &[(&str, Option<&str>)]) -> (SessionRegistry, PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("verwalter-291-{}", uuid::Uuid::new_v4()));
+        let repo = base.join("repo");
+        fs::create_dir_all(&repo).expect("Repository");
+        git_in(&repo, &["init", "-q", "-b", "main"]);
+        fs::write(repo.join("start.txt"), "a\n").expect("Datei");
+        git_in(&repo, &["add", "."]);
+        git_in(&repo, &["commit", "-q", "-m", "start"]);
+        let head = crate::processes::command("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .expect("rev-parse");
+        let head = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+        let registry = registry_with_one_slot();
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch("PRAGMA foreign_keys = OFF")?;
+                Ok(())
+            })
+            .expect("Schlüssel");
+        for (id, implementation) in sessions {
+            match implementation {
+                Some(implementation) => registry.add_station_session_for_test(
+                    id,
+                    "p",
+                    implementation,
+                    SessionStatus::Completed,
+                ),
+                None => registry.add_session_for_test(id, "p", SessionStatus::Completed),
+            }
+            *registry
+                .get(id)
+                .expect("Session")
+                .repositories
+                .write()
+                .expect("Sperre") = vec![SessionRepository {
+                name: "repo".to_owned(),
+                repository_path: repo.clone(),
+                base_ref: "main".to_owned(),
+                base_commit: head.clone(),
+                checkout: crate::worktrees::RepositoryCheckout::Main,
+            }];
+        }
+        (registry, repo, base)
+    }
+
+    fn history_ids(registry: &SessionRegistry, anchor: &str, reach: ChangesReach) -> Vec<String> {
+        let (_, sessions, _) = registry.history_input(anchor, reach).expect("Verlauf");
+        let mut ids: Vec<String> = sessions.into_iter().map(|session| session.id).collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn files_history_in_the_session_reach_lists_only_that_session() {
+        let (registry, _, base) = project_with_repo(&[("a1", Some("i1")), ("b1", Some("i2"))]);
+        assert_eq!(history_ids(&registry, "a1", ChangesReach::Session), ["a1"]);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn files_history_in_the_implementation_reach_lists_only_its_station_sessions() {
+        let (registry, _, base) = project_with_repo(&[
+            ("a1", Some("i1")),
+            ("a2", None),
+            ("b1", Some("i2")),
+            ("x", None),
+        ]);
+        registry.set_inquiry_for_test("a2", "i1");
+        // Stationen und Rückfragen derselben Umsetzung, von jeder ihrer Sessions aus.
+        assert_eq!(
+            history_ids(&registry, "a1", ChangesReach::Implementation),
+            ["a1", "a2"]
+        );
+        assert_eq!(
+            history_ids(&registry, "a2", ChangesReach::Implementation),
+            ["a1", "a2"]
+        );
+        assert_eq!(
+            history_ids(&registry, "b1", ChangesReach::Implementation),
+            ["b1"]
+        );
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn files_history_in_the_project_reach_lists_every_session_of_the_project() {
+        let (registry, _, base) =
+            project_with_repo(&[("a1", Some("i1")), ("b1", Some("i2")), ("x", None)]);
+        assert_eq!(
+            history_ids(&registry, "a1", ChangesReach::Project),
+            ["a1", "b1", "m", "x"]
+        );
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn files_history_without_an_implementation_fails_like_changes_input() {
+        let (registry, _, base) = project_with_repo(&[("x", None)]);
+        let from_history = registry
+            .history_input("x", ChangesReach::Implementation)
+            .err()
+            .expect("Fehler");
+        let from_changes = registry
+            .changes_input("x", ChangesReach::Implementation)
+            .err()
+            .expect("Fehler");
+        assert_eq!(format!("{from_history:?}"), format!("{from_changes:?}"));
+        fs::remove_dir_all(&base).ok();
+    }
+
+    fn diff_comment(key: &str) -> ReviewComment {
+        ReviewComment {
+            target: CommentTarget::Diff,
+            repository_key: key.to_owned(),
+            repository_name: "repo".to_owned(),
+            path: "start.txt".to_owned(),
+            kind: crate::changes::model::DiffLineKind::Added,
+            line: 1,
+            code: "a".to_owned(),
+            text: "Anmerkung".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_comment_folder_that_resolved_in_the_session_reach_still_resolves() {
+        let (registry, repo, base) = project_with_repo(&[("a1", Some("i1"))]);
+        let input = registry
+            .changes_input("a1", ChangesReach::Session)
+            .expect("Eingabe");
+        let key = sources::sources(&input).remove(0).key;
+        let folders = registry.comment_folders("a1", &[diff_comment(&key)]);
+        assert_eq!(folders, vec![Some(repo)]);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_comment_on_a_file_of_another_session_of_the_project_resolves() {
+        let (registry, repo, base) = project_with_repo(&[("a1", Some("i1")), ("b1", Some("i2"))]);
+        // `b1` schreibt in einem verknüpften Arbeitsbaum, den `a1` nie angefasst hat.
+        let linked = base.join("linked");
+        git_in(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "ticket",
+                &linked.to_string_lossy(),
+            ],
+        );
+        fs::write(linked.join("neu.txt"), "neu\n").expect("Datei");
+        let path = attribution::normalize_path(&linked.join("neu.txt").to_string_lossy());
+        registry
+            .database
+            .with(|connection| session_files::upsert_all(connection, "b1", &[(path, 1.0)]))
+            .expect("geschrieben");
+        let project = registry
+            .changes_input("a1", ChangesReach::Project)
+            .expect("Eingabe");
+        let canonical = fs::canonicalize(&linked).expect("Ordner");
+        let entry = sources::sources(&project)
+            .into_iter()
+            .find(|entry| fs::canonicalize(&entry.dir).ok() == Some(canonical.clone()))
+            .expect("Eintrag im Vorhaben");
+        // In der Reichweite Session kennt `a1` ihn nicht: dort wäre der Kommentar unauflösbar gewesen.
+        let own = registry
+            .changes_input("a1", ChangesReach::Session)
+            .expect("Eingabe");
+        assert!(
+            sources::sources(&own)
+                .iter()
+                .all(|source| source.key != entry.key)
+        );
+        let folders = registry.comment_folders("a1", &[diff_comment(&entry.key)]);
+        assert_eq!(folders, vec![Some(entry.dir)]);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_key_migration_restores_case_and_slashes_from_the_file_system() {
+        let (registry, repo, base) = project_with_repo(&[("x", None)]);
+        fs::create_dir_all(repo.join("Src")).expect("Ordner");
+        fs::write(repo.join("Src/Main.RS"), "neu\n").expect("Datei");
+        let old_key = repo
+            .join("Src/Main.RS")
+            .to_string_lossy()
+            .to_lowercase()
+            .replace('/', "\\");
+        let shown = |registry: &SessionRegistry| -> Vec<String> {
+            let input = registry
+                .changes_input("x", ChangesReach::Session)
+                .expect("Eingabe");
+            crate::changes::load(&input)
+                .repositories
+                .into_iter()
+                .flat_map(|repository| repository.files.into_iter().map(|file| file.path))
+                .collect()
+        };
+        registry
+            .database
+            .with(|connection| {
+                connection.execute(
+                    "INSERT INTO session_files (session_id, path, touched_at, first_touched_at) \
+                     VALUES ('x', ?1, 1.0, 1.0)",
+                    [&old_key],
+                )?;
+                Ok(())
+            })
+            .expect("alte Zeile");
+        assert!(shown(&registry).is_empty());
+        registry
+            .database
+            .with(|connection| session_files::rekey_to_file_system(connection))
+            .expect("Migration");
+        let keys: Vec<String> = registry
+            .database
+            .with(|connection| session_files::load_for(connection, &["x".to_owned()]))
+            .expect("Zeilen")
+            .into_keys()
+            .collect();
+        assert_eq!(
+            keys,
+            [repo.join("Src/Main.RS").to_string_lossy().into_owned()]
+        );
+        assert_eq!(shown(&registry), ["Src/Main.RS"]);
         fs::remove_dir_all(&base).ok();
     }
 }

@@ -348,7 +348,7 @@ export function StationCard({
               onShowChanges(station.id);
             }}
           >
-            Changes · {String(changesCount)} Dateien
+            Dateien · {String(changesCount)} geändert
           </button>
         )}
       </div>

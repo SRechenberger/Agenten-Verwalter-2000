@@ -18,6 +18,7 @@ pub mod endpoints;
 pub mod environment;
 pub mod error;
 pub mod file_links;
+pub mod files;
 pub mod filesystem;
 pub mod git;
 pub mod implementation;
@@ -322,6 +323,12 @@ pub fn run() {
             commands::changes::changes_load,
             commands::changes::changes_file_diff,
             commands::changes::changes_file_lines,
+            commands::files::files_tree,
+            commands::files::files_ignored_children,
+            commands::files::files_read,
+            commands::files::files_history,
+            commands::files::files_commit_diff,
+            commands::files::files_open_in_editor,
             commands::git::git_status,
             commands::git::git_branches,
             commands::git::git_commit,
@@ -343,6 +350,7 @@ pub fn run() {
             commands::git::git_log,
             commands::git::git_suggest_message,
             commands::file_links::file_link_open,
+            commands::file_links::file_link_resolve,
             commands::artifacts::artifacts_list,
             commands::artifacts::artifact_open_default,
             commands::artifacts::artifact_reveal,

@@ -4,7 +4,7 @@ Ausführliches Produkt- und Technikkonzept: [konzept.md](konzept.md). Diese Date
 
 ## Ziel & Vision
 
-Agenten Verwalter 2000 ist eine minimalistische lokale Desktop-Kommandozentrale für Coding-Agenten. Ein Vorhaben steht für eine Aufgabe und kann beliebig viele Git-Repositories umfassen, wahlweise direkt im Haupt-Checkout oder in einem Ticket-Worktree, den der Agent nach seinen Anweisungen anlegt. Darin läuft nacheinander eine oder mehrere Sessions; jede ist eine eigene Claude-Session mit frischem Kontext, alle teilen Workspace, Repositories und Changes. Der Chat mit dem Agenten ist die Hauptarbeitsfläche, die Changes-Ansicht (Dateien, Diffs) die Prüfebene. Zielgruppe sind Entwickler, die mehrere Agenten parallel über mehrere Repositories laufen lassen und dabei den Überblick verlieren — der Engpass ist der Mensch, nicht die Rechenleistung.
+Agenten Verwalter 2000 ist eine minimalistische lokale Desktop-Kommandozentrale für Coding-Agenten. Ein Vorhaben steht für eine Aufgabe und kann beliebig viele Git-Repositories umfassen, wahlweise direkt im Haupt-Checkout oder in einem Ticket-Worktree, den der Agent nach seinen Anweisungen anlegt. Darin läuft nacheinander eine oder mehrere Sessions; jede ist eine eigene Claude-Session mit frischem Kontext, alle teilen Workspace, Repositories und Changes. Der Chat mit dem Agenten ist die Hauptarbeitsfläche, die Ansicht „Dateien“ (Baum, Diffs, Git) die Prüfebene. Zielgruppe sind Entwickler, die mehrere Agenten parallel über mehrere Repositories laufen lassen und dabei den Überblick verlieren — der Engpass ist der Mensch, nicht die Rechenleistung.
 
 Leitsatz: **Chat first. Changes second.** Was nicht aktiv beim Agent-Workflow hilft, gehört nicht dauerhaft auf den Bildschirm.
 
