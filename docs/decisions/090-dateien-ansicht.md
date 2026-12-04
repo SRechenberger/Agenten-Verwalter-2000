@@ -1,0 +1,72 @@
+# 090 — Ansicht „Dateien“: ein Baum je Repository, drei Reichweiten, Verlauf je Session
+
+**Status:** angenommen (Kern umgesetzt, Oberfläche folgt) · **Datum:** 2026-12-04 · Taiga 291, Epic „0.83.0“ · Migration 50 (Vergleichsschlüssel, nur Linux und macOS) · Quelle: Upstream-ADR 067 (dort „Dateien-Ansicht“)
+
+## Kontext
+
+Der Reiter „Changes“ zeigt je Checkout einen eigenen Block (Haupt-Checkout, jeder Ticket-Worktree, jedes innere Repository) und darin nur die geänderten Dateien. Wer nachvollziehen will, was ein Vorhaben geändert hat, sieht weder die Umgebung einer Änderung noch, welche Session sie wann gemacht hat, und liest Worktree-Ordnernamen statt eines Gesamtbilds. Upstream hat das gelöst (dort ADR 067, dessen Nummer im Fork für die Werkzeug-Retro vergeben ist). Der Fork übernimmt die Funktion und passt sie an drei Stellen an: die Reichweite „Umsetzung“ ([ADR 014](014-changes-je-session.md), Nachtrag), die Sprint-Sessions ([ADR 084](084-sprint.md)) und die Fernsteuerung ([ADR 059](059-remote-sessions.md)).
+
+## Entscheidung
+
+- Der Reiter „Dateien“ ersetzt „Changes“ in Session, Übersicht und Umsetzung. Feature `files` in allen Schichten; die Changes (`changes_load`, `changes_file_diff`, `changes_file_lines`) bleiben die Quelle der Änderungen und der Diffs und unverändert.
+- **Ein Knoten je Repository.** `Source` und `RepositoryChanges` tragen `group`, `group_name` und `is_main`; die Oberfläche legt Einträge gleicher Gruppe zusammen. Worktree-Ordnernamen erscheinen nur noch auf der Git-Seite, wo Git-Befehle je Checkout wirken. Der **Anker** einer Gruppe ist der Eintrag mit der jüngsten Änderung, ohne Änderungen der Haupt-Checkout; sein Ordner liefert den Baum „Alle Dateien“ und den Inhalt unveränderter Dateien.
+- **Baum „Alle Dateien“** (`files_tree`) aus `git ls-files` (versioniert und neu) plus ignorierte Einträge aus `git status --ignored`; ein ignorierter Ordner mit eigenem `.git` entfällt. Ein ignorierter Ordner wird erst beim Aufklappen gelesen (`files_ignored_children`).
+- **Dateiinhalt** (`files_read`) als Text, Bild, binär, zu groß oder fehlend. Jeder Pfad aus der Oberfläche wird nach dem Auflösen symbolischer Links gegen den Ordner des Eintrags geprüft (`files::checked_path`). Der Fork ergänzt Größe und Zeit: `FileContent::Text` trägt `bytes`, jede Variante außer `Missing` trägt `modifiedAt` (ms seit 1970, fehlt, wenn das Dateisystem sie nicht nennt); damit zeigt der Kopf der Datei beides auch für Repository-Dateien.
+- **Verlauf aus `session_commits`** (`files_history`): je Session ihre Commits mit Betreff, Zeit und Dateien. Ein Commit, der in keinem Eintrag zwischen Basis und `HEAD` liegt, steht nur im Verlauf (mit Diff, `files_commit_diff`), nicht im Baum; ein nicht mehr vorhandener wird gezählt.
+- **VS Code** öffnet `files_open_in_editor` (mit Zeile) über `vs_code_command`: `code` bzw. unter Windows `code.cmd` direkt, nie über `cmd /C` und nie über `Command::new` (`clippy.toml`).
+- **Dateilinks im Chat** ([ADR 023](023-dateiverweise-im-chat.md)): `file_link_resolve` sagt, wohin ein Link führt (`view` mit Schlüssel, Pfad und optionaler Zeile, `external`, `name`), und öffnet nichts. HTML und PDF gehen weiter ins Standardprogramm; die Sicherheitsgrenze von ADR 023 bleibt.
+- Die Leiste „Dateibaum“ heißt `PanelId::FilesTree`; die Speicherschlüssel `panel_width.changes_tree` und `panel_collapsed.changes_tree` bleiben ([ADR 056](056-verschiebbare-leisten.md), Nachtrag).
+- Dateien bearbeiten bleibt ausgeschlossen: Die Ansicht liest nur und öffnet auf Wunsch VS Code.
+
+## Reichweiten
+
+`ChangesReach { Session, Implementation, Project }` bleibt. Der Standard je Ort ist wie in „Changes“ (Entscheidung des Nutzers 2026-12-04): in der Session die Session, in der Übersicht das Vorhaben, in der Umsetzung die Umsetzung; die Oberfläche bietet einen Wähler statt Upstreams Session-Filter (Abschnitt „Oberfläche“).
+
+| Befehl | Reichweite |
+|---|---|
+| `files_tree`, `files_ignored_children`, `files_read`, `files_commit_diff`, `files_open_in_editor`, `file_link_resolve` | immer `Project`: ein Schlüssel eines Eintrags ist von der Reichweite unabhängig, jeder Eintrag des Vorhabens ist lesbar, gleich aus welcher Session er stammt |
+| `files_history(reach)` | `Session` nur die Session; `Implementation` die Stationen und Rückfragen derselben Umsetzung (ohne Umsetzung derselbe Fehler wie `changes_input`); `Project` alle Sessions des Zuhauses (`home_members`, also auch Sprint-Sessions) |
+| „Geändert“ | weiter `changes_load(reach)` |
+
+`files_history` und `changes_input` wählen die Sessions mit derselben Regel (`implementation_members`, `home_members`); eine zweite Kopie gibt es nicht.
+
+## Vergleichsschlüssel und Migration
+
+`changes::attribution::normalize_path` schrieb auf jedem System klein und mit `\`. Unter Linux und macOS sind `Readme.md` und `README.md` zwei Dateien und `\` ein Namenszeichen; die Ansicht braucht dort echte Pfade. Seit dieser Änderung bleibt der Schlüssel dort unverändert (ohne `/` am Ende, die Wurzel ist `/`), unter Windows bleibt alles wie bisher; wer Ordner im Schlüssel abgrenzt, nimmt `NORMALIZED_SEPARATOR`.
+
+Gespeichert ist der Schlüssel nur in `session_files.path`. Ohne Umbau fände keine alte Session ihre geschriebenen Dateien mehr. **Migration 50** (`050_session_files_keys.sql`, ohne Schemaänderung, sie hält den Platz in der Liste) ruft deshalb nach ihrem Skript, in derselben Transaktion und nur unter Linux und macOS, `session_files::rekey_to_file_system` auf (Hook wie bei den Kanten, [ADR 061](061-constraint-ablaeufe.md)):
+
+- Je Zeile `\` → `/`, dann Bestandteil für Bestandteil ab `/` die Schreibung vom Dateisystem: der genaue Treffer im Ordner zuerst, sonst der eine Treffer ohne Rücksicht auf die Schreibung. Bei zwei Treffern oder keinem bleibt der Rest, wie er war (klein, mit `/`): eine nicht mehr vorhandene Datei verliert nichts, sie findet nur kein Gegenstück mehr.
+- Fallen zwei Zeilen einer Session auf denselben Schlüssel, gilt `touched_at` = das spätere und `first_touched_at` = das frühere (ein fehlender Wert zählt nicht).
+- Jeder Ordner wird einmal gelesen, nicht je Zeile; die Laufzeit hängt an der Zahl der Ordner, nicht der Zeilen.
+- Bestehende Migrationsdateien bleiben unverändert.
+
+## Kommentare
+
+`comment_folders` löst den Ordner eines Review-Kommentars über die Reichweite `Project` auf (bisher `Session`). `Project` ist eine Obermenge von `Session`; ein Kommentar, der in der Session auflösbar war, bleibt es, und einer an einer Datei einer anderen Session des Vorhabens wird erst jetzt auflösbar. Ordner werden nie gespeichert, es gibt nichts zu migrieren. Der Arm für externe Artefakte bleibt. Kommentieren ([ADR 015](015-changes-review.md)) ist in jeder Reichweite erlaubt, sobald eine Session als Ziel feststeht; im Diff eines einzelnen Schritts nicht (seine Zeilennummern gehören zu einem alten Stand).
+
+## Zugriff
+
+Jeder neue Befehl hat genau eine Klasse in `remote/access.rs` ([ADR 059](059-remote-sessions.md), Critical Rule 5): `files_tree`, `files_ignored_children`, `files_read`, `files_history`, `files_commit_diff` und `file_link_resolve` sind `HostRead` mit `IdKind::Session`, ein Gast sieht also, was er heute in „Changes“ sieht. `files_open_in_editor` ist `NeverGuestOpen` mit `IdKind::Session`: Es startet ein Programm auf dem Host. Der Test `every_command_in_lib_rs_has_exactly_one_class` hält das fest.
+
+## Einhängepunkte für #105 und #292/#387
+
+- **#105 (Ordner je Session):** Die Reichweite `Session` ist der Einhängepunkt. `changes_input(Session)` und `files_history(Session)` kennen genau die Ordner einer Session; ein Ordner je Session ändert, welche Einträge `sources::sources` für sie baut, nicht die Befehle der Ansicht.
+- **#292 Stufe 2 und #387 (Dateien ohne Repository, Session-Dateien):** Der Einhängepunkt ist der Baum je Repository. Eine Gruppe (`group`, `groupName`) ist ein Knoten der Oberfläche; Dateien ohne Repository kommen als weitere Knoten neben den Repository-Knoten hinzu, mit einem eigenen Schlüssel und Ordner, den `entry_dir` auflöst (`checked_path` gilt dort wie überall). Ein einzelner Knoten im Baum öffnet über dieselben Befehle `files_read` und `files_open_in_editor`.
+
+## Oberfläche
+
+Folgt mit der Lane `ui`: Reiter und Wähler der Reichweite, Baum und Übersicht, Datei mit „Änderung“ und „Ganze Datei“, Strg+P, Beschriftung der Dateilinks nach `file_link_resolve`, Git-Seite je Repository.
+
+## Folgen
+
+- Lose Commits fehlen im Baum und in den Kennzahlen; die Übersicht nennt ihre Zahl.
+- Der Baum „Alle Dateien“ zeigt den Ordner des Ankers; bei zwei offenen Linien ist das die zuletzt geänderte.
+- Je aufgeklapptem Repository läuft mit jedem Nachladen der Changes ein `git ls-files` und ein `git status --ignored`.
+- Die Suche findet nur Dateinamen und Pfade.
+- Pfade im Kern werden unter Linux und macOS nicht mehr klein verglichen; wer einen Schlüssel von Hand schreibt, nimmt `normalize_path`.
+- Eine Datenbank, die Migration 50 durchlaufen hat, trägt echte Pfade; eine ältere Version der App versteht sie nicht mehr als eigene Dateien (die App meldet ohnehin, dass die Datenbank von einer neueren Version stammt).
+
+## Löst ab
+
+In [ADR 015](015-changes-review.md) „Kommentieren nur in der Changes-Ansicht einer Session“ (jetzt: in der Ansicht „Dateien“, in jeder Reichweite); in [ADR 023](023-dateiverweise-im-chat.md) „Ein Klick … öffnet die Datei mit dem Standardprogramm“ für alles außer HTML und PDF; in [ADR 056](056-verschiebbare-leisten.md) die Leiste „Dateibaum der Changes“.
