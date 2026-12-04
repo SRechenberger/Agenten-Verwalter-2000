@@ -10,6 +10,7 @@ import {
   cardResult,
   cardRun,
   cardTone,
+  stepClock,
   tickerSteps,
 } from './activityTexts.ts';
 import type { ActivityCount } from '../../lib/bindings/ActivityCount.ts';
@@ -216,6 +217,15 @@ const cases: Case[] = [
     name: 'nothing_running_leaves_the_text_as_it_was',
     actual: () => activityLabel(session({}), at(10)),
     expected: null,
+  },
+  {
+    name: 'a_step_shows_the_time_since_the_start_and_an_old_step_without_time_shows_none',
+    actual: () => [
+      stepClock({ tool: 'Read', target: 'a', at: at(75) }, START),
+      stepClock({ tool: 'Read', target: 'a', at: at(3) }, START),
+      stepClock({ tool: 'Read', target: 'a' }, START),
+    ],
+    expected: ['1:15', '0:03', null],
   },
 ];
 

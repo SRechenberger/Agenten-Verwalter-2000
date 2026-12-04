@@ -86,7 +86,7 @@ interface ImplementationViewProps {
   /** Laufende Terminals des Vorhabens. */
   terminalCount: number;
   isTerminalOpen: boolean;
-  onToggleTerminal: () => void;
+  onToggleTerminal?: () => void;
 }
 
 function isTextTarget(target: EventTarget | null): boolean {

@@ -32,6 +32,7 @@ const TASK_TYPE_BASH: &str = "local_bash";
 const TASK_TYPE_AGENT: &str = "local_agent";
 const MOVED_TO_BACKGROUND_MARKER: &str = "was moved to the background (ID: ";
 const OUTPUT_FILE_MARKER: &str = "Output is being written to: ";
+const OUTPUT_FILE_SUFFIX: &str = ".output";
 const EXIT_CODE_PREFIX: &str = "Exit code ";
 const RESOLVED_MODEL_FIELD: &str = "resolvedModel";
 const TEXT_BLOCK_TYPE: &str = "text";
@@ -363,10 +364,17 @@ impl Translator {
         // Vorgang.
         self.bash_calls.remove(&tool_use_id);
         self.started_tasks.insert(tool_use_id.clone());
-        vec![AgentEvent::CommandBackgrounded {
+        // Ohne Scratchpad lag die Ausgabedatei bis hierher in `early_task_events`.
+        let early = self
+            .early_task_events
+            .remove(&tool_use_id)
+            .unwrap_or_default();
+        let mut events = vec![AgentEvent::CommandBackgrounded {
             tool_use_id,
             task_id,
-        }]
+        }];
+        events.extend(early);
+        events
     }
 
     /// Der Befehl des Bash-Aufrufs, sonst die `description` der Kommandozeile. Ein Aufruf aus dem
@@ -454,7 +462,7 @@ impl Translator {
         let ContentBlock::ToolUse { id, name, input } = block else {
             return None;
         };
-        if name != BASH_TOOL {
+        if !is_shell_tool(name) {
             return None;
         }
         let command = input
@@ -889,7 +897,12 @@ fn moved_to_background(text: &str, task_id: &str) -> bool {
 /// Aus „… Output is being written to: <Datei>“ im sofortigen Ergebnis eines Hintergrund-Aufrufs.
 fn output_file_of(text: &str) -> Option<String> {
     let start = text.find(OUTPUT_FILE_MARKER)? + OUTPUT_FILE_MARKER.len();
-    let path = text[start..].lines().next().unwrap_or_default().trim();
+    let line = text[start..].lines().next().unwrap_or_default().trim();
+    // Hinter dem Pfad folgt auf derselben Zeile ein Satz („. You will be notified …“): bis zum letzten
+    // `.output` schneiden; ohne `.output` bleibt die Zeile.
+    let path = line.rfind(OUTPUT_FILE_SUFFIX).map_or(line, |index: usize| {
+        &line[..index + OUTPUT_FILE_SUFFIX.len()]
+    });
     if path.is_empty() {
         return None;
     }
@@ -1123,6 +1136,8 @@ mod tests {
 
     const FOREGROUND: &str = include_str!("testdata/vordergrund.jsonl");
     const TIMEOUT: &str = include_str!("testdata/zeitlimit.jsonl");
+    const TIMEOUT_WITHOUT_SCRATCHPAD: &str =
+        include_str!("testdata/zeitlimit-ohne-scratchpad.jsonl");
 
     fn events(recording: &str) -> Vec<AgentEvent> {
         let mut translator = Translator::default();
@@ -1218,6 +1233,65 @@ mod tests {
         assert!(finished(&events));
         let own = bash_result_after(started, "x was moved to the background (ID: b1) y");
         assert!(!finished(&own));
+    }
+
+    #[test]
+    fn a_task_id_that_only_starts_with_the_own_one_does_not_count_as_the_move() {
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"abc","tool_use_id":"t1","description":"d","is_backgrounded":false,"task_type":"local_bash"}"#;
+        let events = bash_result_after(started, "x was moved to the background (ID: abcd) y");
+        assert!(finished(&events));
+    }
+
+    #[test]
+    fn the_output_file_of_a_command_moved_to_the_background_arrives_without_a_scratchpad() {
+        // Ohne Init-Zeile kennt die Übersetzung kein Scratchpad; das Ergebnis kommt vor `task_updated`.
+        let events = events(TIMEOUT_WITHOUT_SCRATCHPAD);
+        let backgrounded = events
+            .iter()
+            .position(|event: &AgentEvent| matches!(event, AgentEvent::CommandBackgrounded { .. }))
+            .expect("der Wechsel kommt an");
+        // Das Ergebnis kam vor dem Wechsel; die Registry kennt den Vorgang erst danach, die Datei muss
+        // also nach dem Wechsel noch einmal kommen.
+        assert!(
+            events[backgrounded..]
+                .iter()
+                .any(|event: &AgentEvent| matches!(
+                    event,
+                    AgentEvent::TaskOutputFile { path, .. } if path.ends_with("\\tasks\\benonhjwg.output")
+                )),
+            "die Ausgabedatei kommt an, ohne auf task_notification zu warten"
+        );
+    }
+
+    #[test]
+    fn the_output_file_ends_at_the_last_output_suffix_of_its_line() {
+        let with_tail = "x. Output is being written to: C:\\t\\tasks\\a.output. You will be notified when it completes. It is running now.";
+        assert_eq!(
+            output_file_of(with_tail).as_deref(),
+            Some("C:\\t\\tasks\\a.output")
+        );
+        let plain = "Output is being written to: /tmp/tasks/a.output\nweiter";
+        assert_eq!(
+            output_file_of(plain).as_deref(),
+            Some("/tmp/tasks/a.output")
+        );
+        let without_suffix = "Output is being written to: /tmp/tasks/a.log";
+        assert_eq!(
+            output_file_of(without_suffix).as_deref(),
+            Some("/tmp/tasks/a.log")
+        );
+        assert_eq!(output_file_of("kein Hinweis"), None);
+    }
+
+    #[test]
+    fn a_powershell_call_in_the_foreground_starts_a_command_with_its_description() {
+        let line = r#"{"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"t1","name":"PowerShell","input":{"command":"Get-ChildItem","description":"Dateien listen"}}]},"parent_tool_use_id":null}"#;
+        let events = Translator::default().handle_line(line);
+        assert!(events.iter().any(|event: &AgentEvent| matches!(
+            event,
+            AgentEvent::CommandStarted { command, description: Some(text), .. }
+                if command == "Get-ChildItem" && text == "Dateien listen"
+        )));
     }
 
     #[test]

@@ -9,7 +9,9 @@ export const NEW_SPRINT_TITLE =
 export const START_SPRINT_LABEL = '▶ Sprint starten';
 export const START_SPRINT_TITLE =
   'Startet die Sprint-Stationen, die bereit sind: Jede legt ihr Vorhaben samt Master an, höchstens „Parallel max.“ gleichzeitig. Der Master wartet wie jede Session auf einen Platz der globalen Grenze.';
-export const PAUSE_SPRINT_LABEL = 'Pausieren';
+export const PAUSE_SPRINT_LABEL = '⏸ Sprint pausieren';
+/** Der Name für Screenreader: ohne das Symbol, das ihn sonst vorlesen würde. */
+export const PAUSE_SPRINT_ARIA_LABEL = 'Sprint pausieren';
 export const PAUSE_SPRINT_TITLE =
   'Hält den Sprint an: keine neue Sprint-Station startet, und seine Vorhaben gelten als pausiert. Ihre eigene Priorität bleibt.';
 export const RESUME_SPRINT_LABEL = 'Fortsetzen';

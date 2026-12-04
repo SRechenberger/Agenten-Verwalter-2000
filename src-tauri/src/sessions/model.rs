@@ -86,7 +86,7 @@ pub struct SessionSummary {
     /// Umsetzung, zu der diese Session eine Rückfrage ist (ADR 048).
     pub inquiry_of: Option<String>,
     /// Der Master-Compact mit Vorbereitung läuft; der Empfang ist gesperrt (ADR 070). Nur im Speicher.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub compact_phase: Option<CompactPhase>,
     /// Endpunkt und Modell, auf denen die Session läuft (ADR 083); `None` = Claude oder Codex nach der
@@ -94,7 +94,7 @@ pub struct SessionSummary {
     pub endpoint: Option<EndpointChoice>,
     /// Die offene Rückfrage dieser Session reicht im Sprint hoch (ADR 084, F4); nur im Speicher, `None`
     /// ohne eine solche.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub question_relay: Option<QuestionRelay>,
 }
@@ -211,6 +211,10 @@ pub struct AwaitedScript {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub progress: Option<RunProgress>,
+    // Wann `progress` zuletzt wechselte, Millisekunden seit der Epoche.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress_at: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_line: Option<String>,

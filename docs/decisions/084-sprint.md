@@ -179,3 +179,13 @@ Die Nachprüfung des Sprints (Taiga 353) fand fünf Mängel, die vor 0.81.0 beho
 
 - **Verborgenes Sprint-Vorhaben** (Empfehlung der Planung): Es hätte jede Stelle mit Vorhaben unverändert gelassen, aber ein Vorhaben vorgetäuscht, das der Nutzer nicht angelegt hat und das Leiste, Gast und Warteschlange hätten ausblenden müssen. Der Nutzer wählte S1.
 - **Planungsauftrag am Tor vorbei**, wie `create_project` und „Plane Vorhaben“ den Agenten heute starten: Ein Sprint-Master soll wie jede Session auf einen Platz warten.
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 366)
+
+Sechs Befunde der Nachprüfung von 0.82.0, alle ohne Migration und ohne neuen Typ über die Tauri-Grenze.
+
+- **Abgebrochener Sprint, ruhende Station.** Der Zustand einer Sprint-Station mit Vorhaben und ohne Meldung war immer `Running`. `apply_project_stations` folgt jetzt in einem abgebrochenen Sprint (`cancelled_at`) dem Kind-Master: Arbeitet er (startet, läuft, wartet), bleibt sie `Running`; ruht er oder fehlt er, wird sie `Pending`, und die Karte sagt wie bisher „Master ruht“. Nie `WaitsForYou`, also keine neue Karte im Dashboard; die Dringlichkeit der Umsetzung wird danach neu bestimmt (`implementation::urgency_of`).
+- **„Master fragt dich“.** Wartet der Kind-Master und liegt seine offene Frage beim Nutzer (keine Kette oder `holder` leer, F4), meldet `apply_project_stations` seinen Zustand als `asking`; liegt sie bei einem Master der Kette, bleibt es `waiting`. Karte und Zeitleiste lesen `masterState` und zeigen „Master fragt dich“. `asking` ist kein `SessionStatus`, sondern nur ein Wert dieses Textfeldes.
+- **Sprint-Station ohne Kind-Master.** Die Karte nimmt dann keine Regel-Session (`ruleSession` leer): Weder Modell noch Hinweis des Sprint-Masters stehen dort, sondern der leere Zustand.
+- **Namen.** Der Master eines Sprints heißt in der Leiste „Sprint-Master“ (sein Name im Tooltip), der Knopf „⏸ Sprint pausieren“; sein Name für Screenreader bleibt der reine Text. Das ⏸ in der Zeile eines pausierten Sprints trägt `role="img"`.
+- **Alte Sprints einklappen** (Platzierung L-A). Ein abgeschlossener oder abgebrochener Sprint steht eingeklappt, nur mit seiner Zeile; ein Chevron klappt seinen Master auf, und die offene Session unter ihm hält ihn aufgeklappt. Laufende, pausierte und geplante Sprints bleiben wie bisher. Der Zustand liegt nur im Speicher (`expanded` in `stores/sessions.ts`, Schlüssel ist die Sprint-ID); die Regel ist `isSprintExpanded` in `sprintStatus.ts`. Verworfen: Ausblenden, denn der Master und seine Karten sollen erreichbar bleiben.

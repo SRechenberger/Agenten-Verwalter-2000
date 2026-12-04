@@ -227,3 +227,7 @@ Der Host erlaubt einzelnen Geräten, Vorhaben bei ihm anzulegen (Migration 39: `
 ### Nachtrag 2026-11-30: Endpunkt-Modelle im Host-Profil (Taiga 200)
 
 `HostProfile.endpointModels` ersetzt `localModels`: die angebotenen Endpunkt-Modelle des Hosts als `<Endpunktname>/<Modell>` (nur ausgewählte Modelle mit Werkzeugen), ohne Adressen und ohne Namen von Schlüsselvariablen ([ADR 083](083-openai-endpunkte.md)). `operatingMode` kennt nur noch `claude` und `codex`. Ein Gast mit Protokoll 5 wird ohnehin abgewiesen; `PROTOCOL` bleibt 6 (Nachtrag oben), kein serde-Alias für `localModels`. Der neue Befehl `session_set_endpoint` hat die Klasse von `session_set_model`.
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 383)
+
+`CloseGuard` bleibt der einzige Handler für das Schließen des Fensters und schreibt vorher alle ausstehenden Notizen (`flushAllNotes`, höchstens 2 s). Ohne Gäste kehrt der Handler danach zurück, und Tauri schließt. Mit Gästen fragt er wie bisher nach, und „Trotzdem schließen“ speichert zuerst, dann zerstört es das Fenster.

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import { itemRowKey } from '@/features/background/buildPanelRows';
@@ -31,6 +31,12 @@ export function VirtualPanelList<T>({
   selectedKey,
   jump = null,
 }: VirtualPanelListProps<T>): ReactElement {
+  // Beim Sprung (`jump`) schiebt eine wachsende Karte über dem Ziel dieses nicht weg: nur Karten darüber
+  // korrigieren die Lage, solange der Sprung gilt (ADR 085, E3).
+  const targetIndex: number =
+    jump === null || selectedKey === null
+      ? -1
+      : rows.findIndex((row: PanelRow<T>) => row.key === itemRowKey(selectedKey));
   // Die Warnung gilt dem React Compiler, den das Projekt nicht nutzt; die Bibliothek schreibt ADR 002 vor.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -40,6 +46,16 @@ export function VirtualPanelList<T>({
     getItemKey: (index: number): string => rows[index]?.key ?? String(index),
     overscan: OVERSCAN,
   });
+  // In virtual-core 3 ist das eine Eigenschaft der Instanz, keine Option; ohne Sprung zurück auf den Standard.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange =
+    targetIndex >= 0 ? (item: VirtualItem): boolean => item.index < targetIndex : undefined;
+
+  // Das Element der Liste bekommt seine Ref erst nach den Layout-Effekten dieser Komponente: Bei einem Remount mit
+  // Daten und ohne weiteren Render bliebe die Liste leer (Wechsel auf „Scratchpad“ und zurück im Leerlauf).
+  const [, setIsMounted] = useState(false);
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
 
   const lastJump = useRef<object | null>(null);
   useEffect(() => {

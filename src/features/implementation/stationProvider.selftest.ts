@@ -8,8 +8,10 @@ import {
   isSwitchable,
   retriesFromEndpoint,
   retryButtonText,
+  stationEndpointOf,
   stationMarkOf,
   switchPreview,
+  typeEndpointLabel,
 } from './stationProvider.ts';
 
 const ENDPOINTS = [
@@ -170,6 +172,61 @@ const cases: [string, boolean][] = [
         ENDPOINTS,
         false,
       ) === null,
+  ],
+  [
+    'Endpunkt vom Typ, Station ohne Session und ohne eigene Wahl: „Standard“ nennt „<Endpunkt>/<Modell>“',
+    typeEndpointLabel(
+      {
+        sessionId: null,
+        endpoint: null,
+        agentEndpoint: { endpointId: 'e1', model: 'qwen' },
+        agentEndpointFrom: 'type',
+      },
+      ENDPOINTS,
+    ) === 'GPU-Server/qwen',
+  ],
+  [
+    'Endpunkt aus der Station selbst, mit Session oder ohne Endpunkt: „Standard“ nennt keinen Endpunkt',
+    ['station', null].every(
+      (from) =>
+        typeEndpointLabel(
+          {
+            sessionId: null,
+            endpoint: from === 'station' ? { endpointId: 'e1', model: 'qwen' } : null,
+            agentEndpoint: from === 'station' ? { endpointId: 'e1', model: 'qwen' } : null,
+            agentEndpointFrom: from === 'station' ? 'station' : null,
+          },
+          ENDPOINTS,
+        ) === null,
+    ) &&
+      typeEndpointLabel(
+        {
+          sessionId: 's1',
+          endpoint: null,
+          agentEndpoint: { endpointId: 'e1', model: 'qwen' },
+          agentEndpointFrom: 'type',
+        },
+        ENDPOINTS,
+      ) === null,
+  ],
+  [
+    'Zeitleiste: vor dem Start gilt der aufgelöste Endpunkt der Station, danach der der Session',
+    same(
+      stationEndpointOf(
+        { sessionId: null, agentEndpoint: { endpointId: 'e1', model: 'qwen' } },
+        null,
+      ),
+      { endpointId: 'e1', model: 'qwen' },
+    ) &&
+      same(
+        stationEndpointOf(
+          { sessionId: 's1', agentEndpoint: { endpointId: 'e1', model: 'qwen' } },
+          { endpoint: { endpointId: 'e2', model: 'llama' } },
+        ),
+        { endpointId: 'e2', model: 'llama' },
+      ) &&
+      stationEndpointOf({ sessionId: 's1', agentEndpoint: null }, { endpoint: null }) === null &&
+      stationEndpointOf({ sessionId: 's1', agentEndpoint: null }, null) === null,
   ],
 ];
 

@@ -339,8 +339,8 @@
   /* Die Stufen messen die Breite des Hauptbereichs neben der Seitenleiste (Container `main` in
      App.css), nicht das Fenster. Was wegfällt, steht weiter im Tooltip bzw. im Fenster dahinter. */
 
-  /* Mittel: Beschriftung „im Hintergrund“, Cache-Minuten und Laufzeit weglassen; Zahl, Symbole und
-     Farben bleiben. */
+  /* Mittel: Cache-Minuten und Laufzeit weglassen; Zahl, Symbole und Farben bleiben. Die Beschriftung
+     „Aktivität“ bleibt bis 1200 px stehen (Taiga 386). */
   @container main (max-width: 1400px) {
     gap: var(--space-xl);
 
@@ -348,7 +348,6 @@
       gap: var(--space-lg);
     }
 
-    &__background-label,
     & .prompt-cache-symbol__text,
     & .session-gauge__runtime {
       display: none;
@@ -363,6 +362,7 @@
       padding: 0 var(--space-sm);
     }
 
+    &__background-label,
     &__status-label,
     & .git-branch-pill__branch,
     & .project-priority__label,

@@ -38,6 +38,10 @@ pub struct SubagentStep {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text: Option<String>,
+    // Zeitpunkt des Schritts, Millisekunden seit der Epoche; ältere Schritte haben keinen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub at: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -80,6 +84,11 @@ pub struct BackgroundItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub progress: Option<RunProgress>,
+    // Wann `progress` zuletzt wechselte, Millisekunden seit der Epoche. Eigenes Feld statt Teil von
+    // `RunProgress`, das für den Vergleich `Eq` ableitet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress_at: Option<f64>,
     // Letzte Ausgabezeile, höchstens 160 Zeichen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

@@ -2041,6 +2041,15 @@ pub struct SessionLive {
     pub pause_reason: Option<PauseReason>,
 }
 
+/// Dringendster Zustand über die Stationen (`StationState::urgency_rank`); ohne Station `Done`.
+pub fn urgency_of<'a>(stations: impl Iterator<Item = &'a StationView>) -> StationState {
+    stations
+        .flat_map(|station: &StationView| [Some(station.state), station.live])
+        .flatten()
+        .max_by_key(|state: &StationState| state.urgency_rank())
+        .unwrap_or(StationState::Done)
+}
+
 /// Baut die Ansicht aus den Zeilen. `live` enthält die Sessions der Stationen, `numbers` die
 /// Nummern aller Sessions des Vorhabens (für Plan-Änderungen), `countdowns` das Ende der laufenden
 /// Countdowns je Station, `types` die Agententypen für die Auflösung vor dem Start.
@@ -2092,12 +2101,7 @@ pub fn build_view(
         .iter()
         .position(|phase: &PhaseView| !phase.stations.iter().all(is_done))
         .unwrap_or(phases.len().saturating_sub(1));
-    let urgency = all_stations
-        .iter()
-        .flat_map(|station: &&StationView| [Some(station.state), station.live])
-        .flatten()
-        .max_by_key(|state: &StationState| state.urgency_rank())
-        .unwrap_or(StationState::Done);
+    let urgency = urgency_of(all_stations.iter().copied());
     let mut last_activity_at = row.created_at;
     let mut unread = false;
     for station in &all_stations {

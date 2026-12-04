@@ -88,6 +88,12 @@ export function kindLabel(kind: EndpointKind): string {
   return KIND_LABELS[kind];
 }
 
+/** Der Hover einer Endpunkt-Marke (ADR 083, Entwurf 200): Art und Adresse, „vLLM · http://gpu-server:8000“, nie ein
+ *  Schlüssel. */
+export function endpointDetail(endpoint: Pick<Endpoint, 'kind' | 'baseUrl'>): string {
+  return `${kindLabel(endpoint.kind)} · ${endpoint.baseUrl}`;
+}
+
 /** Vorbelegung der Adresse beim Anlegen, bis der Nutzer sie ändert. */
 export function defaultUrl(kind: EndpointKind): string {
   switch (kind) {

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ModeMenu } from '@/components/ModeMenu';
 import { ModelMenu } from '@/components/ModelMenu';
+import { ProviderMark } from '@/components/ProviderMark';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { Switch } from '@/components/Switch';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/features/behavior/BehaviorRows';
 import { AccountRow } from '@/features/account/AccountRow';
 import { AgentTypesRow } from '@/features/agenttypes/AgentTypesRow';
+import { endpointDetail } from '@/features/endpoints/endpointTexts';
 import { EndpointsRow } from '@/features/endpoints/EndpointsRow';
 import { PromptTemplatesRow } from '@/features/prompttemplates/PromptTemplatesRow';
 import { runningSessionCount } from '@/features/appupdate/appUpdateTexts';
@@ -207,6 +209,19 @@ export function SettingsView({
     }
     const endpoint: Endpoint | null = endpointOf(endpointList, choice);
     return endpoint === null ? choice.model : endpointModelLabel(endpoint.name, choice.model);
+  }
+
+  /** Die Anbieter-Marke der Wahl wie in Leiste und Kopf; ohne Wahl oder bei einem unbekannten Endpunkt der Text. */
+  function defaultEndpointMark(choice: EndpointChoice | null): ReactElement | undefined {
+    const endpoint: Endpoint | null = choice === null ? null : endpointOf(endpointList, choice);
+    return choice === null || endpoint === null ? undefined : (
+      <ProviderMark
+        provider="endpoint"
+        name={endpoint.name}
+        model={choice.model}
+        detail={endpointDetail(endpoint)}
+      />
+    );
   }
 
   function saveDefaultModel(model: ModelId): void {
@@ -458,6 +473,7 @@ export function SettingsView({
             <SelectButton
               label="Standard-Endpunkt"
               value={defaultEndpointLabel(current.defaultEndpoint)}
+              mark={defaultEndpointMark(current.defaultEndpoint)}
               isOpen={openMenu === 'defaultEndpoint'}
               onToggle={(): void => {
                 toggleMenu('defaultEndpoint');

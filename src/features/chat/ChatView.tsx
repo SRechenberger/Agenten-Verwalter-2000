@@ -37,6 +37,8 @@ interface ChatViewProps {
   session: SessionSummary;
   projectName: string;
   backgroundByToolUseId: ReadonlyMap<string, BackgroundItem>;
+  /** Dauer beendeter Befehle nach `toolUseId`. */
+  durationByToolUseId: ReadonlyMap<string, number>;
   /** Artefakte des Vorhabens; `null`, bis die erste Abfrage antwortet. */
   artifacts: ArtifactList | null;
   /** Nimmt eine angelegte Session in die Liste auf und wählt sie aus. */
@@ -65,6 +67,7 @@ export function ChatView({
   session,
   projectName,
   backgroundByToolUseId,
+  durationByToolUseId,
   artifacts,
   onSessionCreated,
   selfRelease,
@@ -195,6 +198,7 @@ export function ChatView({
         session={session}
         entries={entries}
         backgroundByToolUseId={backgroundByToolUseId}
+        durationByToolUseId={durationByToolUseId}
         artifacts={artifacts}
         hasMore={hasMore}
         loadingOlder={loadingOlder}

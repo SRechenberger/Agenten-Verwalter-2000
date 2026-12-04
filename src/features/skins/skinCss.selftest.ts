@@ -1,7 +1,7 @@
 // Selbsttest des Theme-CSS: `node src/features/skins/skinCss.selftest.ts` (`pnpm selftest`).
 // Je Fall `PASS`/`FAIL`, Fehlschlag wirft.
 import { buildSkinCss, isSkinCssText, THEME_TOKENS } from './skinCss.ts';
-import { contrastWarning } from './contrast.ts';
+import { contrastRatio, contrastWarning } from './contrast.ts';
 
 const LIGHT = {
   base: '#f7fafc',
@@ -139,6 +139,14 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
       contrastWarning(LIGHT, 'border'),
     ],
     expected: ['Kontrast zum Grund 1,6 : 1', 'Kontrast zum Grund 1,4 : 1', null, null],
+  },
+  {
+    name: 'the_light_accent_and_the_amber_text_reach_four_and_a_half_to_one_on_white',
+    actual: () => [
+      contrastRatio('#ffffff', '#a8461f') >= 4.5,
+      contrastRatio('#8a5700', '#ffffff') >= 4.5,
+    ],
+    expected: [true, true],
   },
 ];
 
