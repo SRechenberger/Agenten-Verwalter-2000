@@ -61,12 +61,12 @@ const cases: Case[] = [
     expected: ['none', null, '', null, 30],
   },
   {
-    name: 'progress_that_has_not_started_or_is_done_falls_back_to_the_estimate',
+    name: 'progress_that_has_not_started_falls_back_to_the_estimate_and_a_done_one_is_measured',
     actual: () => [
       runView(run(null, { done: 0, total: 40, unit: 'count' }), at(10)).kind,
       runView(run(null, { done: 40, total: 40, unit: 'count' }), at(10)).kind,
     ],
-    expected: ['none', 'none'],
+    expected: ['none', 'measured'],
   },
   {
     name: 'a_percent_progress_reads_as_percent_and_a_count_as_done_of_total',

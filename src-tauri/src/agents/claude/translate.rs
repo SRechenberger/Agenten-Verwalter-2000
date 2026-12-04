@@ -32,6 +32,7 @@ const TASK_TYPE_BASH: &str = "local_bash";
 const TASK_TYPE_AGENT: &str = "local_agent";
 const MOVED_TO_BACKGROUND_MARKER: &str = "was moved to the background (ID: ";
 const OUTPUT_FILE_MARKER: &str = "Output is being written to: ";
+const OUTPUT_FILE_SUFFIX: &str = ".output";
 const EXIT_CODE_PREFIX: &str = "Exit code ";
 const RESOLVED_MODEL_FIELD: &str = "resolvedModel";
 const TEXT_BLOCK_TYPE: &str = "text";
@@ -894,7 +895,12 @@ fn moved_to_background(text: &str, task_id: &str) -> bool {
 /// Aus „… Output is being written to: <Datei>“ im sofortigen Ergebnis eines Hintergrund-Aufrufs.
 fn output_file_of(text: &str) -> Option<String> {
     let start = text.find(OUTPUT_FILE_MARKER)? + OUTPUT_FILE_MARKER.len();
-    let path = text[start..].lines().next().unwrap_or_default().trim();
+    let line = text[start..].lines().next().unwrap_or_default().trim();
+    // Hinter dem Pfad folgt auf derselben Zeile ein Satz („. You will be notified …“): bis zum letzten
+    // `.output` schneiden; ohne `.output` bleibt die Zeile.
+    let path = line.rfind(OUTPUT_FILE_SUFFIX).map_or(line, |index: usize| {
+        &line[..index + OUTPUT_FILE_SUFFIX.len()]
+    });
     if path.is_empty() {
         return None;
     }
@@ -1249,10 +1255,30 @@ mod tests {
                 .iter()
                 .any(|event: &AgentEvent| matches!(
                     event,
-                    AgentEvent::TaskOutputFile { path, .. } if path.contains("benonhjwg.output")
+                    AgentEvent::TaskOutputFile { path, .. } if path.ends_with("\\tasks\\benonhjwg.output")
                 )),
             "die Ausgabedatei kommt an, ohne auf task_notification zu warten"
         );
+    }
+
+    #[test]
+    fn the_output_file_ends_at_the_last_output_suffix_of_its_line() {
+        let with_tail = "x. Output is being written to: C:\\t\\tasks\\a.output. You will be notified when it completes. It is running now.";
+        assert_eq!(
+            output_file_of(with_tail).as_deref(),
+            Some("C:\\t\\tasks\\a.output")
+        );
+        let plain = "Output is being written to: /tmp/tasks/a.output\nweiter";
+        assert_eq!(
+            output_file_of(plain).as_deref(),
+            Some("/tmp/tasks/a.output")
+        );
+        let without_suffix = "Output is being written to: /tmp/tasks/a.log";
+        assert_eq!(
+            output_file_of(without_suffix).as_deref(),
+            Some("/tmp/tasks/a.log")
+        );
+        assert_eq!(output_file_of("kein Hinweis"), None);
     }
 
     #[test]
