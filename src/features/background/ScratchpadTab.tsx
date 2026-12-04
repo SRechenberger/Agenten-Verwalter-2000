@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react';
 import type { ReactElement } from 'react';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
-import { ExecutableLockHint } from '@/components/ExecutableLockHint';
+import { EXECUTABLE_LOCK_TEXT, ExecutableLockHint } from '@/components/ExecutableLockHint';
 import { formatBytes } from '@/features/attachments/formatBytes';
 import { formatTime } from '@/features/background/backgroundLabels';
 import { BackgroundRow } from '@/features/background/BackgroundRow';
@@ -104,9 +104,7 @@ export function ScratchpadTab({ session }: ScratchpadTabProps): ReactElement {
       });
       actions.push({
         label: 'Mit Standardprogramm öffnen',
-        hint: row.executable
-          ? 'Gesperrt: Dieser Dateityp könnte ein Programm starten.'
-          : 'Öffnet die Datei mit dem Standardprogramm.',
+        hint: row.executable ? EXECUTABLE_LOCK_TEXT : 'Öffnet die Datei mit dem Standardprogramm.',
         isDanger: false,
         isDisabled: folder === null || row.executable,
         ...(row.executable ? { describedBy: lockId } : {}),
