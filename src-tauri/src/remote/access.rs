@@ -74,6 +74,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "tldr_project_load",
             // Worktrees des Vorhabens (ADR 093): ein Gast liest sie als Inhaber.
             "worktree_list",
+            "worktree_bases",
         ],
     ),
     (

@@ -582,6 +582,19 @@ fn project_move_is_refused_for_a_guest_even_as_holder_and_never_goes_to_the_host
 }
 
 #[test]
+fn the_worktree_bases_are_read_for_a_guest_like_the_list() {
+    assert_eq!(
+        check_call(
+            "worktree_bases",
+            json!({ "projectId": PROJECT, "repository": "repo" }),
+            Actor::Guest("a"),
+            &held_by_a(),
+        ),
+        Ok(())
+    );
+}
+
+#[test]
 fn the_worktree_commands_are_read_for_the_list_and_never_from_a_guest_for_the_rest() {
     let control = held_by_a();
     assert_eq!(

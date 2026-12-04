@@ -157,6 +157,11 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     expected: 3,
   },
   {
+    name: 'folder_talk_counts_a_worktree_card_that_asks_the_user',
+    actual: () => folderCount([...TASKS, task('wt1', 'worktree')], 'talk'),
+    expected: 4,
+  },
+  {
     name: 'folder_flow_counts_cards_of_an_implementation',
     actual: () => folderCount(TASKS, 'flow'),
     expected: 2,

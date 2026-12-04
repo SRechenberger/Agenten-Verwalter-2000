@@ -227,6 +227,7 @@ pub fn run() {
             commands::projects::project_add_repository,
             commands::projects::project_archive,
             commands::worktrees::worktree_list,
+            commands::worktrees::worktree_bases,
             commands::worktrees::worktree_create,
             commands::worktrees::worktree_release,
             commands::worktrees::worktree_adopt,

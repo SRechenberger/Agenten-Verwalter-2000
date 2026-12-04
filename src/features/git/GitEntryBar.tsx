@@ -54,7 +54,7 @@ export function GitEntryBar({
 }: GitEntryBarProps): ReactElement {
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
-  const [newWorktree, setNewWorktree] = useState<{ branch: string; bases: string[] } | null>(null);
+  const [newWorktree, setNewWorktree] = useState<string | null>(null);
   const projectId: string | undefined = useProjectAccessStore(
     (state) => state.projectOfSession[sessionId],
   );
@@ -126,8 +126,8 @@ export function GitEntryBar({
             onNewWorktree={
               projectId === undefined
                 ? null
-                : (branch: string, bases: string[]): void => {
-                    setNewWorktree({ branch, bases });
+                : (branch: string): void => {
+                    setNewWorktree(branch);
                   }
             }
           />
@@ -194,8 +194,7 @@ export function GitEntryBar({
           projectId={projectId}
           projectName={projectName}
           repositories={[entryName]}
-          initialBranch={newWorktree.branch}
-          bases={newWorktree.bases}
+          initialBranch={newWorktree}
           onClose={(): void => {
             setNewWorktree(null);
           }}

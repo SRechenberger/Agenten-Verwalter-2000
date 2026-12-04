@@ -27,9 +27,9 @@ interface GitBranchMenuProps {
   /** Wechsel auf `branch` (lokal oder `origin/x`); fragt bei offenen Änderungen selbst nach. */
   onSwitch: (branch: string) => void;
   onChanged: () => void;
-  /** Öffnet „Neuer Worktree“ mit dem getippten Namen als Branch und den Remote-Branches als Basen; `null`: der
-   *  Eintrag steht nicht da (Session ohne Vorhaben). */
-  onNewWorktree: ((branch: string, bases: string[]) => void) | null;
+  /** Öffnet „Neuer Worktree“ mit dem getippten Namen als Branch; `null`: der Eintrag steht nicht da (Session ohne
+   *  Vorhaben). */
+  onNewWorktree: ((branch: string) => void) | null;
 }
 
 function isLocked(branch: GitBranch, isBusy: boolean): boolean {
@@ -116,12 +116,7 @@ export function GitBranchMenu({
 
   function newWorktree(): void {
     onClose();
-    onNewWorktree?.(
-      search.trim(),
-      (branches ?? [])
-        .filter((branch: GitBranch) => branch.remote)
-        .map((branch: GitBranch) => branch.name),
-    );
+    onNewWorktree?.(search.trim());
   }
 
   function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>): void {

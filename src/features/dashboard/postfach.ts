@@ -30,6 +30,7 @@ const TALK_KINDS: ReadonlySet<DashboardTaskKind> = new Set<DashboardTaskKind>([
   'requests',
   'review',
   'answer',
+  'worktree',
 ]);
 
 /** Die festen Ordner in der Reihenfolge des Rands. „Hält Agenten an“ ist der frühere Filter „Nur, was einen Agenten

@@ -14,12 +14,14 @@ use super::{CLEANUP_MARGIN, KILL_GRACE, SessionRegistry, TERM_GRACE, now_ms};
 use crate::db::Database;
 use crate::db::worktrees::{self as worktree_rows, NewWorktree, WorktreeRow};
 use crate::error::CommandError;
+use crate::git;
 use crate::implementation::model::station_label;
 use crate::settings::{self, model::Settings};
 use crate::worktrees::managed::{self, BranchSource, CreateFailure, CreateSpec, Released, Setup};
 use crate::worktrees::model::{
     DiskSpace, ProjectWorktrees, ReleaseOutcome, ReleaseRequest, SpaceRefusal, UnmanagedWorktree,
-    WorktreeError, WorktreeOrigin, WorktreeState, WorktreeView, WorktreesChangedEvent,
+    WorktreeBases, WorktreeError, WorktreeOrigin, WorktreeState, WorktreeView,
+    WorktreesChangedEvent,
 };
 use crate::worktrees::space::{self, GB, SpaceReading};
 use crate::worktrees::{self};
@@ -476,6 +478,30 @@ impl SessionRegistry {
     }
 
     /// `worktree_create`: der Nutzer legt an, ohne Session.
+    /// Die Basen für „Neuer Worktree“ (ADR 093): die `origin/*`-Branches des Repositorys und die Vorwahl nach D5,
+    /// ohne Abruf von `origin`.
+    pub fn worktree_bases(
+        &self,
+        project_id: &str,
+        repository: &str,
+    ) -> Result<WorktreeBases, CommandError> {
+        let repositories = self.worktree_repositories(project_id);
+        let found = find_repository(&repositories, repository)?;
+        if !found.has_git {
+            return Err(CommandError::Worktree(format!(
+                "{} hat kein Git; Ordner ohne Git sind ohne Worktree schreibbar.",
+                found.name
+            )));
+        }
+        let branches = git::status::branches(&found.path)?;
+        Ok(WorktreeBases {
+            bases: managed::origin_bases(&branches),
+            default_base: managed::resolve_base(&found.path, None)
+                .ok()
+                .map(|branch: String| format!("origin/{branch}")),
+        })
+    }
+
     pub fn worktree_create(
         &self,
         project_id: &str,

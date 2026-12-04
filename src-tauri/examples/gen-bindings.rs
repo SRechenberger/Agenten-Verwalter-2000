@@ -106,8 +106,8 @@ use verwalter_lib::{
     worktrees::model::{
         CleanupItem, CleanupKind, DiskAnswer, DiskCleanup, DiskSpace, ProjectWorktrees,
         RefusedRequest, ReleaseAnswer, ReleaseOutcome, ReleaseRequest, UnmanagedWorktree,
-        WorktreeAccess, WorktreeCard, WorktreeOrigin, WorktreeState, WorktreeStation, WorktreeView,
-        WorktreesChangedEvent,
+        WorktreeAccess, WorktreeBases, WorktreeCard, WorktreeOrigin, WorktreeState,
+        WorktreeStation, WorktreeView, WorktreesChangedEvent,
     },
 };
 
@@ -263,6 +263,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     WorktreeView::export_all(&cfg)?;
     UnmanagedWorktree::export_all(&cfg)?;
     DiskSpace::export_all(&cfg)?;
+    WorktreeBases::export_all(&cfg)?;
     ProjectWorktrees::export_all(&cfg)?;
     ReleaseOutcome::export_all(&cfg)?;
     WorktreesChangedEvent::export_all(&cfg)?;

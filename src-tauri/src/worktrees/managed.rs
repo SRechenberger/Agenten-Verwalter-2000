@@ -9,6 +9,7 @@ use super::model::WorktreeState;
 use super::space::{SpaceReading, dir_size};
 use super::{TICKET_WORKTREE_INFIX, is_folder_character};
 use crate::error::CommandError;
+use crate::git::model::GitBranch;
 use crate::git::{self, WorktreeEntry};
 use crate::implementation::command::{self as command_run, Ended, split_words};
 
@@ -125,6 +126,20 @@ pub fn resolve_base(repository: &Path, base: Option<&str>) -> Result<String, Com
     git::default_branch(repository)?.ok_or_else(|| {
         CommandError::Worktree("Es gibt keinen Basis-Branch: nenne ihn mit base.".to_owned())
     })
+}
+
+/// Die `origin/*`-Branches aus der Liste der Branches, sortiert und ohne Doppelte; `origin/HEAD` kennt
+/// `git::status::branches` schon nicht mehr. Lokale Branches und andere Remotes fehlen.
+pub fn origin_bases(branches: &[GitBranch]) -> Vec<String> {
+    let prefix = format!("{ORIGIN}/");
+    let mut bases: Vec<String> = branches
+        .iter()
+        .filter(|branch: &&GitBranch| branch.remote && branch.name.starts_with(&prefix))
+        .map(|branch: &GitBranch| branch.name.clone())
+        .collect();
+    bases.sort();
+    bases.dedup();
+    bases
 }
 
 fn origin_ref(branch: &str) -> String {
@@ -488,6 +503,32 @@ pub fn wt_folders(repository: &Path) -> Vec<WorktreeEntry> {
 mod tests {
     use super::super::test_support::{Fixture, commit_file, fixture, git, git_succeeds, plenty};
     use super::*;
+
+    fn branch(name: &str, remote: bool) -> GitBranch {
+        GitBranch {
+            name: name.to_owned(),
+            remote,
+            current: false,
+            worktree: None,
+        }
+    }
+
+    #[test]
+    fn the_bases_are_the_sorted_origin_branches_only() {
+        let branches = [
+            branch("dev", false),
+            branch("origin/main", true),
+            branch("upstream/dev", true),
+            branch("origin/dev", true),
+            branch("origin/dev", true),
+            branch("origin/feat/x", true),
+        ];
+        assert_eq!(
+            origin_bases(&branches),
+            ["origin/dev", "origin/feat/x", "origin/main"]
+        );
+        assert!(origin_bases(&[branch("dev", false)]).is_empty());
+    }
 
     fn spec<'a>(fixture: &'a Fixture, branch: &'a str) -> CreateSpec<'a> {
         CreateSpec {

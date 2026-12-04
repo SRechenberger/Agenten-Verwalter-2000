@@ -145,6 +145,18 @@ pub struct DiskSpace {
     pub need_bytes: f64,
 }
 
+// Die Basen für „Neuer Worktree“: die `origin/*`-Branches des Repositorys, sortiert, ohne `origin/HEAD`, und die
+// Vorwahl (D5): `origin/<ausgecheckter Branch des Haupt-Checkouts>`. Ohne Vorwahl, wenn der Haupt-Checkout keinen
+// Branch hat und es keinen Standard-Branch gibt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeBases {
+    pub bases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_base: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectWorktrees {

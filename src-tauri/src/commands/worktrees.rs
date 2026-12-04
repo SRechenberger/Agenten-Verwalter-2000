@@ -4,7 +4,8 @@ use crate::error::CommandError;
 use crate::sessions::registry::{SessionNotice, schedule_pass};
 use crate::sessions::registry::{SessionRegistry, emit_worktrees_changed};
 use crate::worktrees::model::{
-    DiskAnswer, DiskCleanup, ProjectWorktrees, ReleaseAnswer, ReleaseOutcome, WorktreeView,
+    DiskAnswer, DiskCleanup, ProjectWorktrees, ReleaseAnswer, ReleaseOutcome, WorktreeBases,
+    WorktreeView,
 };
 
 // Die Commands sind `async`, damit Git und Dateisystem nicht auf dem Haupt-Thread laufen.
@@ -15,6 +16,15 @@ pub async fn worktree_list(
     project_id: String,
 ) -> Result<ProjectWorktrees, CommandError> {
     registry.worktree_list(&project_id)
+}
+
+#[tauri::command]
+pub async fn worktree_bases(
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    repository: String,
+) -> Result<WorktreeBases, CommandError> {
+    registry.worktree_bases(&project_id, &repository)
 }
 
 #[tauri::command]

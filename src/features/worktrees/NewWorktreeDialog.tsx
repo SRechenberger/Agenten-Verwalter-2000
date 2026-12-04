@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ChangeEvent, ReactElement, SyntheticEvent } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { useKnownRepositories } from '@/features/repositories/useKnownRepositories';
@@ -7,12 +7,12 @@ import { gbText } from '@/features/worktrees/worktreeTexts';
 import type { DiskSpace } from '@/lib/bindings/DiskSpace';
 import type { KnownRepository } from '@/lib/bindings/KnownRepository';
 import { commandErrorText } from '@/lib/errors';
-import { createWorktree } from '@/lib/worktrees';
+import type { WorktreeBases } from '@/lib/bindings/WorktreeBases';
+import { createWorktree, listWorktreeBases } from '@/lib/worktrees';
 import { useSettingsStore } from '@/stores/settings';
 import './WorktreeDialog.css';
 
 const TITLE_ID = 'new-worktree-title';
-const BASES_ID = 'new-worktree-bases';
 
 interface NewWorktreeDialogProps {
   projectId: string;
@@ -22,8 +22,6 @@ interface NewWorktreeDialogProps {
   /** Vorgewählt; fehlt es oder steht es nicht in `repositories`, gilt das erste. */
   initialRepository?: string;
   initialBranch?: string;
-  /** Vorschläge für die Basis (`origin/<Branch>`), etwa die Remote-Branches aus dem Branch-Menü. */
-  bases?: readonly string[];
   onClose: () => void;
 }
 
@@ -35,7 +33,6 @@ export function NewWorktreeDialog({
   repositories,
   initialRepository,
   initialBranch = '',
-  bases = [],
   onClose,
 }: NewWorktreeDialogProps): ReactElement {
   const { data } = useWorktrees(projectId);
@@ -45,7 +42,14 @@ export function NewWorktreeDialog({
   );
   const [chosen, setChosen] = useState<string | null>(initialRepository ?? null);
   const [branch, setBranch] = useState<string>(initialBranch);
-  const [base, setBase] = useState<string>('');
+  // `null`: die Vorwahl `origin/<Branch des Haupt-Checkouts>`; der Kern setzt sie bei `base: null` selbst ein (D5).
+  // Beides gehört zu einem Repository; ein Wechsel verwirft die Wahl und die geladene Liste, ohne im Effekt zu setzen.
+  const [picked, setPicked] = useState<{ repository: string; base: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    repository: string;
+    choices: WorktreeBases | null;
+    error: string | null;
+  } | null>(null);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +58,37 @@ export function NewWorktreeDialog({
   const disk: DiskSpace | undefined = data?.disks.find(
     (candidate: DiskSpace) => candidate.repository === repository,
   );
+  useEffect((): (() => void) => {
+    let isCurrent = true;
+    if (repository !== undefined) {
+      listWorktreeBases(projectId, repository)
+        .then((choices: WorktreeBases): void => {
+          if (isCurrent) {
+            setLoaded({ repository, choices, error: null });
+          }
+        })
+        .catch((reason: unknown): void => {
+          // Ohne Liste bleibt nur die Vorwahl.
+          if (isCurrent) {
+            setLoaded({ repository, choices: null, error: commandErrorText(reason) });
+          }
+        });
+    }
+    return (): void => {
+      isCurrent = false;
+    };
+  }, [projectId, repository]);
+
+  const current = loaded?.repository === repository ? loaded : null;
+  const choices: WorktreeBases | null = current?.choices ?? null;
+  const baseError: string | null = current?.error ?? null;
+  const base: string | null =
+    picked !== null && picked.repository === repository ? picked.base : null;
+  const defaultBase: string | undefined = choices?.defaultBase;
+  const baseOptions: string[] = [
+    ...(defaultBase === undefined ? [] : [defaultBase]),
+    ...(choices?.bases ?? []).filter((name: string) => name !== defaultBase),
+  ];
   const hasSpace: boolean = disk === undefined || disk.freeBytes >= disk.needBytes;
   const path: string | undefined = known.find(
     (candidate: KnownRepository) => candidate.name === repository,
@@ -69,8 +104,7 @@ export function NewWorktreeDialog({
     }
     setIsBusy(true);
     setError(null);
-    const trimmedBase: string = base.trim();
-    createWorktree(projectId, repository, branch.trim(), trimmedBase === '' ? null : trimmedBase)
+    createWorktree(projectId, repository, branch.trim(), base)
       .then(onClose)
       .catch((reason: unknown): void => {
         // Scheitert nur das Einrichten, steht der Worktree trotzdem; die Karte lädt über das Ereignis neu.
@@ -121,23 +155,34 @@ export function NewWorktreeDialog({
         </label>
         <label className="worktree-dialog__field">
           Basis
-          <input
-            type="text"
+          <select
             className="worktree-dialog__input worktree-dialog__input--mono"
-            list={BASES_ID}
-            value={base}
-            placeholder="leer = origin/ + Branch des Haupt-Checkouts"
-            disabled={isBusy}
-            onChange={(event: ChangeEvent<HTMLInputElement>): void => {
-              setBase(event.target.value);
+            value={base ?? defaultBase ?? ''}
+            disabled={isBusy || baseOptions.length === 0}
+            onChange={(event: ChangeEvent<HTMLSelectElement>): void => {
+              if (repository !== undefined) {
+                setPicked({
+                  repository,
+                  base: event.target.value === defaultBase ? null : event.target.value,
+                });
+              }
             }}
-          />
-          <datalist id={BASES_ID}>
-            {bases.map((name: string) => (
-              <option key={name} value={name} />
+          >
+            {baseOptions.length === 0 && (
+              <option value="">{current === null ? 'Lädt …' : 'Branch des Haupt-Checkouts'}</option>
+            )}
+            {baseOptions.map((name: string) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
             ))}
-          </datalist>
+          </select>
         </label>
+        {baseError !== null && (
+          <p className="worktree-dialog__error" role="alert">
+            {baseError}
+          </p>
+        )}
         <p className="worktree-dialog__note">
           Gibt es den Branch schon, lokal oder auf origin, wird er ausgecheckt; die Basis gilt nur
           für einen neuen.

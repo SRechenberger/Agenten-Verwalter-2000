@@ -290,13 +290,14 @@ Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie 
   als Worktree …“ im Branch-Menü der Changes (`GitEntryBar` hält den Dialog, weil das Menü beim Öffnen schließt). Er
   zeigt den Einrichtungsbefehl des Repositorys und die Platzzeile (frei gegen Bedarf aus `DiskSpace`); „Anlegen“ ist bei
   zu wenig Platz gesperrt. Scheitert nur das Einrichten, steht der Worktree trotzdem (D6): Der Dialog zeigt den
-  Fehlertext des Kerns, die Karte lädt über das Ereignis neu. Die Basis ist ein Textfeld mit Vorschlägen (die
-  Remote-Branches des Branch-Menüs); leer gilt der Branch des Haupt-Checkouts. Einen vorhandenen Branch erkennt der Kern
-  selbst (lokal oder auf origin), eine eigene Auswahl dafür gibt es nicht, und eine Liste aller `origin/*` ohne Session
-  gibt es nicht, weil kein Befehl sie liefert.
+  Fehlertext des Kerns, die Karte lädt über das Ereignis neu. Die Basis ist eine Auswahl: der lesende
+  Befehl `worktree_bases` (HostRead) liefert die `origin/*`-Branches des Haupt-Checkouts, sortiert und ohne `origin/HEAD`
+  (`git::status::branches`, kein Abruf; die Auswahl ist die reine Funktion `managed::origin_bases`) und die Vorwahl
+  `origin/<ausgecheckter Branch>` (D5). Scheitert er, bleibt nur die Vorwahl, und der Dialog zeigt den Fehlertext. Einen
+  vorhandenen Branch erkennt der Kern selbst (lokal oder auf origin), eine eigene Wahl dafür gibt es nicht.
 - **D12:** `git_create_ticket_worktree` ist samt Klasse in `remote/access.rs`, Eintrag in `lib.rs`, Wrapper und
-  `actions::create_ticket_worktree` entfernt. `SessionRegistry::remember_ticket_worktree` bleibt als Methode bestehen:
-  Sie merkt einer Session einen Ordner und hat keinen Aufrufer mehr.
+  `actions::create_ticket_worktree` entfernt, ebenso `SessionRegistry::remember_ticket_worktree`, deren einziger Aufrufer
+  der Befehl war.
 - **Bestand übernehmen:** Der Dialog listet `unmanaged` mit Häkchen (alle vorgewählt), Branch, Zustand und Größe und ruft
   `worktree_adopt`.
 - **Einstellungen › App › Worktrees:** der Einrichtungsbefehl je bekanntem Repository mit Git (leer = keiner), der
@@ -306,7 +307,8 @@ Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie 
   „Worktree freigeben?“ hat „Behalten“, „Zurück an <Session> …“ (nur mit anfordernder Session) und „Trotzdem
   löschen …“ mit Bestätigung. „Plattenplatz knapp“ zeigt Anzeige, Ablehnungen, Wartende und den Aufräumvorschlag als
   Häkchenliste (Vorwahl vom Kern, Summe der Gewählten); Antworten gehen über `worktree_answer` und `disk_answer`. Titel,
-  Liste, Chat-Karten und Standardton der Art `worktree` stehen schon aus der Lane `karten`.
+  Liste, Chat-Karten und Standardton der Art `worktree` stehen schon aus der Lane `karten`; im Postfach gehört die Art
+  zum Ordner „Fragt und bittet“.
 - **Umsetzung:** Die Karte einer Station mit `worktreePath` zeigt „Worktree: <Ordner kurz> · schreibt|liest“, dazu
   `waitsFor`.
 - **Texte mit Selbsttest:** Größe, Zustandsmarken, Ordnername, Summe und Sätze in `worktreeTexts.ts`, die drei Zahlen der

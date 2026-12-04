@@ -5,6 +5,7 @@ import type { DiskCleanup } from '@/lib/bindings/DiskCleanup';
 import type { ProjectWorktrees } from '@/lib/bindings/ProjectWorktrees';
 import type { ReleaseAnswer } from '@/lib/bindings/ReleaseAnswer';
 import type { ReleaseOutcome } from '@/lib/bindings/ReleaseOutcome';
+import type { WorktreeBases } from '@/lib/bindings/WorktreeBases';
 import type { WorktreesChangedEvent } from '@/lib/bindings/WorktreesChangedEvent';
 import type { WorktreeView } from '@/lib/bindings/WorktreeView';
 
@@ -15,6 +16,13 @@ const WORKTREES_CHANGED_EVENT = 'worktrees://changed';
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `database` */
 export function listWorktrees(projectId: string): Promise<ProjectWorktrees> {
   return invoke<ProjectWorktrees>('worktree_list', { projectId });
+}
+
+/** Die Basen für „Neuer Worktree“: die `origin/*`-Branches des Repositorys, sortiert, und die Vorwahl
+ *  `origin/<Branch des Haupt-Checkouts>` (D5). Ruft `origin` nicht ab.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (Repository gehört nicht zum Vorhaben, kein Git), `git` */
+export function listWorktreeBases(projectId: string, repository: string): Promise<WorktreeBases> {
+  return invoke<WorktreeBases>('worktree_bases', { projectId, repository });
 }
 
 /** Legt einen Worktree des Vorhabens an: Branch neu von `origin/<base>` ohne Upstream, ein vorhandener Branch wird
