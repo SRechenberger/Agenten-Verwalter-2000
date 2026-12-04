@@ -280,8 +280,9 @@ Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie 
   Repositories (E12). Je Dateisystem (`volume`) eine Platzanzeige mit der Warnschwelle als Marke, rot darunter; je
   Worktree eine Zeile mit Ordner (kurz `…-wt-…`, ganzer Pfad im `title`), Branch und Basis, den Zustandsmarken, der
   Größe oder „—“ und der Station mit „schreibt“ oder „liest“. Die Liste lädt `worktree_list` und bei
-  `worktrees://changed` dieses Vorhabens neu. Neben den Repositories steht, dass Haupt-Checkouts für Agenten nur lesbar
-  sind.
+  `worktrees://changed` dieses Vorhabens neu. Neben den Repositories steht einmal je Vorhaben, dass Haupt-Checkouts für Agenten nur
+  lesbar sind, und nur, wenn mindestens ein Repository Git hat (ein Name, den `list_repositories` nicht kennt, etwa beim
+  Vorhaben eines Hosts, zählt als Git); ein Vorhaben nur mit Ordnern ohne Git zeigt sie nicht.
 - **Freigeben** (E3, E16): `worktree_release` ohne `force`. Gelöscht → ein Hinweis mit den frei gewordenen GB und dem
   Schicksal des Branches. `NotSafe` → der Dialog „Worktree trotzdem löschen?“ mit Dateien und Commits; erst „Löschen“
   ruft mit `force` auf, und der Branch bleibt. Eine Karte im Postfach gibt es dafür nicht. Arbeitet eine Station
@@ -289,11 +290,13 @@ Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie 
 - **Dialog „Neuer Worktree“** (`NewWorktreeDialog`): Eine Komponente für „+ Worktree …“ in der Karte und „Neuer Branch
   als Worktree …“ im Branch-Menü der Changes (`GitEntryBar` hält den Dialog, weil das Menü beim Öffnen schließt). Er
   zeigt den Einrichtungsbefehl des Repositorys und die Platzzeile (frei gegen Bedarf aus `DiskSpace`); „Anlegen“ ist bei
-  zu wenig Platz gesperrt. Scheitert nur das Einrichten, steht der Worktree trotzdem (D6): Der Dialog zeigt den
+  zu wenig Platz gesperrt und auch dann, wenn ohne Vorwahl noch keine Basis gewählt ist. Scheitert nur das Einrichten, steht der Worktree trotzdem (D6): Der Dialog zeigt den
   Fehlertext des Kerns, die Karte lädt über das Ereignis neu. Die Basis ist eine Auswahl: der lesende
   Befehl `worktree_bases` (HostRead) liefert die `origin/*`-Branches des Haupt-Checkouts, sortiert und ohne `origin/HEAD`
   (`git::status::branches`, kein Abruf; die Auswahl ist die reine Funktion `managed::origin_bases`) und die Vorwahl
-  `origin/<ausgecheckter Branch>` (D5). Scheitert er, bleibt nur die Vorwahl, und der Dialog zeigt den Fehlertext. Einen
+  `origin/<ausgecheckter Branch>` (D5). Ohne Vorwahl (losgelöster HEAD und kein `origin/HEAD`) steht vor den Basen die leere Option „Basis wählen …“, eine stille
+  Wahl der ersten Basis gibt es nicht; die Entscheidung trifft die reine Funktion `needsBasePick` in `worktreeTexts.ts`.
+  Scheitert er, gilt sie nicht, es bleibt nur die Vorwahl, und der Dialog zeigt den Fehlertext. Einen
   vorhandenen Branch erkennt der Kern selbst (lokal oder auf origin), eine eigene Wahl dafür gibt es nicht.
 - **D12:** `git_create_ticket_worktree` ist samt Klasse in `remote/access.rs`, Eintrag in `lib.rs`, Wrapper und
   `actions::create_ticket_worktree` entfernt, ebenso `SessionRegistry::remember_ticket_worktree`, deren einziger Aufrufer
