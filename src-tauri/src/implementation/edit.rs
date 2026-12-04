@@ -42,6 +42,8 @@ pub struct EditedPlan {
     pub removed: Vec<String>,
     pub removed_phases: Vec<String>,
     pub summary: ChangeSummary,
+    /// Alle Stationen danach, für Prüfungen über den ganzen Plan (ein Schreiber je Worktree, ADR 093).
+    pub plan: Vec<StationRow>,
 }
 
 /// Delta → neuer Plan, geprüft. `phases` und `rows` sind der heutige Stand (Ansicht und gespeicherte
@@ -202,6 +204,7 @@ pub fn edited_plan_after(
         removed,
         removed_phases,
         summary,
+        plan,
     })
 }
 
@@ -316,6 +319,8 @@ fn patch_row(
                 group: project.group.clone(),
                 priority: crate::db::enum_to_text(&project.priority).ok(),
             }),
+        // Eine Agenten-Station behält ihren Worktree, wo die Änderung keinen nennt (ADR 093).
+        worktree: patch.worktree.clone().or_else(|| row.worktree.clone()),
         ..StationInput::default()
     };
     checked_station(field, &input, types)?;
@@ -348,6 +353,9 @@ fn patch_row(
     }
     if input.after.is_some() {
         row.after = input.after_ids();
+    }
+    if patch.worktree.is_some() {
+        row.worktree = input.worktree_spec();
     }
     if let Some(run) = row.command.as_mut() {
         if let Some(steps) = &patch.command {
@@ -394,6 +402,9 @@ pub(super) fn plan_of(
         .collect();
     registry
         .check_row_lengths(view.home(), &rows, &changed)
+        .map_err(CommandError::Implementation)?;
+    registry
+        .check_worktree_writers(view.home(), &edited.plan)
         .map_err(CommandError::Implementation)?;
     Ok(edited)
 }

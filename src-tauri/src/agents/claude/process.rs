@@ -480,6 +480,9 @@ pub fn session_tools_prompt() -> String {
          Neue Sessions legst du nicht selbst an. Soll eine andere Session arbeiten, leg mit \
          {AGENT_TOOL_PREFIX}implementation_create eine Umsetzung an; führst du schon eine, schlag \
          mit {AGENT_TOOL_PREFIX}implementation_edit eine Änderung ihres Plans vor.\n\
+         Worktrees legt der Verwalter an: Nicht-Stationen fordern sie mit \
+         {AGENT_TOOL_PREFIX}worktree_request an, Stationen bekommen sie aus dem Feld worktree im \
+         Plan. git worktree add/remove ist gesperrt, und der Haupt-Checkout ist nur lesbar.\n\
          Endet dein Zug mit einer Frage, einer Bitte, etwas zum Ansehen, einem Hindernis oder einem \
          Ergebnis für den Nutzer, sag es ihm vorher mit {AGENT_TOOL_PREFIX}{NOTIFY_USER}. Rückfragen \
          mit Auswahl stellst du nur über dieses Werkzeug (Feld questions).\n\
@@ -764,6 +767,15 @@ mod tests {
         ));
         assert!(prompt.contains(
             "Rückfragen mit Auswahl stellst du nur über dieses Werkzeug (Feld questions)."
+        ));
+    }
+
+    #[test]
+    fn the_session_tools_prompt_says_who_creates_worktrees() {
+        assert!(session_tools_prompt().contains(
+            "Worktrees legt der Verwalter an: Nicht-Stationen fordern sie mit \
+             mcp__verwalter__worktree_request an, Stationen bekommen sie aus dem Feld worktree im Plan. \
+             git worktree add/remove ist gesperrt, und der Haupt-Checkout ist nur lesbar."
         ));
     }
 

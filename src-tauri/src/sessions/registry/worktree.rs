@@ -5,7 +5,7 @@
 //! Keine Methode sendet `worktrees://changed`: Wer ändert, ruft danach `emit_worktrees_changed`
 //! (`app` fehlt hier bewusst, damit Tests ohne `AppHandle` laufen).
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::thread;
 
 use tauri::{AppHandle, Emitter};
@@ -254,10 +254,8 @@ impl SessionRegistry {
     }
 
     /// Legt den Worktree an oder gibt den vorhandenen zurück (eine Funktion für Werkzeug, Plan und
-    /// Dialog; Vertrag, „Anlegen“). `created_by` ist die Session; beim Nutzer `None`.
-    ///
-    /// ponytail: zwei gleichzeitige Aufrufe für denselben Ordner nimmt nur der Index von `worktrees`
-    /// auseinander (der zweite scheitert); eine Sperre je Ordner, wenn das im Betrieb vorkommt.
+    /// Dialog; Vertrag, „Anlegen“). `created_by` ist die Session; beim Nutzer `None`. Zwei gleichzeitige
+    /// Aufrufe für denselben Ordner bekommen denselben Worktree (`create_worktree_with`).
     pub fn create_worktree(
         &self,
         project_id: &str,
@@ -294,6 +292,13 @@ impl SessionRegistry {
     }
 
     /// Wie `create_worktree`, mit der Platzmessung als Parameter, damit Tests den freien Platz vorgeben.
+    ///
+    /// Prüfen, `git worktree add` und die Zeile laufen unter `worktree_creation`: Ein zweiter Aufruf für
+    /// denselben Ordner (zwei Stationen mit derselben Angabe, zwei Sessions mit demselben Branch) findet
+    /// danach die Zeile und bekommt denselben Worktree. Das Einrichten (bis 15 Minuten) läuft außerhalb.
+    ///
+    /// ponytail: eine Sperre für alle Ordner; eine je Ordner, wenn Anlegen in verschiedenen Repositories
+    /// aufeinander warten.
     #[allow(
         clippy::too_many_arguments,
         reason = "create_worktree reicht die Eingaben samt Platzmessung weiter"
@@ -310,6 +315,10 @@ impl SessionRegistry {
     ) -> Result<CreatedWorktree, WorktreeError> {
         let repositories = self.worktree_repositories(project_id);
         let target = find_repository(&repositories, repository)?;
+        let creation = self
+            .worktree_creation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if !target.has_git {
             return Err(CommandError::Worktree(format!(
                 "{} hat kein Git; Ordner ohne Git sind ohne Worktree schreibbar.",
@@ -350,12 +359,13 @@ impl SessionRegistry {
             .iter()
             .find(|(key, _)| worktrees::same_repository(Path::new(key.as_str()), &target.path))
             .map(|(_, command): (&String, &String)| command.clone());
+        // Das Einrichten folgt nach der Sperre.
         let spec = CreateSpec {
             repository: &target.path,
             branch,
             base,
             need_bytes,
-            setup: setup.as_deref(),
+            setup: None,
         };
         let created = match managed::create(&spec, free_space) {
             Ok(created) => created,
@@ -385,11 +395,8 @@ impl SessionRegistry {
                 });
             }
         };
-        // Die erste Messung nach dem Einrichten; das Nachmessen macht der Takt.
-        let measured = i64::try_from(space::dir_size(&created.path)).ok();
-        let now = now_ms();
         let id = self.database.with(|connection| {
-            let id = worktree_rows::insert(
+            worktree_rows::insert(
                 connection,
                 &NewWorktree {
                     project_id,
@@ -399,20 +406,23 @@ impl SessionRegistry {
                     base: created.base.as_deref(),
                     origin: origin.text(),
                     created_by,
-                    created_at: now,
+                    created_at: now_ms(),
                 },
-            )?;
-            if let Some(size) = measured {
-                worktree_rows::set_size(connection, id, size, now)?;
-            }
-            Ok(id)
+            )
         })?;
+        drop(creation);
+        let setup = managed::setup(setup.as_deref(), &created.path);
+        // Die erste Messung nach dem Einrichten; das Nachmessen macht der Takt.
+        if let Ok(size) = i64::try_from(space::dir_size(&created.path)) {
+            self.database
+                .with(|connection| worktree_rows::set_size(connection, id, size, now_ms()))?;
+        }
         let row = self
             .database
             .with(|connection| worktree_rows::get(connection, id))?
             .ok_or_else(|| no_worktree(id))?;
         let view = view_of(&row, &repositories);
-        match created.setup {
+        match setup {
             Setup::Failed { message } => Err(WorktreeError::SetupFailed {
                 view: Box::new(view),
                 message,
@@ -705,7 +715,7 @@ pub(super) fn schedule_release(app: &AppHandle, database: Arc<Database>, project
 }
 
 /// Das Repository des Vorhabens, das `wanted` meint: sein Name (ohne Rücksicht auf Groß/Klein) oder sein Ordner.
-fn find_repository<'a>(
+pub(super) fn find_repository<'a>(
     repositories: &'a [WorktreeRepository],
     wanted: &str,
 ) -> Result<&'a WorktreeRepository, CommandError> {

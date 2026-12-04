@@ -363,6 +363,7 @@ pub fn propose(app: &AppHandle, session_id: &str, inputs: &[PhaseInput]) -> Resu
         .map_err(|error: CommandError| error.to_string())?;
     let (_, replanned_rows, named) = replanned(&view, inputs, &rows)?;
     registry.check_row_lengths(view.home(), &rows, &replanned_rows)?;
+    check_writers(&registry, &view, &rows, &replanned_rows)?;
     let pending = PendingChange {
         session_id: session_id.to_owned(),
         session_number: registry.session_number(session_id),
@@ -509,7 +510,29 @@ pub(super) fn checked_replacement(
 ) -> Result<Replacement, String> {
     let replaced = replacement(view, inputs, rows, record)?;
     registry.check_row_lengths(view.home(), rows, &replaced.stations)?;
+    check_writers(registry, view, rows, &replaced.stations)?;
     Ok(replaced)
+}
+
+/// Ein Schreiber je Worktree (ADR 093) über den Plan danach: die Stationen der begonnenen Phasen und die neuen
+/// der kommenden.
+fn check_writers(
+    registry: &SessionRegistry,
+    view: &ImplementationView,
+    rows: &[StationRow],
+    replanned_rows: &[StationRow],
+) -> Result<(), String> {
+    let removed: Vec<&str> = upcoming(view)
+        .iter()
+        .map(|phase: &&PhaseView| phase.id.as_str())
+        .collect();
+    let plan: Vec<StationRow> = rows
+        .iter()
+        .filter(|row: &&StationRow| !removed.contains(&row.phase_id.as_str()))
+        .chain(replanned_rows)
+        .cloned()
+        .collect();
+    registry.check_worktree_writers(view.home(), &plan)
 }
 
 /// Ersetzt die kommenden Phasen, vermerkt die Änderung (mit `record`) und plant die Stationen, die

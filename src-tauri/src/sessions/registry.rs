@@ -126,6 +126,7 @@ mod terminal;
 mod tldr;
 mod warm;
 mod worktree;
+mod worktree_agents;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
@@ -137,6 +138,8 @@ pub use self::worktree::{
     CreateDetails, CreatedWorktree, WORKTREES_CHANGED_EVENT, WorktreeRepository,
     emit_worktrees_changed,
 };
+use self::worktree_agents::StationWait;
+pub use self::worktree_agents::{ONLY_NON_STATIONS, WorktreeStart};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -209,6 +212,12 @@ pub struct SessionRegistry {
     sprint_user_questions: Mutex<HashMap<String, u32>>,
     /// Je Vorhaben die Anforderungen, die wegen Platz abgelehnt wurden (ADR 093); nur im Speicher.
     worktree_refusals: Mutex<HashMap<String, Vec<SpaceRefusal>>>,
+    /// Hält das Anlegen von Worktrees bis vor das Einrichten an (ADR 093): Ein zweiter Aufruf für denselben
+    /// Ordner bekommt denselben Worktree.
+    worktree_creation: Mutex<()>,
+    /// Je Station, worauf ihr Start wartet: Platz oder einen laufenden Schreiber in ihrem Worktree (ADR 093).
+    /// Nur im Speicher; jeder Durchgang der Warteschlange prüft neu.
+    station_waits: Mutex<HashMap<String, StationWait>>,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -409,6 +418,9 @@ struct SessionState {
     /// Anzahl Repositories, mit denen der laufende Prozess gestartet wurde — `--add-dir` gibt es
     /// nur beim Start, ein angehängtes Repository braucht einen neuen Prozess.
     process_repository_count: usize,
+    /// Seit dem Start kam ein Worktree ins Vorhaben (ADR 093, D10): Der nächste Zug startet den Prozess mit
+    /// neuen Regeln, sobald er ruht.
+    stale_rules: bool,
     /// `system/init` wurde mindestens einmal gesehen. Erst dann kennt Claude die Session und
     /// erlaubt `--resume`; davor bricht es mit „No conversation found“ ab.
     has_agent_history: bool,
@@ -845,6 +857,8 @@ impl SessionRegistry {
             inbox_seen: Mutex::new(Vec::new()),
             sprint_user_questions: Mutex::new(HashMap::new()),
             worktree_refusals: Mutex::new(HashMap::new()),
+            worktree_creation: Mutex::new(()),
+            station_waits: Mutex::new(HashMap::new()),
         }
     }
 
@@ -3188,6 +3202,7 @@ impl SessionState {
             process_backend: None,
             process_provider: Provider::Claude,
             process_repository_count: 0,
+            stale_rules: false,
             has_agent_history: false,
             mode,
             created_at: now,
@@ -5773,7 +5788,8 @@ fn start_turn(
     let has_new_chrome = state.chrome != state.process_chrome;
     if state.process.is_none()
         || state.effort != state.process_effort
-        || ((has_new_repository || has_new_backend || has_new_chrome) && state.is_resting())
+        || ((has_new_repository || has_new_backend || has_new_chrome || state.stale_rules)
+            && state.is_resting())
     {
         start_process(app, session, state, outbox, &provider, backend.as_ref())?;
     }
@@ -6194,6 +6210,7 @@ fn start_process(
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
     let session_tools = has_session_tools(provider);
+    let project_worktrees = worktree_agents::project_worktree_dirs(session, &repositories);
     let verwalter_mcp = app
         .try_state::<Arc<McpAccess>>()
         .and_then(|access| access.config_for(&session.id, ProcessKind::Main, session_tools));
@@ -6213,9 +6230,9 @@ fn start_process(
             effort: state.effort,
             mode: state.mode,
             add_dirs,
-            allowed_rules: with_sprint_denials(
+            allowed_rules: process_rules(
                 session,
-                allowed_rules(&repositories, &state.read_only_dirs),
+                rules_of(&repositories, &project_worktrees, &state.read_only_dirs),
             ),
             local: backend.cloned(),
             scratchpad: scratchpad_dir,
@@ -6248,6 +6265,7 @@ fn start_process(
     state.process_backend = backend.cloned();
     state.process_provider = provider.clone();
     state.process_repository_count = repositories.len();
+    state.stale_rules = false;
     state.translator = Translator::default();
     // Die erste Zeile des neuen Prozesses setzt den Anker neu, auch bei gleicher `message.id`.
     state.cache_message_id = None;
@@ -6262,11 +6280,33 @@ fn start_process(
     Ok(())
 }
 
-/// `--allowedTools` einer Session: die Ticket-Worktrees ihrer Repositories und die Ordner, die sie nur lesen
-/// darf (S2, ADR 084).
-fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
-    let mut rules = worktrees::permission_rules(repositories);
+/// Die Regeln einer Session aus ihren Repositories und den Worktrees ihres Vorhabens (`worktrees::session_rules`,
+/// ADR 093) und den Ordnern, die sie nur lesen darf (S2, ADR 084).
+fn rules_of(
+    repositories: &[SessionRepository],
+    project: &worktrees::ProjectWorktreeDirs,
+    read_only_dirs: &[PathBuf],
+) -> Vec<String> {
+    let mut rules = worktrees::session_rules(repositories, project);
     rules.extend(worktrees::read_only_rules(read_only_dirs));
+    rules
+}
+
+/// `rules_of` ohne Worktrees des Vorhabens, wie beim Sprint-Master.
+#[cfg(test)]
+fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
+    rules_of(
+        repositories,
+        &worktrees::ProjectWorktreeDirs::default(),
+        read_only_dirs,
+    )
+}
+
+/// `--allowedTools` eines Starts, gleich für Hauptprozess und Nebenfrage (ADR 044): die Regeln, die Verbote im
+/// laufenden Sprint und für jede Session `WORKTREE_DENIED_TOOLS` (ADR 093).
+fn process_rules(session: &Session, rules: Vec<String>) -> Vec<String> {
+    let mut rules = with_sprint_denials(session, rules);
+    rules.extend(worktrees::deny_rules(&worktrees::WORKTREE_DENIED_TOOLS));
     rules
 }
 

@@ -168,14 +168,7 @@ pub fn create(
         });
     }
     let (source, base) = add(spec, &path)?;
-    let setup = match spec
-        .setup
-        .map(str::trim)
-        .filter(|text: &&str| !text.is_empty())
-    {
-        None => Setup::NoCommand,
-        Some(command) => run_setup(command, &path),
-    };
+    let setup = setup(spec.setup, &path);
     Ok(Created {
         path,
         source,
@@ -205,6 +198,17 @@ fn add(spec: &CreateSpec<'_>, path: &Path) -> Result<(BranchSource, Option<Strin
     }
     git::worktree_add_no_track(repository, path, branch, &format!("{ORIGIN}/{base}"))?;
     Ok((BranchSource::NewFromBase, Some(base)))
+}
+
+/// Schritt 7, wenn für das Repository ein Befehl eingestellt ist.
+pub fn setup(command: Option<&str>, path: &Path) -> Setup {
+    match command
+        .map(str::trim)
+        .filter(|text: &&str| !text.is_empty())
+    {
+        None => Setup::NoCommand,
+        Some(command) => run_setup(command, path),
+    }
 }
 
 /// Schritt 7: der Befehl im neuen Ordner, ohne Shell, mit Zeitlimit.

@@ -22,7 +22,7 @@ use crate::error::CommandError;
 use crate::filesystem::workspace::home_dir;
 use crate::session_tools::tools::MAX_SUBJECT_CHARS;
 use crate::sessions::model::SessionSummary;
-use crate::sessions::registry::SessionRegistry;
+use crate::sessions::registry::{SessionRegistry, WorktreeStart};
 
 const HELD_BY_CANCEL: &str =
     "Eine Anfrage zum Abbrechen liegt vor; erst bestätigen oder verwerfen.";
@@ -373,7 +373,7 @@ fn fire(app: &AppHandle, implementation_id: &str, station_id: &str, token: u64) 
             Trigger::Countdown,
             None,
         )
-        .is_ok();
+        .is_ok_and(|started: bool| started);
     registry.release_start(station_id);
     if is_started {
         return;
@@ -592,10 +592,18 @@ pub(super) fn start_now_with(
         restart_station(app, implementation_id, station_id);
         return Ok(());
     }
-    if let Err(error) = start(app, implementation_id, station_id, Trigger::User, retry) {
-        // Ein beendeter Countdown gibt seinen Platz frei (ADR 068).
-        refill(app);
-        return Err(error);
+    match start(app, implementation_id, station_id, Trigger::User, retry) {
+        Err(error) => {
+            // Ein beendeter Countdown gibt seinen Platz frei (ADR 068).
+            refill(app);
+            return Err(error);
+        }
+        // Die Station wartet auf Platz oder einen Schreiber (ADR 093): ohne Fehler, ihr Platz ist frei.
+        Ok(false) => {
+            refill(app);
+            return Ok(());
+        }
+        Ok(true) => {}
     }
     if super::resumes_queue(&registry.implementation_view(implementation_id)?) {
         schedule_ready(app, implementation_id)?;
@@ -609,7 +617,7 @@ fn start(
     station_id: &str,
     trigger: Trigger,
     retry: Option<&ClaudeRetry>,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let registry = app.state::<SessionRegistry>();
     registry.claim_start(implementation_id, station_id)?;
     let result = start_claimed(
@@ -625,7 +633,8 @@ fn start(
 }
 
 /// In der Reihenfolge aus ADR 060: Alles Fehlbare liegt vor `create_fresh_in_project`. Scheitert ein
-/// Schritt danach, bleibt die Station gebunden.
+/// Schritt danach, bleibt die Station gebunden. `false`: Die Station wartet ohne Fehler auf Platz oder
+/// einen Schreiber in ihrem Worktree (ADR 093); sie bekommt keine Session und weckt den Master nicht.
 fn start_claimed(
     app: &AppHandle,
     registry: &SessionRegistry,
@@ -633,7 +642,7 @@ fn start_claimed(
     station_id: &str,
     trigger: Trigger,
     retry: Option<&ClaudeRetry>,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let _ = registry.cancel_countdown(station_id);
     let view = registry.implementation_view(implementation_id)?;
     // Deckt auch den Zeitgeber ab: `fire` startet nur über `start_claimed`.
@@ -714,6 +723,19 @@ fn start_claimed(
             return Err(CommandError::Implementation(reason));
         }
     };
+    // ADR 093: Der Worktree aus dem Plan steht vor der Session fest; ihre Regeln lesen `worktree_id`.
+    match registry.prepare_station_worktree(Some(app), &view, station) {
+        Ok(WorktreeStart::Waits) => {
+            announce(app, &registry.implementation_view(implementation_id)?);
+            return Ok(false);
+        }
+        Ok(WorktreeStart::None | WorktreeStart::Ready { .. }) => {}
+        Err(reason) => {
+            registry.store_start_error(station_id, Some(&reason))?;
+            announce(app, &registry.implementation_view(implementation_id)?);
+            return Err(CommandError::Implementation(reason));
+        }
+    }
     // Im Vorhaben der Umsetzung, bei einem Sprint in dessen Workspace (ADR 084).
     let created: SessionSummary = registry.create_fresh_in(view.home())?;
     if let Some(choice) = station_endpoint {
@@ -768,7 +790,7 @@ fn start_claimed(
         );
         return Err(error);
     }
-    Ok(())
+    Ok(true)
 }
 
 fn set_model(

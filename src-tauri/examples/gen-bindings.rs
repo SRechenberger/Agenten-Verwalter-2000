@@ -51,7 +51,7 @@ use verwalter_lib::{
         BriefChange, BriefChangeKind, ChangeSummary, ChangeView, ImplementationChangedEvent,
         ImplementationRemovedEvent, ImplementationView, InquiryCreated, OnError, PendingChange,
         PhaseInput, PhaseMark, PhaseView, PlanEdit, PredecessorsMay, StationAddition, StationInput,
-        StationOptions, StationPatch, StationSettings, StationState, StationView,
+        StationOptions, StationPatch, StationSettings, StationState, StationView, StationWorktree,
     },
     implementation::provider::{ProviderSwitch, ProviderSwitched, ProviderTarget},
     implementation::slots::{AgentQueue, ProviderSlots, QueueEntry},
@@ -314,6 +314,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     StationPatch::export_all(&cfg)?;
     PhaseInput::export_all(&cfg)?;
     StationInput::export_all(&cfg)?;
+    StationWorktree::export_all(&cfg)?;
     StationSettings::export_all(&cfg)?;
     StationOptions::export_all(&cfg)?;
     OnError::export_all(&cfg)?;

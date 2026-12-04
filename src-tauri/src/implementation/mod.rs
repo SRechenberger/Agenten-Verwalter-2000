@@ -15,6 +15,7 @@ pub mod slots;
 pub mod start;
 pub mod tools;
 pub mod wake;
+pub mod worktree;
 
 #[cfg(test)]
 mod tests;
@@ -41,7 +42,7 @@ use model::{
     MAX_RETURN_CHARS, MAX_SKILL_CHARS, MAX_STATION_RESULT_CHARS, OnError, PendingCancel,
     PendingChange, PhaseInput, PhaseView, PredecessorsMay, StationInput, StationKind,
     StationOptions, StationPause, StationPauseReason, StationReport, StationSettings, StationState,
-    StationView, StoredReport, check_length, station_label,
+    StationView, StationWorktree, StoredReport, check_length, station_label,
 };
 
 pub const IMPLEMENTATION_CHANGED_EVENT: &str = "implementation://changed";
@@ -1916,6 +1917,8 @@ struct Carried {
     on_error: OnError,
     predecessors_may: PredecessorsMay,
     auto_resume: Option<bool>,
+    /// ADR 093: Die Fix-Runde schreibt im Worktree der Station, von der sie Modell und Skill übernimmt.
+    worktree: Option<StationWorktree>,
 }
 
 impl Carried {
@@ -1931,6 +1934,7 @@ impl Carried {
             on_error: station.on_error,
             predecessors_may: station.predecessors_may,
             auto_resume: station.auto_resume,
+            worktree: station.worktree.clone(),
         }
     }
 }
@@ -2007,6 +2011,8 @@ fn fix_stations(
         project: None,
         endpoint: carried.endpoint,
         planned: None,
+        worktree: carried.worktree,
+        worktree_id: None,
     };
     vec![
         row(FIX_STAGE.to_owned(), FIX_BRIEF.to_owned(), fix_carried),
@@ -2422,6 +2428,10 @@ fn station_view(
                 master_state: None,
             }
         }),
+        // Ordner und Warten trägt die Registry ein (`view_of`).
+        worktree: station.worktree.clone(),
+        worktree_path: None,
+        waits_for: None,
     }
 }
 
@@ -2869,5 +2879,7 @@ pub fn station_row(
         project: project_station::row_of(station),
         endpoint: station.endpoint_choice(),
         planned: None,
+        worktree: station.worktree_spec(),
+        worktree_id: None,
     }
 }

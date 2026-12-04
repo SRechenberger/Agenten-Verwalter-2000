@@ -82,7 +82,8 @@ fn sandbox_policy(
 }
 
 /// Arbeitsordner, `--add-dir`-Ordner, Scratchpad und vorhandene Ticket-Worktrees — nur Ordner, die
-/// es gibt, weil Codex einen fehlenden beschreibbaren Ordner nicht anlegt.
+/// es gibt, weil Codex einen fehlenden beschreibbaren Ordner nicht anlegt. Ohne die nur lesbaren Ordner der
+/// Regeln: Ein Haupt-Checkout kommt als `--add-dir` und ist doch nur lesbar (ADR 093).
 fn writable_roots(
     cwd: &Path,
     add_dirs: &[PathBuf],
@@ -99,10 +100,14 @@ fn writable_roots(
         candidates.push(paths::resolve(cwd, &scratchpad.to_string_lossy()));
     }
     candidates.extend(paths::existing_ticket_worktrees(allowed_rules));
+    let read_only = paths::read_only_roots(allowed_rules);
     let mut roots: Vec<String> = Vec::new();
     for candidate in candidates {
         let root = candidate.to_string_lossy().into_owned();
-        if candidate.is_dir() && !roots.contains(&root) {
+        let is_read_only = read_only
+            .iter()
+            .any(|dir: &PathBuf| paths::is_within(&candidate, dir));
+        if candidate.is_dir() && !is_read_only && !roots.contains(&root) {
             roots.push(root);
         }
     }

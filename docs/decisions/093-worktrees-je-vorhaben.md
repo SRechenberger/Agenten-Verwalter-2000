@@ -2,8 +2,8 @@
 
 **Status:** in Umsetzung (Taiga 385, Version 0.83.0; Migration 050, vorläufig) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
 
-Dieser Stand ist der Kern (Task 394, Lane `kern`). Rechte, Werkzeuge, das Feld im Plan und die Grenzen ergänzt Lane
-`agenten`, „Überwachung und Karten“ Lane `karten`, „Oberfläche“ Lane `ui`.
+Der Kern (Task 394, Lane `kern`) und die Agenten (Task 395, Lane `agenten`: Rechte, Werkzeuge, Feld im Plan, Grenzen)
+stehen. „Überwachung und Karten“ ergänzt Lane `karten`, „Oberfläche“ Lane `ui`.
 
 ## Kontext
 
@@ -124,6 +124,99 @@ merkt sich die Ablehnung (Vorhaben, Session, Branch, Bedarf, frei, Dateisystem, 
 „Plattenplatz knapp“ (Lane `karten`, `space_refusals`). Die Größe eines Ordners summiert Dateigrößen und folgt keinem
 Verweis.
 
+## Rechte
+
+Eine Funktion baut die Regeln jeder Session, ohne Tauri: `worktrees::session_rules` aus den Repositories der Session
+und `ProjectWorktreeDirs` (aktive Worktrees des Vorhabens, Bestand, Station oder nicht). Den Stand liest
+`worktree_agents::project_worktree_dirs` beim Start aus der Datenbank und aus `git worktree list`. Der Hauptprozess
+(`start_process`) und die Nebenfrage (`SideParts::into_options`) setzen ihn gleich zusammen (`rules_of`, dann
+`process_rules`). So bleiben ihre Argumente gleich (ADR 044). Schreibweise wie `permission_rules` (`rule_path`):
+
+- **Nicht-Station:** `Edit(<wt>/**)` und `Read(<wt>/**)` für jeden aktiven Worktree des Vorhabens.
+- **Station:** beide Regeln nur für ihren eigenen Worktree (`worktree_id`) bei `access: write`, bei `read` nur `Read`.
+  Die übrigen Worktrees des Vorhabens bekommt sie mit `Read` ohne `Edit`. Eine Station ohne `worktree` schreibt in kein
+  Repository.
+- **Haupt-Checkout und innere Repositories:** `Read(<Ordner>/**)` ohne `Edit`. Daraus macht `write_denials` die Verbote
+  `Edit(…)` und `Write(…)`. Ordner ohne Git bekommen keine Regel und bleiben über `--add-dir` schreibbar, App-Worktrees
+  vor ADR 010 ebenso.
+- **Bestand:** Je nicht übernommener `-wt-`-Ordner, der beim Start da ist, gibt es `Read(<Ordner>/**)` und damit Verbote.
+  Bestand ist ein `-wt-`-Ordner, den Git kennt und der kein aktiver Worktree dieses Vorhabens ist.
+- **Lese-Glob:** `Read(<eltern>/<repo>-wt-*/**)` je Haupt-Checkout und inneres Repository erzeugt **kein** Verbot.
+  `write_denials` übergeht Muster mit `*` vor dem `/**`. In Claude Code schlägt ein Verbot jede Freigabe, ein
+  Verbots-Glob sperrte also auch die eigenen Worktrees.
+- **Für jede Session**, auch den Sprint-Master und die Nebenfrage, gilt `WORKTREE_DENIED_TOOLS`:
+  `Bash(git worktree add:*)`, `Bash(git worktree remove:*)`, `Bash(git -C * worktree add *)` und
+  `Bash(git -C * worktree remove *)`, über `deny_rules`/`tool_denials` wie `SPRINT_DENIED_TOOLS`.
+- **Codex und eigener Agent** lesen nur `Read` und `Edit`. Codex bekommt als `writableRoots` Workspace, Scratchpad,
+  `--add-dir`-Ordner und Worktrees mit `Edit`-Regel, ohne Ordner, die unter einem nur lesbaren Ordner der Regeln liegen
+  (`codex/policy.rs` `writable_roots`). Beim eigenen Agenten geht ein nur lesbarer Ordner der Regeln den beschreibbaren
+  vor (`standalone/paths.rs` `Roots::access`), auch innerhalb eines `--add-dir`-Ordners.
+- **Neuer Worktree während einer Session (D10):** Nach `worktree_request` und nach dem Anlegen beim Stationsstart beendet
+  `refresh_worktree_rules` die ruhenden Prozesse der Nicht-Stationen des Vorhabens wie `add_repository`. Ein laufender
+  bekommt `stale_rules`, und der nächste Zug startet ihn mit den neuen Regeln neu, sobald er ruht.
+
+## Werkzeuge
+
+Der Satz `worktrees::tools::WorktreeTools` (`mcp_access::tool_sets`) bietet `worktree_request(repository, branch,
+base?)`, `worktree_release(path)` und `worktree_list()` an. Angeboten werden sie nur Sessions eines Vorhabens, die dort
+keine Station sind (E4, `worktree_tool_project`: `station_of`). Ein Kind-Master im Sprint hängt über
+`child_master_session_id` an seiner Sprint-Station, nicht über `session_id`. Er ist deshalb keine Station seines
+Vorhabens und bekommt die Werkzeuge. Die Nebenfrage darf nur `worktree_list` aufrufen (`readOnlyHint`).
+
+- `worktree_request` geht über „Anlegen“ mit `origin = tool` und antwortet mit den Zeilen `Pfad:`, `Branch:`,
+  `Einrichten:`, `Platz:` und `Schreibrecht:`. Bei „schon angelegt“ entfallen `Einrichten:` und `Platz:`, denn dann
+  wurde nichts eingerichtet und nichts gemessen.
+- Eine Ablehnung wegen Platz endet mit dem Hinweis auf den Aufräumvorschlag.
+- Scheitert nur das Einrichten, kommt der Fehler mit Ordner, Exit und Ausgabe; der Worktree steht trotzdem.
+- `worktree_release` gibt frei wie ein Agent: Ein unsicherer Worktree bekommt `release_requested_*`. Die Antwort lautet
+  „Nicht gelöscht: <Grund>. Der Nutzer entscheidet im Postfach; …“, ohne das „Nicht sicher:“ des Grundes.
+- Nach jedem Anlegen und Freigeben folgt `worktrees://changed`, nach einem Anlegen auch `refresh_worktree_rules`.
+
+Das Anlegen hält `SessionRegistry::worktree_creation` von der Prüfung bis zur Zeile in `worktrees`. Zwei gleichzeitige
+Aufrufe für denselben Ordner bekommen so denselben Worktree. Das Einrichten läuft danach, außerhalb der Sperre, denn es
+darf 15 Minuten dauern.
+
+## Feld im Plan
+
+`implementation_create` und `implementation_edit` (`StationInput`, `StationPatch`) nehmen an Agenten-Stationen
+`worktree: { path, access? }` oder `worktree: { repository, branch, base?, access? }` (`StationWorktree`, `access`
+Standard `write`). Gespeichert ist das Feld als JSON in `implementation_stations.worktree`.
+
+- **Form** (`model::check_worktree_field`): nur an Agenten-Stationen, nicht bei `by` gleich `command`, `message` oder
+  `you` und nicht bei `kind: "project"`. Genau eines von `path` (absolut) und `repository` mit `branch`; `base` nur
+  dort.
+- **Gegen das Vorhaben** (`check_station_worktrees` in `check_new_stations`): `path` ist ein aktiver Worktree des
+  Vorhabens. `repository` ist ein Repository des Vorhabens mit Git, und der Branch ergibt einen gültigen Ordnernamen.
+  Ein Sprint hat keine Repositories (E11).
+- **Ein Schreiber je Worktree** (`implementation::worktree::check_single_writers`, über `check_worktree_writers` in
+  `create_implementation` und `plan_of`): Zwei Stationen mit `write` auf denselben Ordner müssen über `after` geordnet
+  sein, transitiv. Der Ordner kommt aus `worktree_id`, aus `path` oder aus der Namensregel für `repository` mit
+  `branch`. Fertige Stationen zählen nicht, gestartete mit. Sonst kommt die Ablehnung mit dem Satz aus dem Vertrag.
+- **Start** (`prepare_station_worktree` in `start_claimed`, vor der Session): Bei `path` muss der Worktree aktiv sein,
+  sonst gibt es einen Startfehler. Bei `repository` mit `branch` legt „Anlegen“ ihn an (`origin = plan`, `created_by` =
+  Master), danach steht `worktree_id`.
+- **Warten:** Reicht der Platz nicht, oder schreibt eine gestartete, nicht fertige Station mit `write` im selben Ordner,
+  wartet die Station ohne Fehler und ohne Session. `StationView.waitsFor` sagt worauf, und `due_for_countdown` plant
+  keinen Countdown. Jeder Durchgang der Warteschlange prüft zuerst neu (`recheck_station_waits`: freier Platz,
+  laufender Schreiber). Die Wartenden auf Platz liefert `stations_waiting_for_space` für die Karte „Plattenplatz knapp“.
+- **Fix-Runde:** Sie übernimmt `worktree` der Station, von der sie Modell und Skill übernimmt (`Carried`). Die
+  wiederholte Stufe übernimmt den Worktree der meldenden Station.
+- **Ansicht:** `StationView.worktreePath` ist der Ordner, aufgelöst oder geplant (`apply_station_worktrees`).
+
+## Grenzen
+
+- **Bash schreibt weiter in den Haupt-Checkout.** Die Verbote gelten für `Edit` und `Write`. Ein schreibender
+  Bash-Befehl (`sed -i`, `>`, `git checkout`) fällt nicht darunter (wie ADR 084, S2).
+- **Der Mittel-`*` in `Bash(git -C * worktree add *)` trifft auch eine Commit-Nachricht**, die „worktree add“ enthält,
+  etwa `git -C <Ordner> commit -m "… worktree add …"`. Abhilfe: die Nachricht aus einer Datei (`commit -F`).
+- **Codex** schreibt in einem schreibbaren Ordner ohne Git auch in dessen innere Repositories. `writableRoots` kennt
+  keine Ausnahmen darunter. Ein Haupt-Checkout fällt dagegen ganz heraus.
+- **Innere Repositories eines Haupt-Checkouts:** Ihre Worktrees liegen im Haupt-Checkout. Dessen Verbot gilt auch für
+  sie, denn in Claude Code schlägt ein Verbot jede Freigabe.
+- **Neue Regeln erst ab dem nächsten Zug:** Ein laufender Prozess behält seine Argumente. Die Nebenfrage liest die
+  Regeln beim Fragen neu. Kam seit dem Start des Hauptprozesses ein Worktree dazu, weichen ihre Argumente bis zu
+  dessen Neustart ab, und sie verfehlt dann seinen Prompt-Cache (ADR 044).
+
 ## Ort für #105
 
 Das Vorhaben „Ordner“ (Taiga 105) zeigt den Worktree einer Station später als Ordner in ihren Changes; E10 wird hier nicht
@@ -138,4 +231,5 @@ und `StationView.worktreePath` (Lane `agenten`). Die Worktrees eines Vorhabens s
 - Das Löschen kostet nie ungesicherte Arbeit ohne `force`; die Sicherheit des Nutzers hängt an `git fetch origin`
   und der Patch-ID, nicht am Urteil des Agenten.
 - Verlassene Worktrees tauchen als Bestand oder verwaist auf, statt still Platz zu belegen.
-- Offen für die folgenden Lanes: Rechte und Werkzeuge der Agenten, die Karten, der Takt und die Oberfläche.
+- Ein Agent schreibt nur noch in Worktrees seines Vorhabens; der Haupt-Checkout ist für ihn nur lesbar (Critical Rule 5).
+- Offen für die folgenden Lanes: die Karten, der Takt und die Oberfläche.

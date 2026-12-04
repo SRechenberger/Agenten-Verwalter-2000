@@ -20,7 +20,7 @@ use crate::mcp_access::{McpAccess, ProcessKind, VerwalterMcp};
 use crate::side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage};
 use crate::side::{MAX_QUESTIONS, MAX_RUNNING, TIMEOUT_CLAUDE, clip_quote, prompt};
 use crate::tempo;
-use crate::worktrees::{self, SessionRepository};
+use crate::worktrees::SessionRepository;
 
 const SIDE_CHANGED_EVENT: &str = "side://changed";
 const UNSUPPORTED_MODE: &str = "Nebenfragen gibt es in dieser Betriebsart noch nicht.";
@@ -129,7 +129,9 @@ impl SessionRegistry {
 pub(super) struct SideParts {
     exe: PathBuf,
     add_dirs: Vec<PathBuf>,
-    allowed_rules: Vec<String>,
+    /// `rules_of` ohne die Ordner, die die Session nur lesen darf: die stehen erst unter der Sperre fest.
+    repositories: Vec<SessionRepository>,
+    project_worktrees: crate::worktrees::ProjectWorktreeDirs,
     scratchpad: Option<PathBuf>,
     artifacts: Option<PathBuf>,
     artifact_folders: Vec<String>,
@@ -156,14 +158,15 @@ impl SideParts {
             effort,
             mode: state.mode,
             add_dirs: self.add_dirs,
-            // Wie beim Hauptprozess (ADR 044): dazu die Ordner, die die Session nur lesen darf, und die
-            // Verbote im laufenden Sprint (ADR 084).
-            allowed_rules: super::with_sprint_denials(
+            // Wie beim Hauptprozess (ADR 044): dieselben Regeln mit den Worktrees des Vorhabens (ADR 093), den
+            // Ordnern, die die Session nur lesen darf, und den Verboten (ADR 084, 093).
+            allowed_rules: super::process_rules(
                 session,
-                self.allowed_rules
-                    .into_iter()
-                    .chain(crate::worktrees::read_only_rules(&state.read_only_dirs))
-                    .collect(),
+                super::rules_of(
+                    &self.repositories,
+                    &self.project_worktrees,
+                    &state.read_only_dirs,
+                ),
             ),
             local,
             scratchpad: self.scratchpad,
@@ -208,10 +211,13 @@ impl SessionRegistry {
         let verwalter_mcp = app
             .try_state::<Arc<McpAccess>>()
             .and_then(|access| access.config_for(&session.id, ProcessKind::Side, claude_account));
+        let project_worktrees =
+            super::worktree_agents::project_worktree_dirs(session, &repositories);
         SideParts {
             exe,
             add_dirs,
-            allowed_rules: worktrees::permission_rules(&repositories),
+            repositories,
+            project_worktrees,
             scratchpad: scratchpad::prepare(&session.workspace, &session.id).ok(),
             artifacts: crate::artifacts::prepare(&session.workspace).ok(),
             artifact_folders: self.artifact_folders(),
@@ -283,4 +289,80 @@ fn emit_side_changed(app: &AppHandle, session_id: &str) {
             session_id: session_id.to_owned(),
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use super::super::{SessionRegistry, process_rules, rules_of, worktree_agents};
+    use super::SideParts;
+    use crate::db::Database;
+    use crate::remote::RemoteControl;
+    use crate::sessions::model::SessionStatus;
+    use crate::worktrees::model::WorktreeOrigin;
+    use crate::worktrees::test_support::{fixture, git, plenty};
+    use crate::worktrees::{RepositoryCheckout, SessionRepository, WORKTREE_DENIED_TOOLS};
+
+    #[test]
+    fn the_side_question_gets_the_same_rules() {
+        let fixture = fixture();
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let registry = SessionRegistry::new(Arc::new(database), Arc::new(RemoteControl::default()));
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch("PRAGMA foreign_keys = OFF")?;
+                Ok(())
+            })
+            .expect("Schlüssel");
+        registry.add_session_for_test("m", "p", SessionStatus::Completed);
+        let session = registry.get("m").expect("Session");
+        *session.repositories.write().expect("Sperre") = vec![SessionRepository {
+            name: "repo".to_owned(),
+            repository_path: fixture.repo.clone(),
+            base_ref: "dev".to_owned(),
+            base_commit: git(&fixture.repo, &["rev-parse", "HEAD"]),
+            checkout: RepositoryCheckout::Main,
+        }];
+        registry
+            .create_worktree_with(
+                "p",
+                "repo",
+                "feat/neben",
+                None,
+                WorktreeOrigin::Tool,
+                Some("m"),
+                &plenty,
+            )
+            .expect("angelegt");
+        let repositories = session.repositories();
+        let project = worktree_agents::project_worktree_dirs(&session, &repositories);
+        let main = process_rules(
+            &session,
+            rules_of(&repositories, &project, &session.lock().read_only_dirs),
+        );
+        assert!(
+            main.iter()
+                .any(|rule| rule.starts_with("Edit(") && rule.contains("repo-wt-feat-neben")),
+            "{main:?}"
+        );
+        for tool in WORKTREE_DENIED_TOOLS {
+            assert!(main.contains(&format!("!{tool}")), "{main:?}");
+        }
+        let side = SideParts {
+            exe: PathBuf::from("claude"),
+            add_dirs: Vec::new(),
+            repositories,
+            project_worktrees: project,
+            scratchpad: None,
+            artifacts: None,
+            artifact_folders: Vec::new(),
+            verwalter_mcp: None,
+        };
+        let state = session.lock();
+        let options = side.into_options(&session, &state, None);
+        assert_eq!(options.allowed_rules, main);
+    }
 }

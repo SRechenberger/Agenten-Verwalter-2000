@@ -29,6 +29,7 @@ use crate::implementation::tools::ImplementationTools;
 use crate::prompt_templates::tools::PromptTemplateTools;
 use crate::session_tools::tools::SessionTools;
 use crate::sprints::tools::SprintTools;
+use crate::worktrees::tools::WorktreeTools;
 use http::{BodyError, Head, Reply};
 use rpc::{OpenCall, Outcome};
 use tools::{ToolResult, ToolSet};
@@ -59,6 +60,7 @@ pub fn tool_sets() -> Vec<Box<dyn ToolSet>> {
         Box::new(AgentTypeTools),
         Box::new(PromptTemplateTools),
         Box::new(SprintTools),
+        Box::new(WorktreeTools),
     ]
 }
 

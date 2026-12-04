@@ -281,6 +281,8 @@ fn registry_with_two_implementations() -> SessionRegistry {
                         command: None,
                         message: None,
                         project: None,
+                        worktree: None,
+                        worktree_id: None,
                     }],
                 )?;
             }
