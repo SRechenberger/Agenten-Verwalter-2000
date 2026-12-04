@@ -1,6 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { Dialog } from '@/components/Dialog';
+import { BehaviorRuleControl } from '@/features/behavior/BehaviorRuleControl';
+import {
+  RULES,
+  inheritText,
+  isEmptyOverrides,
+  selectionOf,
+  withSelection,
+} from '@/features/behavior/behaviorTexts';
+import type { RuleDef } from '@/features/behavior/behaviorTexts';
 import { ModelMenu } from '@/components/ModelMenu';
 import {
   CANCEL_LABEL,
@@ -36,6 +45,9 @@ import {
   SAVING_LABEL,
   SKILLS_ADD_LABEL,
   SKILLS_HINT,
+  BEHAVIOR_HINT,
+  BEHAVIOR_LABEL,
+  BEHAVIOR_OWN_TEXT,
   SKILLS_LABEL,
   SKILLS_NO_SUGGESTION,
   SKILLS_PLACEHOLDER,
@@ -64,7 +76,10 @@ import {
 } from '@/lib/agentTypes';
 import type { AgentType } from '@/lib/bindings/AgentType';
 import type { AgentTypeField } from '@/lib/bindings/AgentTypeField';
+import { useSettingsStore } from '@/stores/settings';
+import type { Behavior } from '@/lib/bindings/Behavior';
 import type { AgentTypeInput } from '@/lib/bindings/AgentTypeInput';
+import type { BehaviorOverrides } from '@/lib/bindings/BehaviorOverrides';
 import type { AgentTypeSaved } from '@/lib/bindings/AgentTypeSaved';
 import type { Effort } from '@/lib/bindings/Effort';
 import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
@@ -101,6 +116,8 @@ interface Draft {
   prompt: string;
   files: string[];
   skills: string[];
+  /** Regeln, die dieser Typ für seine Stationen setzt; ein fehlendes Feld erbt (ADR 092). */
+  behavior: BehaviorOverrides;
 }
 
 /** Text in den Eingabefeldern der Chips und der Dateiliste, der noch kein Eintrag ist. */
@@ -125,6 +142,7 @@ function draftOf(agentType: AgentTypeInput | null): Draft {
       prompt: '',
       files: [],
       skills: [],
+      behavior: {},
     };
   }
   return {
@@ -139,6 +157,7 @@ function draftOf(agentType: AgentTypeInput | null): Draft {
     prompt: agentType.prompt,
     files: agentType.files,
     skills: agentType.skills,
+    behavior: agentType.behavior ?? {},
   };
 }
 
@@ -154,6 +173,7 @@ function toInput(draft: Draft): AgentTypeInput {
     prompt: draft.prompt,
     files: draft.files,
     skills: draft.skills,
+    ...(isEmptyOverrides(draft.behavior) ? {} : { behavior: draft.behavior }),
   };
 }
 
@@ -282,6 +302,9 @@ export function AgentTypeDialog({
   const promptId: string = useId();
   const { skills: knownSkills } = useSkills({ repositoryIds: NO_REPOSITORIES }, true);
   const endpointList = useEndpointList();
+  const globalBehavior: Behavior | undefined = useSettingsStore(
+    (state) => state.settings?.behavior,
+  );
 
   // Nach einem Speichern mit Meldungen rollt der Dialog das erste Feld mit Meldung ins Bild; beim Tippen nicht.
   useEffect(() => {
@@ -355,6 +378,43 @@ export function AgentTypeDialog({
     setDraft((current: Draft) => ({ ...current, ...patch }));
     setErrors((current: FieldError[]) =>
       current.filter((error: FieldError) => error.field !== field),
+    );
+  }
+
+  function changeBehavior(rule: RuleDef, selection: string): void {
+    setDraft((current: Draft) => ({
+      ...current,
+      behavior: withSelection(current.behavior, rule.key, selection),
+    }));
+  }
+
+  function renderBehavior(): ReactElement {
+    return (
+      <DialogField label={BEHAVIOR_LABEL} messages={[]} hint={BEHAVIOR_HINT}>
+        {RULES.map((rule: RuleDef) => {
+          const selection: string = selectionOf(draft.behavior, rule.key);
+          return (
+            <div key={rule.key} className="agent-type-dialog__rule">
+              <span className="agent-type-dialog__rule-text">
+                {rule.label}
+                <span className="agent-type-dialog__hint">
+                  {selection !== '' || globalBehavior === undefined
+                    ? BEHAVIOR_OWN_TEXT
+                    : inheritText(rule.key, globalBehavior)}
+                </span>
+              </span>
+              <BehaviorRuleControl
+                rule={rule}
+                selection={selection}
+                canInherit
+                onChange={(next: string): void => {
+                  changeBehavior(rule, next);
+                }}
+              />
+            </div>
+          );
+        })}
+      </DialogField>
     );
   }
 
@@ -718,6 +778,7 @@ export function AgentTypeDialog({
             }}
           />
         </DialogField>
+        {renderBehavior()}
       </div>
       {isConfirming && (
         <div className="agent-type-dialog__confirm" role="alert">

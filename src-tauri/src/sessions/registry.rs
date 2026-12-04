@@ -19,7 +19,9 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::claude::locate::{self, find_claude};
-use crate::agents::claude::process::{ClaudeProcess, ProcessOutput, SpawnOptions, spawn};
+use crate::agents::claude::process::{
+    ClaudeProcess, ProcessOutput, SpawnOptions, prompt_parts, spawn,
+};
 use crate::agents::claude::protocol::{
     allow, control_request, deny, get_context_usage, mcp_status, stop_task, user_message,
     user_message_content,
@@ -42,12 +44,14 @@ use crate::background::output::{
     find_local_url, read_head, read_tail, tail_text,
 };
 use crate::background::scratchpad;
+use crate::behavior::{self, Behavior};
 use crate::changes::ChangesInput;
 use crate::changes::attribution::{self, Ownership};
 use crate::changes::model::ChangesReach;
 use crate::changes::sources;
 use crate::context::model::{ContextBreakdown, ContextChangedEvent, SessionContext};
 use crate::dashboard::notify::{self, Notification};
+use crate::db::behavior as behavior_rows;
 use crate::db::implementations as implementation_rows;
 use crate::db::project_groups as group_rows;
 use crate::db::projects::{self as project_rows, ProjectRow};
@@ -111,6 +115,7 @@ mod queue;
 mod remote;
 mod restore;
 mod retro;
+mod rules;
 mod run_watch;
 mod session_tools;
 mod sprint;
@@ -398,6 +403,9 @@ struct SessionState {
     /// Anbieter, mit dem der laufende Prozess gestartet wurde — Claude und Codex haben beide kein
     /// Backend, ein Wechsel zwischen ihnen zeigt sich nur hier.
     process_provider: Provider,
+    /// Regeln, mit denen der laufende Prozess gestartet wurde: Eine geänderte Sperre braucht einen
+    /// neuen Prozess (ADR 092).
+    process_behavior: Option<Behavior>,
     /// Anzahl Repositories, mit denen der laufende Prozess gestartet wurde — `--add-dir` gibt es
     /// nur beim Start, ein angehängtes Repository braucht einen neuen Prozess.
     process_repository_count: usize,
@@ -1217,6 +1225,10 @@ impl SessionRegistry {
             access: self.remote.with(|control| control.access(project_id)),
             priority,
             position,
+            behavior: self
+                .database
+                .with(|connection| behavior_rows::project(connection, project_id))
+                .unwrap_or_default(),
         })
     }
 
@@ -3175,6 +3187,7 @@ impl SessionState {
             endpoint: None,
             process_backend: None,
             process_provider: Provider::Claude,
+            process_behavior: None,
             process_repository_count: 0,
             has_agent_history: false,
             mode,
@@ -5759,12 +5772,28 @@ fn start_turn(
     let has_new_repository = session.repositories().len() != state.process_repository_count;
     let has_new_backend = state.process_backend != backend || state.process_provider != provider;
     let has_new_chrome = state.chrome != state.process_chrome;
-    if state.process.is_none()
-        || state.effort != state.process_effort
-        || ((has_new_repository || has_new_backend || has_new_chrome) && state.is_resting())
-    {
+    // Eine geänderte Sperre (Committen, Pushen) gilt nur für einen neuen Prozess (ADR 092).
+    let now_rules: Behavior = rules::rules_of(session).effective.value;
+    let has_new_lock = state
+        .process_behavior
+        .is_some_and(|started: Behavior| behavior::locks_differ(&started, &now_rules));
+    let restarts = rules::needs_restart(
+        state.process.is_none(),
+        state.effort != state.process_effort,
+        has_new_repository || has_new_backend || has_new_chrome || has_new_lock,
+        state.is_resting(),
+    );
+    if restarts {
         start_process(app, session, state, outbox, &provider, backend.as_ref())?;
     }
+    // Der Hinweis sagt, was sich seit dem Start geändert hat. Er geht nur an den Agenten, der Chat zeigt
+    // die Nachricht des Absenders. Der Compact trägt keinen und lässt ihn für die nächste Nachricht offen.
+    let is_compact = matches!(origin, TurnOrigin::Compact);
+    let hint: Option<String> = rules::turn_hint(
+        restarts,
+        is_compact,
+        rules::pending_hint(session, &now_rules),
+    );
     // Der Chat zeigt die Nachricht so, wie sie an den Agenten geht.
     let sent_text: &str = match &input.carried {
         Some(with_tldr) if state.status == SessionStatus::New && state.carries_project_tldr => {
@@ -5779,7 +5808,6 @@ fn start_turn(
         // Ein Wächter bleibt, wie er ist.
         TurnOrigin::Compact => PlanTurn::Reminder,
     };
-    let is_compact = matches!(origin, TurnOrigin::Compact);
     let mut by_hand = false;
     let (titled, line) = match origin {
         TurnOrigin::User {
@@ -5807,10 +5835,13 @@ fn start_turn(
             } else {
                 station_agent_text(session, sent_text, station_subject, provider.clone())?
             };
-            let agent_text = with_overlap_hint(
-                review::agent_text(&for_agent, &comments, folders),
-                state,
-                input.overlap.as_ref(),
+            let agent_text = behavior::with_hint(
+                with_overlap_hint(
+                    review::agent_text(&for_agent, &comments, folders),
+                    state,
+                    input.overlap.as_ref(),
+                ),
+                hint.as_deref(),
             );
             let line = message_line(&agent_text, &agent_attachments)?;
             let titled = state.begin_turn(outbox, session, text, &agent_text);
@@ -5836,10 +5867,13 @@ fn start_turn(
         } => {
             // Ohne die Werkzeuge einer Claude-Session geht der ganze Text wie bisher.
             let readable = readable(reference, provider.clone());
-            let agent_text = with_overlap_hint(
-                session_tools::agent_message(session, sender, sent_text, readable)?,
-                state,
-                input.overlap.as_ref(),
+            let agent_text = behavior::with_hint(
+                with_overlap_hint(
+                    session_tools::agent_message(session, sender, sent_text, readable)?,
+                    state,
+                    input.overlap.as_ref(),
+                ),
+                hint.as_deref(),
             );
             let line = user_message(&agent_text);
             let titled = state.begin_turn(outbox, session, text, &agent_text);
@@ -5854,7 +5888,7 @@ fn start_turn(
             folders,
             planning,
         } => {
-            let released = release_queued_as(
+            let released = release_queued_with_hint(
                 session,
                 state,
                 outbox,
@@ -5862,6 +5896,7 @@ fn start_turn(
                 folders,
                 input.overlap.as_ref(),
                 planning,
+                hint.as_deref(),
             )?;
             by_hand = released.by_hand;
             (released.titled, released.line)
@@ -5880,6 +5915,9 @@ fn start_turn(
     // Der Merker gehört zum Zug: Scheitert das Schreiben, setzt der nächste Zug ihn zurück.
     state.enter_running(outbox, is_compact, by_hand);
     outbox.write(state, line)?;
+    if let Some(hint) = &hint {
+        rules::record_hint(session, hint, &now_rules);
+    }
     Ok(titled)
 }
 
@@ -5907,6 +5945,7 @@ fn release_queued(
 
 /// Wie `release_queued`; mit `PlanTurn::Start` geht der Text in `plan_prompt` an den Agenten, der Chat
 /// zeigt ihn wie eingereiht (der erste Zug eines Sprint-Masters, ADR 084).
+#[cfg(test)]
 fn release_queued_as(
     session: &Session,
     state: &mut SessionState,
@@ -5915,6 +5954,24 @@ fn release_queued_as(
     folders: &[Option<PathBuf>],
     overlap: Option<&SessionOverlap>,
     planning: PlanTurn,
+) -> Result<QueuedTurn, CommandError> {
+    release_queued_with_hint(
+        session, state, outbox, seq, folders, overlap, planning, None,
+    )
+}
+
+/// Wie `release_queued_as`; `hint` ist der Hinweis auf geänderte Regeln, der der Nachricht vorangeht
+/// (ADR 092).
+#[allow(clippy::too_many_arguments)]
+fn release_queued_with_hint(
+    session: &Session,
+    state: &mut SessionState,
+    outbox: &mut Outbox,
+    seq: u32,
+    folders: &[Option<PathBuf>],
+    overlap: Option<&SessionOverlap>,
+    planning: PlanTurn,
+    hint: Option<&str>,
 ) -> Result<QueuedTurn, CommandError> {
     let Some(ChatEntry::User {
         text,
@@ -5937,10 +5994,13 @@ fn release_queued_as(
     } else {
         Cow::Borrowed(&text)
     };
-    let agent_text = with_overlap_hint(
-        review::agent_text(&for_agent, &comments, folders),
-        state,
-        overlap,
+    let agent_text = behavior::with_hint(
+        with_overlap_hint(
+            review::agent_text(&for_agent, &comments, folders),
+            state,
+            overlap,
+        ),
+        hint,
     );
     let line = message_line(&agent_text, &agent_attachments)?;
     let titled = state.begin_turn(outbox, session, &text, &agent_text);
@@ -6182,6 +6242,8 @@ fn start_process(
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
     let session_tools = has_session_tools(provider);
+    // Die Regeln dieses Starts: Teil „Verhalten“ im Systemprompt und die Sperren (ADR 092).
+    let start_rules = rules::prepare_start(session);
     let verwalter_mcp = app.try_state::<Arc<McpAccess>>().and_then(|access| {
         if *provider == Provider::Codex {
             access.config_for_codex(&session.id)
@@ -6193,38 +6255,39 @@ fn start_process(
     let generation = state.generation;
     let callback_app = app.clone();
     let callback_session = Arc::clone(session);
-    let process = spawn(
-        SpawnOptions {
-            exe,
-            leading_args,
-            cwd: session.workspace.clone(),
-            session_id: session.id.clone(),
-            resume,
-            model: state.model,
-            codex_model: state.codex_model.clone(),
-            effort: state.effort,
-            mode: state.mode,
-            add_dirs,
-            allowed_rules: with_sprint_denials(
-                session,
-                allowed_rules(&repositories, &state.read_only_dirs),
-            ),
-            local: backend.cloned(),
-            scratchpad: scratchpad_dir,
-            artifacts: artifacts_dir,
-            artifact_folders: app
-                .try_state::<SessionRegistry>()
-                .map(|registry| registry.artifact_folders())
-                .unwrap_or_default(),
-            chrome: state.chrome,
-            codex_exe,
-            verwalter_mcp,
-            agent_prompt: state.agent_prompt.clone(),
-        },
-        move |output: ProcessOutput| {
-            handle_output(&callback_app, &callback_session, generation, output);
-        },
-    )?;
+    let options = SpawnOptions {
+        exe,
+        leading_args,
+        cwd: session.workspace.clone(),
+        session_id: session.id.clone(),
+        resume,
+        model: state.model,
+        codex_model: state.codex_model.clone(),
+        effort: state.effort,
+        mode: state.mode,
+        add_dirs,
+        allowed_rules: behavior::with_denials(
+            with_sprint_denials(session, allowed_rules(&repositories, &state.read_only_dirs)),
+            &start_rules.effective.value,
+        ),
+        local: backend.cloned(),
+        scratchpad: scratchpad_dir,
+        artifacts: artifacts_dir,
+        artifact_folders: app
+            .try_state::<SessionRegistry>()
+            .map(|registry| registry.artifact_folders())
+            .unwrap_or_default(),
+        chrome: state.chrome,
+        codex_exe,
+        verwalter_mcp,
+        agent_prompt: state.agent_prompt.clone(),
+    };
+    let parts = prompt_parts(&options);
+    let process = spawn(options, move |output: ProcessOutput| {
+        handle_output(&callback_app, &callback_session, generation, output);
+    })?;
+    rules::record_start(session, parts, &start_rules.effective.value);
+    state.process_behavior = Some(start_rules.effective.value);
     state.process = Some(Arc::new(process));
     state.process_effort = state.effort;
     state.process_chrome = state.chrome;

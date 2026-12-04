@@ -4,6 +4,7 @@ import { SessionImageViewer } from '@/features/attachments/ImageViewer';
 import { ChatTaskRow, type ChatTaskActions } from '@/features/chat/ChatTaskRow';
 import { chatTasks, type ChatCard, type ChatTasks } from '@/features/chat/chatTasks';
 import { ChatTimeline, type JumpRequest } from '@/features/chat/ChatTimeline';
+import { SessionHintBar } from '@/features/behavior/SessionHintBar';
 import { Composer } from '@/features/chat/Composer';
 import { useChatEntries } from '@/features/chat/useChatEntries';
 import { useNow } from '@/features/background/useNow';
@@ -234,6 +235,7 @@ export function ChatView({
         )}
       </div>
       <div ref={bottomRef} className="chat-view__bottom">
+        <SessionHintBar session={session} />
         <Composer
           session={session}
           onSessionCreated={onSessionCreated}

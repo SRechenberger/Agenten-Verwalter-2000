@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, ModelId};
+use crate::behavior::BehaviorOverrides;
 use crate::endpoints::model::EndpointChoice;
 
 /// Ein Agententyp aus den Einstellungen; die Liste kommt in der Reihenfolge der Anlage.
@@ -31,6 +32,10 @@ pub struct AgentType {
     pub files: Vec<String>,
     /// Null bis 10.
     pub skills: Vec<String>,
+    // Regeln dieses Typs für seine Stationen (ADR 092); `None` erbt alles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub behavior: Option<BehaviorOverrides>,
 }
 
 /// Eingabe für Anlegen und Ändern: wie `AgentType` ohne `id`.
@@ -48,6 +53,9 @@ pub struct AgentTypeInput {
     pub prompt: String,
     pub files: Vec<String>,
     pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub behavior: Option<BehaviorOverrides>,
 }
 
 impl From<&AgentType> for AgentTypeInput {
@@ -62,6 +70,7 @@ impl From<&AgentType> for AgentTypeInput {
             prompt: agent_type.prompt.clone(),
             files: agent_type.files.clone(),
             skills: agent_type.skills.clone(),
+            behavior: agent_type.behavior,
         }
     }
 }

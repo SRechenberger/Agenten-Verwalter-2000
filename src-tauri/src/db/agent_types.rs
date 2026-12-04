@@ -7,7 +7,7 @@ use crate::agent_types::model::{
     AgentType, AgentTypeField, AgentTypeInput, AgentTypeSaved, FieldError,
 };
 use crate::agent_types::validate;
-use crate::db::{enum_from_text, enum_to_text, implementations};
+use crate::db::{behavior as behavior_rows, enum_from_text, enum_to_text, implementations};
 use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 
@@ -19,7 +19,7 @@ fn not_found(id: &str) -> CommandError {
 pub fn list(connection: &Connection) -> Result<Vec<AgentType>, CommandError> {
     let mut statement = connection.prepare(
         "SELECT id, name, description, stages, model, effort, prompt, files, skills, \
-                endpoint_id, endpoint_model \
+                endpoint_id, endpoint_model, behavior \
          FROM agent_types ORDER BY position",
     )?;
     let rows = statement
@@ -45,8 +45,8 @@ pub fn insert(
     transaction.execute(
         "INSERT INTO agent_types \
          (id, name, description, stages, model, effort, prompt, files, skills, endpoint_id, \
-          endpoint_model, position) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, \
+          endpoint_model, behavior, position) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, \
                  (SELECT COALESCE(MAX(position), 0) + 1 FROM agent_types))",
         params![
             id,
@@ -60,6 +60,7 @@ pub fn insert(
             lists.skills,
             lists.endpoint_id,
             lists.endpoint_model,
+            lists.behavior,
         ],
     )?;
     transaction.commit()?;
@@ -130,7 +131,7 @@ fn write_update(
     transaction.execute(
         "UPDATE agent_types SET name = ?2, description = ?3, stages = ?4, model = ?5, \
          effort = ?6, prompt = ?7, files = ?8, skills = ?9, endpoint_id = ?10, \
-         endpoint_model = ?11 WHERE id = ?1",
+         endpoint_model = ?11, behavior = ?12 WHERE id = ?1",
         params![
             id,
             input.name,
@@ -143,6 +144,7 @@ fn write_update(
             lists.skills,
             lists.endpoint_id,
             lists.endpoint_model,
+            lists.behavior,
         ],
     )?;
     if input.name != old_name {
@@ -173,6 +175,7 @@ fn saved(id: &str, input: AgentTypeInput) -> AgentTypeSaved {
             prompt: input.prompt,
             files: input.files,
             skills: input.skills,
+            behavior: input.behavior,
         }),
         errors: Vec::new(),
     }
@@ -194,6 +197,7 @@ struct Lists {
     skills: String,
     endpoint_id: Option<String>,
     endpoint_model: Option<String>,
+    behavior: Option<String>,
 }
 
 impl Lists {
@@ -212,6 +216,12 @@ impl Lists {
                 .endpoint
                 .as_ref()
                 .map(|choice: &EndpointChoice| choice.model.clone()),
+            behavior: input
+                .behavior
+                .as_ref()
+                .map(behavior_rows::overrides_to_column)
+                .transpose()?
+                .flatten(),
         })
     }
 }
@@ -228,6 +238,7 @@ struct StoredRow {
     skills: String,
     endpoint_id: Option<String>,
     endpoint_model: Option<String>,
+    behavior: Option<String>,
 }
 
 impl StoredRow {
@@ -244,6 +255,7 @@ impl StoredRow {
             skills: row.get(8)?,
             endpoint_id: row.get(9)?,
             endpoint_model: row.get(10)?,
+            behavior: row.get(11)?,
         })
     }
 
@@ -258,6 +270,7 @@ impl StoredRow {
             },
             files: list_from_text(&self.files)?,
             skills: list_from_text(&self.skills)?,
+            behavior: behavior_rows::overrides_from_column(self.behavior),
             id: self.id,
             name: self.name,
             description: self.description,

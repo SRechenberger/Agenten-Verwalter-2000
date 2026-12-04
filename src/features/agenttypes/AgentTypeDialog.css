@@ -61,6 +61,21 @@
     }
   }
 
+  &__rule {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-lg);
+    padding: var(--space-sm) 0;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  &__rule-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
   &__hint {
     font-size: var(--font-size-xs);
     color: var(--color-fg-muted);
