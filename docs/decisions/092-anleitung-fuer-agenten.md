@@ -94,7 +94,7 @@ _Station Oberfläche._
 
 ## Nachweis
 
-_Station Probe und Probelauf._
+Probe (Kriterium 11, 2026-12-04): Debug-App unter Xvfb mit Wegwerf-`HOME`, je Thema zwei frische Haiku-Sessions ohne Vault-Skill in je einem Wegwerf-Vorhaben, der Auftrag ohne Hinweis auf Werkzeuge. Alle acht Läufe enden richtig, jedes Thema ist belegt. **umsetzungen:** Beide lesen `implementation_agent_types`, legen mit `implementation_create` die Lane mit Umsetzung und Review an und sagen per `verwalter_notify_user`, dass der Nutzer mit „Umsetzung starten“ oder ▶ startet; keine Station startet, beide Züge enden. **nachrichten:** Beide lesen die Nachricht einer zweiten Session mit `verwalter_read_message (reference)` und antworten „42“ an die ID des Absenders. **artefakte:** Beide legen `wochentage.html` mit `<title>` in den Artefakte-Ordner, `artifact_show` gelingt. **vorlagen:** Beide schlagen „doku“ mit `agent_type_propose_create` vor, der Kasten erscheint, die Ablehnung kommt beim Agenten an. In sieben Läufen kam `verwalter_anleitung` mit dem Thema vor dem ersten Werkzeug des Themas, in einem nach `implementation_agent_types`. Fehlversuche: dreimal und einmal `verwalter_notify_user` ohne geladenes Schema (fehlendes `kind` oder `line`, `kind: "info"`), einmal ein erfundenes Feld in `agent_type_propose_create`; der Zusatz „Mehr dazu“ führte im ersten Fall zum Thema `nachrichten` und zum richtigen Aufruf.
 
 ## Grenzen und offene Punkte
 
