@@ -46,6 +46,7 @@ import type {
 import { ReachPicker } from '@/features/files/ReachPicker';
 import type { SearchHit } from '@/features/files/searchFiles';
 import { useHistory } from '@/features/files/useHistory';
+import { unloadedIgnoredFolders } from '@/features/files/unloadedIgnored';
 import { useRepoTrees } from '@/features/files/useRepoTrees';
 import { implementationAnchor } from '@/features/implementation/implementationArtifacts';
 import type { ChangeScope } from '@/lib/bindings/ChangeScope';
@@ -296,6 +297,12 @@ export function FilesView({
     () => buildTreeRows({ groups, mode, scope, expanded, trees, ignoredChildren }),
     [groups, mode, scope, expanded, trees, ignoredChildren],
   );
+  // Offene ignorierte Ordner laden ihre Kinder auf jedem Weg, auch nach Remount und Session-Wechsel.
+  useEffect(() => {
+    for (const [entryKey, path] of unloadedIgnoredFolders(rows, new Set(ignoredChildren.keys()))) {
+      loadIgnored(entryKey, path);
+    }
+  }, [rows, ignoredChildren, loadIgnored]);
   const commitsByGroup = commitsByGroupOf(history, sessionFilter);
   const behindByGroup = useMemo(() => behindByGroupOf(git, shownChanges), [git, shownChanges]);
 
