@@ -744,8 +744,7 @@ export function App(): ReactElement {
           changes={null}
           onNewInquiry={startInquiry}
           terminalCount={runningTerminalCount}
-          isTerminalOpen={isTerminalOpen}
-          onToggleTerminal={handleToggleTerminal}
+          isTerminalOpen={false}
           onShowView={showImplementationView}
           onOpenProject={(): void => {
             // Der Sprint hat keine Übersicht; sein Master ist die Session, die ihn leitet.

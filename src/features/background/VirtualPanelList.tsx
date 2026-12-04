@@ -45,11 +45,10 @@ export function VirtualPanelList<T>({
     estimateSize: (index: number): number => estimateHeight(rows[index], estimateItem),
     getItemKey: (index: number): string => rows[index]?.key ?? String(index),
     overscan: OVERSCAN,
-    ...(targetIndex >= 0 && {
-      shouldAdjustScrollPositionOnItemSizeChange: (item: VirtualItem): boolean =>
-        item.index < targetIndex,
-    }),
   });
+  // In virtual-core 3 ist das eine Eigenschaft der Instanz, keine Option; ohne Sprung zurück auf den Standard.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange =
+    targetIndex >= 0 ? (item: VirtualItem): boolean => item.index < targetIndex : undefined;
 
   // Das Element der Liste bekommt seine Ref erst nach den Layout-Effekten dieser Komponente: Bei einem Remount mit
   // Daten und ohne weiteren Render bliebe die Liste leer (Wechsel auf „Scratchpad“ und zurück im Leerlauf).
