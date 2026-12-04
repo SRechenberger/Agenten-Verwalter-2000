@@ -178,13 +178,21 @@ fn example(tool: &str) -> Option<&'static str> {
 }
 
 // P5: Was `tools/call` an jede Ablehnung hängt. Ein Beispiel nur, wenn die Ablehnung ein Argument
-// bemängelt (Wortlaut der Hilfsfunktionen und von serde), dann der Verweis auf das Thema.
+// bemängelt (Wortlaut der Hilfsfunktionen und von serde) oder mit `<feld>:` eines Arguments aus dem
+// Beispiel beginnt (`answer: …`, `note: …`), dann der Verweis auf das Thema.
 pub fn refusal_note(tool: &str, refusal: &str) -> String {
     let mut note = String::new();
     let about_argument = ["Argument", "missing field", "invalid type", "unknown field"]
         .iter()
         .any(|word: &&str| refusal.contains(word));
-    if let (true, Some(example)) = (about_argument, example(tool)) {
+    let example = example(tool);
+    let names_field = example.is_some_and(|example: &str| {
+        example.split(", ").any(|part: &str| {
+            part.split_once(':')
+                .is_some_and(|(field, _)| refusal.starts_with(&format!("{field}:")))
+        })
+    });
+    if let (true, Some(example)) = (about_argument || names_field, example) {
         note.push_str(&format!("\n\nBeispiel: {example}"));
     }
     if let Some(topic) = topic_of(tool) {

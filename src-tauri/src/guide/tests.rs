@@ -619,3 +619,27 @@ fn a_refusal_names_the_topic_and_a_refused_argument_gets_an_example_for_the_name
     assert!(other.contains("nachrichten"));
     assert_eq!(super::refusal_note(TOOL, "Unbekanntes Thema"), "");
 }
+
+#[test]
+fn a_refusal_that_starts_with_a_field_of_the_example_gets_the_example_of_its_tool() {
+    for (tool, refusal, example) in [
+        (
+            "implementation_review_station",
+            "answer: „annehmen“ gibt es nicht; erlaubt sind accept, return, release",
+            "station_id: \"C-5\", answer: \"accept\"",
+        ),
+        (
+            "implementation_complete_station",
+            "note: höchstens 1000 Zeichen, nicht 1200",
+            "result: \"<eine Zeile>\", note: \"<Bericht an den Master>\"",
+        ),
+        (
+            "implementation_complete_station",
+            "result: darf nicht leer sein",
+            "result: \"<eine Zeile>\", note: \"<Bericht an den Master>\"",
+        ),
+    ] {
+        let note = super::refusal_note(tool, refusal);
+        assert!(note.contains(&format!("Beispiel: {example}")), "{note}");
+    }
+}

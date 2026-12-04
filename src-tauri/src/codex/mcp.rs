@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use super::rpc::CallError;
 use crate::mcp_access::{SERVER_NAME, TOKEN_VARIABLE};
 
 /// Der Eintrag für den Verwalter, aus der Konfigurationsdatei, die der Verwalter im Argument
@@ -32,14 +33,33 @@ pub fn config_overrides(mcp_configs: &[PathBuf]) -> Option<Value> {
     })
 }
 
-/// Ruft `call` mit `config`; lehnt Codex den Aufruf wegen des MCP-Eintrags ab, einmal ohne ihn und mit
-/// einer Zeile im Log (der Thread läuft dann ohne Verwalter-MCP).
-pub fn with_fallback<T>(
+/// Ein Fehler eines Aufrufs; nur eine Fehlerantwort von Codex lässt `with_fallback` neu versuchen.
+/// `String` gilt als Fehlerantwort.
+pub trait Refusal {
+    fn is_refusal(&self) -> bool;
+}
+
+impl Refusal for String {
+    fn is_refusal(&self) -> bool {
+        true
+    }
+}
+
+impl Refusal for CallError {
+    fn is_refusal(&self) -> bool {
+        matches!(self, Self::Refused(_))
+    }
+}
+
+/// Ruft `call` mit `config`; lehnt Codex den Aufruf mit einer Fehlerantwort ab, einmal ohne den
+/// MCP-Eintrag und mit einer Zeile im Log (der Thread läuft dann ohne Verwalter-MCP). Bei
+/// Zeitüberschreitung oder beendetem Codex geht der Fehler durch: der erste Aufruf kann noch wirken.
+pub fn with_fallback<T, E: Refusal + std::fmt::Display>(
     method: &str,
     mut params: Value,
     overrides: Option<Value>,
-    mut call: impl FnMut(Value) -> Result<T, String>,
-) -> Result<T, String> {
+    mut call: impl FnMut(Value) -> Result<T, E>,
+) -> Result<T, E> {
     let Some(overrides) = overrides else {
         return call(params);
     };
@@ -47,10 +67,11 @@ pub fn with_fallback<T>(
     params["config"] = overrides;
     match call(params) {
         Ok(result) => Ok(result),
-        Err(error) => {
+        Err(error) if error.is_refusal() => {
             eprintln!("{method} mit dem Verwalter-MCP abgelehnt ({error}); neuer Versuch ohne MCP");
             call(without)
         }
+        Err(error) => Err(error),
     }
 }
 
@@ -112,6 +133,33 @@ mod tests {
         assert_eq!(seen.len(), 2);
         assert_eq!(seen[0]["config"]["mcp_servers.verwalter.url"], "u");
         assert!(seen[1].get("config").is_none());
+    }
+
+    #[test]
+    fn a_timeout_or_a_closed_codex_gives_no_second_call() {
+        let mut calls = 0;
+        let overrides = Some(json!({ "mcp_servers.verwalter.url": "u" }));
+        let result = with_fallback("thread/start", json!({}), overrides, |_| {
+            calls += 1;
+            Err::<(), CallError>(CallError::Other("keine Antwort von Codex".to_owned()))
+        });
+        assert_eq!(
+            result,
+            Err(CallError::Other("keine Antwort von Codex".to_owned()))
+        );
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn an_error_response_of_codex_gives_exactly_one_second_call_without_config() {
+        let seen: RefCell<Vec<bool>> = RefCell::new(Vec::new());
+        let overrides = Some(json!({ "mcp_servers.verwalter.url": "u" }));
+        let result = with_fallback("thread/start", json!({}), overrides, |params| {
+            seen.borrow_mut().push(params.get("config").is_some());
+            Err::<(), CallError>(CallError::Refused("nein".to_owned()))
+        });
+        assert!(result.is_err());
+        assert_eq!(seen.into_inner(), vec![true, false]);
     }
 
     #[test]

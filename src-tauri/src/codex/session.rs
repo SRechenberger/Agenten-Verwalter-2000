@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::approvals::{self, Answer, Approvals};
 use super::models::{self, CodexModel};
-use super::rpc::{Incoming, RpcClient};
+use super::rpc::{CallError, Incoming, RpcClient};
 use super::tokens::{LastCount, TokenCount};
 use super::{input, instructions, items, mcp, policy, thread_file};
 use crate::agents::event::{Effort, Mode};
@@ -209,8 +209,9 @@ fn open_thread(
                 "thread/start",
                 params,
                 mcp::config_overrides(&args.mcp_configs),
-                |params: Value| rpc.call("thread/start", params, CALL_TIMEOUT),
-            )?;
+                |params: Value| rpc.call_typed("thread/start", params, CALL_TIMEOUT),
+            )
+            .map_err(CallError::into_message)?;
             let thread_id = result
                 .pointer("/thread/id")
                 .and_then(Value::as_str)
@@ -228,8 +229,9 @@ fn open_thread(
                 "thread/resume",
                 params,
                 mcp::config_overrides(&args.mcp_configs),
-                |params: Value| rpc.call("thread/resume", params, CALL_TIMEOUT),
-            )?;
+                |params: Value| rpc.call_typed("thread/resume", params, CALL_TIMEOUT),
+            )
+            .map_err(CallError::into_message)?;
             Ok((session_id.clone(), thread_id, model_of(&result)))
         }
         Start::None => Err("--session-id oder --resume fehlt".to_owned()),

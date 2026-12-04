@@ -383,11 +383,10 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
             command.env(standalone::SCRATCHPAD_VARIABLE, dir);
         }
     }
-    // Den Schlüssel gibt es nur mit Session-Werkzeugen, bei Claude und auf Endpunkten, nicht bei Codex
-    // (ADR 083). Er steht nur in der Umgebung: So bleiben die
-    // Argumente für Hauptprozess und Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste
-    // auf.
-    // Auch Codex bekommt einen Schlüssel (ADR 092), der aber nur Anleitung und Artefakte öffnet.
+    // Der Schlüssel steht nur in der Umgebung: So bleiben die Argumente für Hauptprozess und
+    // Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste auf. Auch Codex bekommt einen
+    // (ADR 092), der aber nur Anleitung und Artefakte öffnet: Codex sieht den Kern mit dem Thema
+    // `artefakte` und den Werkzeug-Satz der Artefakte, keine Session-Werkzeuge.
     let token: Option<&str> = opts
         .verwalter_mcp
         .as_ref()
