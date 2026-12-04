@@ -1,0 +1,18 @@
+$ tauri dev --config '{"build":{"devUrl":"http://localhost:1452","beforeDevCommand":"pnpm exec vite --configLoader native --config /home/srechenberger/.verwalter/workspaces/12b83457/.scratchpad/3b4881e2-32ac-4ff1-aa8e-6d0ecd25de52/e2e/vite.e2e.mjs --port 1452 --strictPort"},
+ "app":{"security":{"csp":"default-src '"'"'self'"'"'; script-src '"'"'self'"'"' '"'"'unsafe-inline'"'"' '"'"'unsafe-eval'"'"'; connect-src ipc: http://ipc.localhost '"'"'self'"'"' ws://localhost:1452; style-src '"'"'self'"'"' '"'"'unsafe-inline'"'"'; img-src '"'"'self'"'"' asset: http://asset.localhost http://127.0.0.1:* data:; frame-src http://127.0.0.1:*"},
+ "windows":[{"title":"Agenten Verwalter 2000","width":1600,"height":900,"minWidth":900,"minHeight":600,"x":0,"y":0,"decorations":false}]}}'
+     Running BeforeDevCommand (`pnpm exec vite --configLoader native --config /home/srechenberger/.verwalter/workspaces/12b83457/.scratchpad/3b4881e2-32ac-4ff1-aa8e-6d0ecd25de52/e2e/vite.e2e.mjs --port 1452 --strictPort`)
+
+  VITE v8.3.1  ready in 1138 ms
+
+  ➜  Local:   http://localhost:1452/
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info Watching /home/srechenberger/Coding/Agenten-Verwalter-2000-wt-fix-nacharbeiten-aktivitaet/src-tauri for changes...
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.73s
+     Running `target/debug/verwalter`
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+[ELIFECYCLE] Command failed.
+.../v11/.tmp/pnpm-12.6.0-1796408648750   | Progress: resolved 1, reused 0, downloaded 0, added 0
+.../v11/.tmp/pnpm-12.6.0-1796408648750   |   +2 +
+.../v11/.tmp/pnpm-12.6.0-1796408648750   | Progress: resolved 2, reused 0, downloaded 2, added 2, done
