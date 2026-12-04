@@ -11,6 +11,7 @@ import { compactPhaseOf, waitingCountText } from '@/features/chat/compactTexts';
 import { messageWaitShort, messageWaitText } from '@/features/queue/queueTexts';
 import { SessionProviderMark } from '@/features/sessions/SessionProviderMark';
 import type { DisplayStatus } from '@/features/sessions/sessionStatus';
+import { MASTER_LABEL as SPRINT_MASTER_LABEL } from '@/features/sprints/sprintTexts';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { useWaitingCount } from '@/stores/inbox';
 import { useOverlapStore } from '@/stores/overlaps';
@@ -62,6 +63,8 @@ export function SidebarItem({
   const now: number = useNow(status === 'script' || session.activity !== undefined);
   const waitingCount: number = useWaitingCount(session.id);
   const activityText: string | null = activityLabel(session, now);
+  // Der Master eines Sprints heißt in der Leiste „Sprint-Master“; sein Name steht im Tooltip (Taiga 366).
+  const isSprintMaster: boolean = isMaster && session.sprintId !== null;
 
   if (isRenaming) {
     return (
@@ -96,8 +99,9 @@ export function SidebarItem({
         <span className="sidebar-item__text">
           <span
             className={`sidebar-item__name${session.unread ? ' sidebar-item__name--unread' : ''}`}
+            title={isSprintMaster ? session.name : undefined}
           >
-            {session.name}
+            {isSprintMaster ? SPRINT_MASTER_LABEL : session.name}
           </span>
           {activityText !== null && (
             <span

@@ -681,6 +681,17 @@ impl SessionRegistry {
             .ok_or_else(|| text_of(project_not_found(project_id)))
     }
 
+    /// Der Name des Agenten der Session für die Kästen: „Claude“, „Codex“ oder der Name des Endpunkts
+    /// (ADR 083, Nachtrag Taiga 366). Nie unter einer Sperre aufrufen; ohne lesbare Einstellungen oder
+    /// Endpunkte bleibt „Claude“, der Kasten fehlt deshalb nicht.
+    fn agent_name_of(&self, session: &Session) -> String {
+        let (Ok(provider), Ok(endpoints)) = (self.provider_of(session), self.endpoint_list())
+        else {
+            return "Claude".to_owned();
+        };
+        crate::endpoints::agent_name(&provider, &endpoints)
+    }
+
     /// Lässt den Aufruf ohne Kasten durch oder blockiert, bis der Nutzer entschieden hat.
     fn gate(
         &self,
@@ -691,6 +702,7 @@ impl SessionRegistry {
         release: Release,
     ) -> Result<Gate, String> {
         refuse_repeated(caller, call)?;
+        let agent = self.agent_name_of(caller);
         let (reply, answers) = mpsc::channel::<QuestionAnswer>();
         let released: Option<u32> = update(
             app,
@@ -711,7 +723,8 @@ impl SessionRegistry {
                 }
                 // Hier angekommen und freigegeben: Nur die Bremse oben kann das verhindert haben.
                 let chain_limited = matches!(release, Release::Chained(true));
-                ask_tool(
+                ask_tool_by(
+                    &agent,
                     state,
                     outbox,
                     call.call_id,
@@ -775,6 +788,7 @@ impl SessionRegistry {
     fn open_proposal(&self, app: &AppHandle, call: &ToolCall, request: ToolRequest) -> ToolReply {
         let caller = self.get(call.session_id).map_err(text_of)?;
         refuse_repeated(&caller, call)?;
+        let agent = self.agent_name_of(&caller);
         let (reply, results) = mpsc::channel::<Value>();
         update(
             app,
@@ -783,7 +797,8 @@ impl SessionRegistry {
                 if !state.is_listening() {
                     return Err(CommandError::AgentStopped);
                 }
-                ask_tool(
+                ask_tool_by(
+                    &agent,
                     state,
                     outbox,
                     call.call_id,
@@ -1606,8 +1621,16 @@ fn subject_line(subject: Option<&str>) -> String {
     })
 }
 
-/// Der Text für Transkript und TL;DR; der Kasten zeigt die Felder aus `ToolRequest`.
+/// Der Text für Transkript und TL;DR mit „Claude“ als Agent; der Kasten zeigt die Felder aus
+/// `ToolRequest`.
+#[cfg(test)]
 fn tool_question(request: &ToolRequest) -> Question {
+    tool_question_by(request, "Claude")
+}
+
+/// Wie `tool_question`, mit dem Namen des fragenden Agenten (ADR 083, Nachtrag Taiga 366): „Claude“,
+/// „Codex“ oder der Name des Endpunkts.
+fn tool_question_by(request: &ToolRequest, agent: &str) -> Question {
     let question = match request {
         // Die Rückfrage von `verwalter_notify_user` hat ihre Fragen schon und kommt nie hierher.
         ToolRequest::AskUser => String::new(),
@@ -1623,19 +1646,19 @@ fn tool_question(request: &ToolRequest) -> Question {
                 .map(|recipient: &SessionRef| describe_abroad(recipient, other_projects))
                 .collect();
             format!(
-                "Claude möchte eine Nachricht an {} senden:\n\n{}{message}",
+                "{agent} möchte eine Nachricht an {} senden:\n\n{}{message}",
                 names.join(", "),
                 subject_line(subject.as_deref())
             )
         }
         ToolRequest::GetTldr { target } => {
-            format!("Claude möchte das TL;DR von {} lesen.", describe(target))
+            format!("{agent} möchte das TL;DR von {} lesen.", describe(target))
         }
         ToolRequest::OpenSession {
             message, subject, ..
         } => {
             format!(
-                "Claude möchte eine neue Session öffnen:\n\n{}{message}",
+                "{agent} möchte eine neue Session öffnen:\n\n{}{message}",
                 subject_line(subject.as_deref())
             )
         }
@@ -1643,23 +1666,23 @@ fn tool_question(request: &ToolRequest) -> Question {
             base: None,
             proposal,
         } => format!(
-            "Claude schlägt einen neuen Agententyp „{}“ vor.",
+            "{agent} schlägt einen neuen Agententyp „{}“ vor.",
             proposal.name
         ),
         ToolRequest::AgentType {
             base: Some(base), ..
-        } => format!("Claude schlägt eine Änderung an „{}“ vor.", base.name),
+        } => format!("{agent} schlägt eine Änderung an „{}“ vor.", base.name),
         ToolRequest::PromptTemplate {
             base: None,
             proposal,
         } => format!(
-            "Claude schlägt eine neue Prompt-Vorlage „{}“ vor.",
+            "{agent} schlägt eine neue Prompt-Vorlage „{}“ vor.",
             proposal.name
         ),
         ToolRequest::PromptTemplate {
             base: Some(base), ..
         } => format!(
-            "Claude schlägt eine Änderung an der Vorlage „{}“ vor.",
+            "{agent} schlägt eine Änderung an der Vorlage „{}“ vor.",
             base.name
         ),
     };
@@ -1711,6 +1734,7 @@ fn refuse_repeated(caller: &Session, call: &ToolCall) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 fn ask_tool(
     state: &mut SessionState,
     outbox: &mut Outbox,
@@ -1719,7 +1743,28 @@ fn ask_tool(
     reply: Waiter,
     chain_limited: bool,
 ) {
-    let questions = vec![tool_question(&request)];
+    ask_tool_by(
+        "Claude",
+        state,
+        outbox,
+        call_id,
+        request,
+        reply,
+        chain_limited,
+    );
+}
+
+/// Der Kasten für einen Aufruf von `agent` (Name des Agenten, siehe `tool_question_by`).
+fn ask_tool_by(
+    agent: &str,
+    state: &mut SessionState,
+    outbox: &mut Outbox,
+    call_id: &str,
+    request: ToolRequest,
+    reply: Waiter,
+    chain_limited: bool,
+) {
+    let questions = vec![tool_question_by(&request, agent)];
     state.ask(
         outbox,
         format!("tool-{}", uuid::Uuid::new_v4().simple()),

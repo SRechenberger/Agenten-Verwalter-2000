@@ -89,3 +89,7 @@ Gemessen am 2026-11-13 mit `src-tauri/examples/plan-guard-probe.rs` gegen die ec
 - Wer das Schema von `implementation_create` ändert, ändert nur dessen Beschreibung; der Prompt verweist darauf.
 - Die Werkzeuge des Verwalters hat nur die Betriebsart Claude (`session_tools` in `start_process`); „Plane Vorhaben“ gibt es deshalb nur dort.
 - „Plane Sprint“ ist das Geschwister ([ADR 084](084-sprint.md)): `sprint_create` startet den Sprint-Master mit demselben `plan_prompt` und demselben Wächter, aber durch das Tor der globalen Warteschlange (der Auftrag wartet als eigene Nachricht auf einen Platz) und mit Sprint, Ziel und Zeitraum vor dem Auftrag.
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 366)
+
+- **Wächter und Hinweis „Kein Plan im Umsetzungstool“.** `called` setzte nur der Strom des Agenten (`plan::is_plan_tool`). Der Hinweis stand deshalb trotz angelegtem Plan da, wenn der Strom den Aufruf nicht meldete. Nach jedem erfolgreichen `implementation_create`, `implementation_set_phases` und `implementation_edit` ruft das Werkzeug jetzt `SessionRegistry::note_plan_tool_succeeded`: Der Wächter der aufrufenden Session gilt als erfüllt, und ihre offenen Hinweise `PlanMissing` werden durch `settled: true` ersetzt (`plan::settle_after_plan_tool`). Der Strom setzt `called` weiter wie bisher; beide Wege sind unabhängig, die Regel „nur der Name zählt“ gilt für ihn unverändert.

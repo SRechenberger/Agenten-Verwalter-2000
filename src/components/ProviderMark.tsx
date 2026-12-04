@@ -23,6 +23,8 @@ interface ProviderMarkProps {
   model?: string | undefined;
   /** Klein in Listen: ohne Namen, schmaler. */
   isMini?: boolean;
+  /** Zusatz im Hover, eine Zeile darunter: bei einem Endpunkt „Art · Adresse“ (Entwurf 200). */
+  detail?: string | undefined;
 }
 
 /** Womit eine Session spricht: Zeichen in der Farbe des Anbieters, Name und Modell. Wo sie erscheint,
@@ -32,12 +34,13 @@ export function ProviderMark({
   name,
   model,
   isMini = false,
+  detail,
 }: ProviderMarkProps): ReactElement {
   const label: string = [name, model].filter((part) => part !== undefined).join(' · ');
   return (
     <span
       className={`provider-mark provider-mark--${provider}${isMini ? ' provider-mark--mini' : ''}`}
-      title={`${PROVIDER_NAME[provider]}${label === '' ? '' : `: ${label}`}`}
+      title={`${PROVIDER_NAME[provider]}${label === '' ? '' : `: ${label}`}${detail === undefined ? '' : `\n${detail}`}`}
     >
       <span className="provider-mark__sign" aria-hidden="true">
         {SIGN[provider]}

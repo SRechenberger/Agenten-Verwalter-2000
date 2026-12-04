@@ -96,5 +96,13 @@
 /* Kopf einer Anbieter-Gruppe, wenn Endpunkt-Modelle im Menü stehen (ADR 083). */
 .model-menu__group {
   display: flex;
+  align-items: baseline;
+  gap: var(--space-md);
   padding: var(--space-sm) var(--space-lg) 2px;
+}
+
+/* Die Art des Endpunkts neben seiner Marke (Entwurf 200): „vLLM“, „Ollama“. */
+.model-menu__kind {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-xs);
 }

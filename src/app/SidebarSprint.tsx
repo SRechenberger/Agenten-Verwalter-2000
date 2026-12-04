@@ -20,6 +20,10 @@ interface SidebarSprintProps {
   /** Die Umsetzung des Sprints (sein Plan); `null`, solange der Planer keine angelegt hat. */
   implementation: ImplementationView | null;
   isActive: boolean;
+  /** Ob der Master unter der Zeile steht; nur mit `onToggle` zu sehen. */
+  isExpanded: boolean;
+  /** Der Chevron eines abgeschlossenen oder abgebrochenen Sprints (Taiga 366); ohne ihn kein Chevron. */
+  onToggle?: (() => void) | undefined;
   onOpen: () => void;
 }
 
@@ -29,6 +33,8 @@ export function SidebarSprint({
   sprint,
   implementation,
   isActive,
+  isExpanded,
+  onToggle,
   onOpen,
 }: SidebarSprintProps): ReactElement {
   const delay: Delay = delayOf(sprint, todayOf(new Date()));
@@ -38,7 +44,7 @@ export function SidebarSprint({
     .filter((part: string) => part !== '')
     .join(' · ');
   const phase = sprintPhase(sprint);
-  return (
+  const button = (
     <button
       type="button"
       className={`sidebar-sprint${isActive ? ' sidebar-sprint--active' : ''}`}
@@ -56,7 +62,7 @@ export function SidebarSprint({
             <span
               className="sidebar-sprint__phase"
               {...(phase === 'paused'
-                ? { title: PHASE_LABEL[phase], 'aria-label': PHASE_LABEL[phase] }
+                ? { role: 'img', title: PHASE_LABEL[phase], 'aria-label': PHASE_LABEL[phase] }
                 : {})}
             >
               {phase === 'paused' ? '⏸' : PHASE_LABEL[phase]}
@@ -79,5 +85,36 @@ export function SidebarSprint({
         </span>
       )}
     </button>
+  );
+  if (onToggle === undefined) {
+    return button;
+  }
+  return (
+    <div className="sidebar-sprint-row">
+      <button
+        type="button"
+        className="sidebar-sprint__chevron"
+        aria-expanded={isExpanded}
+        aria-label={`Master von ${sprint.title} ${isExpanded ? 'einklappen' : 'aufklappen'}`}
+        title={isExpanded ? 'Master einklappen' : 'Master aufklappen'}
+        onClick={onToggle}
+      >
+        <svg
+          className={`sidebar-sprint__chevron-icon${isExpanded ? ' sidebar-sprint__chevron-icon--open' : ''}`}
+          width="11"
+          height="11"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4.5 2.5 8 6l-3.5 3.5" />
+        </svg>
+      </button>
+      {button}
+    </div>
   );
 }

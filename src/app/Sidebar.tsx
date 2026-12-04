@@ -21,6 +21,8 @@ import { PENDING_FOCUS } from '@/features/implementation/implementationOrder';
 import { useOpenStation } from '@/features/implementation/useOpenStation';
 import { sessionsByNumber, visibleSessions } from '@/features/projects/projectStatus';
 import {
+  isSprintExpanded,
+  isSprintOpen,
   projectsOfSprint,
   projectsUnderSprints,
   underSprintIds,
@@ -323,6 +325,15 @@ export function Sidebar({
             (implementation: ImplementationView) => implementation.sprintId === sprint.id,
           ) ?? null,
         sessions: sessionsByNumber(sprint.id, sessions),
+        isExpanded: isSprintExpanded(
+          sprint,
+          expanded[sprint.id],
+          sessions.some(
+            (session: SessionSummary) =>
+              session.id === activeSessionId &&
+              (session.sprintId === sprint.id || session.id === sprint.masterSessionId),
+          ),
+        ),
         projects: projectsOfSprint(placement, sprint.id).flatMap(
           (projectId: string): SidebarProjectEntry[] =>
             ranked.filter((entry: SidebarProjectEntry) => entry.project.id === projectId),
@@ -667,6 +678,14 @@ export function Sidebar({
             sprint={row.sprint}
             implementation={row.implementation}
             isActive={row.sprint.id === activeSprintId}
+            isExpanded={row.isExpanded}
+            onToggle={
+              isSprintOpen(row.sprint)
+                ? undefined
+                : (): void => {
+                    setExpanded(row.sprint.id, !row.isExpanded);
+                  }
+            }
             onOpen={(): void => {
               onSelectSprint(row.sprint);
             }}
