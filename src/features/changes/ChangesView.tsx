@@ -108,7 +108,7 @@ export function ChangesView({
   onChanged,
 }: ChangesViewProps): ReactElement {
   const sessionId: string = session.id;
-  const treeWidth = usePanelWidth('changesTree');
+  const treeWidth = usePanelWidth('filesTree');
   const selection: ChangesSelection = useChangesStore(
     (state) => state.selections[sessionId] ?? DEFAULT_SELECTION,
   );

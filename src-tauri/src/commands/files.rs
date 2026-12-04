@@ -51,13 +51,14 @@ pub async fn files_read(
     files::read::read(&dir, &path)
 }
 
-/// Der Verlauf des ganzen Vorhabens: je Session ihre Commits mit Dateien.
+/// Der Verlauf der Reichweite: je Session ihre Commits mit Dateien.
 #[tauri::command]
 pub async fn files_history(
     registry: tauri::State<'_, SessionRegistry>,
     session_id: String,
+    reach: ChangesReach,
 ) -> Result<ProjectHistory, CommandError> {
-    let (input, sessions, pairs) = registry.history_input(&session_id)?;
+    let (input, sessions, pairs) = registry.history_input(&session_id, reach)?;
     Ok(files::history::history(&input, &sessions, &pairs))
 }
 

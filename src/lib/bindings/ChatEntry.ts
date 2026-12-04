@@ -25,7 +25,7 @@ attachments: Array<Attachment>,
  */
 skill: SkillRef | null, 
 /**
- * Review-Kommentare aus der Changes-Ansicht; Einträge von vorher haben das Feld nicht.
+ * Review-Kommentare aus der Ansicht „Dateien“; Einträge von vorher haben das Feld nicht.
  */
 comments: Array<ReviewComment>, 
 /**

@@ -1,4 +1,4 @@
-//! Die Einträge der Changes-Ansicht einer Reichweite — die eine Stelle, die Schlüssel baut und
+//! Die Einträge der Ansicht „Dateien“ einer Reichweite — die eine Stelle, die Schlüssel baut und
 //! auflöst (ADR 020).
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use crate::worktrees::{
     self, DiscoveredWorktree, RepositoryCheckout, SessionRepository, TicketRoot, TicketWorktree,
 };
 
-/// Ein Eintrag der Changes-Ansicht, bevor Git seine Dateien liest.
+/// Ein Eintrag der Ansicht „Dateien“, bevor Git seine Dateien liest.
 pub struct Source {
     /// `RepositoryChanges.key`: `"<P>"`, `"<P>/<Ordner>"` oder `"<P>:<Ordner>"`.
     pub key: String,

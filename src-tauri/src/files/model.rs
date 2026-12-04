@@ -44,30 +44,46 @@ pub struct DirEntry {
     pub link: bool,
 }
 
-/// Der Inhalt einer Datei im Arbeitsverzeichnis, so wie die Ansicht ihn zeigen kann.
+// Der Inhalt einer Datei im Arbeitsverzeichnis, so wie die Ansicht ihn zeigen kann. `modified_at`:
+// letzte Änderung der Datei in Millisekunden seit 1970, fehlt, wenn das Dateisystem sie nicht nennt.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum FileContent {
-    /// Zeilenenden als `\n`; `truncated`: nach der Höchstzahl an Zeilen abgeschnitten.
+    // Zeilenenden als `\n`; `truncated`: nach der Höchstzahl an Zeilen abgeschnitten; `bytes`: Größe
+    // der Datei auf der Platte.
     #[serde(rename_all = "camelCase")]
     Text {
         text: String,
         line_count: u32,
         truncated: bool,
+        #[ts(type = "number")]
+        bytes: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        modified_at: Option<f64>,
     },
-    /// `data_url`: `data:<MIME>;base64,…`.
+    // `data_url`: `data:<MIME>;base64,…`.
     #[serde(rename_all = "camelCase")]
     Image {
         data_url: String,
         bytes: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        modified_at: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
     Binary {
         bytes: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        modified_at: Option<f64>,
     },
     #[serde(rename_all = "camelCase")]
     TooLarge {
         bytes: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        modified_at: Option<f64>,
     },
     Missing,
 }

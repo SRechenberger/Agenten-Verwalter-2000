@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { ChangesReach } from '@/lib/bindings/ChangesReach';
 import type { DirEntry } from '@/lib/bindings/DirEntry';
 import type { FileContent } from '@/lib/bindings/FileContent';
 import type { FileDiff } from '@/lib/bindings/FileDiff';
@@ -28,10 +29,11 @@ export function readFile(sessionId: string, key: string, path: string): Promise<
   return invoke<FileContent>('files_read', { sessionId, key, path });
 }
 
-/** Der Verlauf des ganzen Vorhabens: je Session ihre eigenen Commits (Schritte) mit Dateien.
- *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `git` */
-export function loadHistory(sessionId: string): Promise<ProjectHistory> {
-  return invoke<ProjectHistory>('files_history', { sessionId });
+/** Der Verlauf der Reichweite: je Session ihre eigenen Commits (Schritte) mit Dateien. `session` nur die Session,
+ *  `implementation` die Sessions ihrer Umsetzung, `project` das ganze Vorhaben.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `internal` (`implementation` ohne Umsetzung), `git` */
+export function loadHistory(sessionId: string, reach: ChangesReach): Promise<ProjectHistory> {
+  return invoke<ProjectHistory>('files_history', { sessionId, reach });
 }
 
 /** Der Diff eines eigenen Commits an einer Datei gegen seinen ersten Elternteil (`key` aus `HistoryCommit`).

@@ -1,4 +1,4 @@
-//! Typen der Changes-Ansicht über die Tauri-Grenze.
+//! Typen der Ansicht „Dateien“ über die Tauri-Grenze.
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

@@ -387,7 +387,10 @@ mod tests {
         assert_eq!(with_line.get_program(), "code.cmd");
         assert_eq!(
             args(&with_line),
-            ["--goto".to_owned(), format!("{}:12", file.to_string_lossy())]
+            [
+                "--goto".to_owned(),
+                format!("{}:12", file.to_string_lossy())
+            ]
         );
         let without = vs_code_file_command(false, Path::new("/x/y.rs"), None);
         assert_eq!(without.get_program(), "code");
