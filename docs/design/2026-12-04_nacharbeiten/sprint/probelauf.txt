@@ -1,0 +1,70 @@
+Probelauf Nacharbeiten 0.83.0, Lane sprint (Taiga 366, Befunde 1 bis 12), Fr 4. Dez 2026
+=========================================================================================
+
+Aufbau: App aus dem Worktree (pnpm tauri dev), Vite 1451 mit --strictPort, Xvfb :51, Wegwerf-HOME mit frisch migrierter
+Datenbank (49 Migrationen), kein Agent (VERWALTER_CLAUDE_PATH zeigt auf eine Attrappe, die mit 1 endet und nie gebraucht
+wurde). Klicks echt per XTEST auf :51, Texte, Stile und Attribute aus dem DOM über einen Treiber, den Vite einspielt.
+Seed: vier Sprints (laufend „Release 0.83.0“, pausiert „Release 0.82.1“, abgeschlossen „Release 0.82.0“, abgebrochen
+„Release 0.81.9“), je mit Sprint-Master und Plan; Kind-Vorhaben mit Master (ruht, „wartet“ gespeichert), ein Endpunkt
+„GPU-Server“ (vLLM, http://127.0.0.1:18451, ohne Server dahinter), Typ „Lokal“ mit Endpunkt-Modell, ein Vorhaben mit
+Umsetzung (eine Station auf dem Endpunkt mit sehr langem Titel, eine wartende Station mit Typ „Lokal“),
+Standard-Endpunkt gesetzt. Erst hell, dann nach Neustart dunkel. Bilder: p<n>-*.png in diesem Ordner.
+
+P1 (Befund 1): abgebrochener Sprint, Kind-Master ruht (p1-abgebrochener-sprint-*)
+  Weg: Umsetzung „Release 0.81.9“ öffnen.
+  Erwartet: Karte und Zeile der Sprint-Station zeigen nicht „läuft“; die Karte sagt „Master ruht“.
+  Tatsächlich: Zustand „wartet“ (Zeile und Karte), „Master Master ruht“. Hell und dunkel gleich. Verfehlt: nein.
+
+P2 (Befund 6): „Master fragt dich“ an Karte und Zeitleiste
+  Nicht in der App belegt: Der Seed speichert den Kind-Master als „wartet“, die App liest ihn beim Start als pausiert (ohne
+  Prozess gibt es keine offene Frage). Die offene Frage beim Nutzer braucht einen Agenten.
+  Durch Test belegt, in der App offen: Rust `a_waiting_child_master_shows_asking_only_when_its_question_lies_with_the_user`
+  (asking ohne Kette und bei holder leer, waiting bei einem Master der Kette), TS Selbsttest projectStation.selftest.ts
+  (masterStateText('asking') = „Master fragt dich“). Karte und Zeitleiste lesen dasselbe Feld `masterState`.
+  Kein Befund an Code der Lane, nur ein offenes Kriterium.
+
+P3 (Befunde 7, 12): Namen und ⏸ (p3-sprint-ansicht-*, DOM)
+  Weg: Umsetzung „Release 0.83.0“ öffnen, Leiste der Umsetzung und Seitenleiste lesen.
+  Erwartet: Knopf „⏸ Sprint pausieren“ mit aria-label „Sprint pausieren“; Zeile des Masters heißt „Sprint-Master“; das ⏸ eines
+  pausierten Sprints trägt role="img".
+  Tatsächlich: <button class="implementation-bar__button" aria-label="Sprint pausieren">⏸ Sprint pausieren</button>;
+  Zeilen der Master: „Sprint-Master“ (viermal, je Sprint, Name der Session im title); <span class="sidebar-sprint__phase"
+  role="img" title="pausiert" aria-label="pausiert">⏸</span>. Hell und dunkel gleich. Verfehlt: nein.
+
+P4 (Befund 11): alte Sprints einklappen (p4-eingeklappt-*, p4-chevron-aufgeklappt-*)
+  Weg: Seitenleiste ansehen, dann Chevron des abgebrochenen Sprints per echtem Klick (XTEST).
+  Erwartet: abgeschlossener und abgebrochener Sprint nur mit ihrer Zeile, Chevron klappt den Master auf; der laufende und der
+  pausierte Sprint bleiben offen.
+  Tatsächlich: genau so. Nach dem Klick steht der Master unter dem abgebrochenen Sprint (aria-expanded=true, „Master von
+  Release 0.81.9 einklappen“). Hell und dunkel gleich. Verfehlt: nein.
+
+P5 (Befunde 3, 4): Standard bei Typ mit Endpunkt, Sprint-Station ohne Kind-Master
+  Weg: Station „1-2 Doku“ (Typ „Lokal“, Endpunkt-Modell vom Typ) und Station „S-2“ des laufenden Sprints (kein Kind-Master).
+  Erwartet: „Standard: GPU-Server/Qwen/Qwen3-Coder-30B“ gedrückt; bei S-2 weder Modell noch Master des Sprint-Masters.
+  Tatsächlich: <button aria-pressed="true">Standard: GPU-Server/Qwen/Qwen3-Coder-30B</button>
+  (p5-typ-mit-endpunkt-*); bei S-2 „Modell: Standard: wie die Session“, „Denkaufwand: Standard: wie die Session“, „Läuft mit
+  Modell wie die Session · Denkaufwand wie die Session“, kein Master (p5-sprint-station-ohne-master-*). Verfehlt: nein.
+
+P6 (Befunde 5, 8, 9): Marke, Titel, Knöpfe, Zeitleiste (p6-*)
+  Weg: Einstellungen > Agent > Standard-Endpunkt (echter Klick), Umsetzung „Lokale Lane“, DOM.
+  Erwartet / tatsächlich:
+  - Gruppenkopf im Modellmenü nennt die Art: „◯ GPU-Server vLLM“ (model-menu__group mit Marke und model-menu__kind „vLLM“).
+  - Hover der Marke nennt Art und Adresse: title="Endpunkt: GPU-Server · Qwen/Qwen3-Coder-30B\nvLLM · http://127.0.0.1:18451"
+    (die Marke an Karte, Leiste und im Wert der Einstellungen; ein natives Tooltip erscheint auf keinem Bild, der Beleg ist das DOM).
+  - Wert „Standard-Endpunkt“ der Einstellungen zeigt die Anbieter-Marke statt Text; aria-label bleibt „Standard-Endpunkt: GPU-Server/…“.
+  - Kartentitel einzeilig (white-space: nowrap, overflow: hidden, text-overflow: ellipsis), voller Titel im title; neben der Marke,
+    reicht der Platz nicht, rückt die Marke in die zweite Zeile (p6-karte-titel-*). Beim ersten Versuch dehnte der lange Titel die
+    Karte über den Rand hinaus (Kopf als Grid-Element ohne min-width: 0); behoben, Bild danach.
+  - Knöpfe der Karte (.station-card__button, __mini): border-radius 2px (--radius-flat).
+  - Zeitleiste: statt „Modell · Denkaufwand“ steht „GPU-Server/Qwen/Qwen3-Coder-30B“, bei der Station mit Session und bei der
+    wartenden mit Typ „Lokal“.
+  Hell und dunkel gleich. Verfehlt: nein.
+
+Befund 2 (PlanGuard) und 10 (Wortlaut der Frage): brauchen einen Agenten; durch Test belegt, in der App offen:
+  Rust `a_successful_plan_tool_call_settles_the_guard_and_every_open_missing_plan_notice`,
+  `the_agent_name_is_claude_codex_or_the_name_of_the_endpoint`,
+  `the_summary_of_a_box_names_the_agent_that_asks_not_always_claude`.
+
+Ergebnis: P1, P3, P4, P5, P6 erfüllt, P2, Befund 2 und 10 durch Test belegt (in der App offen). Kein verfehltes Kriterium mit Fehler im
+Code dieser Lane außer dem Titel der Karte, der im Lauf behoben wurde.
+Aufräumen: Prozessgruppen von App und Xvfb :51 per PID-Datei beendet, danach kein Prozess der Lane mehr, Port 1451 frei.
