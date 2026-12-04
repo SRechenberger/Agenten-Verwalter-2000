@@ -91,7 +91,7 @@ Stufe 2 erfasst die Dateien, die der Agent in seinen Antworten nennt, und das Sc
 5. sonst in der Grenze → `sessionFile { path, line? }` mit dem kanonischen Pfad wie in `SessionFile.path`;
 6. außerhalb → `FileNotAllowed`.
 
-Eine PDF im Repository öffnet also weiter im Standardprogramm, eine PDF im Scratchpad zeigt der Betrachter. Eine HTML-Seite im Scratchpad ergibt `external`, aber `file_link_open` prüft mit den Wurzeln aus ADR 023 und lehnt sie ab; das Öffnen solcher Seiten ist nicht Teil von Stufe 2.
+Eine PDF im Repository öffnet also weiter im Standardprogramm, eine PDF im Scratchpad zeigt der Betrachter. Eine HTML-Seite im Scratchpad ergibt `external` und öffnet sich: `file_link_open` prüft mit denselben Wurzeln wie `file_link_resolve` (ADR 023 und die beiden Scratchpads der Session, auch als Basen für relative Pfade; gemeinsame Hilfsfunktion `link_roots` in `commands/file_links.rs`), die Endungsprüfung von `file_links::resolve` bleibt.
 
 ### Befehle und Fernsteuerung
 
@@ -103,7 +103,7 @@ Eine PDF im Repository öffnet also weiter im Standardprogramm, eine PDF im Scra
 | `file_link_resolve` | unverändert, zwei neue Varianten im Ergebnis | `FileLinkTarget` | unverändert `HostRead` |
 | `file_view_url`, `file_open_default` | unverändert | unverändert | unverändert Klasse E, Grenze jetzt aus `allowed_roots` |
 
-`scratchpad_list` und `scratchpad_read` bleiben, weil der Reiter „Scratchpad“ bleibt. Es gibt kein neues MCP-Werkzeug. Die Typen (`SessionFile`, `SessionFileGroup`, `SessionFileOrigin`, `SessionFilesListing`) stehen in `src-tauri/src/session_listing/model.rs`, die Feldnamen wie im Upstream-Typ.
+`file_open_in_editor` sperrt keine Programme: VS Code zeigt die Datei nur an und führt sie nicht aus; die Sperre aus „Sperrliste“ gilt fürs Standardprogramm. `scratchpad_list` und `scratchpad_read` bleiben, weil der Reiter „Scratchpad“ bleibt. Es gibt kein neues MCP-Werkzeug. Die Typen (`SessionFile`, `SessionFileGroup`, `SessionFileOrigin`, `SessionFilesListing`) stehen in `src-tauri/src/session_listing/model.rs`, die Feldnamen wie im Upstream-Typ.
 
 ### Migration
 

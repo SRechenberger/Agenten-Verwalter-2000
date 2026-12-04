@@ -514,6 +514,23 @@ mod tests {
     }
 
     #[test]
+    fn a_html_page_in_the_scratchpad_of_the_session_opens_and_one_in_a_foreign_scratchpad_does_not()
+    {
+        let layout = Layout::new();
+        fs::create_dir_all(layout.root.join("fremd")).expect("Ordner");
+        let own = layout.file("scratchpad/seite.html");
+        let foreign = layout.file("fremd/seite.html");
+        // Die Wurzeln wie `link_roots` sie baut: ADR 023 und das eigene Scratchpad, nie ein fremdes.
+        let roots = layout.roots();
+        let opened = resolve(&own.to_string_lossy(), &roots).expect("eigenes Scratchpad");
+        assert_eq!(opened, own);
+        assert!(matches!(
+            resolve(&foreign.to_string_lossy(), &roots),
+            Err(CommandError::FileNotAllowed(_))
+        ));
+    }
+
+    #[test]
     fn a_relative_path_is_searched_in_the_scratchpad_too() {
         let layout = Layout::new();
         fs::create_dir_all(layout.root.join("scratchpad").join("sub")).expect("Ordner");

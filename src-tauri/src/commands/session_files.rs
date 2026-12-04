@@ -49,7 +49,9 @@ pub async fn session_file_read(
     session_listing::read(&registry, &session_id, &path)
 }
 
-/// Öffnet eine Datei der Session in VS Code, mit Zeile an dieser Stelle.
+/// Öffnet eine Datei der Session in VS Code, mit Zeile an dieser Stelle. Es gibt keine Sperre wie bei
+/// `file_open_default` (`artifacts::is_program_locked`): VS Code zeigt die Datei nur an und führt sie
+/// nicht aus. Die Grenze ist die von `viewer::allowed_roots` für die Besitzer-Session.
 #[tauri::command]
 pub async fn file_open_in_editor(
     registry: tauri::State<'_, SessionRegistry>,
