@@ -725,6 +725,21 @@ fn running_stations_keep_running_when_space_is_low() {
     let registry = registry_for(&fixture);
     plan_with(&registry, "{}");
     registry.add_station_session_for_test("st", "p", "i", SessionStatus::Running);
+    // Wie in der App teilen alle Sessions eines Vorhabens seine Repositories: Beide Test-Sessions haben die
+    // Nummer 1, und welche `worktree_repositories` sieht, hängt sonst von der Reihenfolge der Tabelle ab.
+    let shared = registry
+        .get("m")
+        .expect("Master")
+        .repositories
+        .read()
+        .expect("Sperre")
+        .clone();
+    *registry
+        .get("st")
+        .expect("Station")
+        .repositories
+        .write()
+        .expect("Sperre") = shared;
     let view = create(&registry, "feat/a");
     registry
         .database
