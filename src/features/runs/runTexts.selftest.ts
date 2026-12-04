@@ -117,6 +117,38 @@ const cases: Case[] = [
     actual: () => [runVisible(START, START + 1999), runVisible(START, START + 2000)],
     expected: [false, true],
   },
+  {
+    name: 'a_finished_count_is_measured_with_a_full_bar_and_no_rest_and_keeps_its_progress_text',
+    actual: (): unknown => {
+      const v: RunView = runView(run(null, { done: 10, total: 10, unit: 'count' }), at(60));
+      return [v.kind, v.fraction, v.valueLabel, v.restLabel, runClockLabel(v)];
+    },
+    expected: ['measured', 1, '10/10', null, '10/10'],
+  },
+  {
+    name: 'the_rest_runs_down_with_the_clock_between_two_reports_instead_of_jumping',
+    actual: (): unknown => {
+      // 1/4 um 10 s gemeldet: 10 s je Schritt, 30 s Rest zum Zeitpunkt der Meldung.
+      const input: RunInput = {
+        ...run(null, { done: 1, total: 4, unit: 'count' }),
+        progressAt: at(10),
+      };
+      return [10, 15, 20, 39].map((seconds: number) => runView(input, at(seconds)).restLabel);
+    },
+    expected: ['~0:30', '~0:25', '~0:20', '~0:05'],
+  },
+  {
+    name: 'a_new_report_sets_the_pace_again_from_its_own_moment',
+    actual: (): unknown => {
+      // 2/4 um 40 s gemeldet: 20 s je Schritt, 40 s Rest.
+      const input: RunInput = {
+        ...run(null, { done: 2, total: 4, unit: 'count' }),
+        progressAt: at(40),
+      };
+      return runView(input, at(40)).restLabel;
+    },
+    expected: '~0:40',
+  },
 ];
 
 let failed = 0;

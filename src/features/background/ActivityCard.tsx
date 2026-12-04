@@ -11,6 +11,7 @@ import {
   cardResult,
   cardRun,
   cardTone,
+  stepClock,
   tickerSteps,
 } from '@/features/background/activityTexts';
 import { mentionInChat } from '@/features/background/mention';
@@ -154,6 +155,7 @@ function AgentBody({ sessionId, item }: { sessionId: string; item: BackgroundIte
         {item.steps.map((step: SubagentStep, index: number) =>
           step.text === undefined ? (
             <div key={index} className="activity-card__step">
+              <span className="activity-card__at">{stepClock(step, item.startedAt)}</span>
               <span className="activity-card__tool">{step.tool}</span>
               <span className="activity-card__target">{step.target}</span>
             </div>

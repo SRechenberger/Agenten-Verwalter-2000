@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { ReactElement } from 'react';
 import { ActivityCard } from '@/features/background/ActivityCard';
 import { buildPanelRows } from '@/features/background/buildPanelRows';
@@ -11,6 +11,7 @@ import { useBackgroundStore } from '@/stores/background';
 import type { ActivityHighlight } from '@/stores/background';
 
 const ESTIMATED_CARD_HEIGHT = 72;
+const NONE_OPEN: readonly string[] = [];
 
 interface ActivityTabProps {
   sessionId: string;
@@ -22,7 +23,11 @@ interface ActivityTabProps {
  *  aufgeklappt) und werden darum gemessen; nur die sichtbaren stehen im DOM. */
 export function ActivityTab({ sessionId, items, now }: ActivityTabProps): ReactElement {
   const listRef = useRef<HTMLDivElement>(null);
-  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
+  // Im Speicher des Stores, nicht der Komponente: ein Wechsel des Reiters oder der Session lässt die Karten stehen.
+  const openIds: readonly string[] = useBackgroundStore(
+    (state) => state.open[sessionId] ?? NONE_OPEN,
+  );
+  const toggleOpen = useBackgroundStore((state) => state.toggleOpen);
   const groups: ActivityGroups = splitActivity(items);
   // Die Wahl ist das Ziel des Sprungs aus dem Chat: die Liste scrollt die Karte ins Bild.
   const targetId: string | null = useBackgroundStore(
@@ -31,16 +36,6 @@ export function ActivityTab({ sessionId, items, now }: ActivityTabProps): ReactE
   const highlight: ActivityHighlight | null = useBackgroundStore((state) =>
     state.highlight?.sessionId === sessionId ? state.highlight : null,
   );
-
-  function toggle(id: string): void {
-    setOpenIds((current: ReadonlySet<string>) => {
-      const next = new Set(current);
-      if (!next.delete(id)) {
-        next.add(id);
-      }
-      return next;
-    });
-  }
 
   const rows: PanelRow<BackgroundItem>[] = buildPanelRows<BackgroundItem>([
     {
@@ -67,10 +62,10 @@ export function ActivityTab({ sessionId, items, now }: ActivityTabProps): ReactE
             sessionId={sessionId}
             item={item}
             now={now}
-            isOpen={openIds.has(item.id)}
+            isOpen={openIds.includes(item.id)}
             highlight={highlight?.id === item.id ? highlight : null}
             onToggle={(): void => {
-              toggle(item.id);
+              toggleOpen(sessionId, item.id);
             }}
           />
         )}

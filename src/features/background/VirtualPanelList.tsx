@@ -31,6 +31,12 @@ export function VirtualPanelList<T>({
   selectedKey,
   jump = null,
 }: VirtualPanelListProps<T>): ReactElement {
+  // Beim Sprung (`jump`) schiebt eine wachsende Karte über dem Ziel dieses nicht weg: nur Karten darüber
+  // korrigieren die Lage, solange der Sprung gilt (ADR 085, E3).
+  const targetIndex: number =
+    jump === null || selectedKey === null
+      ? -1
+      : rows.findIndex((row: PanelRow<T>) => row.key === itemRowKey(selectedKey));
   // Die Warnung gilt dem React Compiler, den das Projekt nicht nutzt; die Bibliothek schreibt ADR 002 vor.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -39,6 +45,10 @@ export function VirtualPanelList<T>({
     estimateSize: (index: number): number => estimateHeight(rows[index], estimateItem),
     getItemKey: (index: number): string => rows[index]?.key ?? String(index),
     overscan: OVERSCAN,
+    ...(targetIndex >= 0 && {
+      shouldAdjustScrollPositionOnItemSizeChange: (item: VirtualItem): boolean =>
+        item.index < targetIndex,
+    }),
   });
 
   const lastJump = useRef<object | null>(null);
