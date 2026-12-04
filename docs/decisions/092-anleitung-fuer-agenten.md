@@ -109,6 +109,8 @@ Grenzen, wie S4 in ADR 084:
 
 _Station Probe und Probelauf._
 
+Probelauf der Oberfläche (Linux, Debug-App unter Xvfb, Wegwerf-HOME, fünf Haiku-Züge): Die Kategorie „Verhalten“ zeigt Stil, die Schalter für Vault, Ticket, Committen und Pushen, die Sprache und die Anleitung, hell und dunkel. Eine Ergänzung zum Thema `nachrichten` stand in „So bekommt es der Agent“, und `verwalter_anleitung` lieferte sie einer Haiku-Session unter „## Ergänzung des Nutzers“. Die Ergänzung zum Kern stand in der Vorschau, im einzigen `--append-system-prompt` und in der Ansicht „Systemprompt“ der neuen Session. Pushen global an, im Vorhaben aus, im Typ der Station an, in der Session an oder aus: Chip und Popover zeigten jeweils den Wert und die Herkunft der engsten Ebene. Mit Committen oder Pushen aus lehnte Claude `git commit` und `git push` ab, mit beiden an liefen sie bis ins nackte `origin`. Ein geänderter Stil erschien als Hinweisleiste, ging der nächsten Nachricht voran (Transkript) und steht unter „Seit dem Start“ neben dem geladenen Thema. Eine geänderte Sperre startete den Agenten vor der nächsten Nachricht mit `--resume` neu, ohne Hinweis, und `git commit` war gesperrt. Zwei Änderungen und „Rückgängig“ stellten den Stand vor der ersten her, die Leiste verschwand. Befund für die Fix-Runde: Die Hinweisleiste endet mit doppeltem Punkt und nennt die ganzen Sätze statt „Regel → Wert“ wie im Mock.
+
 ## Grenzen und offene Punkte
 
 - Der Titel des Teils „Agententyp“ im Systemprompt ist „Agententyp“, ohne den Namen: `common_args` kennt nur den Text (`SpawnOptions.agent_prompt`).
