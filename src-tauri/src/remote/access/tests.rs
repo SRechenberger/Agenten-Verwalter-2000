@@ -580,3 +580,25 @@ fn project_move_is_refused_for_a_guest_even_as_holder_and_never_goes_to_the_host
     );
     assert!(!routes_to_host("project_move"), "ein Gast ordnet nur lokal");
 }
+
+#[test]
+fn the_viewer_commands_are_never_guest_open_and_a_guest_is_refused() {
+    for command in ["file_view_url", "file_open_default"] {
+        assert_eq!(class_of(command), Some(Class::NeverGuestOpen), "{command}");
+        assert_eq!(
+            entry_of(command).map(|(_, kind)| kind),
+            Some(Some(IdKind::Session)),
+            "{command}"
+        );
+        assert_eq!(
+            check_call(
+                command,
+                json!({ "sessionId": OWN_SESSION, "path": "/x/bild.png" }),
+                Actor::Guest("a"),
+                &held_by_a(),
+            ),
+            Err(Denied::NotAllowed),
+            "{command}"
+        );
+    }
+}

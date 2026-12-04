@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::model::{ScratchpadEntry, ScratchpadListing, TextPreview};
 use super::output::{MAX_PREVIEW_BYTES, preview_of};
+use crate::artifacts::{is_program_locked, kind_of};
 use crate::error::CommandError;
 
 const MAX_DEPTH: usize = 6;
@@ -61,6 +62,12 @@ fn collect(folder: &Path, prefix: &str, depth: usize, listing: &mut ScratchpadLi
             format!("{prefix}/{name}")
         };
         let is_dir = metadata.is_dir();
+        // Ein Symlink zählt mit seinem Ziel: `x.pdf` auf `y.sh` ist gesperrt und ein Skript.
+        let target = if metadata.file_type().is_symlink() {
+            fs::canonicalize(entry.path()).unwrap_or_else(|_| entry.path())
+        } else {
+            entry.path()
+        };
         listing.entries.push(ScratchpadEntry {
             path: path.clone(),
             is_dir,
@@ -70,6 +77,8 @@ fn collect(folder: &Path, prefix: &str, depth: usize, listing: &mut ScratchpadLi
                     .duration_since(UNIX_EPOCH)
                     .map_or(0.0, |elapsed| elapsed.as_secs_f64() * 1000.0)
             }),
+            executable: !is_dir && is_program_locked(&target),
+            kind: (!is_dir).then(|| kind_of(&target)),
         });
         let is_real_dir = is_dir && !metadata.file_type().is_symlink();
         if is_real_dir && depth < MAX_DEPTH {
@@ -110,4 +119,88 @@ pub fn read(dir: &Path, relative: &str) -> Result<TextPreview, CommandError> {
 
 fn invalid_path() -> CommandError {
     CommandError::Io(INVALID_PATH.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::artifacts::model::ArtifactKind;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new() -> Folder {
+            let dir = std::env::temp_dir().join(format!(
+                "verwalter-scratchpad-{}-{}",
+                std::process::id(),
+                uuid::Uuid::new_v4().simple()
+            ));
+            fs::create_dir_all(&dir).expect("Ordner");
+            Folder(dir)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn entry<'a>(listing: &'a ScratchpadListing, path: &str) -> &'a ScratchpadEntry {
+        listing
+            .entries
+            .iter()
+            .find(|entry: &&ScratchpadEntry| entry.path == path)
+            .expect("Eintrag")
+    }
+
+    #[test]
+    fn the_list_sets_executable_and_kind_from_the_extension_of_each_file() {
+        let folder = Folder::new();
+        for name in [
+            "probe.sh",
+            "probe.zip",
+            "bild.png",
+            "film.mp4",
+            "ton.ogg",
+            "doc.pdf",
+        ] {
+            fs::write(folder.0.join(name), "x").expect("Datei");
+        }
+        let listing = list(Some(&folder.0));
+        for (name, executable, kind) in [
+            ("probe.sh", true, ArtifactKind::Code),
+            ("probe.zip", true, ArtifactKind::Other),
+            ("bild.png", false, ArtifactKind::Image),
+            ("film.mp4", false, ArtifactKind::Video),
+            ("ton.ogg", false, ArtifactKind::Audio),
+            ("doc.pdf", false, ArtifactKind::Pdf),
+        ] {
+            let entry = entry(&listing, name);
+            assert_eq!(entry.executable, executable, "{name}");
+            assert_eq!(entry.kind, Some(kind), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_folder_is_not_executable_and_has_no_kind() {
+        let folder = Folder::new();
+        fs::create_dir_all(folder.0.join("unter")).expect("Ordner");
+        let listing = list(Some(&folder.0));
+        let entry = entry(&listing, "unter");
+        assert!(!entry.executable);
+        assert_eq!(entry.kind, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_named_pdf_to_a_script_is_listed_as_locked_code() {
+        let folder = Folder::new();
+        fs::write(folder.0.join("y.sh"), "x").expect("Datei");
+        std::os::unix::fs::symlink(folder.0.join("y.sh"), folder.0.join("x.pdf")).expect("Link");
+        let listing = list(Some(&folder.0));
+        let link = entry(&listing, "x.pdf");
+        assert!(link.executable);
+        assert_eq!(link.kind, Some(ArtifactKind::Code));
+    }
 }

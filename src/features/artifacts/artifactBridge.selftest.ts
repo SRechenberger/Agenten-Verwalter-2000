@@ -67,6 +67,7 @@ const plan: Artifact = {
   size: 1,
   entries: null,
   viewable: true,
+  executable: false,
   modifiedAt: 1,
   sessionId: null,
   sessionNumber: null,
