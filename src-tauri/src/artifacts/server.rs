@@ -582,7 +582,7 @@ impl Connection {
     }
 }
 
-/// Wie `respond_with` ohne `Range`-Kopf.
+/// Wie `respond_with` ohne `Range`-Kopf, und legt eine gestreamte Rohdatei in `body`.
 #[cfg(test)]
 pub(crate) fn respond(
     source: &Source,
@@ -591,7 +591,9 @@ pub(crate) fn respond(
     wants_list: bool,
     wants_viewer: bool,
 ) -> Reply {
-    respond_with(source, scope, relative, wants_list, wants_viewer, None)
+    let mut reply = respond_with(source, scope, relative, wants_list, wants_viewer, None);
+    reply.body = reply.bytes();
+    reply
 }
 
 /// Die Antwort auf `GET <pfad>`: Dateiliste (`?list=1`), Betrachter (`?view=1`) oder die Datei selbst,
@@ -1294,9 +1296,9 @@ mod extern_tests {
         let (folder, _) = setup.key_path.rsplit_once('/').expect("Schlüsselpfad");
         let fetched = format!("{folder}/{file}");
         assert_eq!(fetched, setup.key_path);
-        let mut raw = respond(&source, "scope", fetched, false, false);
+        let raw = respond(&source, "scope", fetched, false, false);
         assert_eq!(raw.status, 200);
-        assert_eq!(raw.bytes(), b"# Notiz\n\nHallo");
+        assert_eq!(raw.body, b"# Notiz\n\nHallo");
         assert!(raw.csp.is_some(), "dieselbe CSP wie andere Artefakte");
     }
 
