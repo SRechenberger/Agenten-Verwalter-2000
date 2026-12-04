@@ -97,6 +97,7 @@ use crate::tempo;
 use crate::tldr::model::{ProjectTldr, SessionTldr};
 use crate::tldr::transcript::with_project_tldr;
 use crate::usage::{UsageService, reset_text};
+use crate::worktrees::model::SpaceRefusal;
 use crate::worktrees::{self, SessionRepository, TicketRoot, WorktreeCheck};
 
 mod artifacts;
@@ -124,6 +125,7 @@ mod side;
 mod terminal;
 mod tldr;
 mod warm;
+mod worktree;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
@@ -131,6 +133,10 @@ use self::implementation::ReportUpdate;
 pub use self::inbox::INBOX_CHANGED_EVENT;
 pub use self::queue::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
 pub use self::sprint_station::{SprintContext, SprintProject};
+pub use self::worktree::{
+    CreateDetails, CreatedWorktree, WORKTREES_CHANGED_EVENT, WorktreeRepository,
+    emit_worktrees_changed,
+};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -201,6 +207,8 @@ pub struct SessionRegistry {
     /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
     /// Nur im Speicher; ein Neustart der App beginnt bei 0.
     sprint_user_questions: Mutex<HashMap<String, u32>>,
+    /// Je Vorhaben die Anforderungen, die wegen Platz abgelehnt wurden (ADR 093); nur im Speicher.
+    worktree_refusals: Mutex<HashMap<String, Vec<SpaceRefusal>>>,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -836,6 +844,7 @@ impl SessionRegistry {
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
             sprint_user_questions: Mutex::new(HashMap::new()),
+            worktree_refusals: Mutex::new(HashMap::new()),
         }
     }
 
@@ -1553,6 +1562,9 @@ impl SessionRegistry {
             }
         }
         self.lock_projects().remove(project_id);
+        // Worktrees des Vorhabens (ADR 093): sichere gelöscht, unsichere bekommen die Bitte um Freigabe.
+        // Die Zeilen sind archiviert, die Karte „Worktree freigeben?“ bleibt für sie.
+        worktree::schedule_release(app, Arc::clone(&self.database), project_id);
         // Alle Sessions teilen Workspace und Repositories — einmal aufräumen reicht.
         if let Some(first) = members.first() {
             let repositories = first.repositories();

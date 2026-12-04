@@ -38,3 +38,4 @@ pub mod tldr;
 pub mod tool_details;
 pub mod usage;
 pub mod voice;
+pub mod worktrees;

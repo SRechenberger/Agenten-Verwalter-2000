@@ -103,6 +103,11 @@ use verwalter_lib::{
         UsageStatus,
     },
     voice::model::{VoiceLevelEvent, VoiceModelEvent, VoiceModelState, VoicePartialEvent},
+    worktrees::model::{
+        DiskSpace, ProjectWorktrees, ReleaseOutcome, ReleaseRequest, UnmanagedWorktree,
+        WorktreeAccess, WorktreeOrigin, WorktreeState, WorktreeStation, WorktreeView,
+        WorktreesChangedEvent,
+    },
 };
 
 fn main() -> Result<(), ts_rs::ExportError> {
@@ -249,6 +254,17 @@ fn main() -> Result<(), ts_rs::ExportError> {
     BuiltinSound::export_all(&cfg)?;
     SoundKindOverride::export_all(&cfg)?;
     SoundSettings::export_all(&cfg)?;
+    WorktreeOrigin::export_all(&cfg)?;
+    WorktreeAccess::export_all(&cfg)?;
+    WorktreeState::export_all(&cfg)?;
+    WorktreeStation::export_all(&cfg)?;
+    ReleaseRequest::export_all(&cfg)?;
+    WorktreeView::export_all(&cfg)?;
+    UnmanagedWorktree::export_all(&cfg)?;
+    DiskSpace::export_all(&cfg)?;
+    ProjectWorktrees::export_all(&cfg)?;
+    ReleaseOutcome::export_all(&cfg)?;
+    WorktreesChangedEvent::export_all(&cfg)?;
     SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;

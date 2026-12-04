@@ -10,6 +10,12 @@ use crate::error::CommandError;
 use crate::filesystem::native_path;
 use crate::git;
 
+pub mod managed;
+pub mod model;
+pub mod space;
+#[cfg(test)]
+pub(crate) mod test_support;
+
 /// Namensregel eines Ticket-Worktrees: Nachbarordner `<Ordner des Repositorys>-wt-<Name>`.
 pub const TICKET_WORKTREE_INFIX: &str = "-wt-";
 

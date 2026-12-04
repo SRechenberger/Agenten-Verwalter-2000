@@ -1,0 +1,65 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type Event, type UnlistenFn } from '@tauri-apps/api/event';
+import type { ProjectWorktrees } from '@/lib/bindings/ProjectWorktrees';
+import type { ReleaseOutcome } from '@/lib/bindings/ReleaseOutcome';
+import type { WorktreesChangedEvent } from '@/lib/bindings/WorktreesChangedEvent';
+import type { WorktreeView } from '@/lib/bindings/WorktreeView';
+
+const WORKTREES_CHANGED_EVENT = 'worktrees://changed';
+
+/** Worktrees des Vorhabens (ADR 093): die aktiven mit Zustand aus Git, der Bestand, den der Verwalter nicht führt,
+ *  und der freie Platz je Repository. Misst keine Größe neu; `sizeBytes` ist die letzte Messung des Takts.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `database` */
+export function listWorktrees(projectId: string): Promise<ProjectWorktrees> {
+  return invoke<ProjectWorktrees>('worktree_list', { projectId });
+}
+
+/** Legt einen Worktree des Vorhabens an: Branch neu von `origin/<base>` ohne Upstream, ein vorhandener Branch wird
+ *  ausgecheckt. Ohne `base` gilt der ausgecheckte Branch des Haupt-Checkouts. Derselbe Ordner liefert den vorhandenen
+ *  Worktree. Scheitert nur der Einrichtungsbefehl, steht der Worktree trotzdem.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` mit dem Grund (kein Git, kein Remote
+ *    `origin`, „Abgelehnt: Platz reicht nicht …“, Ordner belegt, Einrichten gescheitert), `git` */
+export function createWorktree(
+  projectId: string,
+  repository: string,
+  branch: string,
+  base: string | null,
+): Promise<WorktreeView> {
+  return invoke<WorktreeView>('worktree_create', { projectId, repository, branch, base });
+}
+
+/** Gibt einen Worktree frei. Sicher (sauber, gepusht oder gemergt) wird er gelöscht; sonst kommt `notSafe` mit
+ *  Dateien und Commits, und erst `force` löscht ihn (der Branch bleibt dann).
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (unbekannt, eine Station arbeitet noch darin) */
+export function releaseWorktree(
+  projectId: string,
+  worktreeId: number,
+  force: boolean,
+): Promise<ReleaseOutcome> {
+  return invoke<ReleaseOutcome>('worktree_release', { projectId, worktreeId, force });
+}
+
+/** Übernimmt Bestand (`-wt-`-Ordner, die Git kennt) in die Buchführung des Vorhabens.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (kein Bestand dieses Vorhabens) */
+export function adoptWorktrees(projectId: string, paths: string[]): Promise<ProjectWorktrees> {
+  return invoke<ProjectWorktrees>('worktree_adopt', { projectId, paths });
+}
+
+/** Trägt einen verwaisten Worktree aus, dessen Ordner fehlt.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (der Ordner besteht noch) */
+export function forgetWorktree(projectId: string, worktreeId: number): Promise<ProjectWorktrees> {
+  return invoke<ProjectWorktrees>('worktree_forget', { projectId, worktreeId });
+}
+
+/** Meldet nach jedem Anlegen, Freigeben, Übernehmen, Austragen und jeder neuen Messung, welches Vorhaben sich
+ *  geändert hat; die Ansicht lädt dann `listWorktrees` neu. */
+export function onWorktreesChanged(
+  callback: (event: WorktreesChangedEvent) => void,
+): Promise<UnlistenFn> {
+  return listen<WorktreesChangedEvent>(
+    WORKTREES_CHANGED_EVENT,
+    (event: Event<WorktreesChangedEvent>) => {
+      callback(event.payload);
+    },
+  );
+}

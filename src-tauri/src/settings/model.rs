@@ -195,6 +195,15 @@ pub struct Settings {
     // „Master warmhalten bis … Stunden Ruhe“ (ADR 082, Taiga 142): so lange nach dem letzten eigenen Zug
     // hält der Verwalter den Prompt-Cache eines ruhenden Masters mit einem Ping warm; `None` = aus.
     pub master_warm_hours: Option<u32>,
+    // Einrichtungsbefehl je Repository (ADR 093): Schlüssel ist `repositories.path`, Wert der Befehl, der
+    // nach dem Anlegen eines Worktrees in dessen Ordner läuft; Standard leer.
+    pub worktree_setup: BTreeMap<String, String>,
+    // „Mindestbedarf je Worktree“ in GB zu 10⁹ Byte (ADR 093): 1 bis 1000, Standard 10.
+    pub worktree_min_need_gb: u32,
+    // „Warnschwelle“ in GB frei (ADR 093): 1 bis 10000, Standard 30.
+    pub worktree_warn_below_gb: u32,
+    // „Prüftakt“ des freien Platzes in Minuten (ADR 093): 1 bis 60, Standard 5.
+    pub worktree_check_minutes: u32,
     // Freigabeliste der Befehls-Stationen (ADR 073): nur diese Programme führt der Verwalter aus, als
     // bloße Namen ohne Pfad; Standard `gh` und `glab`.
     pub command_programs: Vec<String>,
@@ -293,6 +302,23 @@ pub enum SettingsChange {
     // `None` = aus; sonst 1 bis 24 (ADR 082).
     MasterWarmHours {
         value: Option<u32>,
+    },
+    // `None` oder ein leerer Befehl löscht den Eintrag des Repositorys (ADR 093).
+    WorktreeSetup {
+        repository: String,
+        command: Option<String>,
+    },
+    // 1 bis 1000 (ADR 093).
+    WorktreeMinNeedGb {
+        value: u32,
+    },
+    // 1 bis 10000 (ADR 093).
+    WorktreeWarnBelowGb {
+        value: u32,
+    },
+    // 1 bis 60 (ADR 093).
+    WorktreeCheckMinutes {
+        value: u32,
     },
     // `None` = unbegrenzt (ADR 068).
     MaxAgents {

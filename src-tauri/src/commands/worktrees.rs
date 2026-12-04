@@ -1,0 +1,67 @@
+//! Worktrees je Vorhaben (ADR 093): die Befehle der Oberfläche. Jeder ändernde meldet danach
+//! `worktrees://changed`.
+use crate::error::CommandError;
+use crate::sessions::registry::{SessionRegistry, emit_worktrees_changed};
+use crate::worktrees::model::{ProjectWorktrees, ReleaseOutcome, WorktreeView};
+
+// Die Commands sind `async`, damit Git und Dateisystem nicht auf dem Haupt-Thread laufen.
+
+#[tauri::command]
+pub async fn worktree_list(
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+) -> Result<ProjectWorktrees, CommandError> {
+    registry.worktree_list(&project_id)
+}
+
+#[tauri::command]
+pub async fn worktree_create(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    repository: String,
+    branch: String,
+    base: Option<String>,
+) -> Result<WorktreeView, CommandError> {
+    let created = registry.worktree_create(&project_id, &repository, &branch, base.as_deref());
+    // Auch ein gescheitertes Einrichten hat den Worktree angelegt.
+    emit_worktrees_changed(&app, &project_id);
+    created
+}
+
+#[tauri::command]
+pub async fn worktree_release(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    worktree_id: i64,
+    force: bool,
+) -> Result<ReleaseOutcome, CommandError> {
+    let outcome = registry.worktree_release(&project_id, worktree_id, force, None);
+    emit_worktrees_changed(&app, &project_id);
+    outcome
+}
+
+#[tauri::command]
+pub async fn worktree_adopt(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    paths: Vec<String>,
+) -> Result<ProjectWorktrees, CommandError> {
+    let adopted = registry.worktree_adopt(&project_id, &paths);
+    emit_worktrees_changed(&app, &project_id);
+    adopted
+}
+
+#[tauri::command]
+pub async fn worktree_forget(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    worktree_id: i64,
+) -> Result<ProjectWorktrees, CommandError> {
+    let forgotten = registry.worktree_forget(&project_id, worktree_id);
+    emit_worktrees_changed(&app, &project_id);
+    forgotten
+}
