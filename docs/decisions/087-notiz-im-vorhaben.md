@@ -55,3 +55,7 @@ Die Notiz liegt im Klartext auf der Platte: wer den Datenordner liest, sieht die
 ## Prüfung
 
 `node src/features/notes/lineToSend.selftest.ts` (`pnpm selftest`), `cargo test --manifest-path src-tauri/Cargo.toml --lib notes::`, `… --lib remote::` (`a_guest_may_neither_read_nor_write_a_note`), `… --lib settings::`.
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 383)
+
+Die Notiz wird beim Schließen des Fensters gespeichert. `noteSaves.ts` führt eine Karte der ausstehenden Texte (`markPending`, geleert durch das Speichern); `flushAllNotes` schreibt jeden, wartet mit `Promise.allSettled` auf laufende Schreibvorgänge und gibt nach höchstens 2 s auf. Scheitert `note_write`, schließt das Fenster trotzdem; der Kern schreibt den Fehler ins Log der App (`commands/notes.rs`), weil die Oberfläche dann nichts mehr anzeigt. Vorher ging ein Text verloren, der in den letzten 500 ms vor dem Schließen getippt war.

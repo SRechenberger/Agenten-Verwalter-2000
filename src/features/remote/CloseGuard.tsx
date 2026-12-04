@@ -4,6 +4,7 @@ import type { UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Dialog } from '@/components/Dialog';
 import { closeWarning } from '@/features/remote/remoteTexts';
+import { flushAllNotes } from '@/features/notes/noteSaves';
 import { connectedGuestsNow, useConnectedGuests } from '@/features/remote/useProjectAccess';
 import { commandErrorText } from '@/lib/errors';
 import './RemoteDialog.css';
@@ -22,13 +23,16 @@ export function CloseGuard(): ReactElement | null {
     const controller = new AbortController();
     let unlisten: UnlistenFn | null = null;
     getCurrentWindow()
-      .onCloseRequested((event) => {
+      .onCloseRequested(async (event) => {
         // Die Gäste zum Zeitpunkt der Anfrage, nicht zum Zeitpunkt des Einhängens.
         if (connectedGuestsNow().length > 0) {
           event.preventDefault();
           setError(null);
           setIsAsking(true);
+          return;
         }
+        // Tauri schließt erst, wenn dieser Handler zurückkehrt: Die Notiz geht vorher hinaus (ADR 087).
+        await flushAllNotes();
       })
       .then((stop: UnlistenFn) => {
         if (controller.signal.aborted) {
@@ -49,8 +53,8 @@ export function CloseGuard(): ReactElement | null {
   }, []);
 
   function closeAnyway(): void {
-    getCurrentWindow()
-      .destroy()
+    flushAllNotes()
+      .then(() => getCurrentWindow().destroy())
       .catch((reason: unknown) => {
         console.error('Fenster nicht geschlossen', reason);
         setError(`Fenster nicht geschlossen: ${commandErrorText(reason)}`);

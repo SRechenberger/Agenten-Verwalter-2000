@@ -29,6 +29,8 @@ use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::filesystem::workspace::data_dir_under;
+
 /// Erstes Argument von `verwalter.exe`, das statt der App den Agenten startet.
 pub const SUBCOMMAND: &str = "agent";
 
@@ -46,7 +48,6 @@ pub const SCRATCHPAD_VARIABLE: &str = "VERWALTER_AGENT_SCRATCHPAD";
 /// Exit-Code bei fehlerhaften Argumenten, fehlender Umgebung oder unlesbarem Transkript.
 pub const EXIT_START_FAILED: i32 = 2;
 
-const DATA_DIR: &str = ".verwalter";
 const AGENT_DIR: &str = "agent";
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
 const SCRATCHPAD_DIR: &str = "scratchpad";
@@ -112,7 +113,7 @@ impl Environment {
 }
 
 fn agent_dir() -> Option<PathBuf> {
-    Some(home_dir()?.join(DATA_DIR).join(AGENT_DIR))
+    Some(data_dir_under(&home_dir()?).join(AGENT_DIR))
 }
 
 pub(crate) fn home_dir() -> Option<PathBuf> {

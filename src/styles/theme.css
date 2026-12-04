@@ -39,7 +39,7 @@
   --color-teal-400: #3fb8af;
   --color-teal-700: #0b7a72;
   --color-amber-400: #f2b33d;
-  --color-amber-700: #a86a00;
+  --color-amber-700: #8a5700;
   --color-orange-300: #eea283;
   --color-orange-400: #e0825c;
   --color-orange-600: #c4572f;
@@ -126,7 +126,7 @@
   --color-fg-primary: var(--color-neutral-700);
   --color-fg-secondary: var(--color-neutral-600);
   --color-fg-muted: var(--color-neutral-500);
-  --color-accent: var(--color-orange-600);
+  --color-accent: var(--color-orange-700);
   --color-fg-on-accent: var(--color-neutral-0);
   --color-accent-subtle: color-mix(in srgb, var(--color-orange-600) 10%, transparent);
   --color-accent-text: var(--color-orange-700);

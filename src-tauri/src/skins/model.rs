@@ -74,7 +74,7 @@ impl StyleData {
     pub fn standard() -> StyleData {
         StyleData {
             light: StyleColors::from_hex([
-                "#ffffff", "#f8f8f8", "#ffffff", "#3c3c3c", "#6e6e6e", "#c4572f", "#cecece",
+                "#ffffff", "#f8f8f8", "#ffffff", "#3c3c3c", "#6e6e6e", "#a8461f", "#cecece",
             ]),
             dark: StyleColors::from_hex([
                 "#1f1f1f", "#181818", "#252526", "#d4d4d4", "#8f8f8f", "#e0825c", "#3c3c3c",
