@@ -767,6 +767,7 @@ export function FilesView({
           line={open.line}
           group={owner}
           file={owner?.files.find((candidate: SessionFile) => candidate.path === open.path)}
+          hasOverview={hasRepositories}
           onOverview={showOverview}
         />
       );

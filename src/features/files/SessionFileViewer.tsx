@@ -30,6 +30,8 @@ interface SessionFileViewerProps {
   group: SessionFileGroup | undefined;
   /** Eintrag der Liste; `undefined`, solange sie fehlt oder die Datei nicht mehr führt. */
   file: SessionFile | undefined;
+  /** Ohne Repository gibt es keine Übersicht: der Knopf schließt nur die Datei. */
+  hasOverview: boolean;
   onOverview: () => void;
 }
 
@@ -129,6 +131,7 @@ export function SessionFileViewer({
   line,
   group,
   file,
+  hasOverview,
   onOverview,
 }: SessionFileViewerProps): ReactElement {
   const handleRef = useRef<StopHandle>(null);
@@ -227,10 +230,10 @@ export function SessionFileViewer({
         <button
           type="button"
           className="files-button files-button--small"
-          title="Zurück zur Übersicht mit Verlauf (Esc)"
+          title={hasOverview ? 'Zurück zur Übersicht mit Verlauf (Esc)' : 'Datei schließen (Esc)'}
           onClick={onOverview}
         >
-          ← Übersicht
+          {hasOverview ? '← Übersicht' : '← Schließen'}
         </button>
         <span className="file-viewer__crumbs" title={path}>
           {crumbs.map((crumb: string) => (
