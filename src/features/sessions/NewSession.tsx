@@ -72,6 +72,7 @@ import {
   repositoryCountLabel,
 } from '@/lib/labels';
 import { createProject } from '@/lib/projects';
+import { endpointDetail } from '@/features/endpoints/endpointTexts';
 import { endpointOf, offeredEndpoints, offeredModels, providerOf } from '@/lib/provider';
 import { createRemoteProject } from '@/lib/remote';
 import type { RemoteHostStatus } from '@/lib/bindings/RemoteHostStatus';
@@ -737,6 +738,9 @@ export function NewSession({ groups, onCreated, onCancel }: NewSessionProps): Re
                     provider={providerOf(operatingMode, chosenEndpoint)}
                     name={agentName}
                     model={modelOnly}
+                    detail={
+                      chosenEndpointOf === null ? undefined : endpointDetail(chosenEndpointOf)
+                    }
                   />
                 ) : (
                   modelText

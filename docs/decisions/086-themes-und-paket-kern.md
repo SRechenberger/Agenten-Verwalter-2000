@@ -88,3 +88,7 @@ Entwurf: `docs/design/2026-12-02_themes/entwurf.html`. Die Oberfläche steht in 
 Die Art `sound` ist umgesetzt, genau nach „Paket-Kern für weitere Arten“, mit einer Ausnahme: **Schritt 5 (CSP `media-src`) entfällt**,
 weil der Kern die Töne selbst spielt und die WebView keinen lädt. `mod.rs`, `archive.rs`, `icon.rs`, `db/skins.rs`, die Befehle und die
 Tabelle blieben unverändert; dazu kam `DashboardTaskKind::ALL` für die Rollen eines Klangpakets. Siehe [ADR 089](089-klangthemen.md).
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 388, 386)
+
+Kontrast im hellen Schema (Upstream-Commit 0c5bcda, angepasst): `--color-amber-700` wird `#8a5700`, die helle Akzentfarbe `--color-orange-700` (`#a8461f`); Weiß auf Akzent und Bernstein auf Weiß erreichen damit mindestens 4,5 : 1. Die Standardfarben spiegeln `theme.css`: Die helle Standard-Akzentfarbe neuer Themes ist `#a8461f`, gespeicherte Themes behalten ihre Farben (keine Migration). Die Betrachter der Artefakte (`bridge.js`, `shell.html`) ziehen mit, die dunklen Werte bleiben. Die Themes-Liste (auch die der Klangthemen) hat ein eigenes Optionsfeld nach dem Entwurf, weil das native im Dunkelmodus weiß bleibt, und flache Knöpfe (Taiga 386, Befund 14).

@@ -30,9 +30,13 @@ export interface ActivityHighlight {
 interface BackgroundState {
   tab: BackgroundTab;
   selections: Record<string, BackgroundSelection>;
+  /** Aufgeklappte Karten je Session (Eintrags-IDs); nur im Speicher, damit sie beim Wechsel der Reiter oder Sessions stehen bleiben. */
+  open: Record<string, readonly string[]>;
   highlight: ActivityHighlight | null;
   showTab: (tab: BackgroundTab) => void;
   select: (sessionId: string, tab: BackgroundTab, id: string) => void;
+  /** Klappt die Karte `id` der Session auf bzw. zu. */
+  toggleOpen: (sessionId: string, id: string) => void;
   /** Blendet den Bereich ein (nur auf diesen Klick hin), wählt „Aktivität“ und diesen Eintrag und hebt ihn hervor. */
   openItem: (sessionId: string, item: BackgroundItem) => void;
 }
@@ -50,6 +54,7 @@ function withSelection(
 export const useBackgroundStore = create<BackgroundState>((set, get) => ({
   tab: 'activity',
   selections: {},
+  open: {},
   highlight: null,
   showTab: (tab: BackgroundTab): void => {
     set({ tab });
@@ -58,6 +63,19 @@ export const useBackgroundStore = create<BackgroundState>((set, get) => ({
     set((state: BackgroundState) => ({
       selections: withSelection(state.selections, sessionId, tab, id),
     }));
+  },
+  toggleOpen: (sessionId: string, id: string): void => {
+    set((state: BackgroundState) => {
+      const current: readonly string[] = state.open[sessionId] ?? [];
+      return {
+        open: {
+          ...state.open,
+          [sessionId]: current.includes(id)
+            ? current.filter((openId: string) => openId !== id)
+            : [...current, id],
+        },
+      };
+    });
   },
   openItem: (sessionId: string, item: BackgroundItem): void => {
     const highlight: ActivityHighlight = { sessionId, id: item.id };

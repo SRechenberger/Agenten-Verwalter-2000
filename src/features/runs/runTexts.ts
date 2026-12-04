@@ -25,6 +25,8 @@ export interface RunInput {
   startedAt: number;
   expectedMs: number | null;
   progress: RunProgress | null;
+  /** Wann `progress` zuletzt wechselte, ms seit der Epoche; fehlt es, gilt der Fortschritt als eben gemeldet. */
+  progressAt?: number;
   lastLine: string | null;
 }
 
@@ -83,7 +85,7 @@ export function formatMinutes(totalSeconds: number): string {
 }
 
 function hasMeasuredProgress(progress: RunProgress | null): progress is RunProgress {
-  return progress !== null && progress.done > 0 && progress.done < progress.total;
+  return progress !== null && progress.done > 0 && progress.done <= progress.total;
 }
 
 /** Was die Oberfläche über einen laufenden Befehl zeigt, nach „Restdauer und Balken“ des Plans. Die Uhr kommt von außen. */
@@ -97,16 +99,20 @@ export function runView(run: RunInput, now: number): RunView {
   const base = { elapsedSeconds, expectedLabel, lastLine: run.lastLine };
 
   if (hasMeasuredProgress(run.progress)) {
-    const restSeconds: number =
-      (elapsedMs * (run.progress.total - run.progress.done)) / run.progress.done / MS_PER_SECOND;
+    const { done, total } = run.progress;
     const label: string = formatProgress(run.progress);
+    // Das Tempo gilt zum Zeitpunkt der Meldung; danach läuft die Restdauer mit der Uhr herunter, statt mit
+    // jeder Sekunde ohne neue Meldung zu wachsen. Bei `done == total` ist nichts mehr zu schätzen.
+    const reportedAt: number = Math.min(now, run.progressAt ?? now);
+    const paceMs: number = Math.max(0, reportedAt - run.startedAt) / done;
+    const restMs: number = paceMs * (total - done) - (now - reportedAt);
     return {
       ...base,
       kind: 'measured',
-      fraction: run.progress.done / run.progress.total,
+      fraction: done / total,
       progressLabel: label,
       valueLabel: label,
-      restLabel: formatRest(restSeconds),
+      restLabel: done === total ? null : formatRest(Math.max(0, restMs) / MS_PER_SECOND),
     };
   }
   if (expectedMs !== null && elapsedMs <= expectedMs) {

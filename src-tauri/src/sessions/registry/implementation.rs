@@ -39,13 +39,14 @@ use crate::implementation::model::{
     PhaseInput, PhaseView, ProjectProgress, StationInput, StationOptions, StationPatch,
     StationSettings, StoredReport, check_agents, station_label, stations_in,
 };
+use crate::implementation::plan;
 use crate::implementation::report::{self, Extras};
 use crate::implementation::wake::{self, WakeEvent, WakeFacts};
 use crate::implementation::{
     self, ALREADY_FINISHED, Countdowns, STATION_BEGUN, SessionLive, build_view, new_rows,
     station_in,
 };
-use crate::sessions::model::{PauseReason, SessionStatus};
+use crate::sessions::model::{PauseReason, QuestionRelay, SessionStatus};
 use crate::settings;
 use crate::tldr::model::SessionTldr;
 use crate::worktrees::SessionRepository;
@@ -1722,9 +1723,39 @@ impl SessionRegistry {
         view
     }
 
+    /// Ein Plan-Werkzeug (`implementation_create`, `implementation_set_phases`, `implementation_edit`) hat
+    /// Erfolg gehabt (ADR 062, Nachtrag Taiga 366): Der Wächter der aufrufenden Session gilt als erfüllt,
+    /// ihre offenen Hinweise „Kein Plan im Umsetzungstool“ sind erledigt. Der Strom des Agenten setzt
+    /// `called` nicht für jeden Weg des Aufrufs, das Werkzeug selbst weiß es sicher.
+    pub fn note_plan_tool_succeeded(&self, app: &AppHandle, session_id: &str) {
+        let Ok(session) = self.get(session_id) else {
+            return;
+        };
+        let updated = update(
+            app,
+            &session,
+            |state: &mut SessionState, outbox: &mut Outbox| {
+                let settled =
+                    plan::settle_after_plan_tool(state.plan_guard.as_mut(), &state.entries);
+                for entry in settled {
+                    state.replace_entry(outbox, entry);
+                }
+                Ok(())
+            },
+        );
+        if let Err(error) = updated {
+            session.log_line(format!("Wächter des Plans nicht aktualisiert: {error}"));
+        }
+    }
+
     /// Fortschritt und Zustand des Masters jeder gestarteten Sprint-Station (ADR 084): angenommene von allen
-    /// Stationen der Umsetzungen des Kind-Vorhabens, Status der Kind-Master-Session.
+    /// Stationen der Umsetzungen des Kind-Vorhabens, Status der Kind-Master-Session. Wartet der Master auf
+    /// eine Antwort, die beim Nutzer liegt (nicht bei einem Master der Kette, F4), heißt sein Zustand
+    /// `asking`. In einem abgebrochenen Sprint folgt die ungemeldete Station dem Kind-Master: Er arbeitet,
+    /// sie läuft; er ruht, sie wartet. Nie `WaitsForYou`, also keine neue Karte im Dashboard.
     fn apply_project_stations(&self, view: &mut ImplementationView) {
+        let cancelled = view.cancelled_at.is_some();
+        let mut changed = false;
         for station in view
             .phases
             .iter_mut()
@@ -1743,14 +1774,49 @@ impl SessionRegistry {
                     .flatten()
                     .map(|(done, total): (u32, u32)| ProjectProgress { done, total });
             }
-            if let Some(master) = project
+            let master_status = project
                 .child_master_session_id
                 .as_deref()
                 .and_then(|id: &str| self.get(id).ok())
-            {
-                let status = master.lock().status;
-                project.master_state = crate::db::enum_to_text(&status).ok();
+                .map(|master: Arc<Session>| {
+                    let state = master.lock();
+                    let asks_user = state.status == SessionStatus::Waiting
+                        && state
+                            .open_relay()
+                            .is_none_or(|relay: &QuestionRelay| relay.holder.is_none());
+                    (state.status, asks_user)
+                });
+            if let Some((status, asks_user)) = master_status {
+                project.master_state = if asks_user {
+                    Some("asking".to_owned())
+                } else {
+                    crate::db::enum_to_text(&status).ok()
+                };
             }
+            if cancelled
+                && station.report.is_none()
+                && station.state == model::StationState::Running
+            {
+                let works = master_status.is_some_and(|(status, _): (SessionStatus, bool)| {
+                    matches!(
+                        status,
+                        SessionStatus::Starting | SessionStatus::Running | SessionStatus::Waiting
+                    )
+                });
+                station.state = if works {
+                    model::StationState::Running
+                } else {
+                    model::StationState::Pending
+                };
+                changed = true;
+            }
+        }
+        if changed {
+            view.urgency = implementation::urgency_of(
+                view.phases
+                    .iter()
+                    .flat_map(|phase: &PhaseView| phase.stations.iter()),
+            );
         }
     }
 }

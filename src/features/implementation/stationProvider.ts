@@ -20,6 +20,33 @@ export function choiceLabel(endpoints: readonly Endpoint[], choice: EndpointChoi
   return endpoint === undefined ? choice.model : `${endpoint.name}/${choice.model}`;
 }
 
+/** Das Endpunkt-Modell, auf dem die Station läuft oder laufen wird: vor dem Start das aufgelöste der Station,
+ *  danach das ihrer Session; `null` ohne Endpunkt. Karte und Zeitleiste lesen es hier. */
+export function stationEndpointOf(
+  station: Pick<StationView, 'sessionId' | 'agentEndpoint'>,
+  session: Pick<SessionSummary, 'endpoint'> | null,
+): EndpointChoice | null {
+  return station.sessionId === null ? station.agentEndpoint : (session?.endpoint ?? null);
+}
+
+/** Kommt das Endpunkt-Modell vom Typ (Station ohne Session, selbst ohne Wahl, Herkunft Typ), steht „Standard“
+ *  gedrückt und heißt „Standard: <Beschriftung>“ statt des Modells der Regel (Taiga 366): die Beschriftung des
+ *  Endpunkt-Modells; sonst `null`. */
+export function typeEndpointLabel(
+  station: Pick<StationView, 'sessionId' | 'endpoint' | 'agentEndpoint' | 'agentEndpointFrom'>,
+  endpoints: readonly Endpoint[],
+): string | null {
+  if (
+    station.sessionId !== null ||
+    station.endpoint !== null ||
+    station.agentEndpoint === null ||
+    station.agentEndpointFrom !== 'type'
+  ) {
+    return null;
+  }
+  return choiceLabel(endpoints, station.agentEndpoint);
+}
+
 type SwitchableStation = Pick<
   StationView,
   'kind' | 'byUser' | 'sessionId' | 'startedAt' | 'completedAt' | 'report' | 'state'

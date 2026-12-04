@@ -28,7 +28,7 @@
   const outline = overlayStyle(document.createElement('div'));
   Object.assign(outline.style, {
     display: 'none',
-    border: '2px solid #c4572f',
+    border: '2px solid #a8461f',
     margin: '-2px',
   });
   const tag = overlayStyle(document.createElement('div'));
@@ -36,7 +36,7 @@
     display: 'none',
     padding: '2px 5px',
     borderRadius: '3px',
-    background: '#c4572f',
+    background: '#a8461f',
     color: '#fff',
     fontSize: '11px',
     lineHeight: '14px',
@@ -142,7 +142,7 @@
       const node = overlayStyle(document.createElement('div'));
       node.textContent = String(mark.n);
       Object.assign(node.style, {
-        width: `${MARK_SIZE}px`, height: `${MARK_SIZE}px`, borderRadius: '50%', background: '#c4572f', color: '#fff',
+        width: `${MARK_SIZE}px`, height: `${MARK_SIZE}px`, borderRadius: '50%', background: '#a8461f', color: '#fff',
         display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '700',
       });
       markNodes.push({ node, element });

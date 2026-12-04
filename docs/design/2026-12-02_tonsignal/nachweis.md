@@ -42,7 +42,8 @@ will, setzt `PIPEWIRE_NODE=<senke>` (nicht `PULSE_SINK`).
 Nicht im Probelauf geprüft (kein Windows-Rechner). Die Attrappe ist ein Node-Skript und lässt sich unter Windows
 nicht direkt als Programm starten; darum nimmt dieser Weg die echte Claude-Kommandozeile mit deinem Konto: eine
 einzige kurze Antwort mit Haiku, und ihr Verlauf landet in deinem echten Claude-Ordner. Der Kern liest den
-Datenordner der App über `USERPROFILE` (`standalone::home_dir`).
+Datenordner der App über `VERWALTER_DATA_DIR`, nicht über `USERPROFILE`: Die Anmeldung der Claude-Kommandozeile und
+Cargo bleiben deine.
 
 ```powershell
 $W = "C:\pfad\zum\worktree"                                    # Ordner dieses Branches
@@ -50,11 +51,8 @@ $D = Join-Path $env:TEMP ("verwalter-nachweis-" + [guid]::NewGuid())
 New-Item -ItemType Directory $D | Out-Null
 pnpm -C $W install --frozen-lockfile
 node "$W\docs\design\2026-12-02_tonsignal\nachweis\seed" $D claude
-$env:VERWALTER_CLAUDE_PATH = (Get-Command claude).Source       # vor dem Umstellen von USERPROFILE ermitteln
-$env:CLAUDE_CONFIG_DIR = Join-Path $env:USERPROFILE ".claude"  # Anmeldung der Claude-Kommandozeile bleibt deine
-$env:CARGO_HOME = Join-Path $env:USERPROFILE ".cargo"
-$env:RUSTUP_HOME = Join-Path $env:USERPROFILE ".rustup"
-$env:USERPROFILE = $D
+$env:VERWALTER_CLAUDE_PATH = (Get-Command claude).Source
+$env:VERWALTER_DATA_DIR = Join-Path $D ".verwalter"            # Datenordner der App; USERPROFILE bleibt deins
 pnpm -C $W tauri dev
 ```
 

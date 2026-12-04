@@ -11,6 +11,17 @@ export function isSprintOpen(sprint: Pick<Sprint, 'finishedAt' | 'cancelledAt'>)
   return sprint.finishedAt === null && sprint.cancelledAt === null;
 }
 
+/** Ob die Zeilen unter einem Sprint in der Leiste stehen (Taiga 366): Ein offener Sprint zeigt sie immer, ein
+ *  abgeschlossener oder abgebrochener steht eingeklappt, nur mit seiner Zeile. Der Chevron (`choice`, die Wahl
+ *  des Nutzers; `undefined` ohne Wahl) klappt seinen Master auf, und die offene Session unter ihm hält ihn auf. */
+export function isSprintExpanded(
+  sprint: Pick<Sprint, 'finishedAt' | 'cancelledAt'>,
+  choice: boolean | undefined,
+  containsActive: boolean,
+): boolean {
+  return isSprintOpen(sprint) || (choice ?? containsActive);
+}
+
 export type SprintPhase = 'planning' | 'running' | 'paused' | 'finished' | 'cancelled';
 
 /** Wo der Sprint steht: in Planung (nicht gestartet), läuft, pausiert, abgeschlossen oder abgebrochen. */

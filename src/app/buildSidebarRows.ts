@@ -27,7 +27,14 @@ export type SidebarRow = (
   /** Kopf „Sprints“ über den Sprints (ADR 084, Entwurf 1). */
   | { kind: 'sprintHead'; key: string; count: number }
   /** Ein Sprint; darunter sein Master und seine Vorhaben (L-A). */
-  | { kind: 'sprint'; key: string; sprint: Sprint; implementation: ImplementationView | null }
+  | {
+      kind: 'sprint';
+      key: string;
+      sprint: Sprint;
+      implementation: ImplementationView | null;
+      /** Ein abgeschlossener oder abgebrochener Sprint steht eingeklappt (`isSprintExpanded`). */
+      isExpanded: boolean;
+    }
   /** Kopf „Vorhaben“ unter den Sprints. */
   | { kind: 'projectsHead'; key: string }
   | {
@@ -108,6 +115,8 @@ export interface SidebarSprintEntry {
   sessions: readonly SessionSummary[];
   /** Die Vorhaben der Sprint-Stationen (L-A): Sie stehen nur hier, nicht in der allgemeinen Liste. */
   projects: readonly SidebarProjectEntry[];
+  /** `false`: nur die Zeile des Sprints, ohne seinen Master (Taiga 366). */
+  isExpanded: boolean;
 }
 
 export interface SidebarGroupEntry {
@@ -178,8 +187,11 @@ function mostUrgentStatus(projects: readonly SidebarProjectEntry[]): DisplayStat
 /** Die Zeile des Sprints, darunter sein Master (die Session mit eigener Zeile) und seine Vorhaben. Die Vorhaben
  *  eines abgeschlossenen oder abgebrochenen Sprints stehen nicht mehr hier (`projectsUnderSprints`). */
 function pushSprintRows(rows: SidebarRow[], entry: SidebarSprintEntry): void {
-  const { sprint, implementation, sessions, projects } = entry;
-  rows.push({ kind: 'sprint', key: `sprint:${sprint.id}`, sprint, implementation });
+  const { sprint, implementation, sessions, projects, isExpanded } = entry;
+  rows.push({ kind: 'sprint', key: `sprint:${sprint.id}`, sprint, implementation, isExpanded });
+  if (!isExpanded) {
+    return;
+  }
   const shown: SessionSummary[] = visibleSessions(sessions);
   const children: SidebarRow[] = shown.map((session: SessionSummary): SidebarRow => ({
     kind: 'session',

@@ -16,7 +16,8 @@
     display: flex;
     flex-direction: column;
     flex: 1 1 0;
-    min-width: 0;
+    /* Die Chatspalte bleibt bedienbar: Dock und Bereich rechts geben vorher nach (ADR 055). */
+    min-width: 360px;
     container: main / inline-size;
   }
 

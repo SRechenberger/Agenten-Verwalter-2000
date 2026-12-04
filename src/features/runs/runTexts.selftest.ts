@@ -61,12 +61,12 @@ const cases: Case[] = [
     expected: ['none', null, '', null, 30],
   },
   {
-    name: 'progress_that_has_not_started_or_is_done_falls_back_to_the_estimate',
+    name: 'progress_that_has_not_started_falls_back_to_the_estimate_and_a_done_one_is_measured',
     actual: () => [
       runView(run(null, { done: 0, total: 40, unit: 'count' }), at(10)).kind,
       runView(run(null, { done: 40, total: 40, unit: 'count' }), at(10)).kind,
     ],
-    expected: ['none', 'none'],
+    expected: ['none', 'measured'],
   },
   {
     name: 'a_percent_progress_reads_as_percent_and_a_count_as_done_of_total',
@@ -116,6 +116,38 @@ const cases: Case[] = [
     name: 'a_run_is_visible_from_exactly_two_seconds',
     actual: () => [runVisible(START, START + 1999), runVisible(START, START + 2000)],
     expected: [false, true],
+  },
+  {
+    name: 'a_finished_count_is_measured_with_a_full_bar_and_no_rest_and_keeps_its_progress_text',
+    actual: (): unknown => {
+      const v: RunView = runView(run(null, { done: 10, total: 10, unit: 'count' }), at(60));
+      return [v.kind, v.fraction, v.valueLabel, v.restLabel, runClockLabel(v)];
+    },
+    expected: ['measured', 1, '10/10', null, '10/10'],
+  },
+  {
+    name: 'the_rest_runs_down_with_the_clock_between_two_reports_instead_of_jumping',
+    actual: (): unknown => {
+      // 1/4 um 10 s gemeldet: 10 s je Schritt, 30 s Rest zum Zeitpunkt der Meldung.
+      const input: RunInput = {
+        ...run(null, { done: 1, total: 4, unit: 'count' }),
+        progressAt: at(10),
+      };
+      return [10, 15, 20, 39].map((seconds: number) => runView(input, at(seconds)).restLabel);
+    },
+    expected: ['~0:30', '~0:25', '~0:20', '~0:05'],
+  },
+  {
+    name: 'a_new_report_sets_the_pace_again_from_its_own_moment',
+    actual: (): unknown => {
+      // 2/4 um 40 s gemeldet: 20 s je Schritt, 40 s Rest.
+      const input: RunInput = {
+        ...run(null, { done: 2, total: 4, unit: 'count' }),
+        progressAt: at(40),
+      };
+      return runView(input, at(40)).restLabel;
+    },
+    expected: '~0:40',
   },
 ];
 

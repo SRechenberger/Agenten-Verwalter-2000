@@ -24,5 +24,8 @@ pub async fn note_write(
 ) -> Result<NoteSaved, CommandError> {
     registry.project_workspace(&project_id)?;
     let path = crate::notes::path_of(&data_dir(&app)?, &project_id)?;
-    crate::notes::write(&path, &text)
+    // Beim Schließen des Fensters sieht niemand mehr die Anzeige der Oberfläche: Das Log hält den Fehler fest (ADR 087).
+    crate::notes::write(&path, &text).inspect_err(|error| {
+        eprintln!("Notiz des Vorhabens {project_id} nicht gespeichert: {error}");
+    })
 }

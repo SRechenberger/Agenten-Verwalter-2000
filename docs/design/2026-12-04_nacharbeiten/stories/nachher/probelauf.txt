@@ -1,0 +1,76 @@
+Probelauf Lane stories (Fr 4. Dez 18:27:31 UTC 2026)
+Stand: Umsetzung plus Fix-Runde 1, pnpm tauri dev, Linux, Xvfb :53 + twm, Vite 1453 --strictPort, Wegwerf-HOME mit gesäter DB
+(wie Vorher: Vorhaben Nacharbeiten, #1 Probe erledigt, #2 Wartet -> pausiert; Theme Probe Blau mit hellem Akzent #2255aa, nicht gewählt).
+Messung im Webview per getComputedStyle/elementFromPoint, Klicks und Tasten per XTest, Schließen per WM_DELETE_WINDOW.
+
+## S5 (388) Stellen aus V1, Fenster 1280x800 (vorher hell 4.44 / 4.42)
+== light dashboard
+  .sidebar__dashboard-count     '1'               Schrift rgb(255, 255, 255)  Grund rgb(138, 87, 0)    6.10:1
+  .postfach__folder-count--warn '1'               Schrift rgb(138, 87, 0)     Grund rgb(255, 255, 255) 6.10:1
+  .postfach__session-state      'wartet auf dich' Schrift rgb(138, 87, 0)     Grund rgb(255, 255, 255) 6.10:1
+  .popup-button--primary        'Fortsetzen'      Schrift rgb(255, 255, 255)  Grund rgb(168, 70, 31)   5.90:1
+== light chat
+  .sidebar__dashboard-count     '1'               Schrift rgb(255, 255, 255)  Grund rgb(138, 87, 0)    6.10:1
+  .composer__send               'Senden (Enter)'  Schrift rgb(255, 255, 255)  Grund rgb(168, 70, 31)   5.90:1
+== Suche über alle sichtbaren Elemente (scan, hell): dieselben Stellen, keine weitere
+{"tag":"743c2f06453e4a7aa01587438499cd35","ok":{"scheme":"light","vars":{"amber":"rgb(138, 87, 0)","waiting":"rgb(138, 87, 0)","onAcc":"rgb(255, 255, 255)","acc":"rgb(168, 70, 31)"},"out":[{"kind":"onAmber","cls":"sidebar__dashboard-count","text":"1","aria":null,"disabled":false,"opacity":"1","fg":"rgb(255, 255, 255)","bg":"rgb(138, 87, 0)","ratio":6.1,"rect":[219,648,18,15]},{"kind":"onAccent","cls":"composer__send","text":"","aria":"Senden (Enter)","disabled":false,"opacity":"1","fg":"rgb(255, 255, 255)","bg":"rgb(168, 70, 31)","ratio":5.9,"rect":[1211,745,30,30]}]}}
+{"tag":"5c504fb1d8cf4bd7bbee0e7264bbde02","ok":{"scheme":"light","vars":{"amber":"rgb(138, 87, 0)","waiting":"rgb(138, 87, 0)","onAcc":"rgb(255, 255, 255)","acc":"rgb(168, 70, 31)"},"out":[{"kind":"onAmber","cls":"sidebar__dashboard-count","text":"1","aria":null,"disabled":false,"opacity":"1","fg":"rgb(255, 255, 255)","bg":"rgb(138, 87, 0)","ratio":6.1,"rect":[219,648,18,15]},{"kind":"amber","cls":"postfach__folder-count postfach__folder-count--warn","text":"1","aria":null,"disabled":false,"opacity":"1","fg":"rgb(138, 87, 0)","bg":"rgb(255, 255, 255)","ratio":6.1,"rect":[444,85,7,17]},{"kind":"amber","cls":"postfach__session-state","text":"wartet auf dich","aria":null,"disabled":false,"opacity":"1","fg":"rgb(138, 87, 0)","bg":"rgb(255, 255, 255)","ratio":6.1,"rect":[370,306,81,15]},{"kind":"onAccent","cls":"popup-button popup-button--primary","text":"Fortsetzen","aria":null,"disabled":false,"opacity":"1","fg":"rgb(255, 255, 255)","bg":"rgb(168, 70, 31)","ratio":5.9,"rect":[1173,169,91,28]}]}}
+== dark dashboard (gleich V1)
+  .sidebar__dashboard-count 8.86, .postfach__folder-count--warn 8.86, .postfach__session-state 8.86, .popup-button--primary rgb(29,19,14) auf rgb(224,130,92) 6.53
+== dark chat (gleich V1)
+  .sidebar__dashboard-count 8.86, .composer__send 6.53
+== Theme Probe Blau per Klick gewählt, hell
+{"tag":"13715b1dc9cd4bbdab43d9ae950d66a9","ok":{"scheme":"skin-style light","accent":"rgb(34, 85, 170)","settingsStyle":"17cbd11d-77e5-479f-a18e-6fb4405aaf32","radios":[{"checked":false,"label":"Standard"},{"checked":true,"label":"Probe Blauaktiv"}]}}
+{"tag":"d90e3d65b9c44a2689fc4316612a83ec","ok":{"scheme":"skin-style light","out":{".sidebar__dashboard-count":{"text":"1","fg":"rgb(255, 255, 255)","bg":"rgb(138, 87, 0)","ratio":6.1,"disabled":false},".postfach__folder-count--warn":null,".postfach__session-state":null,".popup-button--primary":null,".composer__send":{"text":"Senden (Enter)","fg":"rgb(255, 255, 255)","bg":"rgb(34, 85, 170)","ratio":7.12,"disabled":false}}}}
+
+## S1 (381) Fenster 900x700, helles Schema; elementFromPoint in der Mitte (ok = Treffer liegt im Knopf)
+== collapsed=false right=activity
+  Breiten: Seitenleiste 200, Hauptspalte 360, Aktivität 340, Dock None; Leiste 294x108, scrollWidth/clientWidth [294, 294]
+  Senden           Mitte [387, 660] -> path.                  TRIFFT
+  Modus            Mitte [270, 660] -> span.                  TRIFFT
+  MCP              Mitte [336, 660] -> button.mcp-chip        TRIFFT
+  Browser          Mitte [476, 626] -> span.                  TRIFFT
+  TL;DR erstellen  Mitte [504, 153] -> button.tldr-button     TRIFFT
+== collapsed=false right=dock
+  Breiten: Seitenleiste 200, Hauptspalte 360, Aktivität None, Dock 340; Leiste 294x108, scrollWidth/clientWidth [294, 294]
+  Senden           Mitte [387, 660] -> path.                  TRIFFT
+  Modus            Mitte [270, 660] -> span.                  TRIFFT
+  MCP              Mitte [336, 660] -> button.mcp-chip        TRIFFT
+  Browser          Mitte [476, 626] -> span.                  TRIFFT
+  TL;DR erstellen  Mitte [504, 153] -> button.tldr-button     TRIFFT
+== collapsed=true right=activity
+  Breiten: Seitenleiste 44, Hauptspalte 416, Aktivität 440, Dock None; Leiste 350x74, scrollWidth/clientWidth [350, 350]
+  Senden           Mitte [406, 660] -> path.                  TRIFFT
+  Modus            Mitte [289, 660] -> span.                  TRIFFT
+  MCP              Mitte [356, 660] -> button.mcp-chip        TRIFFT
+  Browser          Mitte [209, 660] -> span.                  TRIFFT
+  TL;DR erstellen  Mitte [356, 153] -> button.tldr-button     TRIFFT
+== collapsed=true right=dock
+  Breiten: Seitenleiste 44, Hauptspalte 396, Aktivität None, Dock 460; Leiste 330x108, scrollWidth/clientWidth [330, 330]
+  Senden           Mitte [165, 660] -> path.                  TRIFFT
+  Modus            Mitte [370, 626] -> span.                  TRIFFT
+  MCP              Mitte [115, 660] -> button.mcp-chip        TRIFFT
+  Browser          Mitte [290, 626] -> span.                  TRIFFT
+  TL;DR erstellen  Mitte [348, 153] -> button.tldr-button     TRIFFT
+== Enter (Seitenleiste zu, Dock rechts): Klick ins Feld, Taste Return per XTest
+{"tag":"ab31ee22b7b64a95a363818f6234dc10","ok":{"sent":[],"value":"","focused":"","err":"Fehler vom AgentenNot logged in · Please run /loginAgent neu startenProtokoll anzeigen"}}
+  Feld geleert, chat_send lief (der Abfang im Webview griff nicht); der Agent startete mit Wegwerf-HOME und meldete 'Not logged in' -> s1-enter-gesendet.png
+
+## S2 (383) tippen, sofort schließen, Neustart mit demselben HOME
+letzte Taste ~1796408756.909, close 1796408757.161, Abstand 251 ms
+  Datei notizen/<Vorhaben-ID>.txt nach dem Schließen: 'S2 schnell'
+  nach Neustart, Reiter Notiz: {"tag":"b13a1a80ac0c4df3a23deb755e7eab3e","ok":"S2 schnell"}
+
+## S3 (383) notizen schreibgeschützt (chmod 555), tippen, schließen
+letzte Taste ~1796408819.714; close 1796408819.963 (249 ms danach); verwalter weg nach 0.21 s
+  Datei unverändert 'S2 schnell'; Log der App:
+  Notiz des Vorhabens 0a5cc363-e3d1-44be-912f-5872a0b1e157 nicht gespeichert: Dateisystem: Keine Berechtigung (os error 13)
+  19:26:59 [vite] (client) [console.error] Notiz beim Schließen nicht gespeichert {"kind":"io","message":"Keine Berechtigung (os error 13)"}
+  danach chmod 755
+
+## S4 (383) Port 1455 belegt (Attrappe der Lane aktivitaet, ss -ltn) -> offen, durch Review belegt
+
+## S6 (386/14) dunkles Schema, Einstellungen > Themes
+{"tag":"bcfd70c839f9427cad6db8782450652f","ok":{"scheme":"dark","lists":2,"rect":[504,336,716,108],"radios":[{"checked":true,"label":"Standardaktiv","appearance":"none","bg":"rgb(31, 31, 31)","border":"4px solid rgb(224, 130, 92)","accent":"auto","rect":[504,384,12,12]},{"checked":false,"label":"Probe Blau","appearance":"none","bg":"rgb(31, 31, 31)","border":"1px solid rgb(143, 143, 143)","accent":"auto","rect":[504,418,12,12]}],"buttons":[{"text":"＋ Theme","cls":"settings-view__button","radius":"2px","rect":[1017,336,86,30]},{"text":"Importieren …","cls":"settings-view__button","radius":"2px","rect":[1109,336,111,30]},{"text":"Bearbeiten","cls":"settings-view__button","radius":"2px","rect":[932,409,92,30]},{"text":"Exportieren …","cls":"settings-view__button","radius":"2px","rect":[1028,409,111,30]},{"text":"Löschen","cls":"settings-view__button skin-list__danger","radius":"2px","rect":[1143,409,77,30]}]}}
+{"tag":"5ce0c7c991dc41aebe7a2113c32700a7","ok":[{"title":null,"radios":[{"checked":true,"label":"Standardaktiv","app":"none","border":"4px rgb(224, 130, 92)","bg":"rgb(31, 31, 31)","w":"12px"},{"checked":false,"label":"Probe Blau","app":"none","border":"1px rgb(143, 143, 143)","bg":"rgb(31, 31, 31)","w":"12px"}],"radii":["2px"],"other":["6px","2px"]},{"title":null,"radios":[{"checked":true,"label":"Standardaktiveingebaute T","app":"none","border":"4px rgb(224, 130, 92)","bg":"rgb(31, 31, 31)","w":"12px"}],"radii":["2px"],"other":["6px","2px"]}]}
+  Pixel in der Mitte des nicht gewählten Optionsfelds: srgb(31,31,31) (vorher srgb(255,255,255))

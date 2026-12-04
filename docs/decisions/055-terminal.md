@@ -27,3 +27,7 @@ Wer neben dem Agenten arbeitet, braucht eine Kommandozeile in genau dem Ordner, 
 - **macOS und Linux sind ungeprüft:** die Shell-Wahl ist nur per Code-Blick auf die `cfg`-Zweige belegt.
 - **Enkelprozesse:** ob ein in `cmd` gestartetes Programm (`pnpm dev`) mit „×“ oder App-Ende stirbt, hängt am Schließen der ConPTY unter Windows. Bleibt es stehen, braucht es ein Job-Objekt.
 - Die letzten Ausgabezeilen unter Windows hängen daran, dass der Warte-Thread die ConPTY erst nach dem Ende des Prozesses schließt.
+
+## Nachtrag 2026-12-04: Nacharbeiten 0.83.0 (Taiga 381)
+
+Die Chatspalte hat eine Mindestbreite von 360 px (`.app__main`), und das Dock rechts gibt nach (`flex-shrink: 1`, `min-width: 320px`), statt sie zu verdrängen. Bei 900 px passen Seitenleiste (200), Chat (360) und Dock oder Bereich Aktivität (320) gerade. Die Leiste des Eingabefelds bricht um, damit alle Knöpfe erreichbar bleiben.

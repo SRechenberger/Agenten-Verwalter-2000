@@ -25,8 +25,8 @@ export function showsStatusChip(isSprintView: boolean): boolean {
   return !isSprintView;
 }
 
-/** Zustand der Master-Session des Vorhabens, wie ihn der Core als `SessionStatus` meldet; `null` ohne Master
- *  („–“) und eine fremde Kennung roh. */
+/** Zustand der Master-Session des Vorhabens, wie ihn der Core als `SessionStatus` meldet, dazu `asking`: Der
+ *  Master wartet auf eine Antwort, die beim Nutzer liegt; `null` ohne Master („–“) und eine fremde Kennung roh. */
 export function masterStateText(state: string | null): string {
   switch (state) {
     case null:
@@ -39,6 +39,8 @@ export function masterStateText(state: string | null): string {
       return 'Master arbeitet';
     case 'waiting':
       return 'Master wartet';
+    case 'asking':
+      return 'Master fragt dich';
     case 'paused':
       return 'Master pausiert';
     case 'completed':
