@@ -58,7 +58,7 @@ interface FileViewerProps {
 }
 
 /** Bytes, Kilobyte oder Megabyte, je nach Größe. */
-function sizeText(bytes: number): string {
+export function sizeText(bytes: number): string {
   if (bytes < BYTES_PER_KB) {
     return `${formatCount(bytes)} B`;
   }
@@ -69,7 +69,7 @@ function sizeText(bytes: number): string {
 }
 
 /** Zeitpunkt der letzten Änderung der Datei: Tag und Uhrzeit, der volle Zeitpunkt als Titel. */
-function modifiedText(at: number): { text: string; title: string } {
+export function modifiedText(at: number): { text: string; title: string } {
   const date = new Date(at);
   return {
     text: date.toLocaleString('de-DE', {
@@ -141,6 +141,7 @@ export function FileViewer({
   const view: FileView = isChanged ? (open.view ?? 'diff') : 'file';
   // Größe und Zeit im Kopf, auch in der Ansicht „Änderung“; der Inhalt der ganzen Datei kommt aus derselben Antwort.
   const file: FileContentState = useFileContent(
+    'repo',
     sessionId,
     entryKey,
     open.path,
@@ -425,6 +426,7 @@ export function FileViewer({
         handle={handleRef}
         onPosition={handlePosition}
         isRemote={isRemote}
+        isSessionFile={false}
       />
     );
   }
@@ -506,6 +508,8 @@ interface FileContentViewProps {
   onPosition: (stop: StopPosition) => void;
   /** Gäste haben den Knopf „In VS Code öffnen“ nicht; der Hinweis darauf entfällt. */
   isRemote: boolean;
+  /** Eine Session-Datei: Es gibt keine Änderung, in der steht, was entfernt wurde. */
+  isSessionFile: boolean;
 }
 
 function stateNotice(title: string, text: string): ReactElement {
@@ -517,8 +521,8 @@ function stateNotice(title: string, text: string): ReactElement {
   );
 }
 
-/** Der Inhalt der Datei im Arbeitsverzeichnis: Text, Bild oder ein Hinweis zu ihrem Zustand. */
-function FileContentView({
+/** Der Inhalt einer Datei auf der Platte: Text, Bild oder ein Hinweis zu ihrem Zustand. */
+export function FileContentView({
   sessionId,
   reach,
   file,
@@ -530,6 +534,7 @@ function FileContentView({
   handle,
   onPosition,
   isRemote,
+  isSessionFile,
 }: FileContentViewProps): ReactElement {
   const { content, error, isLoading } = file;
   if (isLoading) {
@@ -583,7 +588,9 @@ function FileContentView({
       case 'missing':
         return stateNotice(
           'Datei gibt es nicht mehr',
-          'Sie wurde gelöscht; in „Änderung“ steht, was entfernt wurde.',
+          isSessionFile
+            ? 'Sie wurde gelöscht.'
+            : 'Sie wurde gelöscht; in „Änderung“ steht, was entfernt wurde.',
         );
     }
   }

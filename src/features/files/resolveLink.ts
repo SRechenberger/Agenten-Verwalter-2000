@@ -1,7 +1,44 @@
 // Reine Entscheidung für einen Dateilink aus dem Chat; Selbsttest: `resolveLink.selftest.ts`. Nur Typ-Importe.
 import type { LoadState } from './buildTreeRows.ts';
 import type { RepoTree } from '../../lib/bindings/RepoTree.ts';
+import type { SessionFile } from '../../lib/bindings/SessionFile.ts';
+import type { SessionFileGroup } from '../../lib/bindings/SessionFileGroup.ts';
+import type { SessionFilesListing } from '../../lib/bindings/SessionFilesListing.ts';
 import type { PendingLink } from '../../stores/files.ts';
+
+/** Ein Link, den „Dateien“ in den Bäumen der Repositories auflöst; Session-Dateien suchen in der Liste
+ *  (`findSessionFile`). */
+export type RepoPendingLink = Exclude<PendingLink, { kind: 'session' }>;
+
+/** Eine Datei der Liste samt der Gruppe, unter der sie steht. */
+export interface SessionFileMatch {
+  group: SessionFileGroup;
+  file: SessionFile;
+}
+
+const WINDOWS_PATH = /^(?:[a-z]:[\\/]|\\\\)/i;
+
+/** Unter Windows zählen weder Groß-/Kleinschreibung noch die Richtung der Trennzeichen. */
+export function comparablePath(path: string): string {
+  return WINDOWS_PATH.test(path) ? path.replace(/\//g, '\\').toLowerCase() : path;
+}
+
+/** Die Datei in der Liste: erst mit dem genauen Pfad, dann in der Schreibweise des Systems. Führen mehrere
+ *  Sessions sie, gewinnt die erste Gruppe (der Kern stellt die anfragende nach vorn). */
+export function findSessionFile(
+  listing: SessionFilesListing,
+  path: string,
+): SessionFileMatch | null {
+  const files: SessionFileMatch[] = listing.groups.flatMap((group: SessionFileGroup) =>
+    group.files.map((file: SessionFile) => ({ group, file })),
+  );
+  const wanted: string = comparablePath(path);
+  return (
+    files.find((match: SessionFileMatch) => match.file.path === path) ??
+    files.find((match: SessionFileMatch) => comparablePath(match.file.path) === wanted) ??
+    null
+  );
+}
 
 /** Was von einem Repository-Knoten für die Auflösung gebraucht wird (`RepoGroup` erfüllt es). */
 export interface LinkFile {
@@ -88,7 +125,7 @@ function isSettled(group: LinkGroup, trees: ReadonlyMap<string, LoadState<RepoTr
  *  die gezeigten Gruppen sind schon die des ganzen Vorhabens; sonst führt ein Fehlschlag zu `widen`, nicht zu
  *  `missing` (Schlüssel und Namen gelten vorhabenweit, die gezeigte Reichweite kann enger sein). */
 export function resolvePendingLink<G extends LinkGroup>(
-  pending: PendingLink,
+  pending: RepoPendingLink,
   groups: readonly G[],
   trees: ReadonlyMap<string, LoadState<RepoTree>>,
   isWholeProject: boolean,

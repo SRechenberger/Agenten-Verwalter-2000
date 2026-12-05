@@ -56,6 +56,8 @@ interface SessionHeaderProps {
   gitStatus: GitSessionStatus | null;
   /** Artefakte des Vorhabens; „Artefakte“ erscheint erst ab dem ersten. */
   artifactCount: number;
+  /** Ohne Repository erscheint „Dateien“ nur mit Session-Dateien. */
+  hasSessionFiles: boolean;
   /** Laufende Prozesse und Subagenten der Session. */
   runningActivityCount: number;
   isActivityOpen: boolean;
@@ -78,6 +80,7 @@ export function SessionHeader({
   changes,
   gitStatus,
   artifactCount,
+  hasSessionFiles,
   runningActivityCount,
   isActivityOpen,
   onToggleActivity,
@@ -121,12 +124,12 @@ export function SessionHeader({
       ? session.runningMs
       : session.runningMs + Math.max(0, now - session.runningSince);
   const notePlacement = useNotePlacement(session.projectId);
-  // „Dateien“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
+  // „Dateien“ gibt es nur mit Repository oder Session-Datei, „Artefakte“ nur mit mindestens einem Artefakt,
   // „Notiz“ nur mit der Einstellung „Als Reiter oben“ und bei einem eigenen Vorhaben.
   const views: readonly SessionView[] = SESSION_VIEWS.filter(
     (view: SessionView) =>
       view === 'chat' ||
-      (view === 'files' && session.repositoryCount > 0) ||
+      (view === 'files' && (session.repositoryCount > 0 || hasSessionFiles)) ||
       (view === 'artifacts' && artifactCount > 0) ||
       (view === 'note' && notePlacement === 'tab'),
   );
