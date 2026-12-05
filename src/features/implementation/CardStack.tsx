@@ -21,7 +21,7 @@ import {
 import { masterOf } from '@/features/implementation/masterTexts';
 import { PlanChangeCard, type ProposalOverride } from '@/features/implementation/PlanChangeCard';
 import { latestSessionOf } from '@/features/implementation/stationAgent';
-import { agentSessionId } from '@/features/sprints/projectStation';
+import { agentSessionId, isProjectStation } from '@/features/sprints/projectStation';
 import { stationDisplay } from '@/features/implementation/commandStation';
 import { StationCard, type CardSectionKey } from '@/features/implementation/StationCard';
 import { StationDot } from '@/features/implementation/StationDot';
@@ -217,7 +217,13 @@ export function CardStack({
             ? null
             : (sessions.find((session: SessionSummary) => session.id === stationSessionId) ?? null)
         }
-        ruleSession={latestSessionOf(sessions, homeIdOf(implementation))}
+        // Eine Sprint-Station startet keine eigene Session: Ohne Kind-Master gilt keine Regel, auch nicht die
+        // des Sprint-Masters (Taiga 366).
+        ruleSession={
+          isProjectStation(focusedStation.station)
+            ? null
+            : latestSessionOf(sessions, homeIdOf(implementation))
+        }
         changesCount={changesCount}
         openSections={openSections}
         onToggleSection={(key: CardSectionKey): void => {

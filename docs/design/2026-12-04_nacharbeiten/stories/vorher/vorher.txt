@@ -1,0 +1,62 @@
+Vorher-Lauf Lane stories (Fr 4. Dez 15:56:53 UTC 2026)
+Stand: Worktree unverändert (Basis Release 0.82.0), pnpm tauri dev, Linux, Xvfb :53 + twm, Vite 1453 --strictPort, Wegwerf-HOME mit gesäter DB
+(Vorhaben Nacharbeiten: #1 Probe erledigt, #2 Wartet -> beim Start pausiert; Theme Probe Blau nicht gewählt). Messung im Webview per getComputedStyle/elementFromPoint.
+Kontrast: WCAG-Verhältnis, Hintergrund = nächster deckender Vorfahr.
+
+## V1 (388) Stellen, Fenster 1280x800
+== light dashboard
+  .sidebar__dashboard-count        '1'                  Schrift rgb(255, 255, 255)   Grund rgb(168, 106, 0)     4.44:1
+  .postfach__folder-count--warn    '1'                  Schrift rgb(168, 106, 0)     Grund rgb(255, 255, 255)   4.44:1
+  .postfach__session-state         'wartet auf dich'    Schrift rgb(168, 106, 0)     Grund rgb(255, 255, 255)   4.44:1
+  .popup-button--primary           'Fortsetzen'         Schrift rgb(255, 255, 255)   Grund rgb(196, 87, 47)     4.42:1
+== light chat
+  .sidebar__dashboard-count        '1'                  Schrift rgb(255, 255, 255)   Grund rgb(168, 106, 0)     4.44:1
+  .composer__send                  'Senden (Enter)'     Schrift rgb(255, 255, 255)   Grund rgb(196, 87, 47)     4.42:1
+== dark dashboard
+  .sidebar__dashboard-count        '1'                  Schrift rgb(31, 31, 31)      Grund rgb(242, 179, 61)    8.86:1
+  .postfach__folder-count--warn    '1'                  Schrift rgb(242, 179, 61)    Grund rgb(31, 31, 31)      8.86:1
+  .postfach__session-state         'wartet auf dich'    Schrift rgb(242, 179, 61)    Grund rgb(31, 31, 31)      8.86:1
+  .popup-button--primary           'Fortsetzen'         Schrift rgb(29, 19, 14)      Grund rgb(224, 130, 92)    6.53:1
+== dark chat
+  .sidebar__dashboard-count        '1'                  Schrift rgb(31, 31, 31)      Grund rgb(242, 179, 61)    8.86:1
+  .composer__send                  'Senden (Enter)'     Schrift rgb(29, 19, 14)      Grund rgb(224, 130, 92)    6.53:1
+
+## V2 (381) Fenster 900x700, helles Schema; elementFromPoint in der Mitte jedes Knopfs (ok = Treffer liegt im Knopf)
+== Seitenleiste offen rechts Aktivität
+  Breiten: Seitenleiste 256, Hauptspalte 204, Aktivität 440, Dock None; Leiste sichtbar 138 px, Inhalt 555 px
+  Senden           Mitte [837, 660] -> div.activity-tab       VERDECKT
+  Modus            Mitte [727, 660] -> div.activity-tab       VERDECKT
+  MCP              Mitte [794, 660] -> div.activity-tab       VERDECKT
+  Browser          Mitte [647, 660] -> div.activity-tab       VERDECKT
+  TL;DR erstellen  Mitte [560, 215] -> div.activity-tab       VERDECKT
+== Seitenleiste offen rechts Terminal-Dock
+  Breiten: Seitenleiste 256, Hauptspalte 184, Aktivität None, Dock 460; Leiste sichtbar 118 px, Inhalt 555 px
+  Senden           Mitte [837, 660] -> div.xterm-screen       VERDECKT
+  Modus            Mitte [727, 660] -> div.xterm-screen       VERDECKT
+  MCP              Mitte [794, 660] -> div.xterm-screen       VERDECKT
+  Browser          Mitte [647, 660] -> div.xterm-screen       VERDECKT
+  TL;DR erstellen  Mitte [560, 240] -> div.xterm-screen       VERDECKT
+== Seitenleiste eingeklappt rechts Aktivität
+  Breiten: Seitenleiste 44, Hauptspalte 416, Aktivität 440, Dock None; Leiste sichtbar 350 px, Inhalt 555 px
+  Senden           Mitte [625, 660] -> div.activity-tab       VERDECKT
+  Modus            Mitte [515, 660] -> div.activity-tab       VERDECKT
+  MCP              Mitte [582, 660] -> div.activity-tab       VERDECKT
+  Browser          Mitte [435, 660] -> span.                  ok
+  TL;DR erstellen  Mitte [356, 153] -> button.tldr-button     ok
+== Seitenleiste eingeklappt rechts Terminal-Dock
+  Breiten: Seitenleiste 44, Hauptspalte 396, Aktivität None, Dock 460; Leiste sichtbar 330 px, Inhalt 555 px
+  Senden           Mitte [625, 660] -> div.xterm-screen       VERDECKT
+  Modus            Mitte [515, 660] -> div.xterm-screen       VERDECKT
+  MCP              Mitte [582, 660] -> div.xterm-screen       VERDECKT
+  Browser          Mitte [435, 660] -> span.                  ok
+  TL;DR erstellen  Mitte [348, 153] -> button.tldr-button     ok
+
+## V3 (386/14) dunkles Schema, Einstellungen > Allgemein > Themes, Fenster 1280x800
+  Optionsfeld 'Standardaktiv'    gewählt=True appearance=auto Rahmen '0px solid rgb(212, 212, 212)' Hintergrund rgba(0, 0, 0, 0) accent-color rgb(224, 130, 92)
+  Optionsfeld 'Probe Blau'       gewählt=False appearance=auto Rahmen '0px solid rgb(212, 212, 212)' Hintergrund rgba(0, 0, 0, 0) accent-color rgb(224, 130, 92)
+  Knopf '＋ Theme'          border-radius 6px
+  Knopf 'Importieren …'    border-radius 6px
+  Knopf 'Bearbeiten'       border-radius 6px
+  Knopf 'Exportieren …'    border-radius 6px
+  Knopf 'Löschen'          border-radius 6px
+  Pixel in der Mitte des nicht gewählten Optionsfelds (Bild v3-themes-liste-dunkel.png, 512,426): srgb(255,255,255) auf Grund srgb(31,31,31)

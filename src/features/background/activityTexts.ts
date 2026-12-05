@@ -75,6 +75,7 @@ export function runInputOf(item: BackgroundItem): RunInput {
     expectedMs: item.expectedMs ?? null,
     progress: item.progress ?? null,
     lastLine: item.lastLine ?? null,
+    ...(item.progressAt === undefined ? {} : { progressAt: item.progressAt }),
   };
 }
 
@@ -118,6 +119,11 @@ export function tickerSteps(item: BackgroundItem): SubagentStep[] {
   return item.steps.filter((step: SubagentStep) => step.text === undefined).slice(-TICKER_STEPS);
 }
 
+/** `m:ss` seit dem Start des Agenten vor einem Schritt der aufgeklappten Karte; `null` bei einem älteren Schritt ohne Zeit. */
+export function stepClock(step: SubagentStep, startedAt: number): string | null {
+  return step.at === undefined ? null : clockOf(step.at - startedAt);
+}
+
 /** Höchstens zwei Zeilen Ergebnis auf der zugeklappten Karte eines fertigen Agenten (die Kürzung macht CSS). */
 export function cardResult(item: BackgroundItem): string | null {
   return item.kind === 'subagent' && item.state !== 'running' ? item.result : null;
@@ -147,6 +153,7 @@ function soleRun(session: ActivityFields): RunInput | null {
       expectedMs: awaited.expectedMs ?? null,
       progress: awaited.progress ?? null,
       lastLine: awaited.lastLine ?? null,
+      ...(awaited.progressAt === undefined ? {} : { progressAt: awaited.progressAt }),
     };
   }
   const command = session.runningCommand;
@@ -156,6 +163,7 @@ function soleRun(session: ActivityFields): RunInput | null {
       expectedMs: command.expectedMs,
       progress: command.progress,
       lastLine: command.lastLine,
+      ...(command.progressAt === undefined ? {} : { progressAt: command.progressAt }),
     };
   }
   return null;

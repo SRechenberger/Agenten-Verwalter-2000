@@ -39,19 +39,18 @@ import { TodoList } from '@/features/chat/TodoList';
 import { ToolGroup } from '@/features/chat/ToolGroup';
 import { COMPACT_WAIT_MARK, compactPhaseOf } from '@/features/chat/compactTexts';
 import { UserMessage } from '@/features/chat/UserMessage';
-import { commandDurations } from '@/features/chat/toolSummary';
 import {
   runBody,
   runInputOf,
   runText,
   statusParts,
   findActiveTodoLabel,
+  waitingCountLabel,
 } from '@/features/chat/statusLine';
 import type { StatusParts } from '@/features/chat/statusLine';
 import { useStatusLine } from '@/features/chat/useStatusLine';
 import type { StatusLine } from '@/features/chat/useStatusLine';
 import { WorkingIndicator } from '@/features/chat/WorkingIndicator';
-import { useSessionBackground } from '@/features/background/useSessionBackground';
 import type { RunView } from '@/features/runs/runTexts';
 import { useRunView } from '@/features/runs/useRunView';
 import type { LinkSession } from '@/features/files/openFromLink';
@@ -105,6 +104,8 @@ interface ChatTimelineProps {
   entries: readonly ChatEntry[];
   /** Subagenten und Hintergrundprozesse nach `toolUseId`; ihre Werkzeug-Zeilen werden zu eigenen Zeilen. */
   backgroundByToolUseId: ReadonlyMap<string, BackgroundItem>;
+  /** Dauer beendeter Befehle nach `toolUseId`, für die Zeilen der Werkzeuge. */
+  durationByToolUseId: ReadonlyMap<string, number>;
   /** Für die Karten im Verlauf: Titel, Uhrzeit und ob die Datei noch da ist. */
   artifacts: ArtifactList | null;
   hasMore: boolean;
@@ -141,6 +142,7 @@ export function ChatTimeline({
   session,
   entries,
   backgroundByToolUseId,
+  durationByToolUseId,
   artifacts,
   hasMore,
   loadingOlder,
@@ -261,12 +263,6 @@ export function ChatTimeline({
       : hasWaitLine && awaited !== null
         ? runInputOf(awaited)
         : null,
-  );
-  // Die Dauer beendeter Befehle für die Zeilen der Werkzeuge.
-  const { background } = useSessionBackground(session.id);
-  const durationByToolUseId: ReadonlyMap<string, number> = useMemo(
-    () => commandDurations(background?.items ?? []),
-    [background],
   );
   const oldestOpenQuestion: QuestionEntry | null = useMemo(
     () => findOldestOpenQuestion(entries),
@@ -605,7 +601,13 @@ export function ChatTimeline({
     if (hasWaitLine && awaited !== null) {
       const label: string = runText(awaited.description, awaited.title);
       return (
-        <WorkingIndicator main={label} detail={null} count={null} run={run} showsHint={false} />
+        <WorkingIndicator
+          main={label}
+          detail={waitingCountLabel(awaited.count)}
+          count={null}
+          run={run}
+          showsHint={false}
+        />
       );
     }
     const body: string | null =

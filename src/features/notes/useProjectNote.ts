@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadNote, saveNote } from '@/features/notes/noteSaves';
+import { loadNote, markPending, saveNote } from '@/features/notes/noteSaves';
 import { commandErrorText } from '@/lib/errors';
 
 const SAVE_DELAY_MS = 500;
@@ -84,11 +84,12 @@ export function useProjectNote(projectId: string): ProjectNote {
     (next: string): void => {
       setTextState(next);
       pendingRef.current = next;
+      markPending(projectId, next);
       setState('saving');
       clearTimer();
       timerRef.current = window.setTimeout(flush, SAVE_DELAY_MS);
     },
-    [clearTimer, flush],
+    [projectId, clearTimer, flush],
   );
 
   return { text, state, error, setText, flush };
