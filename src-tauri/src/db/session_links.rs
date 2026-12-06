@@ -105,7 +105,6 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("Version");
         assert_eq!(version, migrations::LATEST);
-        assert_eq!(version, 53);
         let columns: Vec<String> = connection
             .prepare("SELECT name FROM pragma_table_info('sessions') WHERE name IN ('cli_scratchpad_dir', 'links_scanned')")
             .expect("Spalten")
