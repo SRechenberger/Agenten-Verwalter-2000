@@ -41,3 +41,5 @@ Die Session-Werkzeuge kommen als Werkzeug-Satz `verwalter_` dazu, kein zweiter S
 - **Plan-Modus:** Trotz Freigabe fragt die Kommandozeile im Modus `plan` nach (`can_use_tool`); der Core erlaubt alles mit Präfix `mcp__verwalter__` ohne Kasten. Das gilt damit auch für `artifact_*`, die nur lesen und auswählen.
 
 **Korrektur:** Oben steht, `--permission-mode dontAsk` lehne die Werkzeuge für Nebenfragen ab. Das stimmt nicht: `dontAsk` lehnt nicht ab, was `--allowedTools` freigibt (gemessen). Eine Nebenfrage kann `artifact_*` also aufrufen; das ist hingenommen, weil sie nur lesen und auswählen. Die Session-Werkzeuge sperrt ihr eigener Schlüssel.
+
+**Nachtrag (ADR 092):** Codex hat inzwischen Zugang, aber nur zu `verwalter_anleitung` und `artifact_*`: Der Übersetzer reicht den Eintrag `verwalter` über `config` in `thread/start` und `thread/resume` weiter, der Schlüssel steht nur in der Umgebung. Die Prüfung gegen das Protokoll und was offen bleibt, steht im ADR 092 unter „Codex“.

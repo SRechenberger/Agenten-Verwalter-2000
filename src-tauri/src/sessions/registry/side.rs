@@ -158,12 +158,15 @@ impl SideParts {
             add_dirs: self.add_dirs,
             // Wie beim Hauptprozess (ADR 044): dazu die Ordner, die die Session nur lesen darf, und die
             // Verbote im laufenden Sprint (ADR 084).
-            allowed_rules: super::with_sprint_denials(
-                session,
-                self.allowed_rules
-                    .into_iter()
-                    .chain(crate::worktrees::read_only_rules(&state.read_only_dirs))
-                    .collect(),
+            allowed_rules: crate::behavior::with_denials(
+                super::with_sprint_denials(
+                    session,
+                    self.allowed_rules
+                        .into_iter()
+                        .chain(crate::worktrees::read_only_rules(&state.read_only_dirs))
+                        .collect(),
+                ),
+                &super::rules::rules_for_args(session, state),
             ),
             local,
             scratchpad: self.scratchpad,

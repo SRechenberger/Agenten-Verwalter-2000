@@ -6,6 +6,7 @@ pub mod archive;
 pub mod artifacts;
 pub mod attachments;
 pub mod background;
+pub mod behavior;
 pub mod changes;
 pub mod cli_update;
 pub mod codex;
@@ -21,6 +22,7 @@ pub mod file_links;
 pub mod files;
 pub mod filesystem;
 pub mod git;
+pub mod guide;
 pub mod implementation;
 pub mod mcp;
 pub mod mcp_access;
@@ -168,6 +170,12 @@ pub fn run() {
             if let Err(error) = settings::migrate_provider_limits(&database) {
                 eprintln!("Umzug der Grenze je Anbieter gescheitert: {error}");
             }
+            // Die Ergänzungen zur Anleitung gehen in jeden Systemprompt, den `common_args` baut (ADR 092).
+            guide::set_addenda(
+                settings::load(&database)
+                    .map(|loaded| loaded.guide_addenda)
+                    .unwrap_or_default(),
+            );
             attachments::clear_staging(app.handle());
             // Themes (ADR 086): liegengebliebene Importordner und nicht verwiesene Dateien aufräumen, dann
             // das Fenster-Symbol des aktiven Themes setzen.
@@ -228,6 +236,7 @@ pub fn run() {
             commands::projects::project_create,
             commands::projects::project_rename,
             commands::projects::project_set_self_release,
+            commands::behavior::project_set_behavior,
             commands::projects::project_set_priority,
             commands::projects::project_add_repository,
             commands::projects::project_archive,
@@ -283,6 +292,9 @@ pub fn run() {
             commands::sessions::session_set_chrome,
             commands::sessions::session_set_codex_model,
             commands::sessions::session_set_endpoint,
+            commands::behavior::session_set_behavior,
+            commands::behavior::session_behavior,
+            commands::behavior::session_system_prompt,
             commands::sessions::session_log,
             commands::chat::chat_history,
             commands::chat::chat_send,
@@ -452,6 +464,8 @@ pub fn run() {
             commands::voice::voice_model_download,
             commands::voice::voice_model_cancel_download,
             commands::sounds::sound_play,
+            commands::guide::guide_topics,
+            commands::behavior::system_prompt_preview,
             commands::voice::voice_start,
             commands::voice::voice_stop,
             commands::voice::voice_cancel,

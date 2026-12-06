@@ -45,6 +45,8 @@ pub struct ToolCall<'a> {
     pub app: &'a AppHandle,
     pub session_id: &'a str,
     pub kind: ProcessKind,
+    /// Der Schlüssel sieht die Sätze mit `requires_claude` (Claude und Endpunkte, nicht Codex).
+    pub session_tools: bool,
     /// Die JSON-RPC-ID als JSON-Text; darauf bezieht sich `notifications/cancelled`.
     pub call_id: &'a str,
     /// `_meta["claudecode/toolUseId"]`: bleibt gleich, wenn die Kommandozeile den Aufruf wiederholt.

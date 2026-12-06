@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { SessionGauge } from '@/app/SessionGauge';
+import { SessionBehaviorChip } from '@/features/behavior/SessionBehaviorChip';
 import { Popover } from '@/components/Popover';
 import { StatusIcon } from '@/components/StatusIcon';
 import { formatCount } from '@/features/changes/changesScope';
@@ -394,6 +395,7 @@ export function SessionHeader({
           )}
           <span className="session-header__background-label">{ACTIVITY_LABEL}</span>
         </button>
+        <SessionBehaviorChip session={session} projectName={projectName} />
         <SessionGauge session={session} runtime={formatRuntime(runningMs)} isMaster={isMaster} />
         <TempoButton
           projectId={session.projectId}
