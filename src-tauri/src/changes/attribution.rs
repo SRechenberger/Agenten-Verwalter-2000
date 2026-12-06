@@ -15,6 +15,31 @@ pub struct Ownership {
     pub touched: HashMap<String, f64>,
     /// Wie `SessionChanges.untracked_before`.
     pub untracked_before: Option<f64>,
+    /// Zugewiesene Ordner der Reichweite (ADR 094), normalisiert und ohne Trenner am Ende. Alles darin zählt
+    /// als eigen: Commits an Dateien darin, jede Änderung im Arbeitsverzeichnis.
+    pub folders: Vec<String>,
+}
+
+impl Ownership {
+    /// Ob der absolute Pfad (nicht normalisiert) gleich oder unter einem zugewiesenen Ordner liegt.
+    pub fn in_folder(&self, absolute: &str) -> bool {
+        if self.folders.is_empty() {
+            return false;
+        }
+        let key = normalize_path(absolute);
+        self.folders
+            .iter()
+            .any(|folder: &String| is_within(&key, folder))
+    }
+}
+
+/// `key` ist gleich `folder` oder liegt darunter; beide normalisiert.
+pub fn is_within(key: &str, folder: &str) -> bool {
+    key.strip_prefix(folder).is_some_and(|rest: &str| {
+        rest.is_empty()
+            || rest.starts_with(NORMALIZED_SEPARATOR)
+            || folder.ends_with(NORMALIZED_SEPARATOR)
+    })
 }
 
 /// Eine Datei mit eigenen Commits.
@@ -65,17 +90,23 @@ pub fn normalize_path(path: &str) -> String {
 }
 
 /// Je Datei aus eigenen Commits: vom ersten bis zum letzten eigenen Commit, mit fremden Anteilen.
-/// `commits` in der Reihenfolge von `history::read` (älteste zuerst).
-pub fn own_files(commits: &[CommitInfo], own: &HashSet<String>) -> BTreeMap<String, OwnFile> {
+/// `commits` in der Reihenfolge von `history::read` (älteste zuerst). Ein Commit an einer Datei, für die
+/// `in_folder` (Pfad relativ zum Repository mit `/`) gilt, ist für diese Datei eigen, gleich von wem er ist
+/// (ADR 094).
+pub fn own_files(
+    commits: &[CommitInfo],
+    own: &HashSet<String>,
+    in_folder: &dyn Fn(&str) -> bool,
+) -> BTreeMap<String, OwnFile> {
     let mut tracked: BTreeMap<String, Tracked> = BTreeMap::new();
     for (index, commit) in commits.iter().enumerate() {
-        if !own.contains(&commit.id) {
-            continue;
-        }
         let Some(parent) = &commit.first_parent else {
             continue;
         };
         for path in &commit.files {
+            if !own.contains(&commit.id) && !in_folder(path) {
+                continue;
+            }
             let entry = tracked.entry(path.clone()).or_insert_with(|| Tracked {
                 file: OwnFile {
                     from: parent.clone(),
@@ -91,10 +122,10 @@ pub fn own_files(commits: &[CommitInfo], own: &HashSet<String>) -> BTreeMap<Stri
         }
     }
     for (index, commit) in commits.iter().enumerate() {
-        if own.contains(&commit.id) {
-            continue;
-        }
         for path in &commit.files {
+            if own.contains(&commit.id) || in_folder(path) {
+                continue;
+            }
             let Some(entry) = tracked.get_mut(path) else {
                 continue;
             };
@@ -108,10 +139,17 @@ pub fn own_files(commits: &[CommitInfo], own: &HashSet<String>) -> BTreeMap<Stri
         .collect()
 }
 
-pub fn own_commit_count(commits: &[CommitInfo], own: &HashSet<String>) -> u32 {
+/// Die Commits, die eigen sind oder eine Datei ändern, für die `in_folder` gilt.
+pub fn own_commit_count(
+    commits: &[CommitInfo],
+    own: &HashSet<String>,
+    in_folder: &dyn Fn(&str) -> bool,
+) -> u32 {
     let count = commits
         .iter()
-        .filter(|commit: &&CommitInfo| own.contains(&commit.id))
+        .filter(|commit: &&CommitInfo| {
+            own.contains(&commit.id) || commit.files.iter().any(|file: &String| in_folder(file))
+        })
         .count();
     u32::try_from(count).unwrap_or(u32::MAX)
 }

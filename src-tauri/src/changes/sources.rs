@@ -24,6 +24,8 @@ pub struct Source {
     /// Wogegen gemessen wird; bei inneren Repositories aus `inner_checkout`.
     pub repository: SessionRepository,
     pub ticket: Option<TicketWorktree>,
+    /// Nur Ticket-Worktrees: der Branch, von dem er abgezweigt wurde, laut Zeile in `worktrees` (O1).
+    pub base_branch: Option<String>,
     /// Ordner, in dem Git liest: Ticket-Worktree, sonst `repository.working_dir(workspace)`.
     pub dir: PathBuf,
     /// Nur innere Repositories: entfällt in `changes::load`, wenn es nichts zeigt.
@@ -68,6 +70,7 @@ pub fn sources(input: &ChangesInput) -> Vec<Source> {
                 is_main: true,
                 repository: repository.clone(),
                 ticket: None,
+                base_branch: None,
                 dir: repository.working_dir(&input.workspace),
                 optional: false,
                 error: None,
@@ -90,6 +93,7 @@ pub fn sources(input: &ChangesInput) -> Vec<Source> {
                     is_main: false,
                     repository: repository.clone(),
                     dir: worktree.path.clone(),
+                    base_branch: base_branch_of(input, &worktree),
                     ticket: Some(worktree),
                     optional: false,
                     error: None,
@@ -143,6 +147,7 @@ fn inner_sources(
                     checkout: RepositoryCheckout::Main,
                 },
                 ticket: None,
+                base_branch: None,
                 dir: path,
                 optional: true,
                 error: Some(error.to_string()),
@@ -172,6 +177,7 @@ fn inner_sources(
         dir: inner_repository.repository_path.clone(),
         repository: inner_repository.clone(),
         ticket: None,
+        base_branch: None,
         optional: true,
         error: None,
     }];
@@ -186,12 +192,23 @@ fn inner_sources(
                 is_main: false,
                 repository: inner_repository.clone(),
                 dir: worktree.path.clone(),
+                base_branch: base_branch_of(input, &worktree),
                 ticket: Some(worktree),
                 optional: false,
                 error: None,
             }),
     );
     sources
+}
+
+/// Der Branch, von dem der Ticket-Worktree abgezweigt wurde, wenn die App ihn kennt (`worktrees.base`).
+fn base_branch_of(input: &ChangesInput, worktree: &TicketWorktree) -> Option<String> {
+    let key = worktrees::normalized_dir(&worktree.path);
+    input
+        .worktree_bases
+        .iter()
+        .find(|(path, _): &&(String, String)| *path == key)
+        .map(|(_, branch): &(String, String)| branch.clone())
 }
 
 /// Die Pfade der Arbeitsbäume, die die geschriebenen Dateien dem Repository `position` (oder seinem

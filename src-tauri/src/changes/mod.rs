@@ -2,6 +2,8 @@
 //! ist, soweit es der Session oder dem Vorhaben gehört (ADR 014) — in drei Blickwinkeln, gelesen
 //! nur mit Plumbing-Befehlen, die im Worktree keine Sperre nehmen (ADR 006).
 pub mod attribution;
+#[cfg(test)]
+mod folder_tests;
 pub mod history;
 pub mod model;
 pub mod parse;
@@ -54,6 +56,9 @@ pub struct ChangesInput {
     pub discovered: Vec<DiscoveredWorktree>,
     /// Beginn der Reichweite in ms; Basis der inneren Repositories.
     pub since_ms: f64,
+    /// Der Branch, von dem ein Ticket-Worktree abgezweigt wurde (`worktrees.base`), je Ordner des Worktrees
+    /// als `worktrees::normalized_dir`. Ohne Eintrag gilt der ausgecheckte Branch des Haupt-Checkouts (O1).
+    pub worktree_bases: Vec<(String, String)>,
     pub own: Ownership,
 }
 
@@ -104,16 +109,22 @@ fn is_plain_folder(repository: &SessionRepository) -> bool {
     matches!(repository.checkout, RepositoryCheckout::Folder)
 }
 
-/// Geschriebene Dateien der Reichweite unter `dir`.
+/// Geschriebene Dateien der Reichweite unter `dir`; ein zugewiesener Ordner, der `dir` enthält oder darin
+/// liegt, zählt wie eine geschriebene Datei (ADR 094).
 pub(crate) fn has_touched_under(dir: &Path, own: &Ownership) -> bool {
-    let prefix = format!(
-        "{}{}",
-        attribution::normalize_path(&dir.to_string_lossy()),
-        attribution::NORMALIZED_SEPARATOR
-    );
+    let key = attribution::normalize_path(&dir.to_string_lossy());
+    let prefix = format!("{key}{}", attribution::NORMALIZED_SEPARATOR);
     own.touched
         .keys()
         .any(|path: &String| path.starts_with(&prefix))
+        || own.folders.iter().any(|folder: &String| {
+            attribution::is_within(folder, &key) || attribution::is_within(&key, folder)
+        })
+}
+
+/// Ob die Datei `path` (relativ zum Repository mit `/`) in einem zugewiesenen Ordner liegt.
+fn in_folder(worktree: &Path, own: &Ownership, path: &str) -> bool {
+    own.in_folder(&worktree.join(native_path(path)).to_string_lossy())
 }
 
 fn read_source(source: &Source, own: &Ownership) -> RepositoryChanges {
@@ -154,7 +165,7 @@ fn base_of(source: &Source) -> Result<(String, String), CommandError> {
     }
     let repository = &source.repository;
     if let Some(ticket) = &source.ticket {
-        return worktrees::ticket_base(repository, ticket);
+        return worktrees::ticket_base_from(repository, ticket, source.base_branch.as_deref());
     }
     if !repository.repository_path.join(".git").exists() {
         return Err(CommandError::RepositoryMissing(
@@ -258,12 +269,13 @@ fn read_changes(
     own: &Ownership,
 ) -> Result<(Vec<FileChange>, u32), CommandError> {
     let commits = history::read(worktree, base)?;
-    let own_files = attribution::own_files(&commits, &own.commits);
+    let is_folder_file = |path: &str| in_folder(worktree, own, path);
+    let own_files = attribution::own_files(&commits, &own.commits, &is_folder_file);
     let dirty = dirty_stats(worktree)?;
     let uncommitted = open_uncommitted(worktree, &dirty, &commits, own);
     let committed = committed_stats(worktree, &own_files)?;
     let all = all_stats(worktree, &own_files, &dirty, &uncommitted)?;
-    let commit_count = attribution::own_commit_count(&commits, &own.commits);
+    let commit_count = attribution::own_commit_count(&commits, &own.commits, &is_folder_file);
     let commit_times: HashMap<&str, i64> = commits
         .iter()
         .map(|commit: &CommitInfo| (commit.id.as_str(), commit.time))
@@ -308,6 +320,18 @@ fn changed_at(
         .touched
         .get(&attribution::normalize_path(&absolute.to_string_lossy()))
         .copied()
+        .or_else(|| {
+            // Eine Datei in einem zugewiesenen Ordner hat kein Schreiben des Agenten: es gilt ihre Änderungszeit.
+            own.in_folder(&absolute.to_string_lossy())
+                .then(|| {
+                    fs::metadata(&absolute)
+                        .and_then(|metadata| metadata.modified())
+                        .ok()
+                })
+                .flatten()
+                .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|elapsed| elapsed.as_secs_f64() * MS_PER_SECOND)
+        })
         .unwrap_or(0.0);
     committed_at.max(written_at)
 }
@@ -338,9 +362,11 @@ fn open_uncommitted(
         .filter(|(path, _): &(&String, &LineStat)| {
             let absolute = worktree.join(native_path(path));
             let key = attribution::normalize_path(&absolute.to_string_lossy());
-            own.touched.get(&key).is_some_and(|touched_at: &f64| {
-                attribution::is_open(*touched_at, path, commits, &own.commits)
-            })
+            // Im zugewiesenen Ordner zählt jede Änderung, auch Untracked, ohne auf ein Schreiben zu sehen.
+            own.in_folder(&key)
+                || own.touched.get(&key).is_some_and(|touched_at: &f64| {
+                    attribution::is_open(*touched_at, path, commits, &own.commits)
+                })
         })
         .map(|(path, stat): (&String, &LineStat)| (path.clone(), stat.clone()))
         .collect()
@@ -524,7 +550,9 @@ fn checked_dir(source: &Source) -> Result<(PathBuf, String), CommandError> {
     }
     let worktree: PathBuf = source.dir.clone();
     let base: String = match &source.ticket {
-        Some(ticket) => worktrees::ticket_base(repository, ticket)?.0,
+        Some(ticket) => {
+            worktrees::ticket_base_from(repository, ticket, source.base_branch.as_deref())?.0
+        }
         None => {
             if is_app_worktree_missing(repository, &worktree) {
                 return Err(CommandError::Io(WORKTREE_MISSING.to_owned()));
@@ -571,7 +599,8 @@ fn own_file(
     path: &str,
 ) -> Result<Option<OwnFile>, CommandError> {
     let commits = history::read(worktree, base)?;
-    Ok(attribution::own_files(&commits, &own.commits).remove(path))
+    let is_folder_file = |file: &str| in_folder(worktree, own, file);
+    Ok(attribution::own_files(&commits, &own.commits, &is_folder_file).remove(path))
 }
 
 /// Der Pfad kommt aus der Oberfläche und landet bei untracked Dateien im Dateisystem: nichts

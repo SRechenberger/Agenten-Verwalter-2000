@@ -1,0 +1,84 @@
+# 094 — Ordner je Session
+
+**Status:** in Umsetzung (Taiga 105, Version 0.83.0; Migration vorläufig 053) · **Datum:** 2026-12-06 · baut auf [ADR 014](014-changes-je-session.md), [ADR 090](090-dateien-ansicht.md) und [ADR 093](093-worktrees-je-vorhaben.md)
+
+Der Kern (Task 417, Lane `kern`) steht: Tabelle, Prüfung, Registry, Befehle und die Changes. „Werkzeug und Plan“ ergänzt
+Lane `agenten`, „Oberfläche“ Lane `ui`.
+
+## Kontext
+
+Die Changes einer Session zeigen nur, was sie selbst geändert hat (ADR 014): eigene Commits, vom Agenten geschriebene
+Dateien. Arbeitet jemand anders im selben Worktree, etwa der Nutzer von Hand oder eine Station im Worktree der
+Nachbar-Lane, fehlt das in der Ansicht „Dateien“. Seit ADR 093 führt der Verwalter die Worktrees eines Vorhabens, und ADR 090
+hat die Reichweite `Session` als Einhängepunkt für Ordner je Session vorgesehen. Die Story fordert, dass eine Session
+zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
+
+## Optionen
+
+**Bezugspunkt eines Ticket-Worktrees** (gegen was gemessen wird):
+
+1. **Basis des Eintrags** (die Abzweigung vom Branch, aus dem der Worktree entstand). Gewählt.
+2. **Zeitpunkt der Zuweisung.** Verworfen: Ein später zugewiesener Ordner zeigte nichts von dem, was dort schon liegt,
+   und der Zeitpunkt überlebt keinen Neustart der Session.
+3. **Nur Uncommittetes.** Verworfen: Commits der Lane, die im Ordner gearbeitet hat, blieben unsichtbar.
+
+**Reichweiten:**
+
+1. **Vereinigung der Ordner aller Sessions der Reichweite.** Gewählt: Die Reichweite Umsetzung zeigt die Ordner ihrer
+   Stationen, das Vorhaben die Worktrees des Vorhabens.
+2. **Nur die Ordner der angefragten Session.** Verworfen: Dieselbe Datei hätte je nach Reichweite einen anderen Eigentümer.
+
+## Entscheidung
+
+- **Zugewiesener Ordner (O1 bis O3):** ein absoluter Ordner, dessen Änderungen eine Session **zusätzlich** zu ihren
+  eigenen zeigt. Für eine Datei `f` im Eintrag mit Ordner `D`, deren `D/f` gleich oder unter einem zugewiesenen Ordner
+  liegt, zählt jeder Commit seit der Basis des Eintrags, der `f` ändert, als eigener, jede uncommittete Änderung
+  (auch Untracked) als eigene, und `foreign` ist `false`. `commit_count` zählt die Commits, die eigen sind oder eine Datei
+  in einem Ordner ändern. Alle übrigen Dateien behandelt der Verwalter wie bisher. Ohne Ordner ändert sich kein Ergebnis
+  von `changes::load`.
+- **Basis eines Ticket-Worktrees (O1):** Branch `B` ist `worktrees.base` der aktiven Zeile mit diesem Pfad, sonst der
+  ausgecheckte Branch des Haupt-Checkouts. Gibt es `refs/remotes/origin/B`, ist die Basis `merge-base(HEAD, origin/B)`,
+  sonst gilt `worktrees::ticket_base` wie bisher. Das gilt für jeden Ticket-Worktree-Eintrag in jeder Reichweite, auch ohne
+  Ordner; Haupt-Checkout und innere Repositories behalten ihre Basis.
+- **Einträge:** Liegt ein Ordner in einem Worktree eines Repositorys der Session, den `sources::sources` noch nicht baut,
+  kommt seine Wurzel über denselben Weg wie die Dateien der Session in `discovered`. Ein optionaler Eintrag (inneres
+  Repository), der einen Ordner enthält oder darin liegt, entfällt nicht; dort, wo `has_touched_under` entscheidet, zählt
+  der Ordner wie eine geschriebene Datei.
+- **Abgeleitet (E10):** Die Worktrees einer Session gelten automatisch als Ordner: bei einer Station ihr eigener
+  (`access` `write` oder `read`), bei einer Nicht-Station jeder aktive Worktree ihres Vorhabens. Gelesen aus den Zeilen von
+  `worktrees` und `implementation_stations`, nicht aus `git worktree list`. Sie sind nicht entfernbar. Sessions ohne
+  Vorhaben haben keine.
+- **Gespeichert (O4, O9):** Tabelle `session_folders` (`session_id`, `path`, `origin` `user|tool|plan`, `added_at`).
+  `path` ist der geprüfte kanonische Pfad in der Form von `filesystem::display_path`; Doppelte erkennt
+  `attribution::normalize_path`, ein schon gespeicherter Pfad behält seine Herkunft. Die Prüfung (`session_folders::check`,
+  `check_planned`) lässt nur Pfade zu, die gleich oder unter einem Repository des Vorhabens oder unter
+  `<Repository>-wt-<Name>` liegen, vor und nach `fs::canonicalize`; ein Link aus dem Vorhaben heraus fällt durch.
+- **Eine Funktion (O5):** `SessionRegistry::change_folders` ist die einzige Stelle, die speichert (Befehl, Werkzeug,
+  Stationsstart). Sie ist atomar: Scheitert ein Eintrag, ändert sich nichts, und der Fehler nennt den ersten. Der Befehl
+  `session_folders_change` ist Klasse `HostWrite`, `session_folders` Klasse `HostRead`; das Ereignis
+  `session-folders://changed` mit `{ sessionId }` geht an Gäste der Session.
+
+## Grenzen
+
+- `files_history` zeigt weiter nur die Commits der Sessions; ein Ordner ändert den Verlauf nicht (O3).
+- Ein Ticket-Worktree ohne `origin/<B>` misst wie bisher ab dem Standard-Branch.
+- Ein Ordner im Haupt-Checkout oder in einem Ordner ohne Git baut keinen neuen Eintrag; die Dateien darin kommen über den
+  vorhandenen Eintrag des Repositorys.
+- Die Prüfung verlässt sich auf das Dateisystem zum Zeitpunkt der Zuweisung; ein Link, der später auf einen anderen Ort
+  zeigt, wird nicht neu geprüft.
+
+## Werkzeug und Plan
+
+Folgt mit Lane `agenten` (Werkzeug `verwalter_session_folders`, Feld `folders` im Plan, Anleitung).
+
+## Oberfläche
+
+Folgt mit Lane `ui` (Knopf „Ordner“, Klappfenster, Hinweis der Reichweite).
+
+## Folgen
+
+- Eine Session zeigt in den Changes aller drei Reichweiten, was in ihren Ordnern liegt, ohne dass ein Agent dort schrieb.
+- Ein Ticket-Worktree zeigt nur noch den Branch gegen `origin/<Basis>`, nicht gegen den lokalen Standard-Branch: Commits,
+  die `origin/<Basis>` schon enthält, fallen aus seinen Einträgen.
+- Die Migration (vorläufig 053) legt `session_folders` an und die Spalte `implementation_stations.folders` für Lane
+  `agenten`; die endgültige Nummer trägt der letzte Abgleich ein.

@@ -85,6 +85,7 @@ use crate::review::{
     model::{CommentTarget, ReviewComment},
 };
 use crate::runs::{self, model::RunStatus};
+use crate::session_folders::store;
 use crate::session_tools::model::SelfRelease;
 use crate::sessions::auto_resume::{self, ArmedResume};
 use crate::sessions::model::{
@@ -110,6 +111,7 @@ mod artifacts;
 mod commit_scan;
 mod compact;
 mod dashboard;
+mod folders;
 mod implementation;
 mod inbox;
 mod mcp;
@@ -138,6 +140,7 @@ mod worktree_cards;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
+pub use self::folders::{SESSION_FOLDERS_CHANGED_EVENT, emit_session_folders_changed};
 use self::implementation::ReportUpdate;
 pub use self::inbox::INBOX_CHANGED_EVENT;
 pub use self::queue::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
@@ -2782,17 +2785,28 @@ impl SessionRegistry {
                 (ids, remembered, ticket_roots, since_ms)
             }
         };
-        let own = self.database.with(|connection| {
-            Ok(Ownership {
-                commits: session_commits::load_for(connection, &ids)?,
-                touched: session_files::load_for(connection, &ids)?,
-                untracked_before: session_rows::untracked_before(connection, &ids)?,
-            })
+        let folder_paths = self.scope_folders(&ids)?;
+        let (mut own, worktree_bases) = self.database.with(|connection| {
+            Ok((
+                Ownership {
+                    commits: session_commits::load_for(connection, &ids)?,
+                    touched: session_files::load_for(connection, &ids)?,
+                    untracked_before: session_rows::untracked_before(connection, &ids)?,
+                    folders: Vec::new(),
+                },
+                store::worktree_bases(connection)?,
+            ))
         })?;
+        own.folders = folder_paths
+            .iter()
+            .map(|folder: &String| attribution::normalize_path(folder))
+            .collect();
         let ticket_folders = sources::scope_ticket_folders(&ticket_roots, remembered, &own.touched);
         let repositories = session.repositories();
         // Dateisystem, deshalb außerhalb der Session-Sperre.
-        let discovered = worktrees::discover(&repositories, &own.touched);
+        let mut discovered = worktrees::discover(&repositories, &own.touched);
+        let found = store::folder_worktrees(&repositories, &folder_paths, &discovered);
+        discovered.extend(found);
         Ok(ChangesInput {
             workspace: session.workspace.clone(),
             repositories,
@@ -2800,6 +2814,7 @@ impl SessionRegistry {
             ticket_folders,
             discovered,
             since_ms,
+            worktree_bases,
             own,
         })
     }

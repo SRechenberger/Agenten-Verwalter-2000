@@ -41,6 +41,7 @@ pub(super) fn schedule(session: Arc<Session>, windows: Vec<(f64, f64)>) {
                 ticket_folders,
                 discovered,
                 since_ms: created_at,
+                worktree_bases: Vec::new(),
                 own: Ownership::default(),
             };
             let dirs = scan::session_dirs(&input);

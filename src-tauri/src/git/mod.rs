@@ -25,6 +25,7 @@ const INDEX_LOCK_MARKER: &str = "index.lock";
 const INDEX_LOCK_RETRY_DELAY: Duration = Duration::from_millis(500);
 const INDEX_LOCK_BUSY: &str = "Git ist gerade beschäftigt — gleich noch einmal versuchen.";
 const LOCAL_BRANCH_PREFIX: &str = "refs/heads/";
+const ORIGIN_BRANCH_PREFIX: &str = "refs/remotes/origin/";
 /// Wird geprüft, wenn `origin/HEAD` keinen Standard-Branch nennt — in dieser Reihenfolge.
 const FALLBACK_DEFAULT_BRANCHES: [&str; 2] = ["main", "master"];
 
@@ -76,6 +77,15 @@ pub fn head_branch(repo: &Path) -> Result<Option<String>, CommandError> {
 
 pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, CommandError> {
     let reference = format!("{LOCAL_BRANCH_PREFIX}{branch}");
+    exit_means_yes_or_no(
+        repo,
+        &args(&["show-ref", "--verify", "--quiet", &reference]),
+    )
+}
+
+/// Ob es `refs/remotes/origin/<branch>` gibt.
+pub fn origin_branch_exists(repo: &Path, branch: &str) -> Result<bool, CommandError> {
+    let reference = format!("{ORIGIN_BRANCH_PREFIX}{branch}");
     exit_means_yes_or_no(
         repo,
         &args(&["show-ref", "--verify", "--quiet", &reference]),

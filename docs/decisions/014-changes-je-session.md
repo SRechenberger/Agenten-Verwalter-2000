@@ -43,3 +43,12 @@ Löst ab: in ADR 011 den Satz „Die Changes gehören dem Vorhaben: …“, in A
 - Parallele Sessions im selben Fenster teilen sich einen Commit.
 - Ein Commit, den Sascha selbst für die Session macht, gehört ihr nicht.
 - Die Commit-Suche braucht Git und läuft deshalb in einem eigenen Thread (`sessions/registry/commit_scan.rs`), nicht unter der Session-Sperre. Ein Commit erscheint daher kurz nach dem Ende des Befehls.
+
+## Nachtrag (Taiga 105, [ADR 094](094-ordner-je-session.md))
+
+- **Zugewiesene Ordner:** Ein Ordner, den eine Session zugewiesen hat (oder ein Worktree, der automatisch dazugehört),
+  macht jede Datei darin zu einer eigenen: jeder Commit seit der Basis des Eintrags, der sie ändert, und jede uncommittete
+  Änderung, auch Untracked; `foreign` ist dort `false`. Alle übrigen Dateien bleiben bei den Regeln dieser ADR.
+- **Bezugspunkt eines Ticket-Worktrees:** Gibt es `refs/remotes/origin/<B>` für den Branch `B`, von dem er abgezweigt wurde
+  (`worktrees.base`, sonst der ausgecheckte Branch des Haupt-Checkouts), misst die Ansicht ab `merge-base(HEAD, origin/<B>)`
+  statt ab der Abzweigung vom lokalen Standard-Branch; ohne diesen Branch gilt die bisherige Regel.

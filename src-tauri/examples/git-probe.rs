@@ -48,6 +48,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             commits: session_commits::load_for(connection, &session_ids)?,
             touched: session_files::load_for(connection, &session_ids)?,
             untracked_before: sessions::untracked_before(connection, &session_ids)?,
+            folders: Vec::new(),
         };
         let remembered = session_ticket_worktrees::load(connection, session_id)?;
         let ticket_roots = worktrees::ticket_roots(&repositories);
@@ -60,6 +61,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             ticket_folders,
             discovered,
             since_ms: row.created_at,
+            worktree_bases: Vec::new(),
             own,
         })
     })?;
