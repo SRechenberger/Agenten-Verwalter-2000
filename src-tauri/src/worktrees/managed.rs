@@ -445,7 +445,11 @@ fn not_safe(
         .unwrap_or_default();
     let mut parts: Vec<String> = Vec::new();
     if state.dirty_files > 0 {
-        parts.push(format!("{} ungesicherte Dateien", state.dirty_files));
+        parts.push(if state.dirty_files == 1 {
+            "1 ungesicherte Datei".to_owned()
+        } else {
+            format!("{} ungesicherte Dateien", state.dirty_files)
+        });
     }
     if state.unpushed_commits > 0 {
         parts.push(format!("{} Commits nicht gepusht", state.unpushed_commits));
@@ -697,7 +701,8 @@ mod tests {
             panic!("nicht sicher erwartet");
         };
         assert_eq!(files, ["?? neu.txt"]);
-        assert!(reason.contains("1 ungesicherte Dateien"));
+        assert!(reason.contains("1 ungesicherte Datei"));
+        assert!(!reason.contains("ungesicherte Dateien"));
         assert!(made.path.exists());
     }
 

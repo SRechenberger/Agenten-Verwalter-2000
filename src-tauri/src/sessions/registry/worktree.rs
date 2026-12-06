@@ -1079,7 +1079,8 @@ mod tests {
         let listed = registry.active_worktrees("p").expect("aktive");
         let request = listed[0].release_requested.clone().expect("Bitte");
         assert_eq!(request.by_session_id.as_deref(), Some("m"));
-        assert!(request.reason.contains("1 ungesicherte Dateien"));
+        assert!(request.reason.contains("1 ungesicherte Datei"));
+        assert!(!request.reason.contains("ungesicherte Dateien"));
         registry
             .clear_release_request("p", view.id)
             .expect("zurücksetzen");
