@@ -608,13 +608,18 @@ fn cleanup_deletes_the_chosen_entries_only() {
             "origin/dev",
         ],
     );
+    // Die Kennung nennt den Pfad, den Git schreibt (Windows: Langname statt Kurzname).
+    let listed = crate::worktrees::managed::wt_folders(&fixture.repo)
+        .into_iter()
+        .find(|entry| crate::worktrees::same_repository(&entry.path, &old))
+        .expect("von Git gelistet");
     let (cleaned, _) = registry
         .answer_disk_with(
             "p",
             &DiskAnswer::Cleanup {
                 items: vec![
                     format!("worktree:{}", chosen.id),
-                    format!("unmanaged:{}", old.display()),
+                    format!("unmanaged:{}", listed.path.display()),
                 ],
             },
             &free(25),

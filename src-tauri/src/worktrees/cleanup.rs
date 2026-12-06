@@ -452,8 +452,8 @@ mod tests {
     #[test]
     fn run_deletes_only_what_is_chosen_and_proposed_and_reports_the_rest() {
         let dir = TempDir::new("cleanup-run");
-        let wanted_build = make_build(dir.path(), "wt/target", true);
-        let other_build = make_build(dir.path(), "wt2/target", true);
+        let wanted_build = make_build(&dir.path().join("wt"), "target", true);
+        let other_build = make_build(&dir.path().join("wt2"), "target", true);
         let mut done = fact(1, &dir.path().join("wt"), safe());
         done.finished = true;
         let mut done2 = fact(2, &dir.path().join("wt2"), safe());

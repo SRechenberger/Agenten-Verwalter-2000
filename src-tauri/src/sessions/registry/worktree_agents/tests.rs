@@ -822,6 +822,8 @@ fn a_removed_station_no_longer_waits() {
     let fixture = fixture();
     let registry = registry_for(&fixture);
     plan_with(&registry, r#"{"repository":"repo","branch":"feat/platz"}"#);
+    // Wenig Platz, unabhängig vom Rechner: Nur das Entfernen beendet das Warten.
+    let low = |_: &Path| Ok((GB, 100 * GB, "v".to_owned()));
     registry
         .database
         .with(|connection| {
@@ -845,7 +847,7 @@ fn a_removed_station_no_longer_waits() {
             },
         );
     }
-    registry.recheck_station_waits();
+    registry.recheck_station_waits_with(&low);
     let mut waiting = registry.stations_waiting_for_space("p");
     waiting.sort();
     assert_eq!(waiting, ["a-1 · Umsetzung", "b-1 · Umsetzung"]);
@@ -856,7 +858,7 @@ fn a_removed_station_no_longer_waits() {
             Ok(())
         })
         .expect("entfernt");
-    registry.recheck_station_waits();
+    registry.recheck_station_waits_with(&low);
     assert_eq!(
         registry.stations_waiting_for_space("p"),
         ["b-1 · Umsetzung"]
@@ -870,7 +872,7 @@ fn a_removed_station_no_longer_waits() {
             Ok(())
         })
         .expect("abgebrochen");
-    registry.recheck_station_waits();
+    registry.recheck_station_waits_with(&low);
     assert!(registry.stations_waiting_for_space("p").is_empty());
 }
 

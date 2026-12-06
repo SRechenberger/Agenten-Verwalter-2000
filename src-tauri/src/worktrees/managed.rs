@@ -890,6 +890,11 @@ mod tests {
         );
         let found = wt_folders(&fixture.repo);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].path, made.path);
+        assert!(
+            super::super::same_repository(&found[0].path, &made.path),
+            "{:?} / {:?}",
+            found[0].path,
+            made.path
+        );
     }
 }
