@@ -107,7 +107,7 @@ Eine PDF im Repository öffnet also weiter im Standardprogramm, eine PDF im Scra
 
 ### Migration
 
-Die Arbeitsnummer ist 051 (`051_session_links.sql`, am Ende der Liste); die endgültige Nummer setzt der letzte Abgleich. Sie legt `session_links` an und ergänzt `sessions` um `cli_scratchpad_dir` und `links_scanned` (Standard 0, die alten Antworten jeder Bestands-Session werden also einmal nachgelesen).
+Die Nummer ist 052 (`052_session_links.sql`, am Ende der Liste; 051 gehört der Anleitung, ADR 092). Sie legt `session_links` an und ergänzt `sessions` um `cli_scratchpad_dir` und `links_scanned` (Standard 0, die alten Antworten jeder Bestands-Session werden also einmal nachgelesen).
 
 ### Oberfläche
 

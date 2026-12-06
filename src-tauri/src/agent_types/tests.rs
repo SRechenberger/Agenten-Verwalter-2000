@@ -44,6 +44,7 @@ fn agent_type(
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 
@@ -94,6 +95,7 @@ fn input(name: &str) -> AgentTypeInput {
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 
@@ -615,6 +617,7 @@ fn valid_input_comes_back_trimmed_with_the_prompt_untouched() {
         prompt: "  Du bist Entwickler.\n".to_owned(),
         files: texts(&[" ~/rollen/developer.md "]),
         skills: texts(&[" vault:role-rust-developer "]),
+        behavior: None,
     };
     let saved = validate(&raw, &three_types()[1..], None).expect("gültig");
     assert_eq!(
@@ -629,6 +632,7 @@ fn valid_input_comes_back_trimmed_with_the_prompt_untouched() {
             prompt: "  Du bist Entwickler.\n".to_owned(),
             files: texts(&["~/rollen/developer.md"]),
             skills: texts(&["vault:role-rust-developer"]),
+            behavior: None,
         }
     );
 }
@@ -1087,10 +1091,14 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_mo
             panic!("{name}: genau ein --append-system-prompt erwartet, da: {appended:?}");
         };
         let appended = appended.clone();
-        assert!(
-            appended.starts_with("Scratchpad dieser Session: scratchpad\n"),
-            "{name}: die Vorgaben des Verwalters zuerst"
-        );
+        // Bei Claude steht der Kern der Anleitung vor den Vorgaben des Verwalters (ADR 092).
+        let managers_first = if name == "Claude" {
+            appended.starts_with("Du arbeitest im Agenten Verwalter.")
+                && appended.contains("\n\nScratchpad dieser Session: scratchpad\n")
+        } else {
+            appended.starts_with("Scratchpad dieser Session: scratchpad\n")
+        };
+        assert!(managers_first, "{name}: die Vorgaben des Verwalters zuerst");
         assert!(
             appended.ends_with("\n\nDu prüfst.\n\nPrüfe besonders streng."),
             "{name}: der Systemprompt der Station zuletzt"
@@ -1122,6 +1130,74 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_mo
             "{name}: Codex bekommt den Text zuletzt"
         );
     }
+}
+
+fn appended_text(options: &SpawnOptions) -> String {
+    let mut command = processes::command(&options.exe);
+    common_args(&mut command, options, "auto");
+    let args: Vec<String> = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let appended: Vec<&String> = args
+        .iter()
+        .zip(args.iter().skip(1))
+        .filter(|(option, _): &(&String, &String)| *option == "--append-system-prompt")
+        .map(|(_, value): (&String, &String)| value)
+        .collect();
+    let [appended] = appended[..] else {
+        panic!("genau ein --append-system-prompt erwartet, da: {appended:?}");
+    };
+    appended.clone()
+}
+
+#[test]
+fn the_core_leads_the_one_append_system_prompt_of_every_mode_with_the_verwalter_mcp_and_a_key() {
+    let modes = [
+        ("Endpunkt", spawn_options(Some(backend()), None)),
+        ("Codex", spawn_options(None, Some(PathBuf::from("codex")))),
+    ];
+    for (name, mut options) in modes {
+        options.verwalter_mcp = Some(VerwalterMcp {
+            config: PathBuf::from("mcp.json"),
+            token: Some("schluessel".to_owned()),
+        });
+        let appended = appended_text(&options);
+        assert!(
+            appended.starts_with("Du arbeitest im Agenten Verwalter."),
+            "{name}: der Kern zuerst"
+        );
+        assert!(
+            appended.contains("\n\nScratchpad dieser Session: scratchpad\n"),
+            "{name}: das Scratchpad hinter dem Kern"
+        );
+    }
+}
+
+#[test]
+fn codex_gets_a_core_that_names_only_the_artifact_topic_and_the_artifact_tools_sentence() {
+    let mut options = spawn_options(None, Some(PathBuf::from("codex")));
+    options.verwalter_mcp = Some(VerwalterMcp {
+        config: PathBuf::from("mcp.json"),
+        token: Some("schluessel".to_owned()),
+    });
+    let appended = appended_text(&options);
+    assert!(appended.contains("- artefakte — "), "{appended}");
+    for other in ["umsetzungen", "nachrichten", "vorlagen"] {
+        assert!(!appended.contains(&format!("- {other} — ")), "{other}");
+    }
+    assert!(
+        !appended.contains("ToolSearch"),
+        "Codex hat kein ToolSearch"
+    );
+    assert!(
+        !appended.contains("verwalter_notify_user"),
+        "Codex hat keine Session-Werkzeuge"
+    );
+    assert!(
+        appended.contains("artifact_show"),
+        "der Werkzeug-Satz der Artefakte gilt auch für Codex"
+    );
 }
 
 // Vorschläge per MCP (ADR 063): Schema, Eingabe, Prüfung, Ergebnis, Veraltet und Klasse des Befehls.

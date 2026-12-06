@@ -23,6 +23,7 @@ fn proposal() -> ToolRequest {
             prompt: String::new(),
             files: Vec::new(),
             skills: Vec::new(),
+            behavior: None,
         }),
     }
 }

@@ -40,6 +40,11 @@ impl ToolSet for SprintTools {
         true
     }
 
+    /// Der Sprint-Master ist eine Claude-Session (ADR 092: Codex sieht nur Anleitung und Artefakte).
+    fn requires_claude(&self) -> bool {
+        true
+    }
+
     fn offered_to(&self, app: Option<&AppHandle>, session_id: &str) -> bool {
         app.and_then(|app: &AppHandle| app.try_state::<SessionRegistry>())
             .is_some_and(|registry| registry.is_sprint_master(session_id))

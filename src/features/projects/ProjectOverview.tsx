@@ -8,6 +8,7 @@ import {
   type LineSums,
 } from '@/features/changes/changesScope';
 import { AddRepositoryMenu } from '@/features/projects/AddRepositoryMenu';
+import { ProjectBehaviorCard } from '@/features/behavior/ProjectBehaviorCard';
 import { ProjectSessionCard } from '@/features/projects/ProjectSessionCard';
 import { RemoteShareBlock, useShowsShareBlock } from '@/features/remote/RemoteShareBlock';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
@@ -175,6 +176,7 @@ export function ProjectOverview({
             onProjectChanged={onProjectChanged}
           />
         )}
+        {project.access.kind !== 'remote' && <ProjectBehaviorCard project={project} />}
         <section className="project-overview__sessions">
           <div className="project-overview__sessions-head">
             <div className="project-overview__sessions-title">

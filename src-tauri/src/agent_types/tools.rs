@@ -277,6 +277,7 @@ pub(crate) fn create_input(arguments: &Value) -> Result<AgentTypeInput, String> 
         prompt: fields.prompt.unwrap_or_default(),
         files: fields.files.unwrap_or_default(),
         skills: fields.skills.unwrap_or_default(),
+        behavior: None,
     })
 }
 
@@ -307,6 +308,7 @@ pub(crate) fn update_input(
         prompt: fields.prompt.unwrap_or(stored.prompt),
         files: fields.files.unwrap_or(stored.files),
         skills: fields.skills.unwrap_or(stored.skills),
+        behavior: stored.behavior,
     };
     Ok((base, input))
 }

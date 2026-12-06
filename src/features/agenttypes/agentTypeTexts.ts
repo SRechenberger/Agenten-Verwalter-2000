@@ -103,6 +103,10 @@ export const FILES_PICK_TITLE = 'Datei für den Typ wählen';
 export const FILES_HINT =
   'Der Verwalter liest die Dateien beim Start der Station, ohne Frontmatter, nur reguläre Dateien und je höchstens bis zur Grenze von 16 000 Zeichen. Fehlt eine oder passt sie nicht, startet die Station nicht.';
 
+export const BEHAVIOR_LABEL = 'Verhalten';
+export const BEHAVIOR_HINT =
+  '„erben“ nimmt den Wert des Vorhabens, sonst den globalen. Eine Session kann weiter abweichen.';
+export const BEHAVIOR_OWN_TEXT = 'Gilt für Stationen dieses Typs.';
 export const SKILLS_LABEL = 'Skills';
 export const SKILLS_PLACEHOLDER = 'Skill, Enter';
 export const SKILLS_ADD_LABEL = 'Skill hinzufügen';
