@@ -1,7 +1,12 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactElement } from 'react';
-import { folderCountText, folderOriginText, isFolderRemovable } from '@/features/files/folderTexts';
+import {
+  folderCountText,
+  folderOriginText,
+  isFolderRemovable,
+  shortFolderPath,
+} from '@/features/files/folderTexts';
 import type { SessionFolder } from '@/lib/bindings/SessionFolder';
 import { commandErrorText } from '@/lib/errors';
 import { changeSessionFolders } from '@/lib/sessionFolders';
@@ -82,7 +87,7 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
     return (
       <li key={folder.path} className="folders-popover__row">
         <span className="folders-popover__path" title={folder.path}>
-          {folder.path}
+          {shortFolderPath(folder.path)}
         </span>
         <span className="folders-popover__origin">{folderOriginText(folder.origin)}</span>
         {isFolderRemovable(folder.origin) ? (

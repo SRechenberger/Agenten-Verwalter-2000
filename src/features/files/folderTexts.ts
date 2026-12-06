@@ -31,3 +31,21 @@ export function folderOriginText(origin: FolderOrigin): string {
 export function isFolderRemovable(origin: FolderOrigin): boolean {
   return origin === 'user' || origin === 'tool' || origin === 'plan';
 }
+
+/** Pfad für eine Zeile des Klappfensters: Das Ende bleibt sichtbar, gekürzt wird am Anfang („…/Repo-wt-x/src“), und zwar
+ *  an Ordnergrenzen; ein einzelner Name über der Grenze verliert seinen Anfang. */
+export function shortFolderPath(path: string, maxLength = 40): string {
+  if (path.length <= maxLength) {
+    return path;
+  }
+  const names: string[] = path.split(/[\\/]/).filter((name: string) => name !== '');
+  let kept = '';
+  for (let index = names.length - 1; index >= 0; index -= 1) {
+    const next: string = kept === '' ? (names[index] ?? '') : `${names[index] ?? ''}/${kept}`;
+    if (`…/${next}`.length > maxLength && kept !== '') {
+      break;
+    }
+    kept = next;
+  }
+  return `…/${kept}`.length <= maxLength ? `…/${kept}` : `…${kept.slice(1 - maxLength)}`;
+}

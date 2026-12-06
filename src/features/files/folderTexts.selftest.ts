@@ -6,6 +6,7 @@ import {
   folderOriginText,
   folderReachNote,
   isFolderRemovable,
+  shortFolderPath,
 } from './folderTexts.ts';
 import type { FolderOrigin } from '../../lib/bindings/FolderOrigin.ts';
 
@@ -45,6 +46,25 @@ const cases: [string, string, string][] = [
     'entfernbar sind user, tool und plan, keine Worktrees',
     ORIGINS.map((origin: FolderOrigin) => (isFolderRemovable(origin) ? 'ja' : 'nein')).join(','),
     'ja,ja,ja,nein,nein',
+  ],
+  ['kurzer Pfad bleibt ganz', shortFolderPath('/home/u/App/docs'), '/home/u/App/docs'],
+  [
+    'langer Pfad verliert den Anfang und behält das Ende',
+    shortFolderPath('/home/u/.verwalter/workspaces/272b/App-wt-feat-ordner/src'),
+    '…/workspaces/272b/App-wt-feat-ordner/src',
+  ],
+  [
+    'zwei Ordner unter demselben Anfang bleiben unterscheidbar',
+    [
+      shortFolderPath('/home/u/.verwalter/workspaces/272b0235/scratch/repos/App/docs'),
+      shortFolderPath('/home/u/.verwalter/workspaces/272b0235/scratch/repos/App-wt-feat-a'),
+    ].join(' | '),
+    '…/272b0235/scratch/repos/App/docs | …/272b0235/scratch/repos/App-wt-feat-a',
+  ],
+  [
+    'ein einzelner Name über der Grenze verliert seinen Anfang',
+    shortFolderPath('/' + 'x'.repeat(50) + 'ende', 20),
+    '…xxxxxxxxxxxxxxxende',
   ],
 ];
 
