@@ -40,7 +40,7 @@ markUnsourced: boolean, skinStyle: string | null, skinSound?: string,
 /**
  * Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
  */
-defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, notePlacement: NotePlacement, 
+defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, worktreeSetup: { [key in string]: string }, worktreeMinNeedGb: number, worktreeWarnBelowGb: number, worktreeCheckMinutes: number, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, notePlacement: NotePlacement, 
 /**
  * Gezogene Höhe des Terminal-Docks in Pixeln.
  */

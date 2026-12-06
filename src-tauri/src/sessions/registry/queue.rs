@@ -274,6 +274,8 @@ impl SessionRegistry {
     /// freien Plätze und startet jeden über seinen eigenen Weg: eine Station mit Countdown, ein Neustart
     /// und jede Session im eigenen Thread. Nie unter einer Sperre aufrufen. Gibt das Beanspruchte zurück.
     pub fn run_pass(&self, app: &AppHandle) -> Vec<Claimed> {
+        // Wartet eine Station auf Platz oder einen Schreiber, sieht dieser Durchgang neu nach (ADR 093).
+        self.recheck_station_waits();
         let previous: AgentQueue = self.lock_countdowns().queue().clone();
         let claimed: Vec<Claimed> = loop {
             let seen: u64 = self.lock_countdowns().releases();

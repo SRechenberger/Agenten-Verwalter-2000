@@ -102,6 +102,8 @@ use crate::tempo;
 use crate::tldr::model::{ProjectTldr, SessionTldr};
 use crate::tldr::transcript::with_project_tldr;
 use crate::usage::{UsageService, reset_text};
+use crate::worktrees::model::SpaceRefusal;
+use crate::worktrees::watch::DiskWatch;
 use crate::worktrees::{self, SessionRepository, TicketRoot, WorktreeCheck};
 
 mod artifacts;
@@ -130,6 +132,9 @@ mod side;
 mod terminal;
 mod tldr;
 mod warm;
+mod worktree;
+mod worktree_agents;
+mod worktree_cards;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
@@ -137,6 +142,13 @@ use self::implementation::ReportUpdate;
 pub use self::inbox::INBOX_CHANGED_EVENT;
 pub use self::queue::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
 pub use self::sprint_station::{SprintContext, SprintProject};
+pub use self::worktree::{
+    CreateDetails, CreatedWorktree, WORKTREES_CHANGED_EVENT, WorktreeRepository,
+    emit_worktrees_changed,
+};
+use self::worktree_agents::StationWait;
+pub use self::worktree_agents::{ONLY_NON_STATIONS, WorktreeStart};
+pub use self::worktree_cards::{SessionNotice, SpaceWait};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -207,6 +219,21 @@ pub struct SessionRegistry {
     /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
     /// Nur im Speicher; ein Neustart der App beginnt bei 0.
     sprint_user_questions: Mutex<HashMap<String, u32>>,
+    /// Je Vorhaben die Anforderungen, die wegen Platz abgelehnt wurden (ADR 093); nur im Speicher.
+    worktree_refusals: Mutex<HashMap<String, Vec<SpaceRefusal>>>,
+    /// Hält das Anlegen von Worktrees bis vor das Einrichten an (ADR 093): Ein zweiter Aufruf für denselben
+    /// Ordner bekommt denselben Worktree.
+    worktree_creation: Mutex<()>,
+    /// Je Station, worauf ihr Start wartet: Platz oder einen laufenden Schreiber in ihrem Worktree (ADR 093).
+    /// Nur im Speicher; jeder Durchgang der Warteschlange prüft neu.
+    station_waits: Mutex<HashMap<String, StationWait>>,
+    /// Je Ordner (`worktrees::normalized_dir`) der Anspruch einer startenden Station mit `write` (ADR 093):
+    /// Station und Anzeige, von der Prüfung bis `release_start`. Er zählt nur, solange sie startet.
+    worktree_claims: Mutex<HashMap<String, (String, String)>>,
+    /// Der Merker der Karte „Plattenplatz knapp“ je Vorhaben und Dateisystem (ADR 093); nur im Speicher.
+    worktree_disk_watch: Mutex<DiskWatch>,
+    /// Eine Messung des Takts läuft: Es läuft nie eine zweite.
+    worktree_disk_measuring: AtomicBool,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -410,6 +437,9 @@ struct SessionState {
     /// Anzahl Repositories, mit denen der laufende Prozess gestartet wurde — `--add-dir` gibt es
     /// nur beim Start, ein angehängtes Repository braucht einen neuen Prozess.
     process_repository_count: usize,
+    /// Seit dem Start kam ein Worktree ins Vorhaben (ADR 093, D10): Der nächste Zug startet den Prozess mit
+    /// neuen Regeln, sobald er ruht.
+    stale_rules: bool,
     /// `system/init` wurde mindestens einmal gesehen. Erst dann kennt Claude die Session und
     /// erlaubt `--resume`; davor bricht es mit „No conversation found“ ab.
     has_agent_history: bool,
@@ -845,6 +875,12 @@ impl SessionRegistry {
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
             sprint_user_questions: Mutex::new(HashMap::new()),
+            worktree_refusals: Mutex::new(HashMap::new()),
+            worktree_creation: Mutex::new(()),
+            station_waits: Mutex::new(HashMap::new()),
+            worktree_claims: Mutex::new(HashMap::new()),
+            worktree_disk_watch: Mutex::new(DiskWatch::default()),
+            worktree_disk_measuring: AtomicBool::new(false),
         }
     }
 
@@ -1566,6 +1602,9 @@ impl SessionRegistry {
             }
         }
         self.lock_projects().remove(project_id);
+        // Worktrees des Vorhabens (ADR 093): sichere gelöscht, unsichere bekommen die Bitte um Freigabe.
+        // Die Zeilen sind archiviert, die Karte „Worktree freigeben?“ bleibt für sie.
+        worktree::schedule_release(app, Arc::clone(&self.database), project_id);
         // Alle Sessions teilen Workspace und Repositories — einmal aufräumen reicht.
         if let Some(first) = members.first() {
             let repositories = first.repositories();
@@ -2656,37 +2695,6 @@ impl SessionRegistry {
         }
     }
 
-    /// Merkt der Session einen Ticket-Worktree, den die App selbst angelegt hat — derselbe Weg wie bei
-    /// einem, den der Agent benutzt: danach erscheint er als eigener Eintrag der Changes und bleibt
-    /// über den Neustart erhalten.
-    pub fn remember_ticket_worktree(
-        &self,
-        session_id: &str,
-        position: u32,
-        folder: &str,
-    ) -> Result<(), CommandError> {
-        let session = self.get(session_id)?;
-        {
-            let mut state = session.lock();
-            let is_known = state.ticket_worktrees.iter().any(
-                |(known_position, known_folder): &(u32, String)| {
-                    *known_position == position && known_folder.eq_ignore_ascii_case(folder)
-                },
-            );
-            if !is_known {
-                state.ticket_worktrees.push((position, folder.to_owned()));
-            }
-        }
-        // Die Datenbank erst nach der Session-Sperre; `INSERT OR IGNORE` verträgt den Doppelaufruf.
-        self.database.with(|connection| {
-            session_ticket_worktrees::insert_all(
-                connection,
-                session_id,
-                &[(position, folder.to_owned())],
-            )
-        })
-    }
-
     /// Die Sessions der Umsetzung, zu der `session` gehört: Stationen und Rückfragen derselben
     /// Umsetzung im Zuhause der Session; ohne Umsetzung ein Fehler. Eine Session ohne Umsetzung zählt nicht.
     fn implementation_members(&self, session: &Session) -> Result<Vec<Arc<Session>>, CommandError> {
@@ -3048,6 +3056,8 @@ impl SessionRegistry {
                     registry.quota_tick(&app);
                     // Prompt-Cache der ruhenden Master warmhalten (ADR 082).
                     registry.warm_tick(&app);
+                    // Freier Platz der Worktrees prüfen, wenn es fällig ist (ADR 093).
+                    registry.disk_tick(&app);
                 }
             });
         // Ohne den Reaper laufen ruhende Agenten nur länger — kein Grund, die App zu beenden.
@@ -3227,6 +3237,7 @@ impl SessionState {
             process_provider: Provider::Claude,
             process_behavior: None,
             process_repository_count: 0,
+            stale_rules: false,
             has_agent_history: false,
             mode,
             created_at: now,
@@ -5832,7 +5843,11 @@ fn start_turn(
     let restarts = rules::needs_restart(
         state.process.is_none(),
         state.effort != state.process_effort,
-        has_new_repository || has_new_backend || has_new_chrome || has_new_lock,
+        has_new_repository
+            || has_new_backend
+            || has_new_chrome
+            || state.stale_rules
+            || has_new_lock,
         state.is_resting(),
     );
     if restarts {
@@ -6294,6 +6309,7 @@ fn start_process(
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
     let session_tools = has_session_tools(provider);
+    let project_worktrees = worktree_agents::project_worktree_dirs(session, &repositories);
     // Die Regeln dieses Starts: Teil „Verhalten“ im Systemprompt und die Sperren (ADR 092).
     let start_rules = rules::prepare_start(session);
     let verwalter_mcp = app.try_state::<Arc<McpAccess>>().and_then(|access| {
@@ -6319,7 +6335,10 @@ fn start_process(
         mode: state.mode,
         add_dirs,
         allowed_rules: behavior::with_denials(
-            with_sprint_denials(session, allowed_rules(&repositories, &state.read_only_dirs)),
+            process_rules(
+                session,
+                rules_of(&repositories, &project_worktrees, &state.read_only_dirs),
+            ),
             &start_rules.effective.value,
         ),
         local: backend.cloned(),
@@ -6355,6 +6374,7 @@ fn start_process(
     state.process_backend = backend.cloned();
     state.process_provider = provider.clone();
     state.process_repository_count = repositories.len();
+    state.stale_rules = false;
     state.translator = Translator::default();
     // Die erste Zeile des neuen Prozesses setzt den Anker neu, auch bei gleicher `message.id`.
     state.cache_message_id = None;
@@ -6369,11 +6389,33 @@ fn start_process(
     Ok(())
 }
 
-/// `--allowedTools` einer Session: die Ticket-Worktrees ihrer Repositories und die Ordner, die sie nur lesen
-/// darf (S2, ADR 084).
-fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
-    let mut rules = worktrees::permission_rules(repositories);
+/// Die Regeln einer Session aus ihren Repositories und den Worktrees ihres Vorhabens (`worktrees::session_rules`,
+/// ADR 093) und den Ordnern, die sie nur lesen darf (S2, ADR 084).
+fn rules_of(
+    repositories: &[SessionRepository],
+    project: &worktrees::ProjectWorktreeDirs,
+    read_only_dirs: &[PathBuf],
+) -> Vec<String> {
+    let mut rules = worktrees::session_rules(repositories, project);
     rules.extend(worktrees::read_only_rules(read_only_dirs));
+    rules
+}
+
+/// `rules_of` ohne Worktrees des Vorhabens, wie beim Sprint-Master.
+#[cfg(test)]
+fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
+    rules_of(
+        repositories,
+        &worktrees::ProjectWorktreeDirs::default(),
+        read_only_dirs,
+    )
+}
+
+/// `--allowedTools` eines Starts, gleich für Hauptprozess und Nebenfrage (ADR 044): die Regeln, die Verbote im
+/// laufenden Sprint und für jede Session `WORKTREE_DENIED_TOOLS` (ADR 093).
+fn process_rules(session: &Session, rules: Vec<String>) -> Vec<String> {
+    let mut rules = with_sprint_denials(session, rules);
+    rules.extend(worktrees::deny_rules(&worktrees::WORKTREE_DENIED_TOOLS));
     rules
 }
 

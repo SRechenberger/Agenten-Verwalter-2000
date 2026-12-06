@@ -42,3 +42,4 @@ pub mod tool_details;
 pub mod usage;
 pub mod viewer;
 pub mod voice;
+pub mod worktrees;

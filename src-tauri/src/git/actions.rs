@@ -1,5 +1,5 @@
 //! Schreibende Git-Befehle der Changes einer Session (ADR 025): Commit, Push, Pull, Fetch, Branch
-//! wechseln, anlegen und löschen, Verwerfen, Stash, Merge, Rebase, Ticket-Worktree. Ob die Sperre
+//! wechseln, anlegen und löschen, Verwerfen, Stash, Merge, Rebase. Ob die Sperre
 //! greift, prüft der Command davor.
 use std::path::Path;
 use std::process::Stdio;
@@ -11,7 +11,6 @@ use crate::git;
 use crate::git::model::{GitOperation, GitSwitchMode};
 use crate::git::status;
 use crate::processes::{self, hide_console};
-use crate::worktrees;
 
 const COMMIT_CONVENTION_PATH: &str = "docs/conventions/commits.md";
 const SUGGEST_CONVENTION_MAX_CHARS: usize = 8_000;
@@ -215,39 +214,6 @@ pub fn delete_branch(dir: &Path, branch: &str, force: bool) -> Result<(), Comman
         return Err(CommandError::Git(format!("not-merged:{branch}")));
     }
     git::delete_branch(dir, branch, force)
-}
-
-/// Legt `<Ordner des Haupt-Checkouts>-wt-<name>` neben `main_dir` an, mit neuem Branch `name` vom
-/// aktuellen `HEAD`, und gibt den Ordnernamen zurück. Der Name darf nur Zeichen haben, an denen der
-/// Agent den Ordner im Text wiedererkennt (`worktrees::mentioned_ticket_worktrees`).
-pub fn create_ticket_worktree(main_dir: &Path, name: &str) -> Result<String, CommandError> {
-    git::check_branch_name(main_dir, name)?;
-    let suffix = name.replace('/', "-");
-    if !suffix.chars().all(worktrees::is_folder_character) {
-        return Err(CommandError::Git(format!(
-            "„{name}“ geht nicht als Ordnername — nur Buchstaben, Ziffern, - _ . und /."
-        )));
-    }
-    let (Some(parent), Some(main_name)) = (main_dir.parent(), main_dir.file_name()) else {
-        return Err(CommandError::Internal(format!(
-            "Ungültiger Ordner {}",
-            main_dir.display()
-        )));
-    };
-    let folder = format!(
-        "{}{}{suffix}",
-        main_name.to_string_lossy(),
-        worktrees::TICKET_WORKTREE_INFIX
-    );
-    let path = parent.join(&folder);
-    if path.exists() {
-        return Err(CommandError::Git(format!("Ordner {folder} gibt es schon.")));
-    }
-    if git::branch_exists(main_dir, name)? {
-        return Err(CommandError::Git(format!("Branch {name} gibt es schon.")));
-    }
-    git::worktree_add_new(main_dir, &path, name, "HEAD")?;
-    Ok(folder)
 }
 
 /// Das Programm, das VS Code öffnet: unter Windows `code.cmd`, weil `code` dort ein `.cmd`-Skript ist,

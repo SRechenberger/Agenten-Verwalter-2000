@@ -65,6 +65,8 @@ impl SessionRegistry {
             })
             .collect();
         projects.extend(sprint_projects);
+        // Git und die Messung des Platzes laufen hier, vor jeder Session-Sperre.
+        let worktrees = self.worktree_card_facts(&projects)?;
         // Die Sessions eines Sprints (sein Master) tragen die ID des Sprints als Vorhaben; auch seine Umsetzung
         // steht im Dashboard, im Ordner des Sprints (die Karten „durch dich“ und „bereit zum Start“).
         let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
@@ -85,6 +87,7 @@ impl SessionRegistry {
                 .map(flow_facts)
                 .collect::<Vec<FlowFacts>>(),
             seen,
+            worktrees,
         })
     }
 

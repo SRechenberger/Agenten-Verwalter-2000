@@ -31,6 +31,7 @@ pub mod sprints;
 pub mod tldr;
 pub mod token_usage;
 pub mod tool_details;
+pub mod worktrees;
 
 use std::fs;
 use std::path::Path;

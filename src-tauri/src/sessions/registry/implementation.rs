@@ -404,6 +404,8 @@ impl SessionRegistry {
         row.sprint_id = session.sprint_id.clone();
         self.check_row_lengths(home, &[], &station_rows)
             .map_err(CommandError::Implementation)?;
+        self.check_worktree_writers(home, &station_rows)
+            .map_err(CommandError::Implementation)?;
         self.database.with(|connection| {
             check_agents(phases, &agent_type_rows::list(connection)?)
                 .map_err(CommandError::Implementation)?;
@@ -676,6 +678,7 @@ impl SessionRegistry {
         let home: Home<'a> = home.into();
         self.check_commands(home, stations, patches)?;
         model::check_kinds_at_home(matches!(home, Home::Sprint(_)), stations)?;
+        self.check_station_worktrees(home, stations, patches)?;
         for (field, station) in stations {
             if let Some(project) = &station.project {
                 self.resolve_sprint_project(
@@ -1518,8 +1521,11 @@ impl SessionRegistry {
             .any(|station_id: &str| countdowns.is_starting(station_id))
     }
 
+    /// Beendet den Start und mit ihm den Anspruch auf einen Worktree (ADR 093). Nach einer Bindung zählt
+    /// dort schon `started_at`, ohne Lücke.
     pub fn release_start(&self, station_id: &str) {
         self.lock_countdowns().release_start(station_id);
+        self.release_worktree_claim(station_id);
     }
 
     /// Master wecken (ADR 070): legt die Nachricht zu `event` auf demselben Weg wie
@@ -1720,6 +1726,7 @@ impl SessionRegistry {
         );
         self.apply_agent_queue(&mut view);
         self.apply_project_stations(&mut view);
+        self.apply_station_worktrees(&mut view, &stored.stations);
         view
     }
 
