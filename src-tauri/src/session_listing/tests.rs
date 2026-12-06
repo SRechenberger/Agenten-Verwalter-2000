@@ -13,9 +13,13 @@ struct Layout {
 
 impl Layout {
     fn new() -> Layout {
-        let root = fs::canonicalize(std::env::temp_dir())
-            .expect("kanonisch")
-            .join(format!("verwalter-liste-{}", uuid::Uuid::new_v4()));
+        // In der Form der App (ohne `\\?\`): so geben Anzeige und Agent Pfade ein.
+        let root = PathBuf::from(crate::filesystem::display_path(
+            &fs::canonicalize(std::env::temp_dir())
+                .expect("kanonisch")
+                .to_string_lossy(),
+        ))
+        .join(format!("verwalter-liste-{}", uuid::Uuid::new_v4()));
         for folder in [
             "workspace/.artefakte",
             "workspace/.scratchpad/a",
