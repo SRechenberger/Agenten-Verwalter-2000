@@ -36,3 +36,7 @@ Agenten nennen in ihren Antworten Dateien, die der Benutzer ansehen soll — in 
 - **Darstellung im Fließtext:** Der Link ist ein Knopf (`inline-block` in WebKitGTK) und bricht nicht in sich um; eine lange ID springt als Ganzes in die nächste Zeile.
 - **Wo:** Agentenantworten (Plugin `remarkSessionRefs` setzt Links mit dem Schema `session-ref:`, `MarkdownLink` und `InlineCode` lösen sie auf) und Nutzernachrichten (`SessionRefText`).
 - **Technik:** Die Erkennung ist die reine Funktion `splitSessionRefs` in `src/lib/sessionRefs.ts` (Selbsttest `sessionRefs.selftest.ts`). Die Sessions kommen über `SessionRefsContext`, gesetzt in `ChatTimeline`; keine neue Abhängigkeit, der Core ändert sich nicht.
+
+## Nachtrag: Stufe 2, Session-Dateien (Taiga 292, 387)
+
+Dateilinks außerhalb der Repositories werden zu einer Session-Datei oder einem Artefakt, und die Pfade, die der Agent in seinen Antworten nennt, werden erfasst: [ADR 091](091-betrachter.md), Nachtrag „Stufe 2, Session-Dateien“, Abschnitte „Erfassen“ und „Dateilinks“.

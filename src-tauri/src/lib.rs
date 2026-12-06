@@ -37,6 +37,7 @@ pub mod repositories;
 pub mod retro;
 pub mod review;
 pub mod runs;
+pub mod session_listing;
 pub mod session_tools;
 pub mod sessions;
 pub mod settings;
@@ -376,6 +377,9 @@ pub fn run() {
             commands::viewer::file_view_url,
             commands::viewer::file_open_default,
             commands::file_links::file_link_resolve,
+            commands::session_files::session_files_list,
+            commands::session_files::session_file_read,
+            commands::session_files::file_open_in_editor,
             commands::artifacts::artifacts_list,
             commands::artifacts::artifact_open_default,
             commands::artifacts::artifact_reveal,

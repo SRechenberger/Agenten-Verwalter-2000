@@ -60,8 +60,8 @@ use crate::db::sessions::{self as session_rows, SessionRow};
 use crate::db::sprints as sprint_rows;
 use crate::db::{
     Database, background as background_rows, chat_entries, repositories as repository_rows,
-    session_commits, session_files, session_repositories, session_ticket_worktrees, token_usage,
-    tool_details as tool_detail_rows,
+    session_commits, session_files, session_links, session_repositories, session_ticket_worktrees,
+    token_usage, tool_details as tool_detail_rows,
 };
 use crate::endpoints::Provider;
 use crate::endpoints::model::EndpointChoice;
@@ -112,6 +112,7 @@ mod compact;
 mod dashboard;
 mod implementation;
 mod inbox;
+mod links;
 mod mcp;
 mod overlaps;
 mod queue;
@@ -552,6 +553,9 @@ struct SessionState {
     /// die Ausgabe laufender Vordergrund-Befehle nach `<task_id>.output`. Nicht dokumentiert, nur
     /// im Speicher.
     cli_tasks_dir: Option<PathBuf>,
+    /// Das Scratchpad der Kommandozeile, wie sie es mit `system/init` meldet; gespeichert (ADR 091,
+    /// Nachtrag Stufe 2) und Teil der Grenze der Session-Dateien.
+    cli_scratchpad_dir: Option<String>,
     /// Einträge, deren Ausgabedatei gerade ein Wächter liest (`run_watch`); höchstens einer je Eintrag.
     watched_runs: HashSet<String>,
     /// Ordner `.artefakte` des Vorhabens, gesetzt bei jedem Agent-Start; daran erkennt `apply_event`
@@ -799,6 +803,10 @@ struct Outbox {
     mcp_changed: bool,
     /// Neu gemeldeter Scratchpad-Ordner, der für das Asset-Protokoll freigegeben wird.
     scratchpad_dir: Option<String>,
+    /// Neu gemeldetes Scratchpad der Kommandozeile, das `persist` speichert.
+    cli_scratchpad_dir: Option<String>,
+    /// Absolute Pfade aus neuen Antworten als (Pfad, ms), ADR 091 (Nachtrag Stufe 2).
+    links: Vec<(String, f64)>,
     /// Neu zugeordnete Ticket-Worktrees als (Position, Ordnername).
     ticket_worktrees: Vec<(u32, String)>,
     /// Von Agent oder Subagent geschriebene Dateien als (normalisierter Pfad, ms).
@@ -2996,6 +3004,13 @@ impl SessionRegistry {
         Ok(dir.map(PathBuf::from))
     }
 
+    /// Das Scratchpad der Kommandozeile der Session; `None`, solange sie keines gemeldet hat.
+    pub fn cli_scratchpad_dir(&self, session_id: &str) -> Result<Option<PathBuf>, CommandError> {
+        let session = self.get(session_id)?;
+        let dir = session.lock().cli_scratchpad_dir.clone();
+        Ok(dir.map(PathBuf::from))
+    }
+
     /// Beendet den Agenten jeder Session, die seit mindestens `idle_ms` ruht (`completed`/`paused`),
     /// noch einen Prozess hat und nichts mehr im Hintergrund laufen lässt — ein Dev-Server stürbe
     /// sonst still mit. Gibt rund 390 MB je Session frei; die nächste Nachricht startet den Agenten
@@ -3136,6 +3151,10 @@ fn build_session(
         let _ = app.asset_protocol_scope().allow_directory(dir, true);
     }
     let mut state = SessionState::restored(&row);
+    state.cli_scratchpad_dir = database
+        .with(|connection| session_rows::load_cli_scratchpad(connection, &row.id))
+        .ok()
+        .flatten();
     state.ticket_roots = worktrees::ticket_roots(&repositories);
     state.ticket_worktrees = ticket_worktrees;
     state.station_of = station_of;
@@ -3293,6 +3312,7 @@ impl SessionState {
             background: Vec::new(),
             scratchpad_dir: None,
             cli_tasks_dir: None,
+            cli_scratchpad_dir: None,
             watched_runs: HashSet::new(),
             artifacts_dir: None,
             ticket_roots: Vec::new(),
@@ -4270,6 +4290,7 @@ impl SessionState {
             AgentEvent::Text(text) => {
                 self.wake_if_idle(outbox);
                 self.stop_thinking(outbox);
+                note_links(outbox, &text);
                 let lines: Vec<HandoffLine> = handoff::handoff_lines(&text);
                 if self.handoff_lines != lines {
                     self.handoff_lines = lines;
@@ -4449,6 +4470,10 @@ impl SessionState {
                 self.cli_tasks_dir = Path::new(&dir)
                     .parent()
                     .map(|parent: &Path| parent.join(CLI_TASKS_DIR));
+                if self.cli_scratchpad_dir.as_deref() != Some(dir.as_str()) {
+                    self.cli_scratchpad_dir = Some(dir.clone());
+                    outbox.cli_scratchpad_dir = Some(dir);
+                }
             }
             AgentEvent::CommandStarted {
                 tool_use_id,
@@ -5667,6 +5692,12 @@ fn persist(session: &Session, state: &mut SessionState, outbox: &mut Outbox) {
         if !outbox.touched_files.is_empty() {
             session_files::upsert_all(connection, &session.id, &outbox.touched_files)?;
         }
+        if let Some(dir) = &outbox.cli_scratchpad_dir {
+            session_rows::set_cli_scratchpad(connection, &session.id, dir)?;
+        }
+        if !outbox.links.is_empty() {
+            session_links::upsert_all(connection, &session.id, &outbox.links)?;
+        }
         if !outbox.token_rows.is_empty() {
             token_usage::upsert_all(connection, &session.id, &outbox.token_rows)?;
         }
@@ -5676,6 +5707,14 @@ fn persist(session: &Session, state: &mut SessionState, outbox: &mut Outbox) {
         state.push_log(format!("Speichern fehlgeschlagen: {error}"));
     }
     record_runs(session, state, outbox);
+}
+
+/// Merkt die absoluten Pfade im Antworttext des Agenten (ADR 091, Nachtrag Stufe 2).
+fn note_links(outbox: &mut Outbox, text: &str) {
+    let seen_at = now_ms();
+    for path in crate::session_listing::links::link_candidates(text) {
+        outbox.links.push((path, seen_at));
+    }
 }
 
 /// Trägt die Schätzung in neu gestartete Einträge ein — im Zustand und in den Kopien der `Outbox`.

@@ -13,24 +13,71 @@ use crate::sessions::registry::SessionRegistry;
 
 const OUTSIDE: &str = "Liegt außerhalb des Vorhabens und des Scratchpads der Session";
 
-/// Die kanonische Datei `path` der Session, wenn sie unter dem Vorhaben (Grenze aus ADR 023) oder dem
-/// Scratchpad der Session liegt. Einen Eintrag der Liste „Dateien“ oder des Chats prüft sie nicht:
-/// Stufe 1 gilt für den Reiter „Scratchpad“.
+/// Die Wurzeln, in denen eine Datei dieser Session liegen darf (ADR 091, Nachtrag Stufe 2): die
+/// Wurzeln des Vorhabens aus ADR 023, das Scratchpad des Verwalters und das Scratchpad der
+/// Kommandozeile *dieser* Session. Das Scratchpad einer anderen Session gehört nicht dazu. Alles, was
+/// eine Datei der Session zeigt, öffnet oder liest, prüft über diese Funktion und `resolve`.
+pub fn allowed_roots(
+    registry: &SessionRegistry,
+    session_id: &str,
+) -> Result<Vec<PathBuf>, CommandError> {
+    let input = registry.changes_input(session_id, ChangesReach::Project)?;
+    let mut roots = file_links::roots(&input).allowed;
+    roots.extend(scratchpad_roots(registry, session_id)?);
+    Ok(roots)
+}
+
+/// Die beiden Scratchpads *dieser* Session, soweit sie Wurzeln sein dürfen (`real_scratchpad`).
+pub fn scratchpad_roots(
+    registry: &SessionRegistry,
+    session_id: &str,
+) -> Result<Vec<PathBuf>, CommandError> {
+    Ok(with_scratchpads(
+        Vec::new(),
+        registry.scratchpad_dir(session_id)?,
+        registry.cli_scratchpad_dir(session_id)?,
+    ))
+}
+
+/// `base` und die Scratchpads, soweit sie Wurzeln sein dürfen (`real_scratchpad`).
+pub fn with_scratchpads(
+    mut base: Vec<PathBuf>,
+    scratchpad: Option<PathBuf>,
+    cli_scratchpad: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    base.extend(real_scratchpad(scratchpad));
+    base.extend(real_scratchpad(cli_scratchpad));
+    base
+}
+
+/// Der Scratchpad-Ordner, wenn er selbst kein symbolischer Link ist: Ein Link als Wurzel machte jeden
+/// Ordner, auf den er zeigt, zur erlaubten Wurzel.
+pub fn real_scratchpad(dir: Option<PathBuf>) -> Option<PathBuf> {
+    let dir = dir?;
+    let metadata = fs::symlink_metadata(&dir).ok()?;
+    (!metadata.file_type().is_symlink()).then_some(dir)
+}
+
+/// Die kanonische Datei `path` der Session, wenn sie in den Wurzeln von `allowed_roots` liegt.
 pub fn resolve_for_session(
     registry: &SessionRegistry,
     session_id: &str,
     path: &str,
 ) -> Result<PathBuf, CommandError> {
-    let input = registry.changes_input(session_id, ChangesReach::Project)?;
-    let mut allowed = file_links::roots(&input).allowed;
-    allowed.extend(registry.scratchpad_dir(session_id)?);
-    resolve(path, &allowed)
+    resolve(path, &allowed_roots(registry, session_id)?)
 }
 
 /// Die kanonische Datei `path`, wenn sie nach `fs::canonicalize` unter einer kanonischen Wurzel aus
 /// `allowed` liegt. Es gibt keine Prüfung der Endung: Der Betrachter läuft abgeschottet; was ein Programm
 /// starten könnte, sperrt `artifacts::is_program_locked` beim Öffnen.
 pub fn resolve(path: &str, allowed: &[PathBuf]) -> Result<PathBuf, CommandError> {
+    // Ein Netzwerkpfad (`\\server\teil`, auch `\\?\UNC\…`) wird nie angefasst: schon `is_file` dahinter
+    // verbände sich mit dem Rechner.
+    if is_network_path(path) {
+        return Err(CommandError::FileNotAllowed(format!(
+            "Netzwerkpfade werden nicht geöffnet: {path}"
+        )));
+    }
     // Ein Doppelpunkt hinter dem Laufwerk adressiert unter Windows einen Datenstrom der Datei davor
     // (wie in `file_links::resolve`).
     if path
@@ -59,6 +106,11 @@ pub fn resolve(path: &str, allowed: &[PathBuf]) -> Result<PathBuf, CommandError>
         return Err(CommandError::FileNotAllowed(OUTSIDE.to_owned()));
     }
     Ok(target)
+}
+
+/// `\\server\teil`, `\\?\UNC\server\teil` und unter Windows `//server/teil`.
+fn is_network_path(path: &str) -> bool {
+    path.starts_with("\\\\") || (cfg!(windows) && path.starts_with("//"))
 }
 
 #[cfg(test)]

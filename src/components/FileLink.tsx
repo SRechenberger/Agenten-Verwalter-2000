@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { MouseEvent, ReactElement, ReactNode } from 'react';
 import { openFromLink } from '@/features/files/openFromLink';
+import type { LinkSession } from '@/features/files/openFromLink';
 import type { FileLinkTarget } from '@/lib/bindings/FileLinkTarget';
 import { commandErrorText } from '@/lib/errors';
 import { fileHrefOf, openFileLink, resolveFileLink } from '@/lib/fileLinks';
@@ -8,7 +9,7 @@ import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import './FileLink.css';
 
 interface FileLinkProps {
-  sessionId: string;
+  session: LinkSession;
   path: string;
   children: ReactNode;
 }
@@ -29,9 +30,11 @@ function resolveOnce(sessionId: string, path: string): Promise<FileLinkTarget> {
   return pending;
 }
 
-/** Dateiverweis im Chat: Quelltext und Dokumente öffnen in „Dateien“, HTML und PDF im Standardprogramm. Wohin
+/** Dateiverweis im Chat: Quelltext, Dokumente und Session-Dateien öffnen in „Dateien“, Artefakte in „Artefakte“,
+ *  HTML und PDF im Standardprogramm. Wohin
  *  der Link führt und ob er im Vorhaben liegt, entscheidet erst der Core beim Klick. */
-export function FileLink({ sessionId, path, children }: FileLinkProps): ReactElement {
+export function FileLink({ session, path, children }: FileLinkProps): ReactElement {
+  const { sessionId } = session;
   const reportSessionError = useSessionErrorsStore((state) => state.report);
   const clearSessionError = useSessionErrorsStore((state) => state.clear);
 
@@ -54,7 +57,7 @@ export function FileLink({ sessionId, path, children }: FileLinkProps): ReactEle
     if (target.kind === 'external') {
       await openFileLink(sessionId, path);
     } else {
-      openFromLink(sessionId, target);
+      openFromLink(session, target);
     }
   }
 
@@ -81,6 +84,13 @@ export function FileLink({ sessionId, path, children }: FileLinkProps): ReactEle
       target.line === undefined
         ? 'In Dateien öffnen'
         : `In Dateien öffnen · Zeile ${String(target.line)}`;
+  } else if (target?.kind === 'sessionFile') {
+    title =
+      target.line === undefined
+        ? 'In Dateien öffnen'
+        : `In Dateien öffnen · Zeile ${String(target.line)}`;
+  } else if (target?.kind === 'artifact') {
+    title = 'In Artefakte öffnen';
   } else if (target?.kind === 'name') {
     title = `Datei suchen: ${path}`;
   }

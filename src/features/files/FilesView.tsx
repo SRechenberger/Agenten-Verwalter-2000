@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactElement } from 'react';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { REACH_TEXT, formatCount, trackedSinceText } from '@/features/changes/changesScope';
 import { useSessionChanges } from '@/features/changes/useSessionChanges';
+import {
+  buildSessionRows,
+  defaultSessionExpanded,
+  sessionRevealKeys,
+} from '@/features/files/buildSessionRows';
+import type { SessionRow } from '@/features/files/buildSessionRows';
 import {
   ancestorKeys,
   buildTreeRows,
@@ -23,9 +29,10 @@ import { GitPage } from '@/features/files/GitPage';
 import { HistoryList } from '@/features/files/HistoryList';
 import { mergeGroups } from '@/features/files/mergeGroups';
 import type { RepoGroup } from '@/features/files/mergeGroups';
-import { resolvePendingLink } from '@/features/files/resolveLink';
-import type { LinkOutcome } from '@/features/files/resolveLink';
+import { findSessionFile, resolvePendingLink } from '@/features/files/resolveLink';
+import type { LinkOutcome, SessionFileMatch } from '@/features/files/resolveLink';
 import { RepoTree } from '@/features/files/RepoTree';
+import { SessionFileViewer } from '@/features/files/SessionFileViewer';
 import {
   choiceLabel,
   defaultChoice,
@@ -46,6 +53,7 @@ import type {
 import { ReachPicker } from '@/features/files/ReachPicker';
 import type { SearchHit } from '@/features/files/searchFiles';
 import { useHistory } from '@/features/files/useHistory';
+import { useSessionFiles } from '@/features/files/useSessionFiles';
 import { unloadedIgnoredFolders } from '@/features/files/unloadedIgnored';
 import { useRepoTrees } from '@/features/files/useRepoTrees';
 import { implementationAnchor } from '@/features/implementation/implementationArtifacts';
@@ -58,9 +66,12 @@ import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { ProjectHistory } from '@/lib/bindings/ProjectHistory';
 import type { RepositoryChanges } from '@/lib/bindings/RepositoryChanges';
 import type { SessionChanges } from '@/lib/bindings/SessionChanges';
+import type { SessionFile } from '@/lib/bindings/SessionFile';
+import type { SessionFileGroup } from '@/lib/bindings/SessionFileGroup';
+import type { SessionFilesListing } from '@/lib/bindings/SessionFilesListing';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { usePanelWidth } from '@/lib/usePanelWidth';
-import { DEFAULT_FILES_SELECTION, useFilesStore } from '@/stores/files';
+import { DEFAULT_FILES_SELECTION, SESSION_FILES_GROUP, useFilesStore } from '@/stores/files';
 import type { FilesMode, FilesPage, FilesSelection, OpenTarget, PendingLink } from '@/stores/files';
 import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import { useSessionsStore } from '@/stores/sessions';
@@ -91,6 +102,9 @@ interface FilesViewProps {
   sessionChanges: SessionChanges | null;
   /** Lädt nach einer Git-Aktion Git-Zustand und Changes neu. */
   onChanged: () => void;
+  /** Ohne Repository ist die Ansicht schlank: keine Leiste, Übersicht, Git-Teile, nur Session-Dateien und
+   *  Datei-Ansicht. */
+  hasRepositories: boolean;
 }
 
 const NO_GROUPS: readonly RepoGroup[] = [];
@@ -190,6 +204,19 @@ function revealUpdate(
   };
 }
 
+function sessionFileTarget(ownerId: string, path: string, line: number | null): OpenTarget {
+  return {
+    source: 'session',
+    group: SESSION_FILES_GROUP,
+    entryKey: '',
+    path,
+    view: 'file',
+    step: 'all',
+    line,
+    ownerId,
+  };
+}
+
 function treeWidthStyle(width: number): CSSProperties {
   return { '--files-tree-width': `${String(width)}px` } as CSSProperties;
 }
@@ -207,6 +234,7 @@ export function FilesView({
   git,
   sessionChanges,
   onChanged,
+  hasRepositories,
 }: FilesViewProps): ReactElement {
   const treeWidth = usePanelWidth('filesTree');
   const selection: FilesSelection = useFilesStore(
@@ -293,16 +321,61 @@ export function FilesView({
     commitStampOf(shownChanges),
   );
 
-  const rows: TreeRow[] = useMemo(
+  // Der Knoten „Session-Dateien“ hängt an keiner Reichweite: Er zeigt alle Sessions des Vorhabens, gelesen über
+  // die anfragende Session. In der Ansicht einer Umsetzung gibt es ihn nicht.
+  const hasSessionNode: boolean = place !== 'implementation';
+  const ownSessionId: string | null = place === 'session' ? base.id : null;
+  // Ohne Repository wechselt der Stempel der Changes nie: der Status der Session löst das Nachladen aus.
+  const {
+    listing: sessionListing,
+    error: sessionListError,
+    isLoading: isSessionListLoading,
+    reload: reloadSessionFiles,
+  } = useSessionFiles(base.id, `${stamp}|${base.status}`, hasSessionNode);
+  const sessionExpanded: ReadonlySet<string> = useMemo(
+    () => new Set(selection.sessionExpanded ?? defaultSessionExpanded(ownSessionId)),
+    [selection.sessionExpanded, ownSessionId],
+  );
+  const repoRows: TreeRow[] = useMemo(
     () => buildTreeRows({ groups, mode, scope, expanded, trees, ignoredChildren }),
     [groups, mode, scope, expanded, trees, ignoredChildren],
   );
+  const sessionRows: SessionRow[] = useMemo(
+    () =>
+      hasSessionNode
+        ? buildSessionRows({
+            listing: sessionListing,
+            error: sessionListError,
+            isLoading: isSessionListLoading,
+            expanded: sessionExpanded,
+            ownSessionId,
+          })
+        : [],
+    [
+      hasSessionNode,
+      sessionListing,
+      sessionListError,
+      isSessionListLoading,
+      sessionExpanded,
+      ownSessionId,
+    ],
+  );
+  const rows: TreeRow[] = useMemo(
+    () => [
+      ...repoRows,
+      ...sessionRows.map((row: SessionRow): TreeRow => ({ kind: 'session', key: row.key, row })),
+    ],
+    [repoRows, sessionRows],
+  );
   // Offene ignorierte Ordner laden ihre Kinder auf jedem Weg, auch nach Remount und Session-Wechsel.
   useEffect(() => {
-    for (const [entryKey, path] of unloadedIgnoredFolders(rows, new Set(ignoredChildren.keys()))) {
+    for (const [entryKey, path] of unloadedIgnoredFolders(
+      repoRows,
+      new Set(ignoredChildren.keys()),
+    )) {
       loadIgnored(entryKey, path);
     }
-  }, [rows, ignoredChildren, loadIgnored]);
+  }, [repoRows, ignoredChildren, loadIgnored]);
   const commitsByGroup = commitsByGroupOf(history, sessionFilter);
   const behindByGroup = useMemo(() => behindByGroupOf(git, shownChanges), [git, shownChanges]);
 
@@ -352,6 +425,21 @@ export function FilesView({
     update({ open: target, pane: 'detail' });
   }
 
+  function toggleSession(key: string): void {
+    const next = new Set(sessionExpanded);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    update({ sessionExpanded: [...next] });
+  }
+
+  // Beim Lesen und Öffnen gilt die Session der Gruppe, nicht die der Ansicht: nur für sie ist die Grenze geprüft.
+  function openSessionFile(file: SessionFile, group: SessionFileGroup): void {
+    openTarget(sessionFileTarget(group.sessionId, file.path, null));
+  }
+
   /** Mit gesetztem Session-Filter öffnet „Änderung“ mit dem jüngsten Schritt dieser Session. */
   function initialStep(group: string, path: string): string {
     if (sessionFilter === null) {
@@ -365,6 +453,8 @@ export function FilesView({
       (candidate: RepoGroup) => candidate.group === row.group,
     );
     openTarget({
+      source: 'repo',
+      ownerId: null,
       group: row.group,
       entryKey: row.file?.shown.entryKey ?? group?.anchorKey ?? '',
       path: row.path,
@@ -379,6 +469,8 @@ export function FilesView({
   function openSearchHit(hit: SearchHit): void {
     update(
       revealUpdate(selection, groups, hit.change !== null, {
+        source: 'repo',
+        ownerId: null,
         group: hit.group,
         entryKey: hit.entryKey,
         path: hit.path,
@@ -392,7 +484,8 @@ export function FilesView({
   // Ein Dateilink aus dem Chat wartet, bis Changes (und für einen Namen alle Bäume) geladen sind.
   const pendingLink: PendingLink | null = selection.pendingLink;
   useEffect(() => {
-    if (pendingLink === null) {
+    // Session-Dateien brauchen keine Changes; sie löst der Effekt darunter auf.
+    if (pendingLink === null || pendingLink.kind === 'session') {
       return;
     }
     if (shownChanges === null && shownError === null) {
@@ -433,6 +526,8 @@ export function FilesView({
     }
     updateSelection(viewKey, {
       ...revealUpdate(selection, groups, outcome.group.byPath.has(outcome.path), {
+        source: 'repo',
+        ownerId: null,
         group: outcome.group.group,
         entryKey: outcome.entryKey,
         path: outcome.path,
@@ -455,6 +550,79 @@ export function FilesView({
     viewKey,
   ]);
 
+  // Ein Link auf eine Session-Datei wartet auf die Liste. Fehlt die Datei darin (die Liste ist älter als der Klick),
+  // wird sie einmal neu gelesen; fehlt sie dann noch, öffnet die Datei-Ansicht sie mit der Session des Links als
+  // Besitzer, und der Core entscheidet über die Grenze.
+  const retriedLinkRef = useRef<PendingLink | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return (): void => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (pendingLink?.kind !== 'session' || isSessionListLoading) {
+      return;
+    }
+    const link: PendingLink & { kind: 'session' } = pendingLink;
+    function openLinked(ownerId: string, path: string, revealKeys: readonly string[]): void {
+      const current: FilesSelection =
+        useFilesStore.getState().selections[viewKey] ?? DEFAULT_FILES_SELECTION;
+      const open: readonly string[] =
+        current.sessionExpanded ?? defaultSessionExpanded(ownSessionId);
+      updateSelection(viewKey, {
+        sessionExpanded: [...new Set([...open, ...revealKeys])],
+        open: sessionFileTarget(ownerId, path, link.line),
+        pane: 'detail',
+        query: '',
+        pendingLink: null,
+      });
+    }
+    function openMatch(match: SessionFileMatch): void {
+      openLinked(
+        match.group.sessionId,
+        match.file.path,
+        sessionRevealKeys(match.group.sessionId, match.file),
+      );
+    }
+    const match: SessionFileMatch | null =
+      sessionListing === null ? null : findSessionFile(sessionListing, link.path);
+    if (match !== null) {
+      openMatch(match);
+      return;
+    }
+    if (retriedLinkRef.current === link) {
+      return;
+    }
+    retriedLinkRef.current = link;
+    void reloadSessionFiles().then((fresh: SessionFilesListing | null) => {
+      // Nach dem Verlassen der Ansicht bleibt der Link liegen und wird beim nächsten Öffnen aufgelöst.
+      if (
+        !isMountedRef.current ||
+        useFilesStore.getState().selections[viewKey]?.pendingLink !== link
+      ) {
+        return;
+      }
+      const found: SessionFileMatch | null =
+        fresh === null ? null : findSessionFile(fresh, link.path);
+      if (found === null) {
+        openLinked(base.id, link.path, []);
+      } else {
+        openMatch(found);
+      }
+    });
+  }, [
+    pendingLink,
+    sessionListing,
+    isSessionListLoading,
+    reloadSessionFiles,
+    ownSessionId,
+    base.id,
+    updateSelection,
+    viewKey,
+  ]);
+
   const markSearchFocusHandled = useCallback((): void => {
     updateSelection(viewKey, { focusDone: selection.focusSearch });
   }, [updateSelection, viewKey, selection.focusSearch]);
@@ -469,6 +637,8 @@ export function FilesView({
 
   function openHistoryFile(commit: HistoryCommit, file: HistoryFile): void {
     openTarget({
+      source: 'repo',
+      ownerId: null,
       group: commit.group,
       entryKey: commit.key,
       path: file.path,
@@ -497,7 +667,16 @@ export function FilesView({
 
   /** Eine Datei aus der Git-Seite; der Betrachter wählt Änderung oder ganze Datei selbst. */
   function openGitPageFile(group: string, entryKey: string, path: string): void {
-    openTarget({ group, entryKey, path, view: null, step: 'all', line: null });
+    openTarget({
+      source: 'repo',
+      ownerId: null,
+      group,
+      entryKey,
+      path,
+      view: null,
+      step: 'all',
+      line: null,
+    });
   }
 
   const openGit: ((group: string) => void) | null = git === null ? null : showGitPage;
@@ -538,7 +717,7 @@ export function FilesView({
     mode === 'all' ? 'Ordner mit Änderungen aufklappen' : 'Alle Ordner aufklappen';
 
   function renderTree(): ReactElement {
-    if (shownChanges === null) {
+    if (hasRepositories && shownChanges === null) {
       return (
         <p className={shownError === null ? 'files-view__notice' : 'files-view__error'}>
           {shownError ?? 'Dateien werden gelesen …'}
@@ -549,16 +728,14 @@ export function FilesView({
       <RepoTree
         rows={rows}
         mode={mode}
-        selected={
-          selection.open === null
-            ? null
-            : { group: selection.open.group, path: selection.open.path }
-        }
+        selected={selection.open}
         onToggle={(group: string, path: string): void => {
           toggleExpanded(expandKey(group, path));
         }}
         onToggleIgnored={toggleIgnored}
         onOpenFile={openTreeFile}
+        onToggleSession={toggleSession}
+        onOpenSessionFile={openSessionFile}
         onOpenGit={openGit}
       />
     );
@@ -576,50 +753,92 @@ export function FilesView({
     });
   }
 
-  function renderOpenFile(open: OpenTarget): ReactElement {
+  function renderViewer(open: OpenTarget): ReactElement {
+    if (open.source === 'session') {
+      const ownerId: string = open.ownerId ?? base.id;
+      const owner: SessionFileGroup | undefined = sessionListing?.groups.find(
+        (candidate: SessionFileGroup) => candidate.sessionId === ownerId,
+      );
+      return (
+        <SessionFileViewer
+          key={`${ownerId}|${open.path}`}
+          sessionId={ownerId}
+          path={open.path}
+          line={open.line}
+          group={owner}
+          file={owner?.files.find((candidate: SessionFile) => candidate.path === open.path)}
+          hasOverview={hasRepositories}
+          onOverview={showOverview}
+        />
+      );
+    }
     const group: RepoGroup | undefined = groups.find(
       (candidate: RepoGroup) => candidate.group === open.group,
     );
+    if (group === undefined) {
+      return (
+        <div className="files-view__hint">
+          <b>Repository nicht mehr in dieser Reichweite</b>
+          <span className="files-view__path">{open.path}</span>
+        </div>
+      );
+    }
+    return (
+      <FileViewer
+        key={`${open.group}|${open.path}`}
+        sessionId={dataSessionId}
+        reach={target.reach}
+        group={group}
+        open={open}
+        history={history}
+        scope={scope}
+        commentSessionId={commentSessionId}
+        onOpen={openTarget}
+        onRevealFolder={revealFolder}
+        onOverview={showOverview}
+      />
+    );
+  }
+
+  function renderOpenFile(open: OpenTarget): ReactElement {
     return (
       <>
-        <div className="files-view__narrow-only files-view__bar files-view__bar--plain">
-          <button
-            type="button"
-            className="files-button files-button--small"
-            onClick={(): void => {
-              update({ pane: 'tree' });
-            }}
-          >
-            ← Baum
-          </button>
-        </div>
-        {group === undefined ? (
-          <div className="files-view__hint">
-            <b>Repository nicht mehr in dieser Reichweite</b>
-            <span className="files-view__path">{open.path}</span>
-          </div>
-        ) : (
-          <FileViewer
-            key={`${open.group}|${open.path}`}
-            sessionId={dataSessionId}
-            reach={target.reach}
-            group={group}
-            open={open}
-            history={history}
-            scope={scope}
-            commentSessionId={commentSessionId}
-            onOpen={openTarget}
-            onRevealFolder={revealFolder}
-            onOverview={showOverview}
-          />
-        )}
+        {renderBackToTree()}
+        {renderViewer(open)}
       </>
+    );
+  }
+
+  function renderBackToTree(): ReactElement {
+    return (
+      <div className="files-view__narrow-only files-view__bar files-view__bar--plain">
+        <button
+          type="button"
+          className="files-button files-button--small"
+          onClick={(): void => {
+            update({ pane: 'tree' });
+          }}
+        >
+          ← Baum
+        </button>
+      </div>
     );
   }
 
   function renderDetail(): ReactElement {
     if (selection.open !== null) {
       return renderOpenFile(selection.open);
+    }
+    if (!hasRepositories) {
+      return (
+        <>
+          {renderBackToTree()}
+          <div className="files-view__hint">
+            <b>Keine Datei geöffnet</b>
+            <span>Links eine Datei der Sessions wählen.</span>
+          </div>
+        </>
+      );
     }
     if (shownChanges === null) {
       return (
@@ -631,17 +850,7 @@ export function FilesView({
     const page: FilesPage = selection.page;
     return (
       <>
-        <div className="files-view__narrow-only files-view__bar files-view__bar--plain">
-          <button
-            type="button"
-            className="files-button files-button--small"
-            onClick={(): void => {
-              update({ pane: 'tree' });
-            }}
-          >
-            ← Baum
-          </button>
-        </div>
+        {renderBackToTree()}
         {page !== 'overview' && git !== null ? renderGitPage(page.git, git) : renderOverview()}
       </>
     );
@@ -719,125 +928,138 @@ export function FilesView({
   }
   return (
     <div className="files-view" onKeyDown={handleKeyDown}>
-      <FilesToolbar
-        reachLabel={reachLabel}
-        isReachChanged={!isDefaultReach}
-        isPickerOpen={isPickerOpen}
-        picker={
-          isPickerOpen && (
-            <ReachPicker
-              options={reachOptions(context)}
-              selected={choice}
-              onSelect={setReach}
-              onClose={(): void => {
-                setPickerOpen(false);
+      {hasRepositories && (
+        <FilesToolbar
+          reachLabel={reachLabel}
+          isReachChanged={!isDefaultReach}
+          isPickerOpen={isPickerOpen}
+          picker={
+            isPickerOpen && (
+              <ReachPicker
+                options={reachOptions(context)}
+                selected={choice}
+                onSelect={setReach}
+                onClose={(): void => {
+                  setPickerOpen(false);
+                }}
+              />
+            )
+          }
+          search={
+            <FileSearch
+              groups={groups}
+              trees={trees}
+              query={selection.query}
+              onQuery={(query: string): void => {
+                update({ query });
               }}
+              onActivate={loadAll}
+              focusRequest={selection.focusSearch}
+              focusDone={selection.focusDone}
+              onFocusHandled={markSearchFocusHandled}
+              onSelect={openSearchHit}
             />
-          )
-        }
-        search={
-          <FileSearch
-            groups={groups}
-            trees={trees}
-            query={selection.query}
-            onQuery={(query: string): void => {
-              update({ query });
-            }}
-            onActivate={loadAll}
-            focusRequest={selection.focusSearch}
-            focusDone={selection.focusDone}
-            onFocusHandled={markSearchFocusHandled}
-            onSelect={openSearchHit}
-          />
-        }
-        onTogglePicker={(): void => {
-          setPickerOpen(!isPickerOpen);
-        }}
-        onResetReach={(): void => {
-          setReach(null);
-        }}
-        scope={scope}
-        onScope={(next: ChangeScope): void => {
-          update({ scope: next });
-        }}
-        fileCount={fileCount}
-        added={added}
-        deleted={deleted}
-      />
+          }
+          onTogglePicker={(): void => {
+            setPickerOpen(!isPickerOpen);
+          }}
+          onResetReach={(): void => {
+            setReach(null);
+          }}
+          scope={scope}
+          onScope={(next: ChangeScope): void => {
+            update({ scope: next });
+          }}
+          fileCount={fileCount}
+          added={added}
+          deleted={deleted}
+        />
+      )}
       <div className="files-view__body" data-pane={selection.pane}>
         <div className="files-view__left" style={treeWidthStyle(treeWidth.width)}>
-          <button
-            type="button"
-            className={`files-view__home${isHome ? ' files-view__home--on' : ''}`}
-            aria-current={isHome ? 'page' : undefined}
-            onClick={showOverview}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-              <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-              <path
-                d="M7 4v3.2l2 1.3"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span className="files-view__home-label">Übersicht · Verlauf</span>
-            <span className="files-view__home-count">
-              {commitTotal === null ? '… Commits' : `${formatCount(commitTotal)} Commits`}
-            </span>
-          </button>
-          <div className="files-view__left-head">
-            <FilesSegment
-              label="Umfang des Baums"
-              options={modeOptions}
-              value={mode}
-              onChange={(next: FilesMode): void => {
-                update({ mode: next });
-              }}
-            />
-            <span className="files-view__spacer" />
-            <button
-              type="button"
-              className="files-button files-button--small files-button--quiet"
-              title={expandTitle}
-              aria-label={expandTitle}
-              onClick={(): void => {
-                setExpanded(expandAllKeys(groups));
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                <path
-                  d="M4 5.5l3-3 3 3M4 8.5l3 3 3-3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+          {hasRepositories && (
+            <>
+              <button
+                type="button"
+                className={`files-view__home${isHome ? ' files-view__home--on' : ''}`}
+                aria-current={isHome ? 'page' : undefined}
+                onClick={showOverview}
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <circle
+                    cx="7"
+                    cy="7"
+                    r="5.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                  />
+                  <path
+                    d="M7 4v3.2l2 1.3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="files-view__home-label">Übersicht · Verlauf</span>
+                <span className="files-view__home-count">
+                  {commitTotal === null ? '… Commits' : `${formatCount(commitTotal)} Commits`}
+                </span>
+              </button>
+              <div className="files-view__left-head">
+                <FilesSegment
+                  label="Umfang des Baums"
+                  options={modeOptions}
+                  value={mode}
+                  onChange={(next: FilesMode): void => {
+                    update({ mode: next });
+                  }}
                 />
-              </svg>
-            </button>
-            <button
-              type="button"
-              className="files-button files-button--small files-button--quiet"
-              title="Alle Ordner einklappen"
-              aria-label="Alle Ordner einklappen"
-              onClick={(): void => {
-                setExpanded(collapseAllKeys(groups));
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                <path
-                  d="M4 2.5l3 3 3-3M4 11.5l3-3 3 3"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </div>
+                <span className="files-view__spacer" />
+                <button
+                  type="button"
+                  className="files-button files-button--small files-button--quiet"
+                  title={expandTitle}
+                  aria-label={expandTitle}
+                  onClick={(): void => {
+                    setExpanded(expandAllKeys(groups));
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                    <path
+                      d="M4 5.5l3-3 3 3M4 8.5l3 3 3-3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="files-button files-button--small files-button--quiet"
+                  title="Alle Ordner einklappen"
+                  aria-label="Alle Ordner einklappen"
+                  onClick={(): void => {
+                    setExpanded(collapseAllKeys(groups));
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                    <path
+                      d="M4 2.5l3 3 3-3M4 11.5l3-3 3 3"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </>
+          )}
           {renderTree()}
         </div>
         <ResizeHandle edge="end" label="Breite der Dateiliste" {...treeWidth.handleProps} />
