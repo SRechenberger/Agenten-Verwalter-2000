@@ -123,3 +123,37 @@ Aufräumen
 - Eigene Prozessgruppen beendet und geprüft: App 725500 (erster Start), App 733202 (Neustart), twm 725487,
   Xvfb 725479; keine Prozesse mit dem Scratchpad-Pfad übrig. Ports 1501–1505 frei, :101 frei. Wegwerf-Daten und
   Wegwerf-HOME liegen nur im Scratchpad der Station. Kein Kontingent verbraucht.
+
+K1 erneut nach der Fix-Runde (Station abschluss-10), 2026-12-06 19:40 bis 19:43 UTC — belegt
+- Stand: Branch der Umsetzung nach der Fix-Runde zu K1 (Startordner des Dialogs), Debug-Build per
+  `pnpm tauri dev`. Nur K1 neu; K2 bis K9 bleiben wie oben belegt.
+- Aufbau wie oben: Xvfb :101 (1600x900) mit twm, Vite 1501 mit --strictPort, ohne WAYLAND_DISPLAY und
+  WAYLAND_SOCKET, GDK_BACKEND=x11, nie :0. Fenster „Agenten Verwalter 2000“ laut Xlib-Fensterliste auf :101. Neues,
+  leeres Wegwerf-HOME im Scratchpad dieser Station, Daten neu angelegt (origin.git, dev = main + 3, Klon probe-repo
+  auf dev mit sub/, fremd/ außerhalb). Vorhaben „Probe Ordner“ (repository_add, project_create), Session #1 per
+  Attrappe, kein Kontingent. Klicks und Tasten per XTest auf :101, das GTK-Adressfeld in Abschnitten zu 12 Zeichen
+  mit Pausen getippt.
+- 19:41:23 Ohne zugewiesenen Ordner: session_folders = [], session_folders_start = <daten>/probe-repo.
+- 19:41:45 Ort Session, „Dateien“, Knopf „Ordner“: Klappfenster „Keine Ordner. Die Ansicht zeigt nur, was die
+  Session selbst geändert hat.“ und „+ Ordner …“.
+- 19:41:52 „+ Ordner …“ öffnet den GTK-Dialog „Ordner zuweisen“ in <daten>/probe-repo (Pfadleiste … e2e › data ›
+  probe-repo; aussen.txt, dev1–3.txt, README.md, sub), nicht auf „Zuletzt verwendet“.
+- 19:42:11 Strg L, <daten>/probe-repo/sub getippt (Adressfeld vollständig, ohne verlorenes Zeichen), 19:42:18 Enter:
+  session_folders = sub · user; Klappfenster „ZUGEWIESEN …/e2e/data/probe-repo/sub du ×“, Knopf „Ordner 1“, Hinweis
+  „… dazu alles in ihrem Ordner.“
+- 19:42:47 Mit zugewiesenem Ordner startet der Dialog ebenfalls in <daten>/probe-repo (erstes Repository).
+  Strg L, <daten>/fremd, 19:42:56 Enter: Zeile role=alert „Abgelehnt: <daten>/fremd liegt nicht im Vorhaben. Erlaubt
+  sind seine Repositories, ihre Unterordner und ihre Worktrees <Repository>-wt-*.“; session_folders unverändert
+  (sub · user).
+- Gegenprobe lange Ablehnung: die Zeile bricht im Klappfenster um (overflow-wrap anywhere), scrollWidth = clientWidth
+  = 450, Klappfenster scrollWidth = clientWidth = 458, rechter Rand der Zeile 719 < Klappfenster 724; kein
+  waagrechter Rollbalken.
+- 19:43:10 × („…/probe-repo/sub entfernen“): session_folders = [], Klappfenster wieder „Keine Ordner. …“, Fehlerzeile
+  weg, Knopf „Ordner“.
+- Bilder: probelauf-k1-neu-00-leer-hell.png, probelauf-k1-neu-01-dialog-im-repository.png,
+  probelauf-k1-neu-02-strg-l-pfad.png (der Dialog ist GTK, immer dunkel), probelauf-k1-neu-10-zugewiesen-hell/-dunkel.png,
+  probelauf-k1-neu-11-abgelehnt-umgebrochen-hell/-dunkel.png, probelauf-k1-neu-12-entfernt-hell/-dunkel.png,
+  probelauf-k1-neu-mock-vergleich-hell/-dunkel.png (oben Mock, unten App).
+- Aufräumen: eigene Prozessgruppen beendet und geprüft: App 780145, twm 780136, Xvfb 779980; keine Prozesse mit dem
+  Scratchpad-Pfad übrig. Ports 1501–1505 frei, :101 frei. Wegwerf-Daten und Wegwerf-HOME nur im Scratchpad der
+  Station. Kein Kontingent verbraucht.
