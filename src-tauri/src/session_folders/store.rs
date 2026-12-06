@@ -13,7 +13,7 @@ use crate::db::session_folders::{self as folder_rows, FolderRow};
 use crate::db::worktrees::{self as worktree_rows, WorktreeRow};
 use crate::db::{Database, enum_from_text, enum_to_text};
 use crate::error::CommandError;
-use crate::filesystem::display_path;
+use crate::filesystem::{canonical_path, display_path};
 use crate::worktrees::{self, DiscoveredWorktree, SessionRepository};
 
 /// Die Ordner der Session: erst die gespeicherten nach `added_at`, dann die abgeleiteten nach Pfad. Ein
@@ -127,10 +127,16 @@ pub fn scope_paths(
         .map(|row: FolderRow| row.path)
         .collect();
     for (id, project_id) in sessions {
+        // Gespeicherte Ordner sind kanonisch (`check`), abgeleitete werden es hier, damit `changes` sie mit dem
+        // kanonischen Pfad eines Eintrags vergleichen kann.
         paths.extend(
             derived(database, id, project_id.as_deref())?
                 .into_iter()
-                .map(|folder: SessionFolder| folder.path),
+                .map(|folder: SessionFolder| {
+                    canonical_path(Path::new(&folder.path))
+                        .to_string_lossy()
+                        .into_owned()
+                }),
         );
     }
     let mut seen: HashSet<String> = HashSet::new();
@@ -220,10 +226,11 @@ pub fn folder_worktrees(
     worktrees::discover(repositories, &probes)
         .into_iter()
         .filter(|found: &DiscoveredWorktree| {
-            let key = worktrees::normalized_dir(&found.path);
-            !known
-                .iter()
-                .any(|other: &DiscoveredWorktree| worktrees::normalized_dir(&other.path) == key)
+            // Kanonisch, damit ein Worktree nicht doppelt zählt, nur weil er einmal über einen Link geschrieben ist.
+            let key = worktrees::normalized_dir(&canonical_path(&found.path));
+            !known.iter().any(|other: &DiscoveredWorktree| {
+                worktrees::normalized_dir(&canonical_path(&other.path)) == key
+            })
         })
         .collect()
 }

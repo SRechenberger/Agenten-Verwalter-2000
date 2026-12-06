@@ -53,6 +53,9 @@ zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
   `attribution::normalize_path`, ein schon gespeicherter Pfad behält seine Herkunft. Die Prüfung (`session_folders::check`,
   `check_planned`) lässt nur Pfade zu, die gleich oder unter einem Repository des Vorhabens oder unter
   `<Repository>-wt-<Name>` liegen, vor und nach `fs::canonicalize`; ein Link aus dem Vorhaben heraus fällt durch.
+  Verglichen wird kanonisch auf beiden Seiten: `scope_paths` formt abgeleitete Ordner um, `changes` den Pfad des
+  Eintrags (einmal je Eintrag), und ein Pfad, den `fs::canonicalize` nicht auflöst, bleibt, wie er ist. So zeigt ein
+  Ordner auch dann etwas, wenn das Repository über einen Link oder Kurznamen eingetragen ist.
 - **Eine Funktion (O5):** `SessionRegistry::change_folders` ist die einzige Stelle, die speichert (Befehl, Werkzeug,
   Stationsstart). Sie ist atomar: Scheitert ein Eintrag, ändert sich nichts, und der Fehler nennt den ersten. Der Befehl
   `session_folders_change` ist Klasse `HostWrite`, `session_folders` Klasse `HostRead`; das Ereignis
@@ -62,6 +65,9 @@ zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
 
 - `files_history` zeigt weiter nur die Commits der Sessions; ein Ordner ändert den Verlauf nicht (O3).
 - Ein Ticket-Worktree ohne `origin/<B>` misst wie bisher ab dem Standard-Branch.
+- Die Suche nach eigenen Commits (`changes/scan.rs`, `registry/commit_scan.rs`) misst Ticket-Worktrees weiter ab
+  `worktrees::ticket_base`, ohne O1. Ihr Suchbereich ist dadurch größer als der der Changes; das Zeitfenster filtert
+  danach, das Ergebnis bleibt gleich.
 - Ein Ordner im Haupt-Checkout oder in einem Ordner ohne Git baut keinen neuen Eintrag; die Dateien darin kommen über den
   vorhandenen Eintrag des Repositorys.
 - Die Prüfung verlässt sich auf das Dateisystem zum Zeitpunkt der Zuweisung; ein Link, der später auf einen anderen Ort
@@ -78,6 +84,8 @@ Folgt mit Lane `ui` (Knopf „Ordner“, Klappfenster, Hinweis der Reichweite).
 ## Folgen
 
 - Eine Session zeigt in den Changes aller drei Reichweiten, was in ihren Ordnern liegt, ohne dass ein Agent dort schrieb.
+- Uncommittetes im Ordner zählt im Git-Bereich als eigen (O3): `changes::foreign_uncommitted` teilt `open_uncommitted`.
+  Es fehlt in `GitEntryStatus.foreign`, und die Commit-Box hakt es vor.
 - Ein Ticket-Worktree zeigt nur noch den Branch gegen `origin/<Basis>`, nicht gegen den lokalen Standard-Branch: Commits,
   die `origin/<Basis>` schon enthält, fallen aus seinen Einträgen.
 - Die Migration (vorläufig 053) legt `session_folders` an und die Spalte `implementation_stations.folders` für Lane

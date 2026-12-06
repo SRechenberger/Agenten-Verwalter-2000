@@ -337,3 +337,18 @@ fn an_inner_repository_with_a_folder_in_it_is_read_though_the_session_wrote_noth
     assert_eq!(with.repositories.len(), 1);
     assert_eq!(paths(&with.repositories[0]), ["sub/x.txt"]);
 }
+
+/// Das Repository liegt hinter einem Link: Der Ordner wird über ihn zugewiesen und kanonisch gespeichert,
+/// der Eintrag trägt aber den Pfad über den Link.
+#[cfg(unix)]
+#[test]
+fn a_folder_behind_a_linked_repository_path_still_shows_its_changes() {
+    let mut case = case();
+    let linked = case.fixture.base.path().join("linked");
+    std::os::unix::fs::symlink(case.repo(), &linked).expect("Link");
+    case.repositories[0].repository_path = linked.clone();
+    write(case.repo(), "sub/other.txt", "b\n");
+    let stored = fs::canonicalize(linked.join("sub")).expect("kanonisch");
+    let changes = load(&case.input(&[&stored], &[], &[]));
+    assert_eq!(paths(entry(&changes, "0")), ["sub/other.txt"]);
+}

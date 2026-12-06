@@ -409,3 +409,44 @@ fn the_folders_of_a_scope_are_the_union_without_duplicates() {
     let union = store::scope_paths(&database, &sessions).expect("Reichweite");
     assert_eq!(union, [canonical(&shared), canonical(&only_second)]);
 }
+
+#[test]
+fn the_implementation_scope_unites_the_worktrees_of_two_stations() {
+    let setup = setup();
+    let database = setup.database();
+    let first = text(&setup.base.path().join("work").join("repo-wt-one"));
+    let second = text(&setup.base.path().join("work").join("repo-wt-two"));
+    station(&database, "st-1", "s1", Some((&first, "write")));
+    station(&database, "st-2", "s2", Some((&second, "read")));
+    let sessions = vec![
+        ("s1".to_owned(), Some("p".to_owned())),
+        ("s2".to_owned(), Some("p".to_owned())),
+    ];
+    let union = store::scope_paths(&database, &sessions).expect("Reichweite");
+    assert_eq!(union, [first, second], "jeder Worktree einmal");
+}
+
+#[test]
+fn the_project_scope_contains_the_active_worktrees_of_the_project() {
+    let setup = setup();
+    let database = setup.database();
+    let work = setup.base.path().join("work");
+    let first = text(&work.join("repo-wt-a"));
+    let second = text(&work.join("repo-wt-b"));
+    let released = text(&work.join("repo-wt-gone"));
+    worktree(&database, &first);
+    worktree(&database, &second);
+    let gone = worktree(&database, &released);
+    database
+        .with(|connection| {
+            connection.execute(
+                "UPDATE worktrees SET released_at = 9.0 WHERE id = ?1",
+                [gone],
+            )?;
+            Ok(())
+        })
+        .expect("freigegeben");
+    let sessions = vec![("s3".to_owned(), Some("p".to_owned()))];
+    let union = store::scope_paths(&database, &sessions).expect("Reichweite");
+    assert_eq!(union, [first, second], "ohne den freigegebenen");
+}

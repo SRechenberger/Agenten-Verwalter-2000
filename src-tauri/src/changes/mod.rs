@@ -23,7 +23,7 @@ use crate::changes::model::{
 };
 use crate::changes::sources::Source;
 use crate::error::CommandError;
-use crate::filesystem::native_path;
+use crate::filesystem::{canonical_path, native_path};
 use crate::git;
 use crate::worktrees::{
     self, DiscoveredWorktree, RepositoryCheckout, SessionRepository, TicketRoot, TicketWorktree,
@@ -110,21 +110,30 @@ fn is_plain_folder(repository: &SessionRepository) -> bool {
 }
 
 /// Geschriebene Dateien der Reichweite unter `dir`; ein zugewiesener Ordner, der `dir` enthält oder darin
-/// liegt, zählt wie eine geschriebene Datei (ADR 094).
+/// liegt, zählt wie eine geschriebene Datei (ADR 094). Die Ordner sind kanonisch, `dir` wird es dafür.
 pub(crate) fn has_touched_under(dir: &Path, own: &Ownership) -> bool {
     let key = attribution::normalize_path(&dir.to_string_lossy());
     let prefix = format!("{key}{}", attribution::NORMALIZED_SEPARATOR);
-    own.touched
+    if own
+        .touched
         .keys()
         .any(|path: &String| path.starts_with(&prefix))
-        || own.folders.iter().any(|folder: &String| {
-            attribution::is_within(folder, &key) || attribution::is_within(&key, folder)
-        })
+    {
+        return true;
+    }
+    if own.folders.is_empty() {
+        return false;
+    }
+    let canonical = attribution::normalize_path(&canonical_path(dir).to_string_lossy());
+    own.folders.iter().any(|folder: &String| {
+        attribution::is_within(folder, &canonical) || attribution::is_within(&canonical, folder)
+    })
 }
 
-/// Ob die Datei `path` (relativ zum Repository mit `/`) in einem zugewiesenen Ordner liegt.
-fn in_folder(worktree: &Path, own: &Ownership, path: &str) -> bool {
-    own.in_folder(&worktree.join(native_path(path)).to_string_lossy())
+/// Ob die Datei `path` (relativ zum Repository mit `/`) in einem zugewiesenen Ordner liegt. `anchor` ist der
+/// kanonische Pfad des Eintrags (`canonical_path`), einmal je Eintrag berechnet, denn die Ordner sind kanonisch.
+fn in_folder(anchor: &Path, own: &Ownership, path: &str) -> bool {
+    own.in_folder(&anchor.join(native_path(path)).to_string_lossy())
 }
 
 fn read_source(source: &Source, own: &Ownership) -> RepositoryChanges {
@@ -195,7 +204,7 @@ pub(crate) fn foreign_uncommitted(
 ) -> Result<BTreeMap<String, LineStat>, CommandError> {
     let commits = history::read(dir, base)?;
     let mut dirty = dirty_stats(dir)?;
-    let own_uncommitted = open_uncommitted(dir, &dirty, &commits, own);
+    let own_uncommitted = open_uncommitted(dir, &canonical_path(dir), &dirty, &commits, own);
     dirty.retain(|path: &String, _: &mut LineStat| !own_uncommitted.contains_key(path));
     Ok(dirty)
 }
@@ -269,10 +278,11 @@ fn read_changes(
     own: &Ownership,
 ) -> Result<(Vec<FileChange>, u32), CommandError> {
     let commits = history::read(worktree, base)?;
-    let is_folder_file = |path: &str| in_folder(worktree, own, path);
+    let anchor = canonical_path(worktree);
+    let is_folder_file = |path: &str| in_folder(&anchor, own, path);
     let own_files = attribution::own_files(&commits, &own.commits, &is_folder_file);
     let dirty = dirty_stats(worktree)?;
-    let uncommitted = open_uncommitted(worktree, &dirty, &commits, own);
+    let uncommitted = open_uncommitted(worktree, &anchor, &dirty, &commits, own);
     let committed = committed_stats(worktree, &own_files)?;
     let all = all_stats(worktree, &own_files, &dirty, &uncommitted)?;
     let commit_count = attribution::own_commit_count(&commits, &own.commits, &is_folder_file);
@@ -287,7 +297,14 @@ fn read_changes(
             continue;
         }
         let last_commit = own_files.get(path).map(|file: &OwnFile| file.to.clone());
-        let changed_at = changed_at(worktree, path, last_commit.as_deref(), &commit_times, own);
+        let changed_at = changed_at(
+            worktree,
+            &anchor,
+            path,
+            last_commit.as_deref(),
+            &commit_times,
+            own,
+        );
         files.insert(
             path.clone(),
             FileChange {
@@ -307,6 +324,7 @@ fn read_changes(
 /// letzten eigenen Commits und dem letzten Schreiben des Agenten; ohne beides 0.
 fn changed_at(
     worktree: &Path,
+    anchor: &Path,
     path: &str,
     last_commit: Option<&str>,
     commit_times: &HashMap<&str, i64>,
@@ -322,7 +340,7 @@ fn changed_at(
         .copied()
         .or_else(|| {
             // Eine Datei in einem zugewiesenen Ordner hat kein Schreiben des Agenten: es gilt ihre Änderungszeit.
-            own.in_folder(&absolute.to_string_lossy())
+            in_folder(anchor, own, path)
                 .then(|| {
                     fs::metadata(&absolute)
                         .and_then(|metadata| metadata.modified())
@@ -353,6 +371,7 @@ fn dirty_stats(worktree: &Path) -> Result<BTreeMap<String, LineStat>, CommandErr
 /// Der Teil von `dirty`, den die Reichweite geschrieben und seitdem nicht committet hat.
 fn open_uncommitted(
     worktree: &Path,
+    anchor: &Path,
     dirty: &BTreeMap<String, LineStat>,
     commits: &[CommitInfo],
     own: &Ownership,
@@ -363,7 +382,7 @@ fn open_uncommitted(
             let absolute = worktree.join(native_path(path));
             let key = attribution::normalize_path(&absolute.to_string_lossy());
             // Im zugewiesenen Ordner zählt jede Änderung, auch Untracked, ohne auf ein Schreiben zu sehen.
-            own.in_folder(&key)
+            in_folder(anchor, own, path)
                 || own.touched.get(&key).is_some_and(|touched_at: &f64| {
                     attribution::is_open(*touched_at, path, commits, &own.commits)
                 })
@@ -599,7 +618,8 @@ fn own_file(
     path: &str,
 ) -> Result<Option<OwnFile>, CommandError> {
     let commits = history::read(worktree, base)?;
-    let is_folder_file = |file: &str| in_folder(worktree, own, file);
+    let anchor = canonical_path(worktree);
+    let is_folder_file = |file: &str| in_folder(&anchor, own, file);
     Ok(attribution::own_files(&commits, &own.commits, &is_folder_file).remove(path))
 }
 
