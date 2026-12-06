@@ -109,6 +109,37 @@ pub fn worktree_add_existing(repo: &Path, path: &Path, branch: &str) -> Result<(
     run(repo, &arguments).map(|_| ())
 }
 
+/// Legt den Worktree mit neuem Branch `branch` ab `start` an, ohne Upstream (`--no-track`): ein
+/// späteres `git push` darf nicht in die Basis laufen (ADR 093).
+pub fn worktree_add_no_track(
+    repo: &Path,
+    path: &Path,
+    branch: &str,
+    start: &str,
+) -> Result<(), CommandError> {
+    let arguments: Vec<&OsStr> = vec![
+        "worktree".as_ref(),
+        "add".as_ref(),
+        "--no-track".as_ref(),
+        "-b".as_ref(),
+        branch.as_ref(),
+        path.as_os_str(),
+        start.as_ref(),
+    ];
+    run(repo, &arguments).map(|_| ())
+}
+
+/// Mit `--force`: auch geänderte, neue und ignorierte Dateien gehen mit (ADR 093, „Freigeben“).
+pub fn worktree_remove_force(repo: &Path, path: &Path) -> Result<(), CommandError> {
+    let arguments: Vec<&OsStr> = vec![
+        "worktree".as_ref(),
+        "remove".as_ref(),
+        "--force".as_ref(),
+        path.as_os_str(),
+    ];
+    run(repo, &arguments).map(|_| ())
+}
+
 /// Ohne `--force`: Git verweigert bei geänderten oder neuen, nicht ignorierten Dateien.
 pub fn worktree_remove(repo: &Path, path: &Path) -> Result<(), CommandError> {
     let arguments: Vec<&OsStr> = vec!["worktree".as_ref(), "remove".as_ref(), path.as_os_str()];
@@ -155,6 +186,93 @@ fn parse_worktree_block(block: &str) -> Option<WorktreeEntry> {
         head,
         branch,
     })
+}
+
+/// Ob die Referenz (`refs/remotes/origin/x`, `refs/heads/x` …) vollständig benannt existiert.
+pub fn ref_exists(repo: &Path, reference: &str) -> Result<bool, CommandError> {
+    exit_means_yes_or_no(repo, &args(&["show-ref", "--verify", "--quiet", reference]))
+}
+
+/// `git fetch origin`: holt `origin` und nichts sonst (ADR 093: vor jeder Prüfung eines Worktrees).
+pub fn fetch_origin(dir: &Path) -> Result<(), CommandError> {
+    run_write(dir, &args(&["fetch", "origin"])).map(|_| ())
+}
+
+/// Die Zeilen von `git status --porcelain`: geändert, gestaged und unversioniert (jede Datei einzeln,
+/// auch bei `status.showUntrackedFiles=no` in der Git-Konfiguration), nicht ignoriert.
+pub fn status_porcelain(dir: &Path) -> Result<Vec<String>, CommandError> {
+    let output = run_raw(
+        dir,
+        &args(&["status", "--porcelain", "--untracked-files=all"]),
+    )?;
+    Ok(output
+        .lines()
+        .map(|line: &str| line.trim_end_matches('\r').to_owned())
+        .filter(|line: &String| !line.is_empty())
+        .collect())
+}
+
+/// Die Zahl der Commits in `range` (`a..b`).
+pub fn count_commits(dir: &Path, range: &str) -> Result<u32, CommandError> {
+    let output = run(dir, &args(&["rev-list", "--count", range]))?;
+    output
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| CommandError::Git(format!("Unerwartete Ausgabe von rev-list: {output}")))
+}
+
+/// Die Zahl der Commits von `HEAD`, die auf keinem Remote stehen.
+pub fn count_commits_on_no_remote(dir: &Path) -> Result<u32, CommandError> {
+    let output = run(
+        dir,
+        &args(&["rev-list", "--count", "HEAD", "--not", "--remotes"]),
+    )?;
+    output
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| CommandError::Git(format!("Unerwartete Ausgabe von rev-list: {output}")))
+}
+
+/// `git log --oneline` über `range`, höchstens `limit` Zeilen.
+pub fn log_oneline(dir: &Path, range: &str, limit: usize) -> Result<Vec<String>, CommandError> {
+    let count = format!("--max-count={limit}");
+    let output = run(dir, &args(&["log", "--oneline", &count, range]))?;
+    Ok(output.lines().map(str::to_owned).collect())
+}
+
+/// Die Patch-ID (`git patch-id --stable`) des Gesamtdiffs `from..to` (Stand gegen Stand); `None` bei
+/// leerem Diff.
+pub fn range_patch_id(dir: &Path, from: &str, to: &str) -> Result<Option<String>, CommandError> {
+    let diff = run_raw(
+        dir,
+        &args(&["diff", "--no-color", "--no-ext-diff", from, to]),
+    )?;
+    if diff.is_empty() {
+        return Ok(None);
+    }
+    let output = run_raw_with_input(dir, &args(&["patch-id", "--stable"]), diff)?;
+    Ok(output.split_whitespace().next().map(str::to_owned))
+}
+
+/// Die Patch-IDs der Commits in `range`, höchstens `limit` neueste (`git log -p | git patch-id`).
+pub fn commit_patch_ids(
+    dir: &Path,
+    range: &str,
+    limit: usize,
+) -> Result<HashSet<String>, CommandError> {
+    let count = format!("--max-count={limit}");
+    let log = run_raw(
+        dir,
+        &args(&["log", "-p", "--no-color", "--no-merges", &count, range]),
+    )?;
+    if log.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let output = run_raw_with_input(dir, &args(&["patch-id", "--stable"]), log)?;
+    Ok(output
+        .lines()
+        .filter_map(|line: &str| line.split_whitespace().next().map(str::to_owned))
+        .collect())
 }
 
 pub fn merge_base(dir: &Path, first: &str, second: &str) -> Result<String, CommandError> {

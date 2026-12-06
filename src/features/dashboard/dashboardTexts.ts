@@ -34,6 +34,7 @@ export const KIND_LABEL: Record<DashboardTaskKind, string> = {
   paused: 'Unterbrochen',
   ready: 'Bereit',
   done: 'Fertig',
+  worktree: 'Worktree',
 };
 
 // `sendMessage` steht in `KIND_LABEL.sessionTool`, wie bei einer Karte ohne Anfrage.
@@ -74,6 +75,7 @@ const KIND_TONE: Record<DashboardTaskKind, Tone> = {
   paused: 'muted',
   ready: 'run',
   done: 'ok',
+  worktree: 'wait',
 };
 
 export function kindTone(kind: DashboardTaskKind): Tone {

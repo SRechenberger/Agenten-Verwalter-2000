@@ -42,6 +42,8 @@ pub struct EditedPlan {
     pub removed: Vec<String>,
     pub removed_phases: Vec<String>,
     pub summary: ChangeSummary,
+    /// Alle Stationen danach, für Prüfungen über den ganzen Plan (ein Schreiber je Worktree, ADR 093).
+    pub plan: Vec<StationRow>,
 }
 
 /// Delta → neuer Plan, geprüft. `phases` und `rows` sind der heutige Stand (Ansicht und gespeicherte
@@ -202,6 +204,7 @@ pub fn edited_plan_after(
         removed,
         removed_phases,
         summary,
+        plan,
     })
 }
 
@@ -262,6 +265,10 @@ fn patch_row(
     patch: &StationPatch,
     types: &[AgentType],
 ) -> Result<(), String> {
+    // Auch eine Station „durch dich“ bekommt keinen Worktree: Ihre Art steht in der Zeile, nicht in `by`.
+    if patch.worktree.is_some() && row.kind != StationKind::Agent {
+        return Err(super::model::worktree_only_at_agents(field));
+    }
     let input = StationInput {
         stage: patch.stage.clone().unwrap_or_else(|| row.stage.clone()),
         model: patch.model.clone(),
@@ -316,6 +323,8 @@ fn patch_row(
                 group: project.group.clone(),
                 priority: crate::db::enum_to_text(&project.priority).ok(),
             }),
+        // Eine Agenten-Station behält ihren Worktree, wo die Änderung keinen nennt (ADR 093).
+        worktree: patch.worktree.clone().or_else(|| row.worktree.clone()),
         ..StationInput::default()
     };
     checked_station(field, &input, types)?;
@@ -349,6 +358,9 @@ fn patch_row(
     if input.after.is_some() {
         row.after = input.after_ids();
     }
+    if patch.worktree.is_some() {
+        row.worktree = input.worktree_spec();
+    }
     if let Some(run) = row.command.as_mut() {
         if let Some(steps) = &patch.command {
             run.steps = steps
@@ -374,7 +386,7 @@ fn patch_row(
     Ok(())
 }
 
-pub(super) fn plan_of(
+pub(crate) fn plan_of(
     registry: &SessionRegistry,
     view: &ImplementationView,
     edit: &PlanEdit,
@@ -394,6 +406,9 @@ pub(super) fn plan_of(
         .collect();
     registry
         .check_row_lengths(view.home(), &rows, &changed)
+        .map_err(CommandError::Implementation)?;
+    registry
+        .check_worktree_writers(view.home(), &edited.plan)
         .map_err(CommandError::Implementation)?;
     Ok(edited)
 }

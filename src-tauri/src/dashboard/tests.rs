@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::model::{
     AnswerKind, DashboardFlowState, DashboardSessionState, DashboardTask, DashboardTaskKind,
     DashboardView, FlowFacts, PendingFacts, ProjectFacts, RequestFacts, SessionFacts, Snapshot,
-    StationFacts,
+    StationFacts, WorktreeCardFacts,
 };
 use super::{EXCERPT_CHARS, build, excerpt, is_unread, notify};
 use crate::agents::event::QuestionKind;
@@ -19,6 +19,7 @@ use crate::remote::RemoteControl;
 use crate::remote::guest::merge_dashboards;
 use crate::sessions::model::{PauseReason, SessionStatus};
 use crate::sessions::registry::SessionRegistry;
+use crate::worktrees::model::{DiskSpace, WorktreeCard};
 
 const NOW: f64 = 10_000_000.0;
 const HOUR_MS: f64 = 3_600_000.0;
@@ -1817,4 +1818,108 @@ fn the_flow_of_a_sprint_belongs_to_the_sprint_and_shows_its_ready_cards() {
                 && task.project_id == "sp"),
         "die Karte „bereit zum Start“ trägt den Sprint"
     );
+}
+
+fn worktree_facts(id: &str, since: f64, card: WorktreeCard) -> WorktreeCardFacts {
+    WorktreeCardFacts {
+        id: id.to_owned(),
+        project: ProjectFacts {
+            id: "archiviert".to_owned(),
+            name: "Altes Vorhaben".to_owned(),
+            group_name: None,
+        },
+        since,
+        title: "Worktree freigeben?".to_owned(),
+        detail: Some("Nicht sicher: 2 ungesicherte Dateien.".to_owned()),
+        card,
+    }
+}
+
+fn disk_card() -> WorktreeCard {
+    WorktreeCard::Disk {
+        disk: DiskSpace {
+            repository: "repo".to_owned(),
+            parent: "/work".to_owned(),
+            volume: "v".to_owned(),
+            free_bytes: 1.0,
+            total_bytes: 2.0,
+            warn_below_bytes: 3.0,
+            need_bytes: 4.0,
+        },
+        refused: Vec::new(),
+        waiting: Vec::new(),
+        proposal: Vec::new(),
+    }
+}
+
+#[test]
+fn a_worktree_card_stands_for_its_own_project_has_the_level_of_asks_and_a_stable_id() {
+    let facts = [
+        worktree_facts("worktree:archiviert:disk:v", 300.0, disk_card()),
+        worktree_facts("worktree:archiviert:disk:w", 100.0, disk_card()),
+    ];
+    let result = build(
+        &Snapshot {
+            // Das Vorhaben der Karte steht nicht unter den eigenen, nicht archivierten.
+            projects: vec![project("p")],
+            sessions: vec![answered("a", 200.0)],
+            worktrees: facts.to_vec(),
+            ..Snapshot::default()
+        },
+        NOW,
+    );
+    // Reihenfolge: Stufe von `asks` (vor der Antwort), dann am längsten wartend zuerst.
+    let ids: Vec<&str> = result.tasks.iter().map(|task| task.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "worktree:archiviert:disk:w",
+            "worktree:archiviert:disk:v",
+            "session:a"
+        ]
+    );
+    let card = &result.tasks[0];
+    assert_eq!(card.kind, DashboardTaskKind::Worktree);
+    assert_eq!(card.project_name, "Altes Vorhaben");
+    assert_eq!(card.title, "Worktree freigeben?");
+    assert_eq!(
+        card.detail.as_deref(),
+        Some("Nicht sicher: 2 ungesicherte Dateien.")
+    );
+    assert!(!card.blocking);
+    assert!(matches!(card.worktree, Some(WorktreeCard::Disk { .. })));
+    assert!(card.session_id.is_none());
+}
+
+#[test]
+fn a_worktree_card_is_unread_until_seen() {
+    let mut seen = HashMap::new();
+    seen.insert("worktree:archiviert:disk:v".to_owned(), 400.0);
+    let result = build(
+        &Snapshot {
+            worktrees: vec![worktree_facts(
+                "worktree:archiviert:disk:v",
+                300.0,
+                disk_card(),
+            )],
+            seen,
+            ..Snapshot::default()
+        },
+        NOW,
+    );
+    assert_eq!(result.tasks[0].seen_at, Some(400.0));
+    assert!(!is_unread(result.tasks[0].seen_at, result.tasks[0].since));
+}
+
+#[test]
+fn every_task_kind_has_a_name_and_the_worktree_kind_is_among_them() {
+    let names: Vec<&str> = DashboardTaskKind::ALL
+        .iter()
+        .map(|kind| kind.name())
+        .collect();
+    assert!(names.contains(&"worktree"));
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), DashboardTaskKind::ALL.len());
 }

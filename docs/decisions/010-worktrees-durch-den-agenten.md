@@ -1,6 +1,9 @@
 # 010 — Worktrees entscheidet der Agent: Haupt-Checkout per `--add-dir`, Ticket-Worktrees nach seiner Namensregel
 
-**Status:** angenommen · **Datum:** 2026-09-30
+**Status:** ersetzt durch [ADR 093](093-worktrees-je-vorhaben.md) · **Datum:** 2026-09-30
+
+Seit ADR 093 legt der Verwalter die Worktrees eines Vorhabens an und gibt sie frei; der Haupt-Checkout ist für Agenten
+nur lesbar, und `git worktree add/remove` ist gesperrt. Ticket-Worktrees nach dieser ADR heißen dort Bestand.
 
 ## Kontext
 

@@ -51,6 +51,11 @@ const KEY_QUOTA_HOLD_PERCENT: &str = "quota_hold_percent";
 const KEY_MASTER_COMPACT_TOKENS: &str = "master_compact_tokens";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 082).
 const KEY_MASTER_WARM_HOURS: &str = "master_warm_hours";
+/// JSON-Objekt `{<Repository-Pfad>: <Befehl>}` (ADR 093); fehlt der Schlüssel, ist es leer.
+const KEY_WORKTREE_SETUP: &str = "worktree_setup";
+const KEY_WORKTREE_MIN_NEED_GB: &str = "worktree_min_need_gb";
+const KEY_WORKTREE_WARN_BELOW_GB: &str = "worktree_warn_below_gb";
+const KEY_WORKTREE_CHECK_MINUTES: &str = "worktree_check_minutes";
 /// JSON-Liste; fehlt der Schlüssel, gilt `DEFAULT_COMMAND_PROGRAMS` (ADR 073).
 const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
@@ -79,6 +84,15 @@ pub const MASTER_COMPACT_RANGE: std::ops::RangeInclusive<u32> = 50_000..=2_000_0
 
 /// Erlaubte Werte von „Master warmhalten bis … Stunden Ruhe“.
 pub const MASTER_WARM_RANGE: std::ops::RangeInclusive<u32> = 1..=24;
+
+/// Erlaubte Werte von „Mindestbedarf je Worktree“ in GB (ADR 093).
+pub const WORKTREE_MIN_NEED_RANGE: std::ops::RangeInclusive<u32> = 1..=1000;
+
+/// Erlaubte Werte von „Warnschwelle“ in GB frei (ADR 093).
+pub const WORKTREE_WARN_RANGE: std::ops::RangeInclusive<u32> = 1..=10_000;
+
+/// Erlaubte Werte von „Prüftakt“ in Minuten (ADR 093).
+pub const WORKTREE_CHECK_RANGE: std::ops::RangeInclusive<u32> = 1..=60;
 
 /// Grenzen für die gemerkte Größe des Terminal-Docks in Pixeln.
 const TERMINAL_SIZE_RANGE: std::ops::RangeInclusive<u32> = 100..=10000;
@@ -159,6 +173,10 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     quota_hold_percent: Some(90),
     master_compact_tokens: Some(150_000),
     master_warm_hours: Some(8),
+    worktree_setup: BTreeMap::new(),
+    worktree_min_need_gb: 10,
+    worktree_warn_below_gb: 30,
+    worktree_check_minutes: 5,
     // ponytail: eine `const` hält keine Zeichenketten; `load` setzt `DEFAULT_COMMAND_PROGRAMS` ein.
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
@@ -294,6 +312,28 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .map_or(DEFAULT_SETTINGS.master_warm_hours, |text: &String| {
                 stored_master_warm_hours(text)
             }),
+        worktree_setup: stored
+            .get(KEY_WORKTREE_SETUP)
+            .and_then(|text: &String| serde_json::from_str(text).ok())
+            .unwrap_or_default(),
+        worktree_min_need_gb: stored_in_range(
+            &stored,
+            KEY_WORKTREE_MIN_NEED_GB,
+            &WORKTREE_MIN_NEED_RANGE,
+            DEFAULT_SETTINGS.worktree_min_need_gb,
+        ),
+        worktree_warn_below_gb: stored_in_range(
+            &stored,
+            KEY_WORKTREE_WARN_BELOW_GB,
+            &WORKTREE_WARN_RANGE,
+            DEFAULT_SETTINGS.worktree_warn_below_gb,
+        ),
+        worktree_check_minutes: stored_in_range(
+            &stored,
+            KEY_WORKTREE_CHECK_MINUTES,
+            &WORKTREE_CHECK_RANGE,
+            DEFAULT_SETTINGS.worktree_check_minutes,
+        ),
         command_programs: stored
             .get(KEY_COMMAND_PROGRAMS)
             .and_then(|text: &String| serde_json::from_str::<Vec<String>>(text).ok())
@@ -422,6 +462,25 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             "Master warmhalten: 1 bis 24 Stunden oder leer".to_owned(),
         ));
     }
+    let worktree_number = match &change {
+        SettingsChange::WorktreeMinNeedGb { value } => Some((
+            value,
+            &WORKTREE_MIN_NEED_RANGE,
+            "Mindestbedarf je Worktree: 1 bis 1000 GB",
+        )),
+        SettingsChange::WorktreeWarnBelowGb { value } => {
+            Some((value, &WORKTREE_WARN_RANGE, "Warnschwelle: 1 bis 10000 GB"))
+        }
+        SettingsChange::WorktreeCheckMinutes { value } => {
+            Some((value, &WORKTREE_CHECK_RANGE, "Prüftakt: 1 bis 60 Minuten"))
+        }
+        _ => None,
+    };
+    if let Some((value, range, message)) = worktree_number
+        && !range.contains(value)
+    {
+        return Err(CommandError::Internal(message.to_owned()));
+    }
     if let SettingsChange::PanelWidth {
         value: Some(width), ..
     } = &change
@@ -530,6 +589,35 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     .map(|hours: u32| hours.to_string())
                     .unwrap_or_default();
                 setting_rows::write(&transaction, KEY_MASTER_WARM_HOURS, &text)?;
+            }
+            SettingsChange::WorktreeSetup {
+                repository,
+                command,
+            } => {
+                let mut setup: BTreeMap<String, String> = setting_rows::read_all(&transaction)?
+                    .get(KEY_WORKTREE_SETUP)
+                    .and_then(|text: &String| serde_json::from_str(text).ok())
+                    .unwrap_or_default();
+                match command.as_deref().map(str::trim) {
+                    Some(command) if !command.is_empty() => {
+                        setup.insert(repository, command.to_owned());
+                    }
+                    _ => {
+                        setup.remove(&repository);
+                    }
+                }
+                let text = serde_json::to_string(&setup)
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_WORKTREE_SETUP, &text)?;
+            }
+            SettingsChange::WorktreeMinNeedGb { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_MIN_NEED_GB, &value.to_string())?;
+            }
+            SettingsChange::WorktreeWarnBelowGb { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_WARN_BELOW_GB, &value.to_string())?;
+            }
+            SettingsChange::WorktreeCheckMinutes { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_CHECK_MINUTES, &value.to_string())?;
             }
             SettingsChange::CommandPrograms { value } => {
                 let programs = checked_programs(&value)?;
@@ -816,6 +904,20 @@ fn stored_master_warm_hours(text: &str) -> Option<u32> {
         .ok()
         .filter(|hours: &u32| MASTER_WARM_RANGE.contains(hours))
         .or(DEFAULT_SETTINGS.master_warm_hours)
+}
+
+/// Gespeicherte Zahl; unlesbar oder außerhalb der Grenzen gilt der Standard.
+fn stored_in_range(
+    stored: &HashMap<String, String>,
+    key: &str,
+    range: &std::ops::RangeInclusive<u32>,
+    default: u32,
+) -> u32 {
+    stored
+        .get(key)
+        .and_then(|text: &String| text.trim().parse::<u32>().ok())
+        .filter(|value: &u32| range.contains(value))
+        .unwrap_or(default)
 }
 
 fn stored_or<T: DeserializeOwned>(stored: &HashMap<String, String>, key: &str, default: T) -> T {
@@ -1267,5 +1369,69 @@ mod tests {
             .is_err()
         );
         assert!(update(&database, SettingsChange::MaxAgentsCodex { value: Some(0) }).is_err());
+    }
+
+    #[test]
+    fn the_worktree_settings_default_and_check_their_ranges() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let loaded = load(&database).expect("laden");
+        assert_eq!(
+            (
+                loaded.worktree_min_need_gb,
+                loaded.worktree_warn_below_gb,
+                loaded.worktree_check_minutes
+            ),
+            (10, 30, 5)
+        );
+        assert!(loaded.worktree_setup.is_empty());
+        for refused in [
+            SettingsChange::WorktreeMinNeedGb { value: 0 },
+            SettingsChange::WorktreeMinNeedGb { value: 1001 },
+            SettingsChange::WorktreeWarnBelowGb { value: 0 },
+            SettingsChange::WorktreeWarnBelowGb { value: 10_001 },
+            SettingsChange::WorktreeCheckMinutes { value: 0 },
+            SettingsChange::WorktreeCheckMinutes { value: 61 },
+        ] {
+            assert!(update(&database, refused).is_err());
+        }
+        update(&database, SettingsChange::WorktreeMinNeedGb { value: 1000 }).expect("erlaubt");
+        update(&database, SettingsChange::WorktreeWarnBelowGb { value: 1 }).expect("erlaubt");
+        update(
+            &database,
+            SettingsChange::WorktreeCheckMinutes { value: 60 },
+        )
+        .expect("erlaubt");
+        let loaded = load(&database).expect("laden");
+        assert_eq!(
+            (
+                loaded.worktree_min_need_gb,
+                loaded.worktree_warn_below_gb,
+                loaded.worktree_check_minutes
+            ),
+            (1000, 1, 60)
+        );
+    }
+
+    #[test]
+    fn a_setup_command_is_stored_per_repository_and_an_empty_one_deletes_the_entry() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let set = |repository: &str, command: Option<&str>| {
+            update(
+                &database,
+                SettingsChange::WorktreeSetup {
+                    repository: repository.to_owned(),
+                    command: command.map(str::to_owned),
+                },
+            )
+            .expect("speichern")
+            .worktree_setup
+        };
+        set("/r/a", Some("pnpm install"));
+        let both = set("/r/b", Some("  cargo fetch  "));
+        assert_eq!(both["/r/a"], "pnpm install");
+        assert_eq!(both["/r/b"], "cargo fetch", "getrimmt");
+        assert_eq!(set("/r/a", Some("   ")).len(), 1, "leer löscht");
+        assert!(set("/r/b", None).is_empty(), "None löscht");
+        assert!(load(&database).expect("laden").worktree_setup.is_empty());
     }
 }

@@ -40,6 +40,11 @@
     cursor: default;
   }
 
+  &--danger {
+    border-color: var(--color-status-error);
+    color: var(--color-status-error);
+  }
+
   &--ghost {
     margin-right: auto;
     color: var(--color-fg-secondary);

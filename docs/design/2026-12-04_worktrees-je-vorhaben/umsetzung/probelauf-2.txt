@@ -1,0 +1,78 @@
+Nachprobe Worktrees je Vorhaben (Taiga 385, ADR 093), Station nach-3, Linux, 2026-12-04 23:42 bis 23:59 UTC
+=========================================================================================================
+
+Stand: Branch der Umsetzung nach Fix-Runde 1 (Lane nach) auf dem Abgleich mit dev, Debug-Build per `pnpm tauri dev`.
+Umfang: nur K6 (Warten, Ablehnungen, doppelte Ablehnung) und K10 (Spalte „Station“), dazu die Rauchprobe auf dem
+gemergten Stand (Karte und Einstellungen „Worktrees“, Ansicht „Dateien“). Die übrigen Kriterien gelten aus
+probelauf.txt.
+
+Aufbau (isoliert, wie im ersten Lauf)
+- Xvfb :91 (1600x900) mit twm (RandomPlacement), Vite 1491 mit --strictPort, nie :0. Der MCP-Zugang der App
+  lauscht auf einem Port, den das System vergibt (127.0.0.1:0).
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station: Die App legte die Datenbank selbst an. CARGO_HOME und
+  RUSTUP_HOME zeigen auf die echten Ordner.
+- Daten (unten <daten>): Bare-Repository origin.git mit main und dev, Klon probe-repo auf dev als Haupt-Checkout,
+  Ordner „ordner“ ohne Git mit innerem Klon. Einrichtungsbefehl für probe-repo: `git status`.
+- Vorhaben „Probe“ mit probe-repo und ordner, Session #1 „Probe Worktrees: bitte warten“ (Nicht-Station, zugleich
+  Master der Umsetzung „Plan K6 Platz“). Angelegt über die Befehle der App (repository_add, project_create).
+- Agent: Attrappe der Claude-Kommandozeile im PATH (kein Kontingent). Werkzeuge der Sessions per
+  `examples/mcp-probe.rs` mit dem Schlüssel der Session (#1, Station w-1). Klicks per XTest auf :91.
+- Werte zu Beginn: Mindestbedarf 10 GB, Warnen unter 30 GB, Prüfen alle 5 min (Standard). Kein Neustart.
+
+K6 Platz — belegt
+- 23:44:01 Mindestbedarf 1000 GB (Obergrenze des Vertrags, wie im ersten Lauf).
+- 23:44:02 #1 worktree_request {probe-repo, feat/k6} → isError „Abgelehnt: Platz reicht nicht. Frei 45.2 GB auf
+  <daten>, Bedarf ≈ 1000.0 GB. …“. Kein Ordner, kein Branch.
+- 23:44:12 #1 implementation_create „Plan K6 Platz“ mit w-1 und worktree {repository: probe-repo, branch: feat/k6w};
+  23:44:23 implementation_start (der Befehl hinter „▶ Umsetzung starten“). 23:44:38 w-1 bereit, ohne Fehler,
+  waitsFor „wartet auf Platz: Bedarf ≈ 1000.0 GB, frei 45.2 GB“.
+- Karte „Plattenplatz knapp“: Abgelehnt „#1 Probe Worktrees: bitte warten wollte feat/k6 anlegen: frei 45,2 GB,
+  Bedarf ≈ 1000,0 GB.“ und „Wartende Stationen w-1 · Umsetzung“, je genau einmal.
+- 23:45:05 Mindestbedarf zurück auf 10 GB. Danach keine Aktion: kein ▶, keine Nachricht, kein Umschalten.
+    23:45 bis 23:48:30 w-1 wartet weiter (kein Durchgang und keine Messung fällig: der Takt ist 5 min, die letzte
+      Messung lief beim Ablehnen; die Anzeige des Wartens erneuert erst ein Durchgang).
+    23:48:34 w-1 im Countdown, ohne ▶ (nächster Durchgang; er fällt mit dem Abruf des Kontingents im
+      5-min-Takt um 23:48:32 zusammen), 23:48:42 Worktree <daten>/probe-repo-wt-feat-k6w angelegt (origin plan,
+      created_by #1), Session der Station gestartet.
+    23:48:43 Messung: Ablehnung erledigt, #1 bekommt (chat_entries seq 4, Absender Verwalter):
+      „Platz ist frei (45.0 GB). Fordere den Worktree erneut an.“
+    23:48:45 Karte „Plattenplatz knapp“ verschwunden (frei 45 GB über der Warnschwelle 30 GB, keine Ablehnung, kein
+      Warten mehr).
+- Keine zweite Ablehnung nach dem Start: 23:53:47 Warnschwelle 100 GB, Takt 1 min, damit die Karte erscheint.
+  23:54:53 Karte „Frei sind 44,7 GB, die Warnschwelle liegt bei 100,0 GB. … Ein neuer Worktree braucht ≈ 10,0 GB.“
+  ohne Abschnitt „Abgelehnt“ und ohne „Wartende Stationen“ (im ersten Lauf stand hier „#3 Master K6 wollte feat/k6w
+  anlegen …“).
+- 23:58:38 Werte zurück: 10 GB / 30 GB / 5 min.
+- Bilder: probelauf-2-k6-01-karte-ablehnung-und-warten-hell/-dunkel.png,
+  probelauf-2-k6-02-nach-start-keine-ablehnung-hell/-dunkel.png
+
+K10 Spalte „Station“ — belegt
+- 23:55:09 worktree_list (w-1 hat ihren Zug ohne Meldung beendet, Zustand „wartet auf dich“):
+  feat/k6w station {label „w-1 · Umsetzung“, access write, done false}. Karte: „w-1 · Umsetzung schreibt“.
+- 23:55:34 w-1 meldet per implementation_complete_station (Schlüssel der Station) → „Gemeldet. …“; 23:55:37
+  worktree_list: done true. 23:55:45 Karte (nach der nächsten Messung): „w-1 · Umsetzung schreibt · fertig“.
+- 23:57:17 #1 implementation_edit: neue Lane r mit r-1, worktree {path: <daten>/probe-repo-wt-feat-k6w, access: read};
+  der Nutzer übernimmt (implementation_apply_change). Ein zweites implementation_create lehnte die App ab („Du führst
+  schon die Umsetzung „Plan K6 Platz“ …“), darum die Änderung. 23:57:27 r-1 gestartet; worktree_list: station
+  {label „r-1 · Lesen“, access read, done false} — die laufende Station vor der gemeldeten w-1.
+  23:57:48 Karte: „r-1 · Lesen liest“.
+- Bilder: probelauf-2-k10-01-station-schreibt-hell/-dunkel.png, probelauf-2-k10-02-station-fertig-hell/-dunkel.png,
+  probelauf-2-k10-03-station-liest-hell/-dunkel.png
+
+Rauchprobe auf dem gemergten Stand — belegt
+- Karte „Worktrees“ im Vorhaben „Probe“ mit Ordner, Branch ← origin/dev, Zustand, Größe, Station und „Freigeben“,
+  Marke „🔒 Haupt-Checkouts: Agenten lesen nur“ (Bilder probelauf-2-k10-*).
+- Einstellungen › App › Worktrees: Einrichten je Repository (probe-repo „git status“), Mindestbedarf, Warnen unter,
+  Prüfen alle, Branch beim Freigeben. Bild: probelauf-2-rauch-01-einstellungen-worktrees-hell.png
+- Ansicht „Dateien“ im Vorhaben „Probe“ öffnet ohne Fehler: „Ganzes Vorhaben“, probe-repo „Codebasis dev · keine
+  Änderungen“, „ordner — Ordner ohne Git“, „Keine Commits“. Bild: probelauf-2-rauch-02-dateien-hell.png
+
+Nebenbeobachtungen (kein Kriterium)
+- Nach project_create über den Befehl zeigte die Leiste „Noch keine Vorhaben.“, bis die Seite neu geladen war
+  (Anlegen ohne Klickweg, darum nicht bewertet).
+- Die Ansicht „Dateien“ nennt den Worktree feat/k6w nicht; sie zeigt nur die Haupt-Checkouts.
+- Einstellungen nennen „Version 0.82.0“.
+
+Aufräumen
+- Eigene Prozessgruppen (App, twm, Xvfb) über die beim Start notierten PGIDs beendet und geprüft, Ports 1491–1495 und
+  :91 frei. Wegwerf-Daten und Wegwerf-HOME liegen nur im Scratchpad der Station. Kein Kontingent verbraucht.

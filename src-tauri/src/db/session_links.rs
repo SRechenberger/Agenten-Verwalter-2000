@@ -92,20 +92,20 @@ mod tests {
     }
 
     #[test]
-    fn the_migration_runs_on_a_database_of_version_51() {
+    fn the_migration_runs_on_a_database_of_version_52() {
         let mut connection = Connection::open_in_memory().expect("Datenbank");
-        for script in migrations::first(51) {
+        for script in migrations::first(52) {
             connection.execute_batch(script).expect("alte Migration");
         }
         connection
-            .execute_batch("PRAGMA user_version = 51")
+            .execute_batch("PRAGMA user_version = 52")
             .expect("Version");
         migrations::run(&mut connection).expect("wandert");
         let version: u32 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("Version");
         assert_eq!(version, migrations::LATEST);
-        assert_eq!(version, 52);
+        assert_eq!(version, 53);
         let columns: Vec<String> = connection
             .prepare("SELECT name FROM pragma_table_info('sessions') WHERE name IN ('cli_scratchpad_dir', 'links_scanned')")
             .expect("Spalten")

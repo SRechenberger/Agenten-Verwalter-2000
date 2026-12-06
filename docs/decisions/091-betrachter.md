@@ -107,7 +107,7 @@ Eine PDF im Repository öffnet also weiter im Standardprogramm, eine PDF im Scra
 
 ### Migration
 
-Die Nummer ist 052 (`052_session_links.sql`, am Ende der Liste; 051 gehört der Anleitung, ADR 092). Sie legt `session_links` an und ergänzt `sessions` um `cli_scratchpad_dir` und `links_scanned` (Standard 0, die alten Antworten jeder Bestands-Session werden also einmal nachgelesen).
+Die Nummer ist 053 (`053_session_links.sql`, am Ende der Liste; 051 gehört der Anleitung, ADR 092, 052 den Worktrees, ADR 093). Sie legt `session_links` an und ergänzt `sessions` um `cli_scratchpad_dir` und `links_scanned` (Standard 0, die alten Antworten jeder Bestands-Session werden also einmal nachgelesen).
 
 ### Oberfläche
 

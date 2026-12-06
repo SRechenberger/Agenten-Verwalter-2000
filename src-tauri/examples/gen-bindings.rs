@@ -61,7 +61,7 @@ use verwalter_lib::{
         BriefChange, BriefChangeKind, ChangeSummary, ChangeView, ImplementationChangedEvent,
         ImplementationRemovedEvent, ImplementationView, InquiryCreated, OnError, PendingChange,
         PhaseInput, PhaseMark, PhaseView, PlanEdit, PredecessorsMay, StationAddition, StationInput,
-        StationOptions, StationPatch, StationSettings, StationState, StationView,
+        StationOptions, StationPatch, StationSettings, StationState, StationView, StationWorktree,
     },
     implementation::provider::{ProviderSwitch, ProviderSwitched, ProviderTarget},
     implementation::slots::{AgentQueue, ProviderSlots, QueueEntry},
@@ -116,6 +116,12 @@ use verwalter_lib::{
         UsageStatus,
     },
     voice::model::{VoiceLevelEvent, VoiceModelEvent, VoiceModelState, VoicePartialEvent},
+    worktrees::model::{
+        CleanupItem, CleanupKind, DiskAnswer, DiskCleanup, DiskSpace, ProjectWorktrees,
+        RefusedRequest, ReleaseAnswer, ReleaseOutcome, ReleaseRequest, UnmanagedWorktree,
+        WorktreeAccess, WorktreeBases, WorktreeCard, WorktreeOrigin, WorktreeState,
+        WorktreeStation, WorktreeView, WorktreesChangedEvent,
+    },
 };
 
 fn main() -> Result<(), ts_rs::ExportError> {
@@ -276,6 +282,25 @@ fn main() -> Result<(), ts_rs::ExportError> {
     BuiltinSound::export_all(&cfg)?;
     SoundKindOverride::export_all(&cfg)?;
     SoundSettings::export_all(&cfg)?;
+    WorktreeOrigin::export_all(&cfg)?;
+    WorktreeAccess::export_all(&cfg)?;
+    WorktreeState::export_all(&cfg)?;
+    WorktreeStation::export_all(&cfg)?;
+    ReleaseRequest::export_all(&cfg)?;
+    WorktreeView::export_all(&cfg)?;
+    UnmanagedWorktree::export_all(&cfg)?;
+    DiskSpace::export_all(&cfg)?;
+    WorktreeBases::export_all(&cfg)?;
+    ProjectWorktrees::export_all(&cfg)?;
+    ReleaseOutcome::export_all(&cfg)?;
+    WorktreesChangedEvent::export_all(&cfg)?;
+    WorktreeCard::export_all(&cfg)?;
+    CleanupItem::export_all(&cfg)?;
+    CleanupKind::export_all(&cfg)?;
+    RefusedRequest::export_all(&cfg)?;
+    ReleaseAnswer::export_all(&cfg)?;
+    DiskAnswer::export_all(&cfg)?;
+    DiskCleanup::export_all(&cfg)?;
     GuideTopicView::export_all(&cfg)?;
     PromptPart::export_all(&cfg)?;
     Behavior::export_all(&cfg)?;
@@ -339,6 +364,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     StationPatch::export_all(&cfg)?;
     PhaseInput::export_all(&cfg)?;
     StationInput::export_all(&cfg)?;
+    StationWorktree::export_all(&cfg)?;
     StationSettings::export_all(&cfg)?;
     StationOptions::export_all(&cfg)?;
     OnError::export_all(&cfg)?;

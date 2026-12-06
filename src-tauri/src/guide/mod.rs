@@ -97,6 +97,13 @@ pub static TOPICS: &[Topic] = &[
         ],
         text: include_str!("../../resources/anleitung/themen/vorlagen.md"),
     },
+    Topic {
+        id: "worktrees",
+        title: "Worktrees",
+        summary: "Worktrees des Vorhabens anfordern, freigeben und im Plan zuweisen",
+        tools: &["worktree_request", "worktree_release", "worktree_list"],
+        text: include_str!("../../resources/anleitung/themen/worktrees.md"),
+    },
 ];
 
 // Die Ergänzungen des Nutzers (`Settings.guide_addenda`). Prozessweit, denn Hauptprozess, Nebenfrage und

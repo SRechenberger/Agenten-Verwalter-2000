@@ -27,7 +27,7 @@ use super::wire::{Frame, Link, SendError};
 use super::{CHANGED_EVENT, RemoteControl};
 use crate::dashboard::{
     self,
-    model::{FlowFacts, ProjectFacts, SessionFacts, Snapshot},
+    model::{FlowFacts, ProjectFacts, SessionFacts, Snapshot, WorktreeCardFacts},
 };
 use crate::db::{Database, remote as remote_rows};
 use crate::endpoints::{self, model::Endpoint};
@@ -460,6 +460,12 @@ fn dashboard_for(
     snapshot
         .flows
         .retain(|flow: &FlowFacts| held.contains(&flow.project_id));
+    snapshot
+        .worktrees
+        .retain(|card: &WorktreeCardFacts| held.contains(&card.project.id));
+    for card in &mut snapshot.worktrees {
+        card.project.group_name = None;
+    }
     to_json(&dashboard::build(&snapshot, now_ms()))
 }
 

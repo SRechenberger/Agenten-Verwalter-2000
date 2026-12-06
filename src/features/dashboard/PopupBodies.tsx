@@ -95,7 +95,7 @@ export interface PopupProps {
 
 const NOT_OPEN_ANYMORE = 'Diese Sache ist nicht mehr offen.';
 
-function Layout({
+export function Layout({
   open,
   children,
   actions,

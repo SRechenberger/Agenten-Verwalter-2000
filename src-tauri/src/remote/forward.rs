@@ -24,6 +24,7 @@ use crate::db::Database;
 use crate::implementation::IMPLEMENTATION_REMOVED_EVENT as REMOVED_EVENT;
 use crate::sessions::registry::AGENT_QUEUE_CHANGED_EVENT as HOST_QUEUE_EVENT;
 use crate::sessions::registry::INBOX_CHANGED_EVENT as HOST_INBOX_EVENT;
+use crate::sessions::registry::WORKTREES_CHANGED_EVENT;
 use crate::sessions::registry::{SessionRegistry, now_ms};
 use crate::tempo::TEMPO_CHANGED_EVENT as HOST_TEMPO_EVENT;
 use crate::usage::USAGE_CHANGED_EVENT as HOST_USAGE_EVENT;
@@ -59,6 +60,8 @@ pub(super) const FORWARDED: &[(&str, Owner)] = &[
     ("retro://progress", Owner::Project),
     ("artifacts://show", Owner::Project),
     ("terminal://changed", Owner::Project),
+    // Takt und Antworten ändern die Karten der Worktrees; die Nutzlast trägt `projectId`.
+    (WORKTREES_CHANGED_EVENT, Owner::Project),
     ("implementation://changed", Owner::Implementation),
     (REMOVED_EVENT, Owner::Project),
     (PROJECT_CHANGED_EVENT, Owner::AnyDevice),

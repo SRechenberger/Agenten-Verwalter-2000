@@ -68,6 +68,9 @@ pub enum CommandError {
     // Ein Satz über ein Paket oder Theme (ADR 086), so wie die Oberfläche ihn zeigt.
     #[error("{0}")]
     Skin(String),
+    /// Ein Satz über einen Worktree des Vorhabens (ADR 093), so wie der Agent und die Oberfläche ihn lesen.
+    #[error("{0}")]
+    Worktree(String),
     /// Ein Satz über einen Endpunkt (ADR 083), so wie die Oberfläche ihn zeigt.
     #[error("{0}")]
     Endpoint(String),

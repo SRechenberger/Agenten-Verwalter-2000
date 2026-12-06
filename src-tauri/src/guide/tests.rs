@@ -21,6 +21,7 @@ use crate::prompt_templates::tools::PromptTemplateTools;
 use crate::session_tools::tools::SessionTools;
 use crate::settings::{self, model::SettingsChange};
 use crate::sprints::tools::SprintTools;
+use crate::worktrees::tools::WorktreeTools;
 
 // `tool_sets()` zöge Tauri in das Testprogramm (0xc0000139 unter Windows, Learning
 // `tauri-in-lib-test-binary-fails-on-windows`). Darum stehen die Sätze hier in einer Liste, die
@@ -68,6 +69,7 @@ fn registered() -> (Vec<Box<dyn ToolSet>>, Vec<&'static str>) {
         PromptTemplateTools,
         SprintTools,
         GuideTools,
+        WorktreeTools,
     )
 }
 
@@ -343,10 +345,10 @@ fn a_topic_text_has_the_addendum_below_its_heading_and_none_without_one() {
 
 #[test]
 fn an_unknown_or_not_offered_topic_is_an_error_that_names_the_valid_ones() {
-    let message = answer(&all_topics(), Some("worktrees"), &no_addenda()).expect_err("Fehler");
+    let message = answer(&all_topics(), Some("unbekannt"), &no_addenda()).expect_err("Fehler");
     assert_eq!(
         message,
-        "Unbekanntes Thema \"worktrees\". Gültig: umsetzungen, nachrichten, artefakte, vorlagen."
+        "Unbekanntes Thema \"unbekannt\". Gültig: umsetzungen, nachrichten, artefakte, vorlagen, worktrees."
     );
     // Ein Thema, das dem Aufrufer nicht angeboten wird, gilt als unbekannt.
     let only_artifacts = offered(&["artifact_list"]);
@@ -376,7 +378,13 @@ fn a_topic_is_offered_when_the_caller_has_at_least_one_of_its_tools() {
     let all = registered_tools();
     assert_eq!(
         ids(&all.iter().map(String::as_str).collect::<Vec<_>>()),
-        ["umsetzungen", "nachrichten", "artefakte", "vorlagen"]
+        [
+            "umsetzungen",
+            "nachrichten",
+            "artefakte",
+            "vorlagen",
+            "worktrees"
+        ]
     );
 }
 
@@ -476,7 +484,7 @@ fn the_views_list_the_core_first_with_the_text_the_agent_gets() {
 
 #[test]
 fn an_addendum_for_an_unknown_key_or_over_the_limit_is_refused_with_a_sentence() {
-    let message = checked_addendum("worktrees", "Text").expect_err("unbekannt");
+    let message = checked_addendum("unbekannt", "Text").expect_err("unbekannt");
     assert!(
         message.contains("kein Thema der Anleitung") && message.contains("kern, umsetzungen"),
         "{message}"
@@ -536,7 +544,7 @@ fn an_addendum_survives_a_reload_and_an_empty_text_removes_it() {
 fn a_refused_addendum_changes_nothing_in_the_stored_settings() {
     let database = memory_database();
     set(&database, "kern", "Bleibt.").expect("speichern");
-    assert!(set(&database, "worktrees", "Text").is_err());
+    assert!(set(&database, "unbekannt", "Text").is_err());
     assert!(set(&database, "kern", &"x".repeat(MAX_ADDENDUM_CHARS + 1)).is_err());
     let loaded = settings::load(&database).expect("laden").guide_addenda;
     assert_eq!(loaded.get("kern").map(String::as_str), Some("Bleibt."));

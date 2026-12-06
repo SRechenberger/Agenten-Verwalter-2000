@@ -8,6 +8,7 @@ use ts_rs::TS;
 use crate::agents::event::{ChatEntry, QuestionKind};
 use crate::implementation::model::StationState;
 use crate::sessions::model::{PauseReason, SessionStatus};
+use crate::worktrees::model::WorktreeCard;
 
 // Die Art einer Karte; die Reihenfolge der Varianten ist nicht die Reihenfolge der Ansicht
 // (`mod.rs`, `level`).
@@ -31,11 +32,13 @@ pub enum DashboardTaskKind {
     Paused,
     Ready,
     Done,
+    // Ein Worktree braucht den Nutzer: „Worktree freigeben?“ oder „Plattenplatz knapp“ (ADR 093).
+    Worktree,
 }
 
 impl DashboardTaskKind {
     /// Alle Arten (für die Rollen eines Klangpakets, Taiga 368); eine neue Art gehört hierher und in `name`.
-    pub const ALL: [DashboardTaskKind; 17] = [
+    pub const ALL: [DashboardTaskKind; 18] = [
         DashboardTaskKind::Question,
         DashboardTaskKind::Permission,
         DashboardTaskKind::SessionTool,
@@ -53,6 +56,7 @@ impl DashboardTaskKind {
         DashboardTaskKind::Paused,
         DashboardTaskKind::Ready,
         DashboardTaskKind::Done,
+        DashboardTaskKind::Worktree,
     ];
 
     /// Der Name, wie er in der Kennung einer Karte steht (gleich dem Namen in der Ansicht).
@@ -75,6 +79,7 @@ impl DashboardTaskKind {
             DashboardTaskKind::Paused => "paused",
             DashboardTaskKind::Ready => "ready",
             DashboardTaskKind::Done => "done",
+            DashboardTaskKind::Worktree => "worktree",
         }
     }
 }
@@ -125,6 +130,10 @@ pub struct DashboardTask {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub detail: Option<String>,
+    // `worktree`: der Inhalt der Karte (ADR 093). `default`: Ein älterer Host schickt ihn nicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree: Option<WorktreeCard>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -232,6 +241,21 @@ pub struct Snapshot {
     pub flows: Vec<FlowFacts>,
     /// Kennung der Karte → Zeitpunkt, an dem sie zuletzt gesehen wurde (Tabelle `dashboard_seen`).
     pub seen: HashMap<String, f64>,
+    /// Die Karten der Worktrees, fertig berechnet (Git und Platzmessung gehören nicht in `build`).
+    pub worktrees: Vec<WorktreeCardFacts>,
+}
+
+/// Eine Karte `worktree`: Kennung `worktree:<Vorhaben>:release:<Nummer>` oder
+/// `worktree:<Vorhaben>:disk:<Dateisystem>`. Das Vorhaben kann archiviert sein (die Karte „Worktree
+/// freigeben?“ bleibt für sie).
+#[derive(Debug, Clone)]
+pub struct WorktreeCardFacts {
+    pub id: String,
+    pub project: ProjectFacts,
+    pub since: f64,
+    pub title: String,
+    pub detail: Option<String>,
+    pub card: WorktreeCard,
 }
 
 /// Ein eigenes, nicht archiviertes Vorhaben.

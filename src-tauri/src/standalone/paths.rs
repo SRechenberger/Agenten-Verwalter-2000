@@ -32,6 +32,8 @@ pub enum Access {
 pub struct Roots {
     writable: Vec<PathBuf>,
     readonly: Vec<PathBuf>,
+    /// Die nur lesbaren Ordner aus den Regeln (`read_only_roots`); sie gehen den beschreibbaren vor.
+    denied: Vec<PathBuf>,
     ticket_patterns: GlobSet,
 }
 
@@ -54,15 +56,27 @@ impl Roots {
             .map(|home: PathBuf| home.join(CLAUDE_DIR))
             .into_iter()
             .collect();
-        readonly.extend(read_only_roots(allowed_rules));
+        let denied = read_only_roots(allowed_rules);
+        readonly.extend(denied.iter().cloned());
         Roots {
             writable,
             readonly,
+            denied,
             ticket_patterns: ticket_patterns(allowed_rules),
         }
     }
 
+    /// Ein nur lesbarer Ordner aus den Regeln geht vor: Ein Haupt-Checkout steht als `--add-dir` unter den
+    /// beschreibbaren Ordnern und ist doch nur lesbar (ADR 093), wie in Claude Code ein Verbot jede Freigabe
+    /// schlägt.
     pub fn access(&self, path: &Path) -> Access {
+        if self
+            .denied
+            .iter()
+            .any(|root: &PathBuf| is_within(path, root))
+        {
+            return Access::ReadOnly;
+        }
         let is_writable = self
             .writable
             .iter()
@@ -161,7 +175,7 @@ pub fn resolve(cwd: &Path, raw: &str) -> PathBuf {
 }
 
 /// Ordnergrenze beachtet: `C:\repo2` liegt nicht in `C:\repo`. Ohne Groß-/Kleinschreibung (Windows).
-fn is_within(path: &Path, root: &Path) -> bool {
+pub fn is_within(path: &Path, root: &Path) -> bool {
     let path = slashed(path).to_lowercase();
     let root = slashed(root).to_lowercase();
     let root = root.trim_end_matches('/');

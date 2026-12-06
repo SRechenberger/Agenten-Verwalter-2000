@@ -78,7 +78,14 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
     (
         Class::HostRead,
         Some(IdKind::Project),
-        &["dashboard_seen", "terminal_list", "tldr_project_load"],
+        &[
+            "dashboard_seen",
+            "terminal_list",
+            "tldr_project_load",
+            // Worktrees des Vorhabens (ADR 093): ein Gast liest sie als Inhaber.
+            "worktree_list",
+            "worktree_bases",
+        ],
     ),
     (
         Class::HostRead,
@@ -126,7 +133,6 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "git_pull_rebase",
             "git_merge",
             "git_delete_branch",
-            "git_create_ticket_worktree",
             "git_suggest_message",
             "mcp_reconnect",
             "mcp_toggle",
@@ -214,6 +220,14 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "project_add_repository",
             "project_archive",
             "project_restore",
+            // Worktrees (ADR 093): anlegen und löschen ändert Ordner auf dem Host, nie vom Gast.
+            "worktree_create",
+            "worktree_release",
+            "worktree_adopt",
+            "worktree_forget",
+            // Die Antworten auf die Karten der Worktrees (ADR 093): löschen Ordner auf dem Host.
+            "worktree_answer",
+            "disk_answer",
         ],
     ),
     (

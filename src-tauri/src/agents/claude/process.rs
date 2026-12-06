@@ -791,6 +791,15 @@ mod tests {
     }
 
     #[test]
+    fn the_session_tools_prompt_says_who_creates_worktrees() {
+        assert!(session_tools_prompt().contains(
+            "Worktrees legt der Verwalter an: Nicht-Stationen fordern sie mit \
+             mcp__verwalter__worktree_request an, Stationen bekommen sie aus dem Feld worktree im Plan. \
+             git worktree add/remove ist gesperrt, und der Haupt-Checkout ist nur lesbar."
+        ));
+    }
+
+    #[test]
     fn the_first_sentence_of_the_session_tools_prompt_names_compact_ready_after_the_others() {
         let prompt = session_tools_prompt();
         let first = prompt.lines().next().expect("erster Satz");
