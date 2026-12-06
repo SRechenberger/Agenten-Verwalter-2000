@@ -43,6 +43,8 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         &[
             "artifacts_list",
             "background_load",
+            "session_behavior",
+            "session_system_prompt",
             "background_output",
             "scratchpad_list",
             "scratchpad_read",
@@ -145,6 +147,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "session_set_effort",
             "session_set_codex_model",
             "session_set_endpoint",
+            "session_set_behavior",
             "side_ask",
             "side_dismiss",
             "tldr_session_create",
@@ -158,6 +161,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         &[
             "project_rename",
             "project_set_self_release",
+            "project_set_behavior",
             "project_set_priority",
             "retro_run",
             "session_create_in_project",
@@ -344,6 +348,10 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "voice_model_cancel_download",
             // Tonsignal (ADR 088): Ein Gast spielt auf seinem eigenen Rechner.
             "sound_play",
+            // Anleitung für Agenten (ADR 092): gehört zu den Einstellungen des Hosts.
+            "guide_topics",
+            // Vorschau des Systemprompts einer neuen Session mit den globalen Regeln (ADR 092).
+            "system_prompt_preview",
             "voice_start",
             "voice_stop",
             "voice_cancel",

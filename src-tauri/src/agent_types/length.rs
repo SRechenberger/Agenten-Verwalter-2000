@@ -149,6 +149,7 @@ pub fn check_type(
         prompt: input.prompt.clone(),
         files: input.files.clone(),
         skills: input.skills.clone(),
+        behavior: input.behavior,
     };
     let read = tolerant(read);
     // Relative Pfade hängen am Vorhaben und zählen erst je Station.
@@ -275,6 +276,7 @@ mod tests {
             prompt: "x".repeat(prompt_units),
             files: files.iter().map(|file: &&str| (*file).to_owned()).collect(),
             skills: Vec::new(),
+            behavior: None,
         }
     }
 

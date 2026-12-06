@@ -97,6 +97,11 @@ impl ToolSet for WorktreeTools {
         name == LIST
     }
 
+    /// Wie die übrigen Sätze (ADR 092): Codex sieht nur Anleitung und Artefakte.
+    fn requires_claude(&self) -> bool {
+        true
+    }
+
     fn offered_to(&self, app: Option<&AppHandle>, session_id: &str) -> bool {
         app.and_then(|app: &AppHandle| app.try_state::<SessionRegistry>())
             .is_some_and(|registry| registry.worktree_tool_project(session_id).is_some())

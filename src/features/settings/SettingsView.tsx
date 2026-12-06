@@ -6,6 +6,13 @@ import { ModelMenu } from '@/components/ModelMenu';
 import { ProviderMark } from '@/components/ProviderMark';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { Switch } from '@/components/Switch';
+import {
+  BehaviorAgentTypesRow,
+  BehaviorProjectSessionRow,
+  BehaviorRuleRow,
+  GuideRow,
+  SystemPromptPreviewRow,
+} from '@/features/behavior/BehaviorRows';
 import { AccountRow } from '@/features/account/AccountRow';
 import { AgentTypesRow } from '@/features/agenttypes/AgentTypesRow';
 import { endpointDetail } from '@/features/endpoints/endpointTexts';
@@ -98,6 +105,8 @@ type OpenMenu = 'model' | 'mode' | 'defaultEndpoint' | 'selfReleaseModel' | null
 
 const NO_DEFAULT_ENDPOINT_LABEL = 'keiner — Betriebsart';
 const NO_DEFAULT_ENDPOINT_ID = 'none';
+const BEHAVIOR_NOTE =
+  'Gilt für neue Sessions. Vorhaben, Agententyp und Session können abweichen; die engere Ebene gewinnt.';
 
 interface SettingsViewProps {
   /** Alle Sessions; ein Update des Verwalters unterbricht die laufenden. */
@@ -588,6 +597,27 @@ export function SettingsView({
       case 'selfReleaseTldr':
       case 'selfReleaseTldrModel':
         return renderSelfReleaseRow(id, current);
+      case 'behaviorStyle':
+      case 'behaviorVault':
+      case 'behaviorTicket':
+      case 'behaviorCommit':
+      case 'behaviorPush':
+      case 'behaviorLanguage':
+        return <BehaviorRuleRow id={id} settings={current} save={save} />;
+      case 'guide':
+        return <GuideRow settings={current} />;
+      case 'systemPromptPreview':
+        return <SystemPromptPreviewRow />;
+      case 'behaviorAgentTypes':
+        return (
+          <BehaviorAgentTypesRow
+            onOpenAgentTypes={(): void => {
+              selectCategory('agent');
+            }}
+          />
+        );
+      case 'behaviorProjectSession':
+        return <BehaviorProjectSessionRow />;
       case 'userSkills':
         return (
           <SettingRow id={id}>
@@ -719,6 +749,9 @@ export function SettingsView({
               group.section
             )}
           </h2>
+          {group.section === 'Verhalten der Agenten' && (
+            <p className="settings-view__note">{BEHAVIOR_NOTE}</p>
+          )}
           {group.entries.map((entry: SettingEntry) => (
             <div key={entry.id} hidden={isSearching && !hitIds.has(entry.id)}>
               {renderRow(entry.id, current, loaded)}

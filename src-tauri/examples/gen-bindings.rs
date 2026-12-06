@@ -19,6 +19,10 @@ use verwalter_lib::{
         BackgroundChangedEvent, BackgroundItem, BackgroundKind, BackgroundState, ScratchpadEntry,
         ScratchpadListing, SessionBackground, SubagentStep, TextPreview,
     },
+    behavior::{
+        Behavior, BehaviorOverrides, BehaviorSources, EffectiveBehavior, Language, Level,
+        LoadedTopic, PromptHint, SessionBehavior, SessionSystemPrompt, Style, SystemPromptRecord,
+    },
     changes::model::{
         ChangeKind, ChangeScope, ChangesReach, DiffLine, DiffLineKind, FileChange, FileDiff,
         FileLines, LineStat, RepositoryChanges, SessionChanges,
@@ -52,6 +56,7 @@ use verwalter_lib::{
         GitBranch, GitBusySession, GitEntryStatus, GitForeignFile, GitLog, GitLogCommit,
         GitOpenTarget, GitOperation, GitOwnCommit, GitSessionStatus, GitSwitchMode,
     },
+    guide::{GuideTopicView, prompt::PromptPart},
     implementation::model::{
         BriefChange, BriefChangeKind, ChangeSummary, ChangeView, ImplementationChangedEvent,
         ImplementationRemovedEvent, ImplementationView, InquiryCreated, OnError, PendingChange,
@@ -289,6 +294,20 @@ fn main() -> Result<(), ts_rs::ExportError> {
     ReleaseAnswer::export_all(&cfg)?;
     DiskAnswer::export_all(&cfg)?;
     DiskCleanup::export_all(&cfg)?;
+    GuideTopicView::export_all(&cfg)?;
+    PromptPart::export_all(&cfg)?;
+    Behavior::export_all(&cfg)?;
+    BehaviorOverrides::export_all(&cfg)?;
+    BehaviorSources::export_all(&cfg)?;
+    EffectiveBehavior::export_all(&cfg)?;
+    Language::export_all(&cfg)?;
+    Level::export_all(&cfg)?;
+    Style::export_all(&cfg)?;
+    SessionBehavior::export_all(&cfg)?;
+    SessionSystemPrompt::export_all(&cfg)?;
+    SystemPromptRecord::export_all(&cfg)?;
+    PromptHint::export_all(&cfg)?;
+    LoadedTopic::export_all(&cfg)?;
     SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;

@@ -57,6 +57,7 @@ fn input(name: &str, stages: &[&str]) -> AgentTypeInput {
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 

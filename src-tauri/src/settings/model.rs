@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::behavior::Behavior;
 use crate::dashboard::model::DashboardTaskKind;
 use crate::endpoints::model::EndpointChoice;
 use crate::session_tools::model::SelfRelease;
@@ -229,6 +230,11 @@ pub struct Settings {
     pub activity_open: bool,
     // Tonsignal bei neuen Karten (ADR 088); gilt je Gerät.
     pub sounds: SoundSettings,
+    // Ergänzungen des Nutzers zur Anleitung für Agenten (ADR 092): Schlüssel `kern` oder die Id eines
+    // Themas, Wert der Text (höchstens 8000 Zeichen, nie leer).
+    pub guide_addenda: BTreeMap<String, String>,
+    // Verhalten der Agenten auf der Ebene global (ADR 092); die engeren Ebenen überschreiben es je Feld.
+    pub behavior: Behavior,
 }
 
 /// Was die Einstellungsseite zeigt: die Werte und die Ordner, die sie nur anzeigt.
@@ -378,5 +384,15 @@ pub enum SettingsChange {
     // Ersetzt den ganzen Wert (ADR 088); der Kern klemmt die Lautstärken und lässt leere Einträge weg.
     Sounds {
         value: SoundSettings,
+    },
+    // Setzt die Ergänzung zu `topic` (`kern` oder die Id eines Themas); ein leerer Text (nach `trim`)
+    // entfernt sie (ADR 092).
+    GuideAddendum {
+        topic: String,
+        text: String,
+    },
+    // Ersetzt das ganze Verhalten auf der Ebene global (ADR 092).
+    Behavior {
+        value: Behavior,
     },
 }

@@ -1,0 +1,16 @@
+.behavior-rule-control {
+  &__select {
+    min-width: 160px;
+    padding: 1px var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-flat);
+    background: var(--color-bg-base);
+    color: var(--color-fg-primary);
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 1px;
+    }
+  }
+}

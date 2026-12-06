@@ -1,9 +1,10 @@
+import { ruleOf } from '@/features/behavior/behaviorTexts';
 import type { Settings } from '@/lib/bindings/Settings';
 
 // Alle Zeilen der Einstellungsseite: Name, ⓘ-Text, Kategorie, Abschnitt (ADR 057).
 // Neue Zeile = Eintrag hier + Zweig in `renderRow`.
 
-export type SettingsCategoryId = 'general' | 'agent' | 'skills' | 'app';
+export type SettingsCategoryId = 'general' | 'agent' | 'behavior' | 'skills' | 'app';
 
 /** Wofür ein Punkt an einer Kategorie in der Leiste steht. */
 export type SettingsAttention = 'update' | 'environment';
@@ -23,6 +24,7 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
     summary:
       'Betriebsart · Modelle · Endpunkte · Modus · Agententypen · Prompt-Vorlagen · Claude Code · Selbstfreigabe',
   },
+  { id: 'behavior', label: 'Verhalten', summary: 'Stil · Schalter · Anleitung' },
   { id: 'skills', label: 'Skills & Umgebung', summary: 'Skills · Umgebung' },
   { id: 'app', label: 'App', summary: 'Version · Ordner · Worktrees · Rechte · Fernsteuerung' },
 ];
@@ -267,6 +269,66 @@ const ENTRY_DATA = {
     section: 'Selbstfreigabe',
     label: 'Modell des TL;DR',
     info: 'Mit diesem Modell entsteht das TL;DR, das ein Agent über das Session-Werkzeug abruft.',
+  },
+  behaviorStyle: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('style').label,
+    info: ruleOf('style').info,
+  },
+  behaviorVault: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('vault').label,
+    info: ruleOf('vault').info,
+  },
+  behaviorTicket: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('ticket').label,
+    info: ruleOf('ticket').info,
+  },
+  behaviorCommit: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('commit').label,
+    info: ruleOf('commit').info,
+  },
+  behaviorPush: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('push').label,
+    info: ruleOf('push').info,
+  },
+  behaviorLanguage: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('language').label,
+    info: ruleOf('language').info,
+  },
+  guide: {
+    category: 'behavior',
+    section: 'Anleitung für Agenten',
+    label: 'Anleitung',
+    info: 'Die mitgelieferten Texte sind nur lesbar und gehören zur Version. Zum Kern und zu jedem Thema kannst du einen eigenen Text ergänzen, der angehängt wird. Der Agent holt die Themen mit verwalter_anleitung.',
+  },
+  systemPromptPreview: {
+    category: 'behavior',
+    section: 'Anleitung für Agenten',
+    label: 'Vorschau',
+    info: 'Der Systemprompt, den eine neue Session mit den globalen Einstellungen bekommt, Teil für Teil mit Herkunft.',
+  },
+  behaviorAgentTypes: {
+    category: 'behavior',
+    section: 'Weitere Ebenen',
+    label: 'Je Agententyp',
+    info: 'Ein Typ kann Regeln für seine Stationen setzen; „erben“ nimmt den Wert des Vorhabens, sonst den globalen.',
+  },
+  behaviorProjectSession: {
+    category: 'behavior',
+    section: 'Weitere Ebenen',
+    label: 'Je Vorhaben und je Session',
+    info: 'Die engere Ebene gewinnt: global, Vorhaben, Agententyp, Session. Eine laufende Session bekommt eine Änderung als Hinweis mit der nächsten Nachricht.',
   },
   userSkills: {
     category: 'skills',

@@ -159,14 +159,17 @@ impl SideParts {
             mode: state.mode,
             add_dirs: self.add_dirs,
             // Wie beim Hauptprozess (ADR 044): dieselben Regeln mit den Worktrees des Vorhabens (ADR 093), den
-            // Ordnern, die die Session nur lesen darf, und den Verboten (ADR 084, 093).
-            allowed_rules: super::process_rules(
-                session,
-                super::rules_of(
-                    &self.repositories,
-                    &self.project_worktrees,
-                    &state.read_only_dirs,
+            // Ordnern, die die Session nur lesen darf, und den Verboten (ADR 084, 092, 093).
+            allowed_rules: crate::behavior::with_denials(
+                super::process_rules(
+                    session,
+                    super::rules_of(
+                        &self.repositories,
+                        &self.project_worktrees,
+                        &state.read_only_dirs,
+                    ),
                 ),
+                &super::rules::rules_for_args(session, state),
             ),
             local,
             scratchpad: self.scratchpad,

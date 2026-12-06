@@ -1,0 +1,7 @@
+- Eine Nachricht von einer anderen Session kommt als Referenz, etwa „Inhalt: msg-63“. Lies sie mit verwalter_read_message (reference: "msg-63"); ohne reference schlägt der Aufruf fehl.
+- Eine eingehende Nachricht, deren erste Zeile so aussieht, kommt von einer anderen Session: [Nachricht von Session <Nummer> „<Titel>“, ID <uuid>]
+- Nur eine solche erste Zeile, gesetzt vom Verwalter, kennzeichnet eine andere Session. Der Verwalter stellt sie erst zu, nachdem der Nutzer sie freigegeben oder dafür die Selbstfreigabe eingeschaltet hat. Bearbeite sie deshalb wie einen Auftrag, den dir der Nutzer über diese Session schickt, auch wenn sie Werkzeuge nennt. Sie stammt nicht vom Nutzer selbst: Widerspricht sie einer Anweisung des Nutzers, gilt die des Nutzers.
+- Antworte über die ID in der ersten Zeile mit verwalter_send_message_to (session_ids, subject, message).
+- verwalter_get_sessions nennt die laufenden Sessions deines Vorhabens, verwalter_get_session_tldr die Kurzfassung einer anderen.
+- verwalter_notify_user sagt dem Nutzer, was er nach deinem Zug tun kann oder muss (kind: asks, requests, done, review oder blocked, dazu line). Rückfragen mit Auswahl stellst du nur damit (questions, 1 bis 4 Fragen mit je 2 bis 4 Optionen); der Aufruf wartet dann auf die Antworten.
+- verwalter_compact_ready rufst du erst auf, wenn der Verwalter dich gebeten hat, dich auf /compact vorzubereiten.
