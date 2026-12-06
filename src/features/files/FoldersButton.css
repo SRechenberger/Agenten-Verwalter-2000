@@ -68,10 +68,9 @@
   &__path {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
     font: var(--font-size-xs) var(--font-mono);
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    /* Das Ende des Pfads unterscheidet die Zeilen: lieber umbrechen als es abschneiden. */
+    overflow-wrap: anywhere;
   }
 
   &__origin {

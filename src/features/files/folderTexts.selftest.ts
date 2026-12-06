@@ -59,7 +59,20 @@ const cases: [string, string, string][] = [
       shortFolderPath('/home/u/.verwalter/workspaces/272b0235/scratch/repos/App/docs'),
       shortFolderPath('/home/u/.verwalter/workspaces/272b0235/scratch/repos/App-wt-feat-a'),
     ].join(' | '),
-    '…/272b0235/scratch/repos/App/docs | …/272b0235/scratch/repos/App-wt-feat-a',
+    '…kspaces/272b0235/scratch/repos/App/docs | …es/272b0235/scratch/repos/App-wt-feat-a',
+  ],
+  [
+    'Worktrees mit gleichem Namensanfang bleiben unterscheidbar',
+    [
+      shortFolderPath('/home/srechenberger/Coding/Agenten-Verwalter-2000-wt-feat-ordner/src'),
+      shortFolderPath('/home/srechenberger/Coding/Agenten-Verwalter-2000-wt-feat-ordner-ui/src'),
+    ].join(' | '),
+    '…enten-Verwalter-2000-wt-feat-ordner/src | …en-Verwalter-2000-wt-feat-ordner-ui/src',
+  ],
+  [
+    'Windows-Pfad behält seine Trenner',
+    shortFolderPath('C:\\Users\\someone\\Repos\\Agenten-Verwalter-2000-wt-feat-ordner\\src'),
+    '…enten-Verwalter-2000-wt-feat-ordner\\src',
   ],
   [
     'ein einzelner Name über der Grenze verliert seinen Anfang',

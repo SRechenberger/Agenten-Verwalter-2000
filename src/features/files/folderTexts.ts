@@ -32,20 +32,8 @@ export function isFolderRemovable(origin: FolderOrigin): boolean {
   return origin === 'user' || origin === 'tool' || origin === 'plan';
 }
 
-/** Pfad für eine Zeile des Klappfensters: Das Ende bleibt sichtbar, gekürzt wird am Anfang („…/Repo-wt-x/src“), und zwar
- *  an Ordnergrenzen; ein einzelner Name über der Grenze verliert seinen Anfang. */
+/** Pfad für eine Zeile des Klappfensters: Das Ende bleibt sichtbar, gekürzt wird am Anfang („…enten-Repo-wt-x/src“),
+ *  auch mitten in einem Namen, damit sich Worktrees mit gleichem Anfang unterscheiden. Die Trenner bleiben, wie sie sind. */
 export function shortFolderPath(path: string, maxLength = 40): string {
-  if (path.length <= maxLength) {
-    return path;
-  }
-  const names: string[] = path.split(/[\\/]/).filter((name: string) => name !== '');
-  let kept = '';
-  for (let index = names.length - 1; index >= 0; index -= 1) {
-    const next: string = kept === '' ? (names[index] ?? '') : `${names[index] ?? ''}/${kept}`;
-    if (`…/${next}`.length > maxLength && kept !== '') {
-      break;
-    }
-    kept = next;
-  }
-  return `…/${kept}`.length <= maxLength ? `…/${kept}` : `…${kept.slice(1 - maxLength)}`;
+  return path.length <= maxLength ? path : `…${path.slice(1 - maxLength)}`;
 }

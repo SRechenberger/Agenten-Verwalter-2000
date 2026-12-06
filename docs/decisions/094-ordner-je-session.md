@@ -85,7 +85,10 @@ Der Mock liegt unter `docs/design/2026-12-06_ordner/` (O8: Der Baum bleibt ein K
   Session und nur mit Repository. Er trägt die Zahl aller Ordner (ohne Ordner keine Zahl) und öffnet ein Klappfenster
   wie der Wähler der Reichweite: Erklärzeile, Gruppe „Zugewiesen“ (Pfad, Herkunft „du“, „Agent“ oder „Plan“, ×), Gruppe
   „Worktrees · automatisch“ (Herkunft „Worktree der Station“ oder „Worktree des Vorhabens“, Schloss statt ×), ohne
-  Ordner der Satz „Keine Ordner. …“, unten „+ Ordner …“. Escape und ein Klick daneben schließen es.
+  Ordner der Satz „Keine Ordner. …“, unten „+ Ordner …“. Escape (Capture-Phase am `document`, danach der Fokus
+  sichtbar am Knopf) und ein Klick daneben schließen es; eine Ablehnung steht nur bis dahin. Das Ende des Pfads bleibt
+  sichtbar, der Anfang wird gekürzt (`shortFolderPath`, 40 Zeichen, die Trenner bleiben), und der volle Pfad steht im
+  `title`.
 - **Zuweisen und Entfernen** laufen über `session_folders_change` (Herkunft `user`). „+ Ordner …“ öffnet den
   Ordner-Dialog des Systems. Ein Fehler des Kerns steht mit seinem Satz als Zeile mit `role="alert"` im Klappfenster.
   Gäste sehen den Knopf; ihr Schreiben lehnt der Kern ab (Klasse C), und der Fehler erscheint dort.

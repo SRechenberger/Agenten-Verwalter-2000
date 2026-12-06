@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import {
   folderCountText,
   folderOriginText,
@@ -24,6 +24,12 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
   const [error, setError] = useState<string | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+
+  function close(): void {
+    setOpen(false);
+    setError(null);
+  }
 
   useEffect(() => {
     if (!isOpen) {
@@ -37,13 +43,26 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
         popoverRef.current?.contains(target) !== true &&
         buttonRef.current?.contains(target) !== true
       ) {
-        setOpen(false);
+        close();
+      }
+    }
+    // Capture-Phase wie `Popover.tsx`: Escape gilt auch, wenn der Fokus mit der Zeile verschwand (×), und der Chat
+    // (Escape pausiert die Session) sieht es nicht.
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        buttonRef.current?.focus({ focusVisible: true });
       }
     }
     document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return (): void => {
       document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
+    // `close` nutzt nur Setter.
   }, [isOpen]);
 
   function change(add: string[], remove: string[]): void {
@@ -74,15 +93,6 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
       });
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-      buttonRef.current?.focus();
-    }
-  }
-
   function renderRow(folder: SessionFolder): ReactElement {
     return (
       <li key={folder.path} className="folders-popover__row">
@@ -97,6 +107,7 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
             aria-label={`${folder.path} entfernen`}
             title="Entfernen"
             onClick={(): void => {
+              addRef.current?.focus({ focusVisible: true });
               change([], [folder.path]);
             }}
           >
@@ -128,7 +139,11 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
         aria-expanded={isOpen}
         title="Ordner, deren Änderungen diese Session zusätzlich zeigt"
         onClick={(): void => {
-          setOpen(!isOpen);
+          if (isOpen) {
+            close();
+          } else {
+            setOpen(true);
+          }
         }}
       >
         <span>Ordner</span>
@@ -142,7 +157,6 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
           role="dialog"
           aria-label="Zugewiesene Ordner"
           tabIndex={-1}
-          onKeyDown={handleKeyDown}
         >
           <p className="folders-popover__head">
             Änderungen in diesen Ordnern zeigt diese Session zusätzlich zu ihren eigenen.
@@ -170,7 +184,7 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
             </p>
           )}
           <div className="folders-popover__foot">
-            <button type="button" className="folders-popover__add" onClick={pick}>
+            <button ref={addRef} type="button" className="folders-popover__add" onClick={pick}>
               + Ordner …
             </button>
           </div>
