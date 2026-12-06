@@ -1,0 +1,7 @@
+- Ordner einer Session sind absolute Ordner, deren Änderungen die Ansicht „Dateien“ zusätzlich zu dem zeigt, was die Session selbst geändert hat. Dazu gehören gespeicherte (vom Nutzer, von dir oder aus dem Plan) und automatische: der Worktree deiner Station, bei einer Session ohne Station alle aktiven Worktrees des Vorhabens.
+- verwalter_session_folders liest und ändert die Ordner deiner eigenen Session; eine andere Session erreichst du damit nicht. Ohne Argumente liest es nur. add und remove sind Listen absoluter Pfade, beide optional.
+- Zulässig ist ein vorhandener Ordner, der in einem Repository des Vorhabens, in einem seiner Unterordner oder in einem Worktree <Repository>-wt-<Name> liegt, auch über einen Link. Alles andere lehnt der Verwalter mit der Meldung ab, die den Pfad nennt. Eine Änderung gilt ganz oder gar nicht: Scheitert ein Eintrag, ändert sich nichts.
+- Entfernen kannst du nur gespeicherte Ordner. Ein Worktree gehört automatisch dazu, und sein Entfernen lehnt der Verwalter ab.
+- Die Antwort lautet „Ordner dieser Session:“ und nennt je Ordner eine Zeile <Pfad> · <Herkunft>: Nutzer, Agent, Plan, Worktree der Station oder Worktree des Vorhabens. Ohne Ordner antwortet sie „Diese Session hat keine zugewiesenen Ordner.“
+- Der Aufruf braucht keine Bestätigung des Nutzers. Eine Nebenfrage darf das Werkzeug nicht aufrufen.
+- Eine Station bekommt Ordner beim Start aus dem Feld folders des Plans (implementation_create, implementation_edit, implementation_set_phases); die Regeln dazu stehen im Thema umsetzungen.

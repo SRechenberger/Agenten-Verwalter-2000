@@ -248,6 +248,10 @@ pub struct StationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub worktree_path: Option<String>,
+    // ADR 094: die Ordner aus dem Plan; `None` ohne Feld.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub waits_for: Option<String>,
@@ -348,6 +352,18 @@ pub(crate) fn worktree_only_at_agents(field: &str) -> String {
         "{field}.worktree: nur an Agenten-Stationen, nicht bei by \"{BY_USER}\", \"{BY_COMMAND}\", \"{BY_MESSAGE}\" oder kind \"{KIND_PROJECT}\""
     )
 }
+
+/// Die Form des Feldes `folders` (ADR 094): nur an Agenten-Stationen. Ob jeder Eintrag zum Vorhaben gehört,
+/// prüft die Registry (`check_station_folders`).
+fn check_folders_field(station: &StationInput) -> Result<(), String> {
+    if station.folders.is_some() && station.kind() != StationKind::Agent {
+        return Err(FOLDERS_ONLY_AT_AGENTS.to_owned());
+    }
+    Ok(())
+}
+
+/// Der Satz, wenn eine Station, die keine Agenten-Station ist, `folders` nennt (ADR 094).
+pub(crate) const FOLDERS_ONLY_AT_AGENTS: &str = "Abgelehnt: folders gilt nur für Agenten-Stationen (nicht bei by command, message, you und nicht bei kind project).";
 
 /// Die Form des Feldes `worktree` (ADR 093): nur an Agenten-Stationen, genau eines von `path` (absolut) und
 /// `repository` mit `branch`, `base` nur dort. Ob der Ordner und das Repository zum Vorhaben gehören, prüft die
@@ -659,6 +675,10 @@ pub struct StationPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub worktree: Option<StationWorktree>,
+    // ADR 094: nur bei einer nicht gestarteten Agenten-Station; ersetzt die Liste, eine leere entfernt sie.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<String>>,
 }
 
 /// Die Übergabenotiz einer Fertigmeldung (ADR 061, Werkzeuge): `note` ergänzt den Auftrag jedes
@@ -846,6 +866,10 @@ pub struct StationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub worktree: Option<StationWorktree>,
+    // ADR 094: Ordner, die die Station beim Start als zugewiesene Ordner bekommt (nur Agenten-Stationen).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<String>>,
 }
 
 /// Die Einstellungen einer Station von der Karte (ADR 060): `implementation_set_station_agent`
@@ -923,6 +947,18 @@ impl StationInput {
     /// Der Worktree aus dem Plan, getrimmt; leere Texte fallen weg (ADR 093).
     pub fn worktree_spec(&self) -> Option<StationWorktree> {
         self.worktree.as_ref().map(StationWorktree::trimmed)
+    }
+
+    /// Die Ordner aus dem Plan, getrimmt; leere Einträge und eine leere Liste fallen weg (ADR 094).
+    pub fn folders_spec(&self) -> Option<Vec<String>> {
+        let folders: Vec<String> = self
+            .folders
+            .iter()
+            .flatten()
+            .map(|folder: &String| folder.trim().to_owned())
+            .filter(|folder: &String| !folder.is_empty())
+            .collect();
+        (!folders.is_empty()).then_some(folders)
     }
 
     pub fn kind(&self) -> StationKind {
@@ -1052,6 +1088,7 @@ pub fn validate_station(field: &str, station: &StationInput) -> Result<(), Strin
     message::check_fields(field, station)?;
     check_project_fields(field, station)?;
     check_worktree_field(field, station)?;
+    check_folders_field(station)?;
     if let Some(skill) = &station.skill {
         check_length(
             &format!("{field}.skill"),

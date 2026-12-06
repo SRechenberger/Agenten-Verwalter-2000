@@ -14,6 +14,7 @@ pub const GET_TLDR: &str = "verwalter_get_session_tldr";
 pub const READ_MESSAGE: &str = "verwalter_read_message";
 pub const NOTIFY_USER: &str = "verwalter_notify_user";
 pub const COMPACT_READY: &str = "verwalter_compact_ready";
+pub const SESSION_FOLDERS: &str = "verwalter_session_folders";
 pub const ANSWER_QUESTION: &str = freedoms::ANSWER_QUESTION;
 pub const FORWARD_QUESTION: &str = freedoms::FORWARD_QUESTION;
 /// Längster Betreff einer Nachricht (ADR 072).
@@ -165,6 +166,29 @@ impl ToolSet for SessionTools {
                 input_schema: json!({ "type": "object", "properties": {} }),
             },
             ToolSpec {
+                name: SESSION_FOLDERS,
+                description: "Liest und ändert die zugewiesenen Ordner deiner eigenen Session: Ordner, \
+                    deren Änderungen die Ansicht „Dateien“ zusätzlich zu dem zeigt, was die Session selbst \
+                    geändert hat. Ohne Argumente liest es nur. Zulässig sind vorhandene Ordner in den \
+                    Repositories des Vorhabens, ihren Unterordnern und ihren Worktrees; eine Änderung gilt \
+                    ganz oder gar nicht. Der Worktree der Station gehört automatisch dazu.",
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "add": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Absolute Pfade der Ordner, die hinzukommen.",
+                        },
+                        "remove": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Absolute Pfade gespeicherter Ordner, die wegfallen.",
+                        },
+                    },
+                }),
+            },
+            ToolSpec {
                 name: ANSWER_QUESTION,
                 description: "Nur im laufenden Sprint: Beantwortet eine Rückfrage, die der Verwalter dir \
                     als Master mit ihrer Frage-ID gebracht hat. Die Antwort geht an die fragende Session, \
@@ -262,6 +286,12 @@ fn handle(call: &ToolCall) -> ToolReply {
         READ_MESSAGE => registry.tool_read_message(call.session_id, &text(arguments, "reference")?),
         GET_TLDR => registry.tool_get_tldr(app, call, &text(arguments, "session_id")?),
         NOTIFY_USER => registry.tool_notify_user(app, call),
+        SESSION_FOLDERS => registry.tool_session_folders(
+            app,
+            call.session_id,
+            &optional_text_list(arguments, "add")?,
+            &optional_text_list(arguments, "remove")?,
+        ),
         COMPACT_READY => registry
             .tool_compact_ready(app, call.session_id)
             .map(Value::String),
@@ -323,4 +353,12 @@ fn text_list(arguments: &Value, field: &str) -> Result<Vec<String>, String> {
         .iter()
         .map(|item: &Value| item.as_str().map(str::to_owned).ok_or_else(missing))
         .collect()
+}
+
+/// Wie `text_list`, aber ein fehlendes Feld ist eine leere Liste.
+fn optional_text_list(arguments: &Value, field: &str) -> Result<Vec<String>, String> {
+    match arguments.get(field) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(_) => text_list(arguments, field),
+    }
 }

@@ -126,6 +126,8 @@ pub struct StationRow {
     pub worktree: Option<StationWorktree>,
     /// `worktrees.id`, sobald die Station beim Start ihren Worktree hat.
     pub worktree_id: Option<i64>,
+    /// Die Ordner aus dem Plan (ADR 094); in der Datenbank als JSON-Liste, `None` ohne Feld.
+    pub folders: Option<Vec<String>>,
 }
 
 /// Modell oder Endpunkt-Modell, wie der Plan sie nannte, bevor „Anbieter umstellen“ sie ersetzte.
@@ -211,7 +213,7 @@ const STATION_COLUMNS: &str = "s.id, s.phase_id, s.position, s.stage, s.model, s
      s.command_error, s.message_to, s.message_text, s.message_sent, s.message_error, \
      s.project_name, s.project_repositories, s.project_group, s.project_priority, \
      s.child_project_id, s.child_master_session_id, s.endpoint_id, s.endpoint_model, s.planned_provider, \
-     s.worktree, s.worktree_id";
+     s.worktree, s.worktree_id, s.folders";
 
 /// Legt die Umsetzung mit ihren Phasen und Stationen in einem Zug an.
 pub fn insert(
@@ -282,10 +284,10 @@ fn insert_phases(
                  message_to, message_text, message_sent, message_error, project_name, \
                  project_repositories, project_group, project_priority, child_project_id, \
                  child_master_session_id, endpoint_id, endpoint_model, planned_provider, worktree, \
-                 worktree_id) \
+                 worktree_id, folders) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
                  ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, \
-                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52)",
+                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53)",
             params![
                 station.id,
                 station.phase_id,
@@ -339,6 +341,7 @@ fn insert_phases(
                 planned_json(station.planned.as_ref())?,
                 worktree_json(station.worktree.as_ref())?,
                 station.worktree_id,
+                folders_json(station.folders.as_deref())?,
             ],
         )?;
     }
@@ -349,6 +352,15 @@ fn worktree_json(worktree: Option<&StationWorktree>) -> Result<Option<String>, C
     worktree
         .map(|worktree: &StationWorktree| {
             serde_json::to_string(worktree)
+                .map_err(|error| CommandError::Database(error.to_string()))
+        })
+        .transpose()
+}
+
+fn folders_json(folders: Option<&[String]>) -> Result<Option<String>, CommandError> {
+    folders
+        .map(|folders: &[String]| {
+            serde_json::to_string(folders)
                 .map_err(|error| CommandError::Database(error.to_string()))
         })
         .transpose()
@@ -599,6 +611,7 @@ struct StoredStation {
     endpoint_model: Option<String>,
     planned: Option<String>,
     worktree: Option<String>,
+    folders: Option<String>,
 }
 
 fn planned_json(planned: Option<&PlannedProvider>) -> Result<Option<String>, CommandError> {
@@ -653,6 +666,7 @@ impl StoredStation {
                 planned: None,
                 worktree: None,
                 worktree_id: row.get(51)?,
+                folders: None,
             },
             kind: row.get(5)?,
             command: row.get(31)?,
@@ -675,6 +689,7 @@ impl StoredStation {
             endpoint_model: row.get(48)?,
             planned: row.get(49)?,
             worktree: row.get(50)?,
+            folders: row.get(52)?,
             model: row.get(4)?,
             effort: row.get(14)?,
             after: row.get(19)?,
@@ -753,6 +768,11 @@ impl StoredStation {
             // Repository, statt die ganze Umsetzung unlesbar zu machen.
             worktree: self
                 .worktree
+                .as_deref()
+                .and_then(|json: &str| serde_json::from_str(json).ok()),
+            // Wie beim Worktree: eine unlesbare Liste gilt als keine.
+            folders: self
+                .folders
                 .as_deref()
                 .and_then(|json: &str| serde_json::from_str(json).ok()),
             ..self.row
@@ -1057,9 +1077,9 @@ pub fn accept_station_with_followups(
                 "INSERT INTO implementation_stations (id, phase_id, position, stage, model, \
                      kind, skill, brief, agent, agent_used, effort, prompt, start_error, edited, \
                      plan_id, after_ids, priority, auto_start, on_error, predecessors_may, \
-                     auto_resume, endpoint_id, endpoint_model, worktree) \
+                     auto_resume, endpoint_id, endpoint_model, worktree, folders) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-                     ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+                     ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
                 params![
                     followup.id,
                     phase_id,
@@ -1085,6 +1105,7 @@ pub fn accept_station_with_followups(
                     followup.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
                     followup.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
                     worktree_json(followup.worktree.as_ref())?,
+                    folders_json(followup.folders.as_deref())?,
                 ],
             )?;
         }
@@ -1602,7 +1623,7 @@ pub fn apply_plan_edit(
             "UPDATE implementation_stations SET stage = ?2, model = ?3, skill = ?4, brief = ?5, \
                  agent = ?6, effort = ?7, prompt = ?8, after_ids = ?9, priority = ?10, \
                  brief_changes = ?11, command = ?12, cwd = ?13, message_to = ?14, message_text = ?15, \
-                 endpoint_id = ?16, endpoint_model = ?17, worktree = ?18 \
+                 endpoint_id = ?16, endpoint_model = ?17, worktree = ?18, folders = ?19 \
              WHERE id = ?1 AND session_id IS NULL AND started_at IS NULL AND completed_at IS NULL",
             params![
                 station.id,
@@ -1630,6 +1651,7 @@ pub fn apply_plan_edit(
                 station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
                 station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
                 worktree_json(station.worktree.as_ref())?,
+                folders_json(station.folders.as_deref())?,
             ],
         )?;
         if changed != 1 {

@@ -18,6 +18,8 @@ pub mod wake;
 pub mod worktree;
 
 #[cfg(test)]
+mod folder_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1919,6 +1921,8 @@ struct Carried {
     auto_resume: Option<bool>,
     /// ADR 093: Die Fix-Runde schreibt im Worktree der Station, von der sie Modell und Skill übernimmt.
     worktree: Option<StationWorktree>,
+    /// ADR 094: ebenso die Ordner der Station.
+    folders: Option<Vec<String>>,
 }
 
 impl Carried {
@@ -1935,6 +1939,7 @@ impl Carried {
             predecessors_may: station.predecessors_may,
             auto_resume: station.auto_resume,
             worktree: station.worktree.clone(),
+            folders: station.folders.clone(),
         }
     }
 }
@@ -2013,6 +2018,7 @@ fn fix_stations(
         planned: None,
         worktree: carried.worktree,
         worktree_id: None,
+        folders: carried.folders,
     };
     vec![
         row(FIX_STAGE.to_owned(), FIX_BRIEF.to_owned(), fix_carried),
@@ -2435,6 +2441,7 @@ fn station_view(
         // Ordner und Warten trägt die Registry ein (`view_of`).
         worktree: station.worktree.clone(),
         worktree_path: None,
+        folders: station.folders.clone(),
         waits_for: None,
     }
 }
@@ -2885,5 +2892,6 @@ pub fn station_row(
         planned: None,
         worktree: station.worktree_spec(),
         worktree_id: None,
+        folders: station.folders_spec(),
     }
 }

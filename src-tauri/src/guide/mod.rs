@@ -104,6 +104,13 @@ pub static TOPICS: &[Topic] = &[
         tools: &["worktree_request", "worktree_release", "worktree_list"],
         text: include_str!("../../resources/anleitung/themen/worktrees.md"),
     },
+    Topic {
+        id: "ordner",
+        title: "Ordner der Session",
+        summary: "Ordner lesen und zuweisen, deren Änderungen die Session zusätzlich zeigt",
+        tools: &["verwalter_session_folders"],
+        text: include_str!("../../resources/anleitung/themen/ordner.md"),
+    },
 ];
 
 // Die Ergänzungen des Nutzers (`Settings.guide_addenda`). Prozessweit, denn Hauptprozess, Nebenfrage und

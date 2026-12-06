@@ -2,4 +2,4 @@
 import type { EndpointChoice } from "./EndpointChoice";
 import type { StationWorktree } from "./StationWorktree";
 
-export type StationPatch = { id: string, stage?: string, brief?: string, after?: Array<string>, priority?: number, agent?: string, model?: 'fable' | 'opusplan' | 'opus' | 'sonnet' | 'haiku', endpoint?: EndpointChoice, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', prompt?: string, skill?: string, command?: Array<string>, cwd?: string, to?: string, text?: string, worktree?: StationWorktree, };
+export type StationPatch = { id: string, stage?: string, brief?: string, after?: Array<string>, priority?: number, agent?: string, model?: 'fable' | 'opusplan' | 'opus' | 'sonnet' | 'haiku', endpoint?: EndpointChoice, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', prompt?: string, skill?: string, command?: Array<string>, cwd?: string, to?: string, text?: string, worktree?: StationWorktree, folders?: Array<string>, };

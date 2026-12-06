@@ -84,6 +84,7 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         project: None,
         worktree: None,
         worktree_path: None,
+        folders: None,
         waits_for: None,
     }
 }
@@ -696,6 +697,7 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         project: None,
         worktree: None,
         worktree_id: None,
+        folders: None,
     }
 }
 

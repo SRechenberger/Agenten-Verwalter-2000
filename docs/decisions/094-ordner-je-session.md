@@ -2,8 +2,8 @@
 
 **Status:** in Umsetzung (Taiga 105, Version 0.83.0; Migration 54) · **Datum:** 2026-12-06 · baut auf [ADR 014](014-changes-je-session.md), [ADR 090](090-dateien-ansicht.md) und [ADR 093](093-worktrees-je-vorhaben.md)
 
-Der Kern (Task 417, Lane `kern`) steht: Tabelle, Prüfung, Registry, Befehle und die Changes. „Werkzeug und Plan“ ergänzt
-Lane `agenten`, „Oberfläche“ Lane `ui`.
+Der Kern (Task 417, Lane `kern`) steht: Tabelle, Prüfung, Registry, Befehle und die Changes. „Werkzeug und Plan“ steht
+(Task 418, Lane `agenten`), „Oberfläche“ ergänzt Lane `ui`.
 
 ## Kontext
 
@@ -75,7 +75,23 @@ zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
 
 ## Werkzeug und Plan
 
-Folgt mit Lane `agenten` (Werkzeug `verwalter_session_folders`, Feld `folders` im Plan, Anleitung).
+**Werkzeug.** `verwalter_session_folders` (Eingabe `{ add?, remove? }`, beide optional) liest und ändert die Ordner der
+eigenen Session des Aufrufers und ruft `change_folders` mit `FolderOrigin::Tool`; danach folgt `session-folders://changed`.
+Ohne Argumente liest es nur. Es steht nicht in `is_read_only`, eine Nebenfrage ruft es also nicht, und es hat keinen
+Kasten: Die Prüfung von `check` ist die Schranke. Die Antwort lautet „Ordner dieser Session:“ mit einer Zeile
+`<Pfad> · <Herkunft>` je Ordner (`Nutzer`, `Agent`, `Plan`, `Worktree der Station`, `Worktree des Vorhabens`), ohne Ordner
+„Diese Session hat keine zugewiesenen Ordner.“ Ein Fehler kommt mit der Meldung aus `change_folders`, ohne das Präfix
+„Dateisystem:“. Das Thema `ordner` der Anleitung (ADR 092) beschreibt es.
+
+**Feld im Plan.** `StationInput`, `StationPatch`, `StationRow` und `StationView` haben `folders` (Spalte
+`implementation_stations.folders`, JSON-Liste, `NULL` ohne Feld). Es gilt nur an Agenten-Stationen (sonst die Meldung
+„Abgelehnt: folders gilt nur für Agenten-Stationen …“). Je Eintrag prüft die Registry beim Anlegen und Ändern mit
+`check_planned` gegen die Repositories des Vorhabens, ohne Dateisystem; ein Sprint hat keine, dort scheitert jeder
+Eintrag. `edit` ersetzt die Liste, eine leere entfernt sie, und die Fix-Runde erbt sie (`Carried`). Beim Start ruft der
+Verwalter nach `bind_station` für jeden Eintrag einzeln `change_folders(…, Plan)`: Ein Eintrag, der scheitert (etwa ein
+Ordner, den es noch nicht gibt), kommt mit seiner Meldung ins Log der Session, die anderen werden übernommen, und die
+Station startet. Die Beschreibungen von `implementation_create`, `implementation_edit` und `implementation_set_phases`
+und das Thema `umsetzungen` nennen das Feld.
 
 ## Oberfläche
 

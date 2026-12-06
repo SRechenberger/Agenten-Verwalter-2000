@@ -348,7 +348,7 @@ fn an_unknown_or_not_offered_topic_is_an_error_that_names_the_valid_ones() {
     let message = answer(&all_topics(), Some("unbekannt"), &no_addenda()).expect_err("Fehler");
     assert_eq!(
         message,
-        "Unbekanntes Thema \"unbekannt\". Gültig: umsetzungen, nachrichten, artefakte, vorlagen, worktrees."
+        "Unbekanntes Thema \"unbekannt\". Gültig: umsetzungen, nachrichten, artefakte, vorlagen, worktrees, ordner."
     );
     // Ein Thema, das dem Aufrufer nicht angeboten wird, gilt als unbekannt.
     let only_artifacts = offered(&["artifact_list"]);
@@ -383,7 +383,8 @@ fn a_topic_is_offered_when_the_caller_has_at_least_one_of_its_tools() {
             "nachrichten",
             "artefakte",
             "vorlagen",
-            "worktrees"
+            "worktrees",
+            "ordner"
         ]
     );
 }
