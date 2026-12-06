@@ -1,0 +1,125 @@
+Probelauf Ordner je Session (Taiga 105, ADR 094), Station ab-2, Linux, 2026-12-06 19:08 bis 19:21 UTC
+=====================================================================================================
+
+Stand: Branch der Umsetzung nach dem Zusammenführen der Lanes kern, agenten und ui, Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :101 (1600x900) mit twm (RandomPlacement), Vite 1501 mit --strictPort, nie :0. Vor dem ersten Klick lag das
+  Fenster „Agenten Verwalter 2000“ laut Fensterliste von :101 dort (xdotool fehlt, Abfrage per Xlib). Gestartet ohne
+  WAYLAND_DISPLAY und WAYLAND_SOCKET, GDK_BACKEND=x11. Der MCP-Zugang der App lauscht auf einem Port, den das System
+  vergibt (127.0.0.1:0).
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station: Die App legte die Datenbank selbst an. CARGO_HOME und
+  RUSTUP_HOME zeigen auf die echten Ordner.
+- Vite lief mit einer Konfiguration im Scratchpad, die die des Worktrees lädt und einen Treiber einhängt (JS in der
+  Seite: invoke und Rechtecke); sonst wie im Brief (`--port 1501 --strictPort`).
+- Daten (unten <daten>): Bare-Repository origin.git mit main und dev (dev drei Commits „Dev 1“ bis „Dev 3“ vor main,
+  origin/HEAD → main), Klon probe-repo auf dev als Haupt-Checkout mit sub/, aussen.txt; Ordner fremd/ außerhalb jedes
+  Repositorys.
+- Vorhaben „Probe Ordner“ mit probe-repo, Session #1 „Probe Ordner: bitte warten“ (Nicht-Station, später Master der
+  Umsetzung „Plan K5 Ordner“). Angelegt 19:09:43 über die Befehle der App (repository_add, project_create).
+- Agent: Attrappe der Claude-Kommandozeile im PATH (und VERWALTER_CLAUDE_PATH), kein Kontingent. Werkzeuge der
+  Sessions per `examples/mcp-probe.rs` mit dem Schlüssel der Session (#1, Station a-1).
+- Klicks und Tasten per XTest auf :101 (Hilfsskript mit festem DISPLAY=:101). Hell und dunkel per settings_update.
+- Ein Neustart (19:13:24, gleiches Wegwerf-HOME) für K2.
+
+K1 Oberfläche — verfehlt (Code: Startordner des Dialogs)
+- 19:10 Knopf „Ordner“ (title „Ordner, deren Änderungen diese Session zusätzlich zeigt“), Klappfenster ohne Ordner:
+  „Keine Ordner. Die Ansicht zeigt nur, was die Session selbst geändert hat.“ und „+ Ordner …“.
+- 19:10 „+ Ordner …“ öffnet den GTK-Dialog „Ordner zuweisen“ auf „Zuletzt verwendet“, nicht im Repository. Strg L,
+  Pfad <daten>/probe-repo/sub tippen, Enter: keine Wirkung (mit und ohne Schrägstrich am Ende, dreimal), „Öffnen“
+  bleibt grau. Ursache: src/features/files/FoldersButton.tsx:78 setzt defaultPath auf den ersten *zugewiesenen*
+  Ordner (`folders[0]?.path`); ohne Ordner fehlt er. Der Vertrag (O8) und der Mock verlangen das erste Repository.
+- 19:11:57 Nach einem Klick auf „Persönlicher Ordner“ wirkt Strg L, Pfad, Enter: sub zugewiesen, Herkunft „du“,
+  Knopf „Ordner 1“, Hinweis „Was diese Session geändert hat, dazu alles in ihrem Ordner.“
+- 19:12:44 Dialog mit <daten>/fremd: Zeile role=alert „Abgelehnt: <daten>/fremd liegt nicht im Vorhaben. Erlaubt sind
+  seine Repositories, ihre Unterordner und ihre Worktrees <Repository>-wt-*.“ (der lange Pfad läuft rechts aus dem
+  Klappfenster, waagrechter Rollbalken).
+- 19:12:57 × entfernt sub: session_folders leer, Klappfenster wieder „Keine Ordner. …“, Fehlerzeile weg.
+- 19:20:28 Gegenprobe mit zugewiesenem Ordner: Der Dialog startet in …/probe-repo/sub, Strg L, Pfad
+  <daten>/probe-repo/direkt, Enter weist direkt zu (direkt · user). Mit dem richtigen defaultPath trägt der Weg also.
+- Bilder: probelauf-k1-00-leer-hell.png, probelauf-k1-01-dialog-zuletzt-verwendet-dunkel.png,
+  probelauf-k1-02-enter-ohne-wirkung-dunkel.png, probelauf-k1-10-zugewiesen-hell/-dunkel.png,
+  probelauf-k1-11-abgelehnt-hell/-dunkel.png, probelauf-k1-12-entfernt-hell/-dunkel.png,
+  probelauf-k1-13-dialog-mit-ordner-dunkel.png (der Dialog ist GTK, immer dunkel),
+  probelauf-k1-mock-vergleich-hell/-dunkel.png (oben Mock, unten App), probelauf-mock-hell/-dunkel.png
+
+K2 Neustart — belegt
+- 19:13:19 vor dem Beenden: session_folders = (316bdfbe…, <daten>/probe-repo/sub, user, 1796584392029.7493).
+- App über ihre Prozessgruppe beendet, 19:13:24 mit demselben Wegwerf-HOME neu gestartet, 19:13:30 bereit.
+- 19:13:51 `SELECT * FROM session_folders`: dieselbe Zeile; Knopf „Ordner 1“, Klappfenster …/probe-repo/sub · du.
+- Bild: probelauf-k2-01-nach-neustart-hell.png
+
+K3 Changes — belegt
+- 19:10 von Hand: sub/a.txt geändert (uncommittet), sub/c.txt per Hand-Commit „Hand-Commit in sub“, aussen.txt
+  geändert (uncommittet).
+- Ohne Ordner (19:10 und 19:12:57): „0 Dateien“, „Noch keine Änderungen gegen die Basis.“; changes_load ohne Dateien.
+- Mit sub: „Dateien“ zeigt sub/a.txt (M) und sub/c.txt (A), aussen.txt nicht. changes_load: a.txt uncommitted
+  modified, c.txt committed added (lastCommit = Hand-Commit), foreign false, commitCount 1.
+- Bilder: probelauf-k3-00-ohne-ordner-hell.png, probelauf-k3-01-dateien-hell/-dunkel.png
+
+K4 Werkzeug — belegt
+- 19:14:16 tools/list von #1 nennt verwalter_session_folders.
+- 19:14:16 {} → „Ordner dieser Session:\n<daten>/probe-repo/sub · Nutzer“.
+- 19:14:16 {add: [<daten>/probe-repo/werkzeug]} → „… sub · Nutzer\n… werkzeug · Agent“. Das offene Klappfenster zeigt
+  ohne Neuladen „werkzeug · Agent“, Knopf „Ordner 2“, Hinweis „… dazu alles in ihren 2 Ordnern.“
+- 19:14:18 {add: [<daten>/fremd]} → isError „Abgelehnt: <daten>/fremd liegt nicht im Vorhaben. Erlaubt sind …“ und
+  „Mehr dazu: verwalter_anleitung(thema: "ordner")“.
+- 19:14:43 Chat von #1: kein Kasten, keine Knöpfe Übernehmen/Verwerfen.
+- Bilder: probelauf-k4-01-agent-hell/-dunkel.png, probelauf-k4-02-chat-ohne-kasten-hell.png
+
+K5 Plan — belegt
+- 19:17:56 #1 implementation_create „Plan K5 Ordner“, Station a-1 mit folders [<daten>/probe-repo/plan, <daten>/fremd]
+  → isError „phases[0].stations[0].folders: Abgelehnt: <daten>/fremd liegt nicht im Vorhaben. …“; nichts angelegt.
+- 19:18:00 dieselbe Station mit folders [<daten>/probe-repo/plan] und worktree {path: <daten>/probe-repo-wt-feat-probe}
+  → angelegt; implementation_stations.folders = ["<daten>/probe-repo/plan"].
+- 19:18:08 implementation_start (Befehl hinter „▶ Umsetzung starten“), 19:18:18 Session der Station a-1 gestartet
+  (Attrappe). session_folders: (…, <daten>/probe-repo/plan, plan, …). Werkzeug der Station: „plan · Plan“,
+  „…-wt-feat-probe · Worktree der Station“. Klappfenster: Zugewiesen „plan · Plan ×“.
+- Bilder: probelauf-k5-01-station-plan-hell/-dunkel.png
+
+K6 E10 — belegt
+- 19:14:43 #1 worktree_request {probe-repo, feat/probe, base dev} → „Pfad: <daten>/probe-repo-wt-feat-probe, Branch:
+  neu von origin/dev …“.
+- Ordnerliste #1 (Werkzeug und Befehl): „…-wt-feat-probe · Worktree des Vorhabens“ (projectWorktree). Klappfenster:
+  Gruppe „Worktrees · automatisch“ mit Schloss, ohne ×. wt-aenderung.txt (von Hand, uncommittet) steht in „Dateien“
+  von #1 (Gruppe probe-repo „Codebasis dev · feat/probe“).
+- Station a-1 mit worktree {path} zeigt ihn als „Worktree der Station“ mit Schloss (siehe K5).
+- Bilder: probelauf-k6-01-worktree-vorhaben-hell/-dunkel.png, probelauf-k6-02-dateien-worktree-hell/-dunkel.png,
+  probelauf-k5-01-station-plan-hell/-dunkel.png
+
+K7 Bezugspunkt — belegt
+- Worktree feat/probe steht auf origin/dev (Dev 3, drei Commits vor main). Von Hand: k7-eigen.txt committet
+  („K7 eigener Commit“).
+- 19:15:26 changes_load #1, Eintrag 0/probe-repo-wt-feat-probe: branch feat/probe, baseRef dev, commitCount 1, Dateien
+  k7-eigen.txt (lastCommit = eigener Commit) und wt-aenderung.txt. dev1.txt bis dev3.txt erscheinen nicht.
+
+K8 Reichweite Umsetzung — belegt
+- Von Hand k8-station.txt im Worktree der Station. 19:19:16 a-1, Reichweite „Umsetzung · Plan K5 Ordner“: plan/p.txt,
+  k7-eigen.txt, k8-station.txt, k9-hand.html, wt-aenderung.txt; changes_load reach implementation enthält den Eintrag
+  0/probe-repo-wt-feat-probe mit k8-station.txt.
+- Bilder: probelauf-k8-01-umsetzung-hell/-dunkel.png
+
+K9 Punkt (3) aus Session-Dateien — belegt
+- Von Hand <daten>/probe-repo-wt-feat-probe/k9-hand.html (keine Session hat sie geschrieben). Sie steht in „Dateien“
+  von #1 im Eintrag des Worktrees (Gruppe probe-repo, Codebasis dev · feat/probe). Klick öffnet die Datei-Ansicht
+  (Änderung, Ganze Datei) ohne Meldung; im Text der Seite kein „außerhalb“, kein Fehler im Baum, kein role=alert.
+- Kern, wie der Chat-Link und der Betrachter fragen: file_link_resolve → {kind: external} (HTML öffnet im
+  Standardprogramm; nicht ausgelöst), file_view_url → Handle-Adresse, session_file_read → Text. Gegenprobe
+  <daten>/fremd/x.txt → fileNotAllowed „Liegt außerhalb des Vorhabens und des Scratchpads der Session“.
+- Die Handle-Adresse ohne ?view=1 in einem Rahmen der App: rendert „K9 von Hand“ (Rahmen danach entfernt). Mit
+  ?view=1 antwortet der Server für HTML 404, ebenso für eine HTML-Datei im Haupt-Checkout: die Betrachter-Seite gibt es
+  laut ViewerFrame nur für Bild, Video, Ton und PDF.
+- session_files_list #1 → {groups: []}: Der Knoten „Session-Dateien“ erscheint nicht und zeigt keinen Fehler.
+- Bilder: probelauf-k9-01-klick-hell.png, probelauf-k9-03-betrachter-hell.png
+
+Nebenbeobachtungen (kein Kriterium)
+- „Commits“ in der Übersicht und in der Zeile „Codebasis“ zählt den Verlauf (O3), also 0, obwohl changes_load für
+  den Hand-Commit im Ordner commitCount 1 meldet.
+- Dateien eines Ticket-Worktrees stehen in derselben Gruppe wie die des Haupt-Checkouts (Kopf „Codebasis dev ·
+  feat/probe“), ohne eigenen Unterknoten.
+- Die Reichweite „Umsetzung“ enthält die Ordner des Masters #1 (sub, werkzeug) nicht, nur die der Station.
+
+Aufräumen
+- Eigene Prozessgruppen beendet und geprüft: App 725500 (erster Start), App 733202 (Neustart), twm 725487,
+  Xvfb 725479; keine Prozesse mit dem Scratchpad-Pfad übrig. Ports 1501–1505 frei, :101 frei. Wegwerf-Daten und
+  Wegwerf-HOME liegen nur im Scratchpad der Station. Kein Kontingent verbraucht.
