@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf Ordner je Session</title>
+<style>
+:root {
+  --bg: #ffffff; --bg-side: #f7f7f8; --bg-hover: #efeff1; --bg-sel: #eef1f5; --border: #e2e2e6; --border-subtle: #ececef;
+  --fg: #3a3a40; --fg-2: #55555c; --muted: #7a7a82; --accent: #ea580c; --accent-subtle: rgba(234,88,12,.10); --accent-text: #c2410c;
+  --add: #15803d; --del: #dc2626; --wait: #b45309; --wait-subtle: rgba(180,83,9,.10); --pop: #ffffff; --shadow: 0 6px 24px rgba(0,0,0,.12);
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; --mono: 'Cascadia Code', Consolas, ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #1f1f22; --bg-side: #19191b; --bg-hover: #2a2a2e; --bg-sel: #2c3039; --border: #34343a; --border-subtle: #2b2b30;
+  --fg: #dcdce0; --fg-2: #b8b8bf; --muted: #8b8b94; --accent: #f97316; --accent-subtle: rgba(249,115,22,.14); --accent-text: #fb923c;
+  --add: #4ade80; --del: #f87171; --wait: #f59e0b; --wait-subtle: rgba(245,158,11,.12); --pop: #26262a; --shadow: 0 6px 24px rgba(0,0,0,.5);
+} }
+:root[data-theme="dark"] {
+  --bg: #1f1f22; --bg-side: #19191b; --bg-hover: #2a2a2e; --bg-sel: #2c3039; --border: #34343a; --border-subtle: #2b2b30;
+  --fg: #dcdce0; --fg-2: #b8b8bf; --muted: #8b8b94; --accent: #f97316; --accent-subtle: rgba(249,115,22,.14); --accent-text: #fb923c;
+  --add: #4ade80; --del: #f87171; --wait: #f59e0b; --wait-subtle: rgba(245,158,11,.12); --pop: #26262a; --shadow: 0 6px 24px rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); }
+header.page { padding: 14px 16px 6px; border-bottom: 1px solid var(--border); background: var(--bg-side); }
+header.page h1 { font-size: 15px; margin: 0 0 4px; }
+header.page p { margin: 0 0 8px; color: var(--fg-2); max-width: 900px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--fg-2); padding: 4px 10px; font: inherit; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent-subtle); color: var(--accent-text); font-weight: 600; }
+main { padding: 16px; display: grid; gap: 22px; max-width: 1180px; }
+section.card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+section.card > h2 { margin: 0; padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border-subtle); background: var(--bg-side); }
+.crumbs { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.crumbs .title { color: var(--fg-2); }
+.tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.tabs span { padding: 4px 12px; color: var(--fg-2); }
+.tabs span.on { background: var(--accent-subtle); color: var(--accent-text); font-weight: 600; border-bottom: 2px solid var(--accent); }
+.tabs small { color: var(--muted); margin-left: 4px; }
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; position: relative; }
+.picker { position: relative; }
+.picker > button { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.picker > button .chev { color: var(--muted); }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 2; min-width: 300px; background: var(--pop); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 4px; }
+.menu .grp { padding: 6px 10px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.menu .it { display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; border-radius: 5px; cursor: pointer; }
+.menu .it:hover { background: var(--bg-hover); }
+.menu .it.on { background: var(--bg-sel); font-weight: 600; }
+.menu .it small { color: var(--muted); font-weight: 400; }
+.menu .it .std { color: var(--accent-text); font-size: 11px; }
+.counts { color: var(--muted); }
+.add { color: var(--add); } .del { color: var(--del); }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; color: var(--muted); min-width: 200px; display: flex; justify-content: space-between; }
+.search kbd { font: 11px var(--mono); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.body { display: grid; grid-template-columns: 260px 1fr; min-height: 230px; }
+.tree { border-right: 1px solid var(--border-subtle); padding: 6px 0; background: var(--bg-side); }
+.tree .row { padding: 3px 12px; display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
+.tree .repo { font-weight: 600; }
+.tree .repo small { display: block; font-weight: 400; color: var(--muted); }
+.tree .ind1 { padding-left: 26px; } .tree .ind2 { padding-left: 40px; }
+.tree .mark { font: 11px var(--mono); color: var(--muted); }
+.pane { padding: 12px 16px; }
+.pane h3 { margin: 0 0 2px; font-size: 14px; }
+.hint { color: var(--fg-2); margin: 0 0 10px; }
+.hint.reach { display: inline-block; background: var(--wait-subtle); color: var(--wait); border-radius: 5px; padding: 2px 8px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-subtle); border-radius: 6px; margin-bottom: 12px; }
+.kpis div { padding: 8px 10px; border-right: 1px solid var(--border-subtle); } .kpis div:last-child { border-right: 0; }
+.kpis b { display: block; font-size: 16px; } .kpis span { color: var(--muted); font-size: 12px; }
+.hist .s { padding: 4px 0 4px 10px; border-left: 2px solid var(--border); margin-bottom: 6px; }
+.hist .s b { margin-right: 6px; } .hist .s small { color: var(--muted); }
+.filehead { display: flex; align-items: baseline; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.filehead .path { font: 13px var(--mono); }
+.filehead .meta { color: var(--muted); }
+.filehead .meta b { color: var(--fg-2); font-weight: 600; }
+.filehead .sw { margin-left: auto; }
+.code { font: 12px/1.6 var(--mono); padding: 8px 0; }
+.code div { padding: 0 12px; white-space: pre; } .code .n { color: var(--muted); display: inline-block; width: 36px; }
+.code .chg { background: var(--accent-subtle); }
+.links { padding: 12px; display: grid; gap: 8px; }
+.links .msg { background: var(--bg-side); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; }
+.links a { color: var(--accent-text); text-decoration: underline dotted; font-family: var(--mono); }
+.links .tip { display: inline-block; margin-left: 8px; font-size: 12px; background: var(--pop); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; box-shadow: var(--shadow); color: var(--fg); }
+.note { color: var(--muted); font-size: 12px; padding: 8px 12px; border-top: 1px solid var(--border-subtle); }
+@media (max-width: 720px) { .body { grid-template-columns: 1fr; } .tree { border-right: 0; border-bottom: 1px solid var(--border-subtle); } .kpis { grid-template-columns: repeat(2, 1fr); } .search { margin-left: 0; } }
+.fbtn { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.fbtn.on { background: var(--accent-subtle); color: var(--accent-text); border-color: var(--accent); }
+.fbtn small { color: var(--muted); }
+.fwrap { position: relative; }
+.fmenu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 3; width: min(460px, calc(100vw - 32px)); background: var(--pop); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; }
+.fmenu .head { padding: 4px 8px 6px; color: var(--fg-2); font-size: 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
+.fmenu .grp { padding: 6px 8px 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.fmenu .it { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 5px; min-height: 28px; }
+.fmenu .it:hover { background: var(--bg-hover); }
+.fmenu .it .p { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.fmenu .it .o { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.fmenu .it .x { border: 0; background: transparent; color: var(--muted); cursor: pointer; width: 20px; height: 20px; border-radius: 4px; font-size: 14px; line-height: 1; }
+.fmenu .it .x:hover { background: var(--bg-sel); color: var(--del); }
+.fmenu .it .lock { width: 20px; text-align: center; color: var(--muted); font-size: 11px; }
+.fmenu .foot { border-top: 1px solid var(--border-subtle); margin-top: 4px; padding: 6px 8px 2px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fmenu .add { color: var(--accent-text); border: 1px dashed var(--accent); background: transparent; border-radius: 6px; padding: 3px 10px; font: inherit; cursor: pointer; }
+.fmenu .err { color: var(--del); font-size: 12px; padding: 4px 8px 2px; }
+.fmenu .empty { color: var(--muted); padding: 6px 8px; }
+.tree .wt { color: var(--muted); font-weight: 400; }
+.tree .fold { font-size: 10px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; color: var(--accent-text); margin-left: 6px; }
+table.ref { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+table.ref th, table.ref td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+table.ref th { color: var(--muted); font-weight: 600; }
+pre.ex { margin: 0; padding: 10px 12px; font: 12px/1.5 var(--mono); background: var(--bg-side); overflow-x: auto; }
+.pad { padding: 10px 12px; }
+.pad p { margin: 0 0 8px; color: var(--fg-2); }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Entwurf „Ordner je Session“ (Taiga 105, ADR 094)</h1>
+  <p>Der Knopf „Ordner“ sitzt in der Leiste der Ansicht „Dateien“, nur im Ort Session, direkt hinter dem Reichweiten-Wähler. Er zeigt die zugewiesenen Ordner der Session: eigene (vom Nutzer, vom Agenten, aus dem Plan) und die Worktrees, die automatisch dazugehören (E10). Die Änderungen in diesen Ordnern kommen zu den eigenen Changes hinzu (E1). Alles andere der Ansicht bleibt, wie es ist.</p>
+  <div class="seg" role="group" aria-label="Fall">
+    <button aria-pressed="true" data-fall="master">Master (Nicht-Station)</button>
+    <button aria-pressed="false" data-fall="station">Station mit Worktree</button>
+    <button aria-pressed="false" data-fall="leer">Session ohne Ordner</button>
+    <button aria-pressed="false" data-fall="fehler">Abgelehnt</button>
+  </div>
+</header>
+<main>
+  <section class="card" aria-label="Reiter Dateien mit Ordnern">
+    <h2>Reiter „Dateien“ · Knopf „Ordner“ offen</h2>
+    <div class="crumbs"><span class="title" id="crumb">Ordner › #1 Master</span>
+      <span class="tabs"><span>Chat</span><span class="on">Dateien<small id="tabcount">17</small></span><span>Artefakte<small>2</small></span><span>Notiz</span></span></div>
+    <div class="toolbar">
+      <div class="picker"><button type="button" aria-haspopup="listbox"><span>Diese Session · #1</span><span class="chev">▾</span></button></div>
+      <div class="fwrap">
+        <button type="button" class="fbtn on" aria-haspopup="dialog" aria-expanded="true" title="Ordner, deren Änderungen diese Session zusätzlich zeigt"><span>Ordner</span><small id="fcount">3</small><span class="chev">▾</span></button>
+        <div class="fmenu" role="dialog" aria-label="Zugewiesene Ordner" id="fmenu"></div>
+      </div>
+      <span class="seg"><button aria-pressed="true">Alle</button><button aria-pressed="false">Uncommitted</button><button aria-pressed="false">Committed</button></span>
+      <span class="counts" id="counts">17 Dateien · <span class="add">+412</span> <span class="del">−38</span></span>
+      <span class="search">Datei suchen <kbd>Strg P</kbd></span>
+    </div>
+    <div class="body" style="min-height:330px">
+      <div class="tree" id="tree"></div>
+      <div class="pane">
+        <h3>Diese Session · was sich geändert hat</h3>
+        <p class="hint reach" id="reachText"></p>
+        <div class="kpis"><div><b id="k1">17</b><span>Dateien geändert</span></div><div><b>5</b><span>neu</span></div><div><b class="add">+412 <span class="del">−38</span></b><span>Zeilen</span></div><div><b id="k4">6</b><span>Commits</span></div></div>
+        <p class="hint" style="font-size:12px">Der Baum bleibt ein Knoten je Repository (ADR 090); Dateien aus Worktrees stehen darin wie heute. Der Verlauf bleibt je Session: Commits anderer (etwa einer Station im Worktree) stehen im Baum und in den Zahlen, nicht im Verlauf dieser Session.</p>
+      </div>
+    </div>
+    <div class="note">„+ Ordner …“ öffnet den Ordner-Dialog des Systems (Start im ersten Repository). Der Kern prüft (E3) und nennt bei einer Ablehnung den Pfad. Ein Worktree der Session lässt sich nicht entfernen (Schloss), er gehört automatisch dazu. Gäste sehen die Liste, ändern sie nur als Inhaber (Klasse C).</div>
+  </section>
+
+  <section class="card" aria-label="Bezugspunkt">
+    <h2>Bezugspunkt der Änderungen eines Ordners</h2>
+    <table class="ref">
+      <tr><th>Ordner liegt in</th><th>gemessen ab</th><th>Beispiel</th></tr>
+      <tr><td>Worktree des Verwalters (Zeile in <code>worktrees</code>)</td><td>Abzweigung von <code>origin/&lt;Basis&gt;</code> des Worktrees; ohne Basis vom Branch des Haupt-Checkouts (D5 aus #385)</td><td><code>…-wt-feat-ordner</code> zeigt, was der PR nach <code>dev</code> zeigen wird</td></tr>
+      <tr><td>anderer Ticket-Worktree (Bestand)</td><td>wie oben, sonst wie bisher die Abzweigung vom Standard-Branch</td><td></td></tr>
+      <tr><td>Haupt-Checkout, inneres Repository</td><td>Basis des Eintrags wie heute (<code>base_commit</code> der Session, beim inneren Repository der Beginn der Reichweite)</td><td><code>docs/</code> zeigt alles seit Beginn der Session</td></tr>
+    </table>
+    <div class="note">Im Ordner zählt jede Änderung: alle Commits seit dem Bezugspunkt und alles Uncommittete, gleich wer es gemacht hat. Außerhalb der Ordner bleibt es bei den eigenen Changes (ADR 014). Heute misst jeder Ticket-Worktree gegen den Standard-Branch (hier <code>main</code>): ein Worktree von <code>dev</code> zeigte dann 299 fremde Commits.</div>
+  </section>
+
+  <section class="card" aria-label="Reichweiten">
+    <h2>Reichweiten</h2>
+    <div class="pad">
+      <p><b>Session:</b> eigene Changes plus Ordner der Session. <b>Umsetzung:</b> eigene Changes ihrer Stationen und Rückfragen plus die Ordner aller dieser Sessions, also auch jeden Worktree einer Station. <b>Vorhaben:</b> ebenso über alle Sessions des Vorhabens. Eine Regel für alle drei: die Vereinigung der Ordner der Sessions der Reichweite.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Werkzeug und Plan">
+    <h2>Werkzeug und Plan</h2>
+<pre class="ex">verwalter_session_folders({ "add": ["/home/u/Coding/App/docs"] })
+→ Ordner dieser Session:
+  /home/u/Coding/App/docs · Agent
+  /home/u/Coding/App-wt-feat-x · Worktree des Vorhabens
+
+implementation_create … stations: [{ "stage": "Review", "worktree": { "path": "/home/u/Coding/App-wt-feat-x", "access": "read" },
+                                     "folders": ["/home/u/Coding/App/docs"] }]</pre>
+  </section>
+</main>
+<script>
+const FALL = {
+  master: {
+    crumb: 'Ordner › #1 Master', count: 3, files: 17,
+    reach: 'Was diese Session geändert hat, dazu alles in ihren 3 Ordnern.',
+    own: [['/home/u/Coding/App/docs', 'du', true]],
+    wt: [['/home/u/Coding/App-wt-feat-ordner', 'Worktree des Vorhabens'], ['/home/u/Coding/App-wt-feat-ordner-ui', 'Worktree des Vorhabens']],
+    tree: [['repo', 'App', 'Codebasis dev · 2 Worktrees', '+412'], ['ind1', 'docs', '', '3'], ['ind1', 'src-tauri/src/session_folders', '', '6'], ['ind1', 'src/features/files', '', '5'], ['ind1', 'src-tauri/src/changes', '', '3']]
+  },
+  station: {
+    crumb: 'Ordner › #7 kern-1 · Umsetzung', count: 1, files: 11,
+    reach: 'Was diese Session geändert hat, dazu alles in ihrem Ordner.',
+    own: [],
+    wt: [['/home/u/Coding/App-wt-feat-ordner', 'Worktree der Station']],
+    tree: [['repo', 'App', 'Codebasis dev · 1 Worktree', '+380'], ['ind1', 'src-tauri/src/session_folders', '', '6'], ['ind1', 'src-tauri/src/changes', '', '5']]
+  },
+  leer: {
+    crumb: 'Ordner › #3 Rückfrage', count: 0, files: 2,
+    reach: 'Nur, was diese Session geändert hat.',
+    own: [], wt: [],
+    tree: [['repo', 'App', 'Codebasis dev', '+14'], ['ind1', 'src/lib', '', '2']]
+  },
+  fehler: {
+    crumb: 'Ordner › #1 Master', count: 3, files: 17,
+    reach: 'Was diese Session geändert hat, dazu alles in ihren 3 Ordnern.',
+    err: 'Abgelehnt: /home/u/Downloads liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees <Repository>-wt-*.',
+    own: [['/home/u/Coding/App/docs', 'du', true]],
+    wt: [['/home/u/Coding/App-wt-feat-ordner', 'Worktree des Vorhabens'], ['/home/u/Coding/App-wt-feat-ordner-ui', 'Worktree des Vorhabens']],
+    tree: [['repo', 'App', 'Codebasis dev · 2 Worktrees', '+412'], ['ind1', 'docs', '', '3'], ['ind1', 'src-tauri/src/session_folders', '', '6'], ['ind1', 'src/features/files', '', '5'], ['ind1', 'src-tauri/src/changes', '', '3']]
+  }
+};
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+function show(key) {
+  const f = FALL[key];
+  document.getElementById('crumb').textContent = f.crumb;
+  document.getElementById('fcount').textContent = f.count ? String(f.count) : '';
+  document.getElementById('tabcount').textContent = String(f.files);
+  document.getElementById('reachText').textContent = f.reach;
+  let m = '<div class="head">Änderungen in diesen Ordnern zeigt diese Session zusätzlich zu ihren eigenen.</div>';
+  if (!f.own.length && !f.wt.length) m += '<div class="empty">Keine Ordner. Die Ansicht zeigt nur, was die Session selbst geändert hat.</div>';
+  if (f.own.length) { m += '<div class="grp">Zugewiesen</div>'; f.own.forEach(o => { m += '<div class="it"><span class="p" title="' + esc(o[0]) + '">' + esc(o[0]) + '</span><span class="o">' + o[1] + '</span><button class="x" type="button" title="Entfernen" aria-label="' + esc(o[0]) + ' entfernen">×</button></div>'; }); }
+  if (f.wt.length) { m += '<div class="grp">Worktrees · automatisch</div>'; f.wt.forEach(o => { m += '<div class="it"><span class="p" title="' + esc(o[0]) + '">' + esc(o[0]) + '</span><span class="o">' + o[1] + '</span><span class="lock" title="Gehört automatisch dazu">🔒</span></div>'; }); }
+  if (f.err) m += '<div class="err" role="alert">' + esc(f.err) + '</div>';
+  m += '<div class="foot"><button class="add" type="button">+ Ordner …</button></div>';
+  document.getElementById('fmenu').innerHTML = m;
+  document.getElementById('tree').innerHTML = '<div class="row"><span class="seg" style="font-size:12px"><button aria-pressed="true">Geändert <small>' + f.files + '</small></button><button aria-pressed="false">Alle Dateien</button></span></div>' +
+    f.tree.map(r => r[0] === 'repo' ? '<div class="row repo"><span>' + r[1] + '<small>' + r[2] + '</small></span><span class="add">' + r[3] + '</span></div>' : '<div class="row ' + r[0].replace(' fold', '') + '"><span>' + r[1] + (r[2] ? '<span class="fold">' + r[2] + '</span>' : '') + '</span><span class="mark">' + r[3] + '</span></div>').join('');
+  document.querySelectorAll('[data-fall]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fall === key)));
+}
+document.querySelectorAll('[data-fall]').forEach(b => b.addEventListener('click', () => show(b.dataset.fall)));
+show('master');
+</script>
+</body>
+</html>

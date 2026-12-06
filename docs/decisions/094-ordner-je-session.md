@@ -79,7 +79,23 @@ Folgt mit Lane `agenten` (Werkzeug `verwalter_session_folders`, Feld `folders` i
 
 ## Oberfläche
 
-Folgt mit Lane `ui` (Knopf „Ordner“, Klappfenster, Hinweis der Reichweite).
+Der Mock liegt unter `docs/design/2026-12-06_ordner/` (O8: Der Baum bleibt ein Knoten je Repository).
+
+- **Knopf „Ordner“** (`src/features/files/FoldersButton.tsx`) in `FilesToolbar` hinter dem Reichweiten-Wähler, nur im Ort
+  Session und nur mit Repository. Er trägt die Zahl aller Ordner (ohne Ordner keine Zahl) und öffnet ein Klappfenster
+  wie der Wähler der Reichweite: Erklärzeile, Gruppe „Zugewiesen“ (Pfad, Herkunft „du“, „Agent“ oder „Plan“, ×), Gruppe
+  „Worktrees · automatisch“ (Herkunft „Worktree der Station“ oder „Worktree des Vorhabens“, Schloss statt ×), ohne
+  Ordner der Satz „Keine Ordner. …“, unten „+ Ordner …“. Escape und ein Klick daneben schließen es.
+- **Zuweisen und Entfernen** laufen über `session_folders_change` (Herkunft `user`). „+ Ordner …“ öffnet den
+  Ordner-Dialog des Systems. Ein Fehler des Kerns steht mit seinem Satz als Zeile mit `role="alert"` im Klappfenster.
+  Gäste sehen den Knopf; ihr Schreiben lehnt der Kern ab (Klasse C), und der Fehler erscheint dort.
+- **Neuladen:** `useSessionFolders` liest die Liste und lädt sie bei `session-folders://changed` dieser Session neu. Danach
+  laden die Changes der Reichweite und der Git-Zustand neu, und mit den Changes der Baum.
+- **Hinweis der Reichweite** in der Standard-Reichweite des Ortes Session (`folderReachNote`): „… dazu alles in ihrem
+  Ordner.“ (1), „… in ihren n Ordnern.“ (n > 1), ohne Ordner unverändert. Texte und Herkunft stehen rein in
+  `folderTexts.ts` mit Selbsttest.
+- **Start des Dialogs:** Die Oberfläche kennt keinen Repository-Pfad der Session; der Dialog startet im ersten Ordner der
+  Liste, ohne Ordner dort, wo das System ihn öffnet.
 
 ## Folgen
 
