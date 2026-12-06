@@ -12,6 +12,12 @@ export function listSessionFolders(sessionId: string): Promise<SessionFolder[]> 
   return invoke<SessionFolder[]>('session_folders', { sessionId });
 }
 
+/** Startordner des Ordner-Dialogs: der Haupt-Checkout des ersten Repositorys der Session, `null` ohne Repository.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound` */
+export function sessionFoldersStart(sessionId: string): Promise<string | null> {
+  return invoke<string | null>('session_folders_start', { sessionId });
+}
+
 /** Weist Ordner zu und nimmt andere heraus, beides oder nichts, mit der Herkunft `user`. Gibt die Liste danach zurück.
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `io` mit dem ersten abgelehnten Eintrag
  *    („Abgelehnt: … ist kein vorhandener Ordner.“, „… liegt nicht im Vorhaben …“, „… ist ein Worktree dieser Session

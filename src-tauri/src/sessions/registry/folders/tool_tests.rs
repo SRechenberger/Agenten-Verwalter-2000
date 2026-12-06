@@ -62,6 +62,22 @@ fn args(paths: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn the_dialog_starts_in_the_first_repository_and_without_one_nowhere() {
+    let world = world();
+    assert_eq!(
+        world.registry.session_folders_start("s1").expect("Start"),
+        Some(world.repo.to_string_lossy().into_owned())
+    );
+    world
+        .registry
+        .add_session_for_test("ohne", "p", SessionStatus::Completed);
+    assert_eq!(
+        world.registry.session_folders_start("ohne").expect("Start"),
+        None
+    );
+}
+
+#[test]
 fn the_tool_reads_without_arguments_and_says_so_without_folders() {
     let world = world();
     let reply = world.registry.session_folders_reply("s1", &[], &[]);

@@ -58,7 +58,7 @@ zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
   Ordner auch dann etwas, wenn das Repository über einen Link oder Kurznamen eingetragen ist.
 - **Eine Funktion (O5):** `SessionRegistry::change_folders` ist die einzige Stelle, die speichert (Befehl, Werkzeug,
   Stationsstart). Sie ist atomar: Scheitert ein Eintrag, ändert sich nichts, und der Fehler nennt den ersten. Der Befehl
-  `session_folders_change` ist Klasse `HostWrite`, `session_folders` Klasse `HostRead`; das Ereignis
+  `session_folders_change` ist Klasse `HostWrite`, `session_folders` und `session_folders_start` Klasse `HostRead`; das Ereignis
   `session-folders://changed` mit `{ sessionId }` geht an Gäste der Session.
 
 ## Grenzen
@@ -113,8 +113,10 @@ Der Mock liegt unter `docs/design/2026-12-06_ordner/` (O8: Der Baum bleibt ein K
 - **Hinweis der Reichweite** in der Standard-Reichweite des Ortes Session (`folderReachNote`): „… dazu alles in ihrem
   Ordner.“ (1), „… in ihren n Ordnern.“ (n > 1), ohne Ordner unverändert. Texte und Herkunft stehen rein in
   `folderTexts.ts` mit Selbsttest.
-- **Start des Dialogs:** Die Oberfläche kennt keinen Repository-Pfad der Session; der Dialog startet im ersten Ordner der
-  Liste, ohne Ordner dort, wo das System ihn öffnet.
+- **Start des Dialogs:** Der Dialog startet im Haupt-Checkout des ersten Repositorys der Session
+  (`session_folders_start`, Wrapper `sessionFoldersStart`). Ohne Startordner öffnet GTK „Zuletzt verwendet“, und dort
+  greift ein getippter Pfad (Strg L, Enter) nicht. Liefert der Befehl nichts oder scheitert er, öffnet der Dialog ohne
+  Startordner.
 
 ## Folgen
 

@@ -37,6 +37,14 @@ impl SessionRegistry {
         store::list(&session.database, session_id, session.project_id())
     }
 
+    /// Startordner des Ordner-Dialogs: der Haupt-Checkout des ersten Repositorys der Session, ohne Repository nichts.
+    pub fn session_folders_start(&self, session_id: &str) -> Result<Option<String>, CommandError> {
+        let (_, repositories) = self.repositories_of(session_id)?;
+        Ok(repositories.first().map(|repository: &SessionRepository| {
+            repository.repository_path.to_string_lossy().into_owned()
+        }))
+    }
+
     /// Die eine Funktion für Befehl, Werkzeug und Stationsstart; atomar, der Fehler nennt den ersten Eintrag.
     pub fn change_folders(
         &self,

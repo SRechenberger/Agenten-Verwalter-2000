@@ -13,6 +13,14 @@ pub async fn session_folders(
 }
 
 #[tauri::command]
+pub async fn session_folders_start(
+    registry: tauri::State<'_, SessionRegistry>,
+    session_id: String,
+) -> Result<Option<String>, CommandError> {
+    registry.session_folders_start(&session_id)
+}
+
+#[tauri::command]
 pub async fn session_folders_change(
     app: tauri::AppHandle,
     registry: tauri::State<'_, SessionRegistry>,

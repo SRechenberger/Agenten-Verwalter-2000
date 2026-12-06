@@ -116,6 +116,7 @@
     padding: var(--space-xs) var(--space-sm);
     font-size: var(--font-size-xs);
     color: var(--color-status-error);
+    overflow-wrap: anywhere;
   }
 
   &__foot {

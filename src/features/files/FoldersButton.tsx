@@ -9,7 +9,7 @@ import {
 } from '@/features/files/folderTexts';
 import type { SessionFolder } from '@/lib/bindings/SessionFolder';
 import { commandErrorText } from '@/lib/errors';
-import { changeSessionFolders } from '@/lib/sessionFolders';
+import { changeSessionFolders, sessionFoldersStart } from '@/lib/sessionFolders';
 import './FoldersButton.css';
 
 interface FoldersButtonProps {
@@ -74,14 +74,21 @@ export function FoldersButton({ sessionId, folders }: FoldersButtonProps): React
 
   function pick(): void {
     setError(null);
-    // Die Oberfläche kennt keinen Repository-Pfad der Session; der Dialog startet im ersten Ordner der Liste.
-    const defaultPath: string | undefined = folders[0]?.path;
-    open({
-      directory: true,
-      multiple: false,
-      title: 'Ordner zuweisen',
-      ...(defaultPath === undefined ? {} : { defaultPath }),
-    })
+    // Der Dialog startet im ersten Repository der Session (ADR 094). Ohne Startordner öffnet GTK „Zuletzt
+    // verwendet“, dort greift ein getippter Pfad nicht; scheitert die Abfrage, öffnet er trotzdem.
+    sessionFoldersStart(sessionId)
+      .catch((reason: unknown) => {
+        console.error('Startordner nicht gelesen', reason);
+        return null;
+      })
+      .then((defaultPath: string | null) =>
+        open({
+          directory: true,
+          multiple: false,
+          title: 'Ordner zuweisen',
+          ...(defaultPath === null ? {} : { defaultPath }),
+        }),
+      )
       .then((path: string | null) => {
         if (path !== null) {
           change([path], []);

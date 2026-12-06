@@ -243,6 +243,7 @@ pub fn run() {
             commands::projects::project_add_repository,
             commands::projects::project_archive,
             commands::session_folders::session_folders,
+            commands::session_folders::session_folders_start,
             commands::session_folders::session_folders_change,
             commands::worktrees::worktree_list,
             commands::worktrees::worktree_bases,

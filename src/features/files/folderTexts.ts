@@ -35,5 +35,7 @@ export function isFolderRemovable(origin: FolderOrigin): boolean {
 /** Pfad für eine Zeile des Klappfensters: Das Ende bleibt sichtbar, gekürzt wird am Anfang („…enten-Repo-wt-x/src“),
  *  auch mitten in einem Namen, damit sich Worktrees mit gleichem Anfang unterscheiden. Die Trenner bleiben, wie sie sind. */
 export function shortFolderPath(path: string, maxLength = 40): string {
-  return path.length <= maxLength ? path : `…${path.slice(1 - maxLength)}`;
+  // Nach Codepoints, damit ein Emoji am Schnitt ganz bleibt oder ganz wegfällt.
+  const chars: string[] = Array.from(path);
+  return chars.length <= maxLength ? path : `…${chars.slice(1 - maxLength).join('')}`;
 }

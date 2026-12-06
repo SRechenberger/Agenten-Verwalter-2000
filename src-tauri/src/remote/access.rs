@@ -50,6 +50,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "scratchpad_read",
             // Zugewiesene Ordner der Session (ADR 094): ein Gast liest sie als Inhaber.
             "session_folders",
+            "session_folders_start",
             "changes_load",
             "changes_file_diff",
             "changes_file_lines",

@@ -79,6 +79,14 @@ const cases: [string, string, string][] = [
     shortFolderPath('/' + 'x'.repeat(50) + 'ende', 20),
     '…xxxxxxxxxxxxxxxende',
   ],
+  [
+    'ein Emoji am Schnitt bleibt ganz oder fällt ganz weg',
+    [
+      shortFolderPath('/a/📁' + 'y'.repeat(8), 10),
+      shortFolderPath('/a/📁' + 'y'.repeat(9), 10),
+    ].join(' | '),
+    '…📁yyyyyyyy | …yyyyyyyyy',
+  ],
 ];
 
 let failed = 0;
