@@ -30,9 +30,20 @@ Daten: Vorhaben „Alpha“ mit Wegwerf-Repository und den Sessions #1 „Kern b
 | K7 Umsetzung | `p-k7-umsetzung-hell` | Reiter „Dateien“ der Umsetzung ohne Knoten; `ImplementationHeader.tsx` ist gleich dem Zielstand. |
 | K8 Reiter „Scratchpad“ | `p-k8-scratchpad-reiter-hell` | Unverändert da, zeigt die Dateien; `src/features/background/` ist gleich dem Zielstand. |
 | K9 Migration | `p-k9-migration-weitere-orte` | Datenbank des Zielstands (Version 51) ohne Fehler auf 52 migriert; das Nachlesen füllte `session_links` (sechs Pfade) und „Weitere Orte“. |
-| K10 Nachträge | `p-k10-datei-geloescht-hell`, `p-k10-link-neue-datei-hell`, `p-k6-link-schliessen-hell`, `p-k3-*` | Gelöschte offene Datei nach Statuswechsel: „Datei nicht gefunden: …“, keine leere Fläche, kein Fehler in der Konsole. Link auf die neu angelegte `neu.md` öffnet sie. Knopf ohne Repository „← Schließen“, mit Repository „← Übersicht“. |
+| K10 Nachträge | `p-k10a-geloescht-hell`, `p-k10-link-neue-datei-hell`, `p-k6-link-schliessen-hell`, `p-k3-*` | Gelöschte offene Datei nach Statuswechsel: „Datei gibt es nicht mehr / Sie wurde gelöscht.“ (Fix-Runde 1, siehe unten), keine leere Fläche, kein Fehler in der Konsole. Link auf die neu angelegte `neu.md` öffnet sie. Knopf ohne Repository „← Schließen“, mit Repository „← Übersicht“. |
 
 Nicht geklickt, weil sie fremde Programme starten: „In VS Code öffnen“, „Im Ordner zeigen“
 (`revealItemInDir` in `src/features/files/SessionFileViewer.tsx`) und „Mit Standardprogramm öffnen“. Den Gast gibt es
 ohne zweites Gerät nicht; ihn regeln `useSessionIsRemote` in `SessionFileViewer.tsx` (nur „Pfad kopieren“, kein
 Betrachter) und `FileLinkSessionContext` in `src/features/chat/ChatTimeline.tsx` (keine Dateilinks).
+
+## Fix-Runde 1 (K10a)
+
+Im Probelauf zeigte die gelöschte, offene `bericht.pdf` rot „Datei nicht gefunden: …“, weil `session_file_read` den
+Fehler `FileNotFound` aus der Grenze weitergab. Jetzt liest `session_listing::read` eine Datei, die es nicht mehr gibt,
+als `missing`. Nachweis in der echten App wie oben, aber auf Vite-Port 1515 mit `--strictPort`, eigenem `Xvfb :115`,
+neuem Wegwerf-`HOME` und neu angelegter Datenbank: `bericht.pdf` von #1 öffnen, im Dateisystem löschen, eine Nachricht
+an die Attrappe (Statuswechsel). Die Ansicht zeigt „Datei gibt es nicht mehr / Sie wurde gelöscht.“, ohne Fehler in
+der Konsole (`p-k10a-geloescht-hell`). `session_file_read` auf den Pfad gibt `{"kind":"missing"}`, auf `bericht.pdf`
+ohne Ordner weiter `fileNotAllowed` („Kein absoluter Pfad“). In der Pfadkette fehlt dabei der Ort, weil die Liste nur
+vorhandene Dateien führt.

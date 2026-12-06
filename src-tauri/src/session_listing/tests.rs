@@ -495,3 +495,17 @@ fn reading_uses_the_limit_of_the_owner_of_the_file() {
         Err(CommandError::FileNotAllowed(_))
     ));
 }
+
+#[test]
+fn a_deleted_file_reads_as_missing_and_a_relative_path_stays_not_allowed() {
+    let layout = Layout::new();
+    let registry = registry(&layout);
+    let gone = layout.file("workspace/.scratchpad/a/weg.pdf");
+    fs::remove_file(&gone).expect("Datei weg");
+    let content = read(&registry, "a", &text(&gone)).expect("gelöscht ist kein Fehler");
+    assert!(matches!(content, FileContent::Missing), "{content:?}");
+    assert!(matches!(
+        read(&registry, "a", "weg.pdf"),
+        Err(CommandError::FileNotAllowed(_))
+    ));
+}

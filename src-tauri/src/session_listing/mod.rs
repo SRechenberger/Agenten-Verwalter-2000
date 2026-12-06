@@ -44,13 +44,18 @@ pub struct Scope<'a> {
 }
 
 /// Die Fassung der Datei `path` der Session `owner`: der Besitzer der Datei, nicht die anfragende
-/// Session. Die Grenze ist die von `viewer::allowed_roots` für ihn.
+/// Session. Die Grenze ist die von `viewer::allowed_roots` für ihn. Eine Datei, die es nicht mehr
+/// gibt, ist `Missing` wie in `files::read::read`; `FileNotFound` hat das für jeden absoluten Pfad
+/// ohnehin schon verraten.
 pub fn read(
     registry: &SessionRegistry,
     owner: &str,
     path: &str,
 ) -> Result<FileContent, CommandError> {
-    let real = viewer::resolve_for_session(registry, owner, path)?;
+    let real = match viewer::resolve_for_session(registry, owner, path) {
+        Err(CommandError::FileNotFound(_)) => return Ok(FileContent::Missing),
+        other => other?,
+    };
     let (Some(dir), Some(name)) = (real.parent(), real.file_name()) else {
         return Err(CommandError::FileNotFound(path.to_owned()));
     };
