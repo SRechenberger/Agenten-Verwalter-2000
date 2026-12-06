@@ -352,3 +352,22 @@ fn a_folder_behind_a_linked_repository_path_still_shows_its_changes() {
     let changes = load(&case.input(&[&stored], &[], &[]));
     assert_eq!(paths(entry(&changes, "0")), ["sub/other.txt"]);
 }
+
+#[test]
+fn a_folder_worktree_is_an_allowed_root_without_written_files() {
+    let case = case();
+    let worktree = case.ticket_worktree("x");
+    let file = write(&worktree, "src/a.txt", "x\n");
+    let file = file.to_string_lossy().into_owned();
+    // Keine geschriebene Datei der Session: Der Worktree kommt allein aus `folder_worktrees` (E10).
+    let input = case.input(&[&worktree], &[], &[]);
+    assert!(!input.discovered.is_empty());
+    let allowed = crate::file_links::roots(&input).allowed;
+    assert!(crate::viewer::resolve(&file, &allowed).is_ok());
+    // Gegentest: ohne `folder_worktrees` kennt die Grenze den Worktree nicht.
+    let mut without = case.input(&[&worktree], &[], &[]);
+    without.discovered.clear();
+    without.own.folders.clear();
+    let allowed = crate::file_links::roots(&without).allowed;
+    assert!(crate::viewer::resolve(&file, &allowed).is_err());
+}

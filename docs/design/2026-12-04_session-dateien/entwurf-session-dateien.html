@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf Session-Dateien</title>
+<style>
+:root {
+  --bg: #ffffff; --bg-side: #f7f7f8; --bg-hover: #efeff1; --bg-sel: #eef1f5; --border: #e2e2e6; --border-subtle: #ececef;
+  --fg: #3a3a40; --fg-2: #55555c; --muted: #7a7a82; --accent: #ea580c; --accent-subtle: rgba(234,88,12,.10); --accent-text: #c2410c;
+  --wait: #b45309; --wait-subtle: rgba(180,83,9,.10); --pop: #ffffff;
+  --sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; --mono: 'Cascadia Code', Consolas, ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #1f1f22; --bg-side: #19191b; --bg-hover: #2a2a2e; --bg-sel: #2c3039; --border: #34343a; --border-subtle: #2b2b30;
+  --fg: #dcdce0; --fg-2: #b8b8bf; --muted: #8b8b94; --accent: #f97316; --accent-subtle: rgba(249,115,22,.14); --accent-text: #fb923c;
+  --wait: #f59e0b; --wait-subtle: rgba(245,158,11,.12); --pop: #26262a;
+} }
+:root[data-theme="dark"] {
+  --bg: #1f1f22; --bg-side: #19191b; --bg-hover: #2a2a2e; --bg-sel: #2c3039; --border: #34343a; --border-subtle: #2b2b30;
+  --fg: #dcdce0; --fg-2: #b8b8bf; --muted: #8b8b94; --accent: #f97316; --accent-subtle: rgba(249,115,22,.14); --accent-text: #fb923c;
+  --wait: #f59e0b; --wait-subtle: rgba(245,158,11,.12); --pop: #26262a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--sans); }
+header.page { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); background: var(--bg-side); }
+header.page h1 { font-size: 15px; margin: 0 0 4px; }
+header.page p { margin: 0 0 6px; color: var(--fg-2); max-width: 980px; }
+main { padding: 16px; display: grid; gap: 22px; max-width: 1180px; }
+section.card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+section.card > h2 { margin: 0; padding: 8px 12px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--border-subtle); background: var(--bg-side); }
+.note { padding: 8px 12px; color: var(--fg-2); border-top: 1px solid var(--border-subtle); background: var(--bg-side); font-size: 12px; }
+.note li { margin: 2px 0; }
+.crumbs { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.crumbs .title { color: var(--fg-2); }
+.tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.tabs span { padding: 4px 12px; color: var(--fg-2); }
+.tabs span.on { background: var(--accent-subtle); color: var(--accent-text); font-weight: 600; border-bottom: 2px solid var(--accent); }
+.tabs small { color: var(--muted); margin-left: 4px; }
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.pill { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; color: var(--fg); }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; color: var(--muted); min-width: 200px; }
+.body { display: grid; grid-template-columns: 300px 1fr; min-height: 300px; }
+.tree { border-right: 1px solid var(--border-subtle); padding: 6px 0; background: var(--bg-side); overflow: hidden; }
+.row { padding: 3px 10px; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+.row .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .cnt { color: var(--muted); font-size: 11px; }
+.row.head { font-weight: 600; border-top: 1px solid var(--border-subtle); margin-top: 4px; padding-top: 6px; }
+.row.head small { font-weight: 400; color: var(--muted); }
+.row.repo { font-weight: 600; }
+.row.sel { background: var(--bg-sel); }
+.tw { color: var(--muted); width: 10px; display: inline-block; }
+.i1 { padding-left: 22px; } .i2 { padding-left: 34px; } .i3 { padding-left: 46px; } .i4 { padding-left: 58px; }
+.tag { font-size: 11px; border-radius: 4px; padding: 0 5px; background: var(--bg-hover); color: var(--fg-2); }
+.tag.own { background: var(--accent-subtle); color: var(--accent-text); }
+.rtl { direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; font: 12px var(--mono); color: var(--fg-2); }
+.pane { display: flex; flex-direction: column; min-width: 0; }
+.filehead { display: flex; align-items: baseline; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.filehead .sep { color: var(--muted); }
+.filehead b { font: 600 13px var(--mono); }
+.filehead .meta { margin-left: auto; color: var(--muted); }
+.actions { display: flex; gap: 6px; padding: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border-subtle); }
+.btn { border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 3px 10px; font: inherit; }
+.btn[disabled] { color: var(--muted); background: var(--bg-side); cursor: not-allowed; }
+.lock { padding: 4px 12px 8px; color: var(--wait); font-size: 12px; }
+.viewer { margin: 12px; border: 1px dashed var(--border); border-radius: 6px; min-height: 150px; display: grid; place-items: center; color: var(--muted); }
+.code { font: 12px/1.6 var(--mono); padding: 8px 0; }
+.code div { padding: 0 12px; white-space: pre; } .code .n { color: var(--muted); display: inline-block; width: 30px; }
+.empty { margin: auto; text-align: center; color: var(--fg-2); }
+.empty b { display: block; color: var(--fg); margin-bottom: 4px; }
+.chat { padding: 12px 16px; display: grid; gap: 8px; }
+.bubble { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; max-width: 720px; }
+.link { color: var(--accent-text); text-decoration: underline dotted; font-family: var(--mono); font-size: 12px; position: relative; }
+.tip { display: inline-block; margin-left: 8px; background: var(--pop); border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 12px; color: var(--fg-2); }
+.themebar { display: inline-flex; gap: 6px; }
+@media (max-width: 760px) { .body { grid-template-columns: 1fr; } .tree { border-right: 0; border-bottom: 1px solid var(--border-subtle); } }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Entwurf „Session-Dateien“ (Taiga #292 Stufe 2, #387) – Fork</h1>
+  <p>Nachgebaut im Stil der App, keine Screenshots. Er zeigt nur, was neu ist oder der Fork anders macht als Upstream (27297d52, d58b04ac, 379604c). Der Reiter „Scratchpad“ im Bereich „Aktivität“ bleibt unverändert (Entscheidung des Nutzers, 2026-12-04).</p>
+  <div class="themebar"><button class="btn" onclick="setTheme('light')">Hell</button><button class="btn" onclick="setTheme('dark')">Dunkel</button><button class="btn" onclick="setTheme('')">System</button></div>
+</header>
+<main>
+
+<section class="card">
+  <h2>1 · Session mit Repository: Knoten „Session-Dateien“ unter den Repositories, Datei im Betrachter</h2>
+  <div class="crumbs"><span class="title">#7 Kern bauen</span><span class="tabs"><span>Chat</span><span class="on">Dateien <small>4</small></span><span>Artefakte</span></span></div>
+  <div class="toolbar"><span class="pill">Diese Session · #7 ▾</span><span class="search">Dateien suchen … Strg P</span></div>
+  <div class="body">
+    <div class="tree">
+      <div class="row repo"><span class="tw">▸</span><span class="grow">Agenten-Verwalter-2000</span><span class="cnt">4</span></div>
+      <div class="row head"><span class="tw">▾</span><span class="grow">Session-Dateien <small>· 3 Sessions · 9 Dateien</small></span></div>
+      <div class="row i1"><span class="tw">▾</span><span class="grow">#7 Kern bauen</span><span class="tag own">diese Session</span><span class="cnt">6</span></div>
+      <div class="row i2"><span class="tw">▾</span><span class="grow">Scratchpad</span><span class="cnt">3</span></div>
+      <div class="row i3 sel"><span class="tw"></span><span class="grow">bericht.pdf</span></div>
+      <div class="row i3"><span class="tw"></span><span class="grow">probe.sh</span></div>
+      <div class="row i3"><span class="tw">▸</span><span class="grow">logs</span></div>
+      <div class="row i2"><span class="tw">▾</span><span class="grow">Scratchpad Kommandozeile</span><span class="cnt">1</span></div>
+      <div class="row i3"><span class="tw"></span><span class="grow">ausgabe.txt</span></div>
+      <div class="row i2"><span class="tw">▾</span><span class="grow">Weitere Orte</span><span class="cnt">2</span></div>
+      <div class="row i3"><span class="tw">▾</span><span class="grow rtl">/home/nutzer/.verwalter/workspaces/b804c989/notizen</span></div>
+      <div class="row i4"><span class="tw"></span><span class="grow">plan.md</span><span class="tag">verlinkt</span></div>
+      <div class="row i4"><span class="tw"></span><span class="grow">stand.md</span></div>
+      <div class="row i1"><span class="tw">▸</span><span class="grow">#6 Review</span><span class="cnt">2</span></div>
+      <div class="row i1"><span class="tw">▸</span><span class="grow">#5 Planung</span><span class="cnt">1</span></div>
+    </div>
+    <div class="pane">
+      <div class="filehead"><span>Session-Dateien</span><span class="sep">/</span><span>#7</span><span class="sep">/</span><span>Scratchpad</span><span class="sep">/</span><b>bericht.pdf</b><span class="meta">412 KB · heute 21:14</span></div>
+      <div class="actions"><button class="btn">In VS Code öffnen</button><button class="btn">Im Ordner zeigen</button><button class="btn">Mit Standardprogramm öffnen</button><button class="btn">Pfad kopieren</button></div>
+      <div class="viewer">Betrachter (ADR 091): PDF, Bild, Video, Ton · Text wie in „Dateien“</div>
+    </div>
+  </div>
+  <div class="note"><ul>
+    <li>Der Knoten hängt unter den Repository-Knoten im selben Baum (Einhängepunkt ADR 090) und hängt nicht an der Reichweite: Er zeigt immer alle Sessions des Vorhabens. Im Ort Session steht die eigene Gruppe oben und ist offen, im Ort Übersicht sind alle Gruppen zu. In der Ansicht einer Umsetzung gibt es den Knoten nicht.</li>
+    <li>Orte je Session: „Scratchpad“ (Verwalter), „Scratchpad Kommandozeile“ (Claude Code), „Weitere Orte“ (geschriebene oder verlinkte Dateien im Vorhaben außerhalb der Repositories und von <code>.artefakte</code>). Es stehen nur vorhandene Dateien innerhalb der Grenze darin (ADR 023 ∪ Scratchpads der Session).</li>
+    <li>„verlinkt“: Die Session hat die Datei im Chat genannt, aber nicht geschrieben.</li>
+  </ul></div>
+</section>
+
+<section class="card">
+  <h2>2 · Gesperrte Datei: Standardprogramm gesperrt, Satz darunter</h2>
+  <div class="body" style="min-height: 170px">
+    <div class="tree">
+      <div class="row i2"><span class="tw">▾</span><span class="grow">Scratchpad</span><span class="cnt">3</span></div>
+      <div class="row i3"><span class="tw"></span><span class="grow">bericht.pdf</span></div>
+      <div class="row i3 sel"><span class="tw"></span><span class="grow">probe.sh</span></div>
+    </div>
+    <div class="pane">
+      <div class="filehead"><span>Session-Dateien</span><span class="sep">/</span><span>#7</span><span class="sep">/</span><span>Scratchpad</span><span class="sep">/</span><b>probe.sh</b><span class="meta">58 B · heute 21:02</span></div>
+      <div class="actions"><button class="btn">In VS Code öffnen</button><button class="btn">Im Ordner zeigen</button><button class="btn" disabled aria-describedby="lock1">Mit Standardprogramm öffnen</button><button class="btn">Pfad kopieren</button></div>
+      <div class="lock" id="lock1">Standardprogramm gesperrt: Dieser Dateityp könnte ein Programm starten.</div>
+      <div class="code"><div><span class="n">1</span>#!/bin/sh</div><div><span class="n">2</span>echo probe</div></div>
+    </div>
+  </div>
+  <div class="note">Sperre und Satz wie in Stufe 1 (<code>is_program_locked</code>, <code>ExecutableLockHint</code>).</div>
+</section>
+
+<section class="card">
+  <h2>3 · Session ohne Repository (#387): Reiter „Dateien“ in schlanker Form</h2>
+  <div class="crumbs"><span class="title">#2 Notizen sammeln</span><span class="tabs"><span>Chat</span><span class="on">Dateien</span><span>Artefakte</span></span></div>
+  <div class="body" style="min-height: 190px">
+    <div class="tree">
+      <div class="row head" style="border-top:0;margin-top:0"><span class="tw">▾</span><span class="grow">Session-Dateien <small>· 2 Sessions · 3 Dateien</small></span></div>
+      <div class="row i1"><span class="tw">▾</span><span class="grow">#2 Notizen sammeln</span><span class="tag own">diese Session</span><span class="cnt">2</span></div>
+      <div class="row i2"><span class="tw">▸</span><span class="grow">Scratchpad</span><span class="cnt">1</span></div>
+      <div class="row i2"><span class="tw">▸</span><span class="grow">Weitere Orte</span><span class="cnt">1</span></div>
+      <div class="row i1"><span class="tw">▸</span><span class="grow">#1 Start</span><span class="cnt">1</span></div>
+    </div>
+    <div class="pane"><div class="empty"><b>Keine Datei geöffnet</b>Links eine Datei der Sessions wählen.</div></div>
+  </div>
+  <div class="note"><ul>
+    <li>Ohne Repository: keine Leiste mit Reichweite und Suche, keine Übersicht, kein Verlauf, keine Git-Seite, kein Zähler am Reiter. Strg P bleibt an Repositories gebunden.</li>
+    <li>Der Reiter erscheint in Session und Übersicht, sobald das Vorhaben mindestens eine Session-Datei hat; ohne fehlt er. Die Ansicht einer Umsetzung bleibt unverändert.</li>
+    <li>Nachladen beim Statuswechsel der Session und wenn ein Dateilink auf eine Session-Datei wartet.</li>
+  </ul></div>
+</section>
+
+<section class="card">
+  <h2>4 · Dateilink im Chat springt in den Knoten</h2>
+  <div class="chat">
+    <div class="bubble">Den Bericht habe ich unter <span class="link">/home/nutzer/.verwalter/workspaces/b804c989/.scratchpad/7f3c…/bericht.pdf</span><span class="tip">In Dateien öffnen</span> abgelegt, die Notizen in <span class="link">notizen/plan.md:12</span><span class="tip">In Dateien öffnen · Zeile 12</span>.</div>
+  </div>
+  <div class="note"><ul>
+    <li>Liegt die Datei in einem Repository: wie bisher „In Dateien öffnen“ im Baum des Repositorys. Liegt sie sonst in der Grenze (Vorhaben oder Scratchpad der Session): neues Ziel „Session-Datei“, der Klick öffnet „Dateien“, klappt den Knoten bis zur Datei auf und zeigt sie. Steht sie (noch) nicht in der Liste, öffnet die Datei trotzdem im Betrachter.</li>
+    <li>HTML und PDF in einem Repository gehen weiter ins Standardprogramm (ADR 090). Außerhalb der Grenze: wie bisher Fehlerleiste.</li>
+  </ul></div>
+</section>
+
+<section class="card">
+  <h2>5 · Gast (Fernsteuerung): lesen ja, öffnen nein</h2>
+  <div class="body" style="min-height: 150px">
+    <div class="tree">
+      <div class="row i2"><span class="tw">▾</span><span class="grow">Scratchpad Kommandozeile</span><span class="cnt">1</span></div>
+      <div class="row i3 sel"><span class="tw"></span><span class="grow">ausgabe.txt</span></div>
+    </div>
+    <div class="pane">
+      <div class="filehead"><span>Session-Dateien</span><span class="sep">/</span><span>#7</span><span class="sep">/</span><span>Scratchpad Kommandozeile</span><span class="sep">/</span><b>ausgabe.txt</b><span class="meta">1,2 KB · heute 20:58</span></div>
+      <div class="actions"><button class="btn">Pfad kopieren</button></div>
+      <div class="code"><div><span class="n">1</span>cargo test … ok</div></div>
+    </div>
+  </div>
+  <div class="note">Liste und Lesen laufen über den Host (gleiche Grenze). „In VS Code öffnen“, „Im Ordner zeigen“ und „Mit Standardprogramm öffnen“ fehlen beim Gast; Bilder kommen als Bilddaten, Video, Ton und PDF zeigt der Gast nicht (Betrachter am Gast bleibt offen, ADR 091).</div>
+</section>
+
+</main>
+<script>
+function setTheme(t) { if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }
+</script>
+</body>
+</html>

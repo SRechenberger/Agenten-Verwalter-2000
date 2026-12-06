@@ -375,6 +375,56 @@ pub fn untracked_before(
     Ok(latest)
 }
 
+/// Merkt das Scratchpad der Kommandozeile der Session (ADR 091, Nachtrag Stufe 2). Eigene Funktionen
+/// statt `SessionRow`: die Zeile hat 35 Spalten und acht Konstruktoren.
+pub fn set_cli_scratchpad(
+    connection: &Connection,
+    id: &str,
+    dir: &str,
+) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE sessions SET cli_scratchpad_dir = ?2 WHERE id = ?1",
+        params![id, dir],
+    )?;
+    Ok(())
+}
+
+/// Das gemerkte Scratchpad der Kommandozeile; `None`, solange keines gemeldet wurde.
+pub fn load_cli_scratchpad(
+    connection: &Connection,
+    id: &str,
+) -> Result<Option<String>, CommandError> {
+    let dir: Option<Option<String>> = connection
+        .query_row(
+            "SELECT cli_scratchpad_dir FROM sessions WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(dir.flatten())
+}
+
+/// Ob die alten Antworten der Session schon nach Pfaden durchsucht sind.
+pub fn links_scanned(connection: &Connection, id: &str) -> Result<bool, CommandError> {
+    let scanned: Option<bool> = connection
+        .query_row(
+            "SELECT links_scanned FROM sessions WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(scanned.unwrap_or(false))
+}
+
+/// Merkt, dass die alten Antworten der Session durchsucht sind.
+pub fn mark_links_scanned(connection: &Connection, id: &str) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE sessions SET links_scanned = 1 WHERE id = ?1",
+        params![id],
+    )?;
+    Ok(())
+}
+
 /// Löscht die Zeile samt ihrer Chat-Einträge (`ON DELETE CASCADE`).
 pub fn delete(connection: &Connection, id: &str) -> Result<(), CommandError> {
     connection.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;

@@ -56,6 +56,67 @@ Der Einstieg ist nur der Reiter „Scratchpad“ einer lokalen Session: Bild, Vi
 ## Offen für Stufe 2
 
 - Betrachter am Gast: der Host liefert ganze Dateien ohne `Range` (`Source::Remote`), ein Video am Gast spult also nicht.
-- Grenze für verlinkte Dateien (Entscheidung 1 der Story): Stufe 1 gilt für das Vorhaben und das Scratchpad der Session.
+- ~~Grenze für verlinkte Dateien (Entscheidung 1 der Story): Stufe 1 gilt für das Vorhaben und das Scratchpad der Session.~~ Erledigt, siehe „Nachtrag: Stufe 2, Session-Dateien“.
 - Ob der Reiter „Scratchpad“ neben „Session-Dateien“ bleibt.
 - Die Knöpfe „Im Editor öffnen“ und „Pfad kopieren“.
+
+## Nachtrag: Stufe 2, Session-Dateien (Taiga 292, 387)
+
+Stufe 2 erfasst die Dateien, die der Agent in seinen Antworten nennt, und das Scratchpad der Kommandozeile, listet sie je Session des Vorhabens und lässt Dateilinks im Chat darauf und auf Artefakte führen. Die Herkunft des Gedankens sind die Upstream-Stände 10a353fa (Erfassen), 35ab05f5 (Liste) und 27297d52 (Link-Ziel); übernommen ist die Idee, nicht der Diff: Upstreams namensbasierte Grenze, `record_linked_file`, die Sperrliste mit Ausführungsbit, `FileRef`, `file_reveal` und eine zweite Registrierung von `file_open_default` gibt es hier nicht.
+
+### Erfassen
+
+- **Tabelle** `session_links(session_id, path, first_seen_at, last_seen_at)`, Schlüssel `(session_id, path)`; die Zeilen verschwinden mit der Session (`ON DELETE CASCADE`). Ein Pfad, der noch einmal vorkommt, hebt nur `last_seen_at`.
+- **Spalten** `sessions.cli_scratchpad_dir` (das Scratchpad der Kommandozeile) und `sessions.links_scanned`. Beide schreiben eigene Funktionen (`set_cli_scratchpad`, `load_cli_scratchpad`, `mark_links_scanned`), nicht `SessionRow`.
+- **Parser** (`session_listing::links::link_candidates`): Er liest nur den Antworttext des Agenten (`AgentEvent::Text`), keine Werkzeugausgabe, kein Denken und keine Nutzernachricht. Treffer sind Inline-Code, dessen ganzer Inhalt ein Pfad ist, und Ziele von Markdown-Links (mit `<…>`, mit Titel, Prozent-Kodierung wird aufgelöst). Codeblöcke (` ``` ` und `~~~`) überspringt er. Es zählen nur absolute Pfade, keine UNC-Pfade (`\\…`, `//…`), und nur die Endungen von `filePathOf` in `src/lib/fileLinks.ts` (`OPENABLE_EXTENSIONS`, `VIEWABLE_EXTENSIONS`) samt `mp4`, `webm`, `mp3`, `wav`, `ogg`, `m4a`; ein angehängtes `:12` oder `:12:3` entfällt.
+- **Scratchpad der Kommandozeile:** `AgentEvent::ScratchpadDir` (`system/init`) speichert den Ordner, sobald er sich ändert. Er ist Teil der Grenze (siehe unten).
+- **Nachlesen:** `session_files_list` liest die alten Antworten einer Session einmal nach Pfaden durch und setzt dann `links_scanned`; die Erfassung im Betrieb schreibt bei jeder neuen Antwort mit.
+
+### Grenze
+
+`viewer::allowed_roots(registry, session_id)` liefert die Wurzeln aus ADR 023 (`file_links::roots(…).allowed`), das Scratchpad des Verwalters dieser Session und das Scratchpad der Kommandozeile dieser Session. Das Scratchpad einer anderen Session gehört nicht dazu. Ein Scratchpad-Ordner, der selbst ein symbolischer Link ist, fällt weg (`viewer::real_scratchpad`), weil er jeden Ordner, auf den er zeigt, zur Wurzel machte. `resolve_for_session` und alle Befehle unten prüfen nur über diese Funktion und `viewer::resolve`; `resolve` lehnt zusätzlich Netzwerkpfade (`\\…`, auch `\\?\UNC\…`) ab, bevor es auf das Dateisystem zugreift. Lesen und Öffnen prüfen mit den Wurzeln der **Besitzer-Session** (die Session der Gruppe bzw. des Links), nicht der anfragenden. Für Gäste gilt dieselbe Grenze, weil Liste und Lesen auf dem Host laufen. Dadurch gilt die Grenze für `file_view_url` und `file_open_default` jetzt mit dem Scratchpad der Kommandozeile.
+
+### Liste
+
+`session_files_list(sessionId)` liefert `SessionFilesListing`: je Session des Zuhauses der anfragenden Session (`home_members`, wie `files_history(Project)`) eine Gruppe, die anfragende zuerst, danach die übrigen nach Nummer absteigend; eine Gruppe ohne Dateien und ohne Fehler fehlt. Je Session gehören dazu die Dateien ihres Scratchpads (`SessionFileOrigin::Scratchpad`), ihres Scratchpads der Kommandozeile (`CliScratchpad`) und unter `Elsewhere` ihre geschriebenen (`session_files`) und genannten (`session_links`) Pfade, sofern sie in keinem Repository-Eintrag (`sources::sources`), nicht in `.artefakte` und in keinem Scratchpad liegen. Jede Datei muss `viewer::resolve` mit den Wurzeln aus ADR 023 und den beiden Scratchpads *dieser* Session bestehen, sonst fehlt sie ohne Fehler; es gibt kein `exists`, die Liste enthält nur vorhandene Dateien. Die Dateien einer Gruppe sind nach Ort, Ordner und Name sortiert. Ein Scratchpad, das sich nicht lesen lässt (nicht: das fehlt), steht als Satz in `errors`; `truncated` kommt von `scratchpad::list` (2000 Einträge je Ordner).
+
+### Dateilinks
+
+`file_link_resolve` sucht in den Wurzeln aus ADR 023 und den beiden Scratchpads der Session des Links, prüft in dieser Reihenfolge und schreibt nichts:
+
+1. ohne Ordner und nicht gefunden → `name`;
+2. `html`/`htm` → `external`;
+3. im Repository-Eintrag → `pdf` ist `external`, sonst `view`;
+4. in `.artefakte` → `artifact { file }` (so, wie `artifacts::artifact_file_of` die Datei nennt);
+5. sonst in der Grenze → `sessionFile { path, line? }` mit dem kanonischen Pfad wie in `SessionFile.path`;
+6. außerhalb → `FileNotAllowed`.
+
+Eine PDF im Repository öffnet also weiter im Standardprogramm, eine PDF im Scratchpad zeigt der Betrachter. Eine HTML-Seite im Scratchpad ergibt `external` und öffnet sich: `file_link_open` prüft mit denselben Wurzeln wie `file_link_resolve` (ADR 023 und die beiden Scratchpads der Session, auch als Basen für relative Pfade; gemeinsame Hilfsfunktion `link_roots` in `commands/file_links.rs`), die Endungsprüfung von `file_links::resolve` bleibt.
+
+### Befehle und Fernsteuerung
+
+| Befehl | Argumente | Ergebnis | Klasse |
+|---|---|---|---|
+| `session_files_list` | `sessionId` (anfragende Session) | `SessionFilesListing` | `HostRead`, `IdKind::Session` |
+| `session_file_read` | `sessionId` (Besitzer), `path` (absolut) | `FileContent` (wie `files_read`) | `HostRead`, `IdKind::Session` |
+| `file_open_in_editor` | `sessionId` (Besitzer), `path`, `line?` | `()` (VS Code über `git::actions::open_file_in_vs_code`) | `NeverGuestOpen`, `IdKind::Session` |
+| `file_link_resolve` | unverändert, zwei neue Varianten im Ergebnis | `FileLinkTarget` | unverändert `HostRead` |
+| `file_view_url`, `file_open_default` | unverändert | unverändert | unverändert Klasse E, Grenze jetzt aus `allowed_roots` |
+
+`file_open_in_editor` sperrt keine Programme: VS Code zeigt die Datei nur an und führt sie nicht aus; die Sperre aus „Sperrliste“ gilt fürs Standardprogramm. `scratchpad_list` und `scratchpad_read` bleiben, weil der Reiter „Scratchpad“ bleibt. Es gibt kein neues MCP-Werkzeug. Die Typen (`SessionFile`, `SessionFileGroup`, `SessionFileOrigin`, `SessionFilesListing`) stehen in `src-tauri/src/session_listing/model.rs`, die Feldnamen wie im Upstream-Typ.
+
+### Migration
+
+Die Nummer ist 053 (`053_session_links.sql`, am Ende der Liste; 051 gehört der Anleitung, ADR 092, 052 den Worktrees, ADR 093). Sie legt `session_links` an und ergänzt `sessions` um `cli_scratchpad_dir` und `links_scanned` (Standard 0, die alten Antworten jeder Bestands-Session werden also einmal nachgelesen).
+
+### Oberfläche
+
+Entwurf: `docs/design/2026-12-04_session-dateien/`. Aufruf der Befehle in `src/lib/sessionFiles.ts` (`listSessionFiles`, `readSessionFile`, `openFileInEditor`) neben `file_view_url` und `file_open_default` in `src/lib/viewer.ts`. Übernommen sind Upstreams 27297d52 (Knoten, `TreeToggle`, `FolderIcon`, `treeIndent`) und d58b04ac (vier Knöpfe), mit diesen Abweichungen:
+
+- **Der Knoten** (`SessionFilesNode`, Zeilen aus `buildSessionRows`, Selbsttest `buildSessionRows.selftest.ts`) hängt in `FilesView` an keiner Reichweite und hat keinen Session-Filter: Er zeigt immer alle Gruppen der Liste, gelesen über die Session der Ansicht (`useSessionFiles`). Im Ort Session ist die eigene Gruppe mit ihren Orten offen und trägt „diese Session“, im Ort Übersicht sind alle Gruppen zu; im Ort Umsetzung gibt es keinen Knoten und keine Abfrage. Es gibt kein `exists`: Eine verschwundene Datei fehlt in der Liste, und eine offene zeigt den Zustand „gelöscht“ wie in „Dateien“; eine Datei, die es nicht mehr gibt, liest `session_file_read` als `missing`.
+- **Besitzer:** Eine offene Datei trägt in `OpenTarget.ownerId` die Session der Gruppe. Lesen (`session_file_read`), Betrachter (`file_view_url`), VS Code und Standardprogramm laufen immer über sie, nicht über die Session der Ansicht, weil die Grenze für den Besitzer geprüft ist. Auch „Weitere Orte“ ist deshalb nur über den absoluten Pfad erreichbar und nicht über `entry_dir` (ADR 090).
+- **Datei-Ansicht** (`SessionFileViewer`): Pfadkette „Session-Dateien / #n / Ort / Name“, Größe und Zeit aus der Liste und die Knöpfe „In VS Code öffnen“ (mit der obersten sichtbaren Zeile), „Im Ordner zeigen“ (`revealItemInDir` wie im Reiter „Scratchpad“), „Mit Standardprogramm öffnen“ und „Pfad kopieren“. „Mit Standardprogramm öffnen“ ist bei `SessionFile.executable` gesperrt, `ExecutableLockHint` steht darunter und der Knopf nennt ihn per `aria-describedby`. Bei `SessionFile.viewer` zeigt ein lokaler Nutzer den Betrachter (`ViewerFrame`, Adresse über den Besitzer), sonst und beim Gast zeigt `FileContentView` den Inhalt aus dem Core (Text, Bild, „Keine Vorschau“).
+- **Gast:** Er liest und sieht den Knoten, hat aber nur „Pfad kopieren“ (`useSessionIsRemote`) und keinen Betrachter; die Befehle sind ohnehin `NeverGuestOpen` (siehe „Befehle und Fernsteuerung“).
+- **Sprung aus dem Chat** (`FileLink`, `openFromLink`): `FileLinkSessionContext` trägt eine `LinkSession` (`sessionId` des Chats, `projectId` = `homeIdOf`); der Chat, das Popup im Dashboard und `Markdown` liefern und lesen sie, am Gast bleibt der Wert `null` und der Pfad Text. Die Beschriftung bei `sessionFile` ist „In Dateien öffnen“ (mit Zeile: „… · Zeile n“), bei `artifact` „In Artefakte öffnen“; `artifact` wählt die Datei in „Artefakte“ (`useArtifactsStore.select`) und wechselt dorthin. Ein `sessionFile` merkt `FilesView` als `PendingLink` (`path` absolut, `line`) und sucht ihn mit `findSessionFile` in der Liste (erst den genauen Pfad, dann ohne Groß-/Kleinschreibung und Trennzeichen unter Windows; `resolveLink.ts`, Selbsttest in `buildSessionRows.selftest.ts`). Ein Treffer klappt den Knoten bis zur Datei auf und zeigt sie. Fehlt sie, liest `FilesView` die Liste einmal neu und öffnet die Datei sonst trotzdem mit der Session des Links als Besitzer; die Grenze prüft der Core beim Lesen. Upstreams Meldung „Datei nicht gefunden“ entfällt, und Upstreams Feld `real` gibt es nicht, weil `SessionFile.path` schon der kanonische Pfad ist. Die Endungen `mp4`, `webm`, `mp3`, `wav`, `ogg`, `m4a` sind Links im Chat (`fileLinks.ts`).
+- **Ohne Repository (#387, Upstream 379604c):** Der Reiter „Dateien“ erscheint in der Session bei `repositoryCount > 0` oder wenn das Vorhaben eine Session-Datei hat, in der Übersicht bei einem Repository im Vorhaben oder einer Session-Datei; die Umsetzung bleibt bei den Repositories. `useSessionFileCount` zählt nur ohne Repository und lädt beim Statuswechsel der Session und für einen wartenden Dateilink nach. `FilesView` zeigt dann die schlanke Form: keine Leiste, keine Übersicht, kein Verlauf, keine Git-Seite, keinen Zähler am Reiter; ohne geöffnete Datei steht „Keine Datei geöffnet“, und der Knopf in der Datei-Ansicht heißt „← Schließen“ statt „← Übersicht“. Die Liste lädt dort mit dem Status der Session nach, weil der Stempel der Changes nie wechselt. Strg P und `/files` bleiben an Repositories gebunden.
+- **Unverändert** bleiben der Reiter „Scratchpad“ im Bereich „Aktivität“, die Ansicht einer Umsetzung und `ImplementationHeader`.

@@ -86,6 +86,9 @@ use verwalter_lib::{
     review::model::{CommentTarget, ReviewComment},
     runs::model::{ProgressUnit, RunProgress, RunStatus},
     session_folders::model::{FolderOrigin, SessionFolder, SessionFoldersChangedEvent},
+    session_listing::model::{
+        SessionFile, SessionFileGroup, SessionFileOrigin, SessionFilesListing,
+    },
     session_tools::model::SelfRelease,
     sessions::model::{
         AwaitedScript, ChatEntryEvent, ChatPage, DiscardOutcome, SendOutcome, SessionOverlap,
@@ -226,6 +229,10 @@ fn main() -> Result<(), ts_rs::ExportError> {
     TextPreview::export_all(&cfg)?;
     ScratchpadEntry::export_all(&cfg)?;
     ScratchpadListing::export_all(&cfg)?;
+    SessionFileOrigin::export_all(&cfg)?;
+    SessionFile::export_all(&cfg)?;
+    SessionFileGroup::export_all(&cfg)?;
+    SessionFilesListing::export_all(&cfg)?;
     BackgroundChangedEvent::export_all(&cfg)?;
     ContextCategory::export_all(&cfg)?;
     ContextFile::export_all(&cfg)?;

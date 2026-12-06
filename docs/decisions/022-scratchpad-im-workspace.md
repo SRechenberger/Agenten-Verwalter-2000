@@ -23,3 +23,7 @@ ADR 007 hat Claudes eigenen Scratchpad-Ordner aus `system/init.scratchpad_path` 
 - Der Agent hält sich an die Vorgabe, weil sie im Systemprompt steht. Erzwungen ist sie nicht: Ein Shell-Befehl kann weiter nach `%TEMP%` schreiben.
 - Der Workspace jedes gestarteten Vorhabens bekommt einen Ordner `.scratchpad`; er wächst, bis das Vorhaben gelöscht wird.
 - Projektanweisungen, die einen anderen Ablageort nennen (`_scratch\`), stehen gegen die Vorgabe; der Systemprompt-Zusatz verbietet Scratch-Ordner in Repositories ausdrücklich.
+
+## Nachtrag: Stufe 2, Session-Dateien (Taiga 292, 387)
+
+Das Scratchpad der Kommandozeile, das `system/init` meldet, wird an der Session gespeichert und ist Teil der Grenze der Session-Dateien: [ADR 091](091-betrachter.md), Nachtrag „Stufe 2, Session-Dateien“, Abschnitt „Grenze“. Das gemeldete Verzeichnis ersetzt das vorgegebene Scratchpad des Verwalters nicht; beide gelten.

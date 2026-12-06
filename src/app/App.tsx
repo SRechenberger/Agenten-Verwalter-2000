@@ -37,6 +37,8 @@ import { countChangedFiles } from '@/features/changes/changesScope';
 import { useSessionChanges } from '@/features/changes/useSessionChanges';
 import { FilesView } from '@/features/files/FilesView';
 import type { FilesPlace } from '@/features/files/filesReach';
+import { filesViewKeyOfSession } from '@/features/files/openFromLink';
+import { useSessionFileCount } from '@/features/files/useSessionFileCount';
 import { ProjectOverview } from '@/features/projects/ProjectOverview';
 import { chooseSession, sessionsOf } from '@/features/projects/projectStatus';
 import { useProjectGroups } from '@/features/projects/useProjectGroups';
@@ -105,6 +107,7 @@ import {
 } from '@/lib/activityArea';
 import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
 import { useFilesStore } from '@/stores/files';
+import type { PendingLink } from '@/stores/files';
 import { useImplementationStore } from '@/stores/implementation';
 import { useReviewStore } from '@/stores/review';
 import {
@@ -400,13 +403,41 @@ export function App(): ReactElement {
     stationId: shownStationId,
   });
 
-  // Der gewählte Reiter bleibt beim Session-Wechsel stehen; ohne Repository gibt es keine Dateien.
-  const isFilesView: boolean = isOverview
-    ? (isImplementation ? implementationView : projectView) === 'files' && hasProjectRepositories
-    : !isMainReplaced &&
+  // Ohne Repository zeigt „Dateien“ nur die Session-Dateien; ob es welche gibt, wird dafür eigens gezählt. Die
+  // Umsetzung bleibt bei den Repositories.
+  const fileCountSessionId: string | null =
+    !isMainReplaced &&
+    currentSession !== undefined &&
+    !isImplementation &&
+    (isOverview ? !hasProjectRepositories : currentSession.repositoryCount === 0)
+      ? currentSession.id
+      : null;
+  // Ein Dateilink mitten im Zug kann auf die erste Session-Datei zeigen: er muss neu zählen lassen, sonst öffnet
+  // sich der Reiter erst beim nächsten Statuswechsel.
+  const waitingSessionFile: string = useFilesStore((state) => {
+    const link: PendingLink | null | undefined =
+      state.selections[filesViewKeyOfSession(fileCountSessionId ?? '')]?.pendingLink;
+    return link?.kind === 'session' ? link.path : '';
+  });
+  const sessionFileCount: number | null = useSessionFileCount(
+    fileCountSessionId,
+    `${currentSession?.status ?? ''}|${waitingSessionFile}`,
+  );
+  const hasSessionFiles: boolean = (sessionFileCount ?? 0) > 0;
+  // Der gewählte Reiter bleibt beim Session-Wechsel stehen; ohne Repository gibt es „Dateien“ nur mit
+  // Session-Dateien.
+  let isFilesView: boolean;
+  if (!isOverview) {
+    isFilesView =
+      !isMainReplaced &&
       activeView === 'files' &&
       currentSession !== undefined &&
-      currentSession.repositoryCount > 0;
+      (currentSession.repositoryCount > 0 || hasSessionFiles);
+  } else if (isImplementation) {
+    isFilesView = implementationView === 'files' && hasProjectRepositories;
+  } else {
+    isFilesView = projectView === 'files' && (hasProjectRepositories || hasSessionFiles);
+  }
   // Die Artefakte gehören dem Vorhaben; in der Übersicht fragt die neueste Session ab (wie bei den Changes).
   const { list: artifacts }: { list: ArtifactList | null } = useProjectArtifacts(
     isMainReplaced ? null : (currentSession?.id ?? null),
@@ -716,6 +747,7 @@ export function App(): ReactElement {
         git={git}
         sessionChanges={sessionChanges}
         onChanged={reloadAfterGitAction}
+        hasRepositories={place === 'session' ? base.repositoryCount > 0 : hasProjectRepositories}
       />
     );
   }
@@ -732,6 +764,7 @@ export function App(): ReactElement {
           activeView={projectViewShown()}
           changesCount={changes === null ? null : countChangedFiles(changes)}
           artifactCount={artifactCount}
+          hasSessionFiles={hasSessionFiles}
           onShowView={showProjectView}
           onProjectChanged={upsertProject}
           terminalCount={runningTerminalCount}
@@ -1008,6 +1041,7 @@ export function App(): ReactElement {
             changes={changes}
             gitStatus={gitStatus}
             artifactCount={artifactCount}
+            hasSessionFiles={hasSessionFiles}
             runningActivityCount={countRunning(backgroundItems)}
             isActivityOpen={isActivityOpen}
             onToggleActivity={toggleActivityOpen}

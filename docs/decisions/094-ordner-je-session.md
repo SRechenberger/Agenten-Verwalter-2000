@@ -1,6 +1,6 @@
 # 094 — Ordner je Session
 
-**Status:** in Umsetzung (Taiga 105, Version 0.83.0; Migration vorläufig 053) · **Datum:** 2026-12-06 · baut auf [ADR 014](014-changes-je-session.md), [ADR 090](090-dateien-ansicht.md) und [ADR 093](093-worktrees-je-vorhaben.md)
+**Status:** in Umsetzung (Taiga 105, Version 0.83.0; Migration 54) · **Datum:** 2026-12-06 · baut auf [ADR 014](014-changes-je-session.md), [ADR 090](090-dateien-ansicht.md) und [ADR 093](093-worktrees-je-vorhaben.md)
 
 Der Kern (Task 417, Lane `kern`) steht: Tabelle, Prüfung, Registry, Befehle und die Changes. „Werkzeug und Plan“ ergänzt
 Lane `agenten`, „Oberfläche“ Lane `ui`.
@@ -83,10 +83,11 @@ Folgt mit Lane `ui` (Knopf „Ordner“, Klappfenster, Hinweis der Reichweite).
 
 ## Folgen
 
+- Die Worktrees einer Station gehören über E10 zu den Einträgen von `changes_input` und damit zu `file_links::roots(&input).allowed` und `viewer::allowed_roots`, auch wenn dort keine Session geschrieben hat (Test `a_folder_worktree_is_an_allowed_root_without_written_files`). Eine Datei im Worktree einer Station steht im Baum unter dem Eintrag des Worktrees, nicht im Knoten „Session-Dateien“. Das folgt aus [ADR 091](091-betrachter.md), Nachtrag Stufe 2, Auflösung Schritt 3 („im Repository-Eintrag“ vor „sonst in der Grenze“) und ist kein Fehler.
 - Eine Session zeigt in den Changes aller drei Reichweiten, was in ihren Ordnern liegt, ohne dass ein Agent dort schrieb.
 - Uncommittetes im Ordner zählt im Git-Bereich als eigen (O3): `changes::foreign_uncommitted` teilt `open_uncommitted`.
   Es fehlt in `GitEntryStatus.foreign`, und die Commit-Box hakt es vor.
 - Ein Ticket-Worktree zeigt nur noch den Branch gegen `origin/<Basis>`, nicht gegen den lokalen Standard-Branch: Commits,
   die `origin/<Basis>` schon enthält, fallen aus seinen Einträgen.
-- Die Migration (vorläufig 053) legt `session_folders` an und die Spalte `implementation_stations.folders` für Lane
-  `agenten`; die endgültige Nummer trägt der letzte Abgleich ein.
+- Die Migration (54, nach 053 `session_links` von Session-Dateien) legt `session_folders` an und die Spalte `implementation_stations.folders` für Lane
+  `agenten`; der Abgleich mit `dev` hat sie von 053 auf 54 verschoben.
