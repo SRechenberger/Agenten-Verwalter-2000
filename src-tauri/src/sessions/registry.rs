@@ -5510,7 +5510,7 @@ fn update<R>(
     };
     outbox.emit(app, session);
     // Ein Kind-Master ist keine Station: Die Sprint-Station folgt ihm nur, wenn die Umsetzung des Sprints
-    // neu gemeldet wird (B3). `implementation://changed` erreicht auch den Gast.
+    // neu gemeldet wird (B3). Ein Gast sieht keinen Sprint (ADR 084).
     if outbox.summary_dirty
         && let Some(registry) = app.try_state::<SessionRegistry>()
         && let Some(view) = registry.child_master_view(&session.id)
