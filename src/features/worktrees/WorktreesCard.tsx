@@ -181,19 +181,21 @@ export function WorktreesCard({
         {loaded.worktrees.length === 0 ? (
           <p className="worktrees-card__note">{EMPTY_TEXT}</p>
         ) : (
-          <table className="worktrees-card__table">
-            <thead>
-              <tr>
-                <th>Ordner</th>
-                <th>Branch</th>
-                <th>Zustand</th>
-                <th className="worktrees-card__size">Größe</th>
-                <th>Station</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>{loaded.worktrees.map(renderRow)}</tbody>
-          </table>
+          <div className="worktrees-card__scroll">
+            <table className="worktrees-card__table">
+              <thead>
+                <tr>
+                  <th>Ordner</th>
+                  <th>Branch</th>
+                  <th>Zustand</th>
+                  <th className="worktrees-card__size">Größe</th>
+                  <th>Station</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>{loaded.worktrees.map(renderRow)}</tbody>
+            </table>
+          </div>
         )}
         <p className="worktrees-card__note">{HOW_TEXT}</p>
       </>
