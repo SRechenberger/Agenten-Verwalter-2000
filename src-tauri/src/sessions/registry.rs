@@ -5509,6 +5509,14 @@ fn update<R>(
         result
     };
     outbox.emit(app, session);
+    // Ein Kind-Master ist keine Station: Die Sprint-Station folgt ihm nur, wenn die Umsetzung des Sprints
+    // neu gemeldet wird (B3). Ein Gast sieht keinen Sprint (ADR 084).
+    if outbox.summary_dirty
+        && let Some(registry) = app.try_state::<SessionRegistry>()
+        && let Some(view) = registry.child_master_view(&session.id)
+    {
+        crate::implementation::announce(app, &view);
+    }
     if outbox.inbox_changed
         && let Some(registry) = app.try_state::<SessionRegistry>()
     {

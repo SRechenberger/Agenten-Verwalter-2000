@@ -1,9 +1,8 @@
 # 094 — Ordner je Session
 
-**Status:** in Umsetzung (Taiga 105, Version 0.83.0; Migration 54) · **Datum:** 2026-12-06 · baut auf [ADR 014](014-changes-je-session.md), [ADR 090](090-dateien-ansicht.md) und [ADR 093](093-worktrees-je-vorhaben.md)
+**Status:** angenommen (Taiga 105, Version 0.83.0; Migration 54) · **Datum:** 2026-12-06 · baut auf [ADR 014](014-changes-je-session.md), [ADR 090](090-dateien-ansicht.md) und [ADR 093](093-worktrees-je-vorhaben.md)
 
-Der Kern (Task 417, Lane `kern`) steht: Tabelle, Prüfung, Registry, Befehle und die Changes. „Werkzeug und Plan“ steht
-(Task 418, Lane `agenten`), „Oberfläche“ ergänzt Lane `ui`.
+Umgesetzt sind der Kern (Tabelle, Prüfung, Registry, Befehle und die Changes), Werkzeug und Plan sowie die Oberfläche.
 
 ## Kontext
 

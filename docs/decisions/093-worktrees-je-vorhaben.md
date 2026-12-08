@@ -1,6 +1,6 @@
 # 093 — Worktrees je Vorhaben
 
-**Status:** in Umsetzung (Taiga 385, Version 0.83.0; Migration 052) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
+**Status:** angenommen (Taiga 385, Version 0.83.0; Migration 052) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
 
 Der Kern (Task 394, Lane `kern`) und die Agenten (Task 395, Lane `agenten`: Rechte, Werkzeuge, Feld im Plan, Grenzen)
 stehen. „Überwachung und Karten“ ergänzt Lane `karten`, „Oberfläche“ Lane `ui`.
@@ -287,7 +287,8 @@ Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie 
   Repositories (E12). Je Dateisystem (`volume`) eine Platzanzeige mit der Warnschwelle als Marke, rot darunter; je
   Worktree eine Zeile mit Ordner (kurz `…-wt-…`, ganzer Pfad im `title`), Branch und Basis, den Zustandsmarken, der
   Größe oder „—“ und der Station mit „schreibt“ oder „liest“. Die Liste lädt `worktree_list` und bei
-  `worktrees://changed` dieses Vorhabens neu. Neben den Repositories steht einmal je Vorhaben, dass Haupt-Checkouts für Agenten nur
+  `worktrees://changed` dieses Vorhabens neu. Die Tabelle scrollt waagerecht in der Karte (`worktrees-card__scroll`),
+  damit „Freigeben“ im schmalen Fenster erreichbar bleibt (0.83.0). Neben den Repositories steht einmal je Vorhaben, dass Haupt-Checkouts für Agenten nur
   lesbar sind, und nur, wenn mindestens ein Repository Git hat (ein Name, den `list_repositories` nicht kennt, etwa beim
   Vorhaben eines Hosts, zählt als Git); ein Vorhaben nur mit Ordnern ohne Git zeigt sie nicht.
 - **Freigeben** (E3, E16): `worktree_release` ohne `force`. Gelöscht → ein Hinweis mit den frei gewordenen GB und dem
