@@ -22,7 +22,7 @@ use crate::error::CommandError;
 use crate::filesystem::workspace::home_dir;
 use crate::session_tools::tools::MAX_SUBJECT_CHARS;
 use crate::sessions::model::SessionSummary;
-use crate::sessions::registry::{SessionRegistry, WorktreeStart};
+use crate::sessions::registry::{SessionRegistry, WorktreeStart, emit_session_folders_changed};
 
 const HELD_BY_CANCEL: &str =
     "Eine Anfrage zum Abbrechen liegt vor; erst bestätigen oder verwerfen.";
@@ -745,6 +745,12 @@ fn start_claimed(
         registry.set_endpoint(app, &created.id, None)?;
     }
     registry.bind_station(app, implementation_id, station_id, &created.id)?;
+    // ADR 094: die Ordner aus dem Plan; ein ungültiger Eintrag kommt ins Log und hält den Start nicht auf.
+    if let Some(folders) = &station.folders
+        && registry.apply_planned_folders(&created.id, folders)
+    {
+        emit_session_folders_changed(app, &created.id);
+    }
     // Ab jetzt zählt der Start, nicht die Session (ADR 068).
     registry.note_station_session(station_id, &created.id);
     if phase.mark.is_some() {

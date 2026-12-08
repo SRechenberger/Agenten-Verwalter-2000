@@ -48,6 +48,9 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "background_output",
             "scratchpad_list",
             "scratchpad_read",
+            // Zugewiesene Ordner der Session (ADR 094): ein Gast liest sie als Inhaber.
+            "session_folders",
+            "session_folders_start",
             "changes_load",
             "changes_file_diff",
             "changes_file_lines",
@@ -107,6 +110,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         Some(IdKind::Session),
         &[
             "artifact_state_reset",
+            "session_folders_change",
             "artifact_state_save",
             "background_stop",
             "chat_send",

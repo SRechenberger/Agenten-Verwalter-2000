@@ -85,6 +85,7 @@ use verwalter_lib::{
     retro::model::{RetroExport, RetroProgress},
     review::model::{CommentTarget, ReviewComment},
     runs::model::{ProgressUnit, RunProgress, RunStatus},
+    session_folders::model::{FolderOrigin, SessionFolder, SessionFoldersChangedEvent},
     session_listing::model::{
         SessionFile, SessionFileGroup, SessionFileOrigin, SessionFilesListing,
     },
@@ -294,6 +295,9 @@ fn main() -> Result<(), ts_rs::ExportError> {
     ProjectWorktrees::export_all(&cfg)?;
     ReleaseOutcome::export_all(&cfg)?;
     WorktreesChangedEvent::export_all(&cfg)?;
+    FolderOrigin::export_all(&cfg)?;
+    SessionFolder::export_all(&cfg)?;
+    SessionFoldersChangedEvent::export_all(&cfg)?;
     WorktreeCard::export_all(&cfg)?;
     CleanupItem::export_all(&cfg)?;
     CleanupKind::export_all(&cfg)?;

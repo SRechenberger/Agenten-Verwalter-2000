@@ -51,7 +51,7 @@ Jeder neue Befehl hat genau eine Klasse in `remote/access.rs` ([ADR 059](059-rem
 
 ## Einhängepunkte für #105 und #292/#387
 
-- **#105 (Ordner je Session):** Die Reichweite `Session` ist der Einhängepunkt. `changes_input(Session)` und `files_history(Session)` kennen genau die Ordner einer Session; ein Ordner je Session ändert, welche Einträge `sources::sources` für sie baut, nicht die Befehle der Ansicht.
+- **#105 (Ordner je Session), erfüllt durch [ADR 094](094-ordner-je-session.md):** Die Reichweite `Session` ist der Einhängepunkt. `changes_input(Session)` und `files_history(Session)` kennen genau die Ordner einer Session; ein Ordner je Session ändert, welche Einträge `sources::sources` für sie baut, nicht die Befehle der Ansicht.
 - **#292 Stufe 2 und #387 (Dateien ohne Repository, Session-Dateien):** Der Einhängepunkt ist der Baum je Repository. Eine Gruppe (`group`, `groupName`) ist ein Knoten der Oberfläche; Dateien ohne Repository kommen als weitere Knoten neben den Repository-Knoten hinzu, mit einem eigenen Schlüssel und Ordner, den `entry_dir` auflöst (`checked_path` gilt dort wie überall). Ein einzelner Knoten im Baum öffnet über dieselben Befehle `files_read` und `files_open_in_editor`. Die Session-Dateien sind eine Ausnahme: Sie lesen über den absoluten Pfad mit `session_file_read` (und öffnen mit `file_open_in_editor`), nicht über `entry_dir`, weil „Weitere Orte“ außerhalb jedes Eintrags liegt; der Knoten „Session-Dateien“ hängt dafür an keiner Reichweite ([ADR 091](091-betrachter.md), Nachtrag Stufe 2, Abschnitt „Oberfläche“).
 
 ## Oberfläche

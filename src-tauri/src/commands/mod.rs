@@ -29,6 +29,7 @@ pub mod remote;
 pub mod repositories;
 pub mod retro;
 pub mod session_files;
+pub mod session_folders;
 pub mod sessions;
 pub mod settings;
 pub mod side;

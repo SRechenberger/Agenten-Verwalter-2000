@@ -28,6 +28,8 @@ interface FilesToolbarProps {
   isPickerOpen: boolean;
   /** Der Aufklapper, solange er offen ist. */
   picker: ReactNode;
+  /** Knopf „Ordner“ samt Klappfenster, nur im Ort Session. */
+  folders: ReactNode;
   /** Die Dateisuche am rechten Rand. */
   search: ReactNode;
   onTogglePicker: () => void;
@@ -45,6 +47,7 @@ export function FilesToolbar({
   isReachChanged,
   isPickerOpen,
   picker,
+  folders,
   search,
   onTogglePicker,
   onResetReach,
@@ -84,6 +87,7 @@ export function FilesToolbar({
           Standard
         </button>
       )}
+      {folders}
       <FilesSegment label="Blickwinkel" options={SCOPE_OPTIONS} value={scope} onChange={onScope} />
       <span className="files-toolbar__summary">
         {fileCountLabel(fileCount)} · <ChangeMarks added={added} deleted={deleted} />

@@ -679,6 +679,7 @@ impl SessionRegistry {
         self.check_commands(home, stations, patches)?;
         model::check_kinds_at_home(matches!(home, Home::Sprint(_)), stations)?;
         self.check_station_worktrees(home, stations, patches)?;
+        self.check_station_folders(home, stations, patches)?;
         for (field, station) in stations {
             if let Some(project) = &station.project {
                 self.resolve_sprint_project(

@@ -326,6 +326,8 @@ Die Oberfläche (Lane `ui`) zeigt und bedient, was Kern und Karten liefern; sie 
 
 ## Ort für #105
 
+E10 ist umgesetzt in [ADR 094](094-ordner-je-session.md): Die Worktrees einer Session gelten dort als zugewiesene Ordner.
+
 Das Vorhaben „Ordner“ (Taiga 105) zeigt den Worktree einer Station später als Ordner in ihren Changes; E10 wird hier nicht
 gebaut. Der Worktree einer Station steht in `implementation_stations.worktree_id` → `worktrees.id` (die Zeile mit `path`),
 die Angabe aus dem Plan in `implementation_stations.worktree`. An der Tauri-Grenze stehen beide in `StationView.worktree`

@@ -1,6 +1,7 @@
 pub mod workspace;
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Ein Pfad aus Git-Ausgabe oder URL, die `/` als Trenner nennen, als Dateisystempfad. Nur unter
 /// Windows werden die Schrägstriche zu `\`; anderswo ist `\` ein gültiges Zeichen im Dateinamen
@@ -21,6 +22,15 @@ pub fn display_path(path: &str) -> String {
         Some(share) => format!(r"\\{share}"),
         None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
     }
+}
+
+/// Der kanonische Pfad in der Form von `display_path`; scheitert `fs::canonicalize`, etwa weil der Ordner
+/// fehlt, bleibt der Pfad, wie er ist.
+pub fn canonical_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).map_or_else(
+        |_| path.to_path_buf(),
+        |canonical: PathBuf| PathBuf::from(display_path(&canonical.to_string_lossy())),
+    )
 }
 
 #[cfg(test)]

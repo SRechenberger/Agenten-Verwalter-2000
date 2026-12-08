@@ -808,11 +808,33 @@ pub fn ticket_base(
     Ok((commit, reference))
 }
 
+/// Wie `ticket_base`, aber gemessen am Branch, von dem der Worktree abgezweigt wurde (ADR 094, O1): `branch`,
+/// sonst der ausgecheckte des Haupt-Checkouts. Gibt es `refs/remotes/origin/<Branch>`, ist die Basis die
+/// Abzweigung davon; sonst, auch bei losgelöstem HEAD, gilt `ticket_base`.
+pub fn ticket_base_from(
+    repository: &SessionRepository,
+    worktree: &TicketWorktree,
+    branch: Option<&str>,
+) -> Result<(String, String), CommandError> {
+    let branch = match branch {
+        Some(branch) => Some(branch.to_owned()),
+        None => git::head_branch(&repository.repository_path)?,
+    };
+    if let Some(branch) = branch
+        && git::origin_branch_exists(&repository.repository_path, &branch)?
+    {
+        let reference = format!("refs/remotes/origin/{branch}");
+        let commit = git::merge_base(&worktree.path, HEAD, &reference)?;
+        return Ok((commit, branch));
+    }
+    ticket_base(repository, worktree)
+}
+
 /// Gleicher Ordner ohne Rücksicht auf Groß/Klein, Schrägstrich-Richtung und abschließenden Trenner:
 /// Git nennt unter Windows `C:/Users/...`, die Session kennt `C:\Users\...`. Stimmen die Schreibweisen
 /// nicht überein, entscheidet das Dateisystem: ein Kurzname (`RUNNER~1`) oder ein Link meint denselben Ordner
 /// wie der Pfad, den Git schreibt.
-fn same_dir(first: &Path, second: &Path) -> bool {
+pub(crate) fn same_dir(first: &Path, second: &Path) -> bool {
     normalized_dir(first) == normalized_dir(second)
         || matches!(
             (fs::canonicalize(first), fs::canonicalize(second)),

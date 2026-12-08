@@ -269,6 +269,9 @@ fn patch_row(
     if patch.worktree.is_some() && row.kind != StationKind::Agent {
         return Err(super::model::worktree_only_at_agents(field));
     }
+    if patch.folders.is_some() && row.kind != StationKind::Agent {
+        return Err(super::model::FOLDERS_ONLY_AT_AGENTS.to_owned());
+    }
     let input = StationInput {
         stage: patch.stage.clone().unwrap_or_else(|| row.stage.clone()),
         model: patch.model.clone(),
@@ -325,6 +328,8 @@ fn patch_row(
             }),
         // Eine Agenten-Station behält ihren Worktree, wo die Änderung keinen nennt (ADR 093).
         worktree: patch.worktree.clone().or_else(|| row.worktree.clone()),
+        // Die Ordner ersetzt die Änderung ganz, eine leere Liste entfernt sie (ADR 094).
+        folders: patch.folders.clone().or_else(|| row.folders.clone()),
         ..StationInput::default()
     };
     checked_station(field, &input, types)?;
@@ -360,6 +365,9 @@ fn patch_row(
     }
     if patch.worktree.is_some() {
         row.worktree = input.worktree_spec();
+    }
+    if patch.folders.is_some() {
+        row.folders = input.folders_spec();
     }
     if let Some(run) = row.command.as_mut() {
         if let Some(steps) = &patch.command {

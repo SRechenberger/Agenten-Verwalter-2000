@@ -283,6 +283,7 @@ fn registry_with_two_implementations() -> SessionRegistry {
                         project: None,
                         worktree: None,
                         worktree_id: None,
+                        folders: None,
                     }],
                 )?;
             }

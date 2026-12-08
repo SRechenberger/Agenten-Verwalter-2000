@@ -25,6 +25,9 @@ import { FilesOverview } from '@/features/files/FilesOverview';
 import { FilesSegment } from '@/features/files/FilesSegment';
 import type { SegmentOption } from '@/features/files/FilesSegment';
 import { FilesToolbar } from '@/features/files/FilesToolbar';
+import { FoldersButton } from '@/features/files/FoldersButton';
+import { folderReachNote } from '@/features/files/folderTexts';
+import { useSessionFolders } from '@/features/files/useSessionFolders';
 import { GitPage } from '@/features/files/GitPage';
 import { HistoryList } from '@/features/files/HistoryList';
 import { mergeGroups } from '@/features/files/mergeGroups';
@@ -288,6 +291,16 @@ export function FilesView({
   // Kommentare gehen an die Session, deren Chat neben dem Reiter steht; sonst an die gewählte Session, sonst nirgends hin.
   const commentSessionId: string | null = place === 'session' ? base.id : sessionFilter;
   const { mode, scope } = selection;
+  // Ordner der Session (ADR 094): nur im Ort Session; nach jeder Änderung laden die Changes der Reichweite neu.
+  const folderSessionId: string | null = place === 'session' && hasRepositories ? base.id : null;
+  const reloadOwn = own.reload;
+  const folders = useSessionFolders(
+    folderSessionId,
+    useCallback((): void => {
+      reloadOwn();
+      onChanged();
+    }, [reloadOwn, onChanged]),
+  );
 
   const groups: readonly RepoGroup[] = useMemo(
     () => (shownChanges === null ? NO_GROUPS : mergeGroups(shownChanges, scope)),
@@ -921,7 +934,11 @@ export function FilesView({
   const reachLabel: string = choiceLabel(choice, context);
   const reachHeading: string =
     choice.kind === 'session' ? reachLabel.replace('Diese Session · ', 'Session ') : reachLabel;
-  const reachNotes: string[] = [REACH_TEXT[target.reach]];
+  const reachNotes: string[] = [
+    folderSessionId !== null && isDefaultReach
+      ? folderReachNote(folders.length)
+      : REACH_TEXT[target.reach],
+  ];
   const untrackedBefore: number | null = shownChanges?.untrackedBefore ?? null;
   if (untrackedBefore !== null) {
     reachNotes.push(trackedSinceText(untrackedBefore));
@@ -943,6 +960,11 @@ export function FilesView({
                   setPickerOpen(false);
                 }}
               />
+            )
+          }
+          folders={
+            folderSessionId !== null && (
+              <FoldersButton sessionId={folderSessionId} folders={folders} />
             )
           }
           search={
