@@ -122,16 +122,6 @@ export async function gitDeleteBranch(
   await invoke('git_delete_branch', { sessionId, key, branch, force });
 }
 
-/** Legt neben dem Haupt-Checkout einen Ticket-Worktree mit neuem Branch `name` an; er erscheint danach als eigener Eintrag.
- *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `internal`, `io`, `git` (auch ungültiger Name, Ordner schon da, nicht am Haupt-Checkout) */
-export async function gitCreateTicketWorktree(
-  sessionId: string,
-  key: string,
-  name: string,
-): Promise<void> {
-  await invoke('git_create_ticket_worktree', { sessionId, key, name });
-}
-
 /** Öffnet den Ordner des Eintrags im Explorer oder in VS Code.
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `sessionNotFound`, `internal`, `io`, `git` (VS Code nicht gefunden) */
 export async function gitOpen(

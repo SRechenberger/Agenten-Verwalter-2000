@@ -13,7 +13,7 @@ export type { SoundSource };
 /** Nach einem gespielten Ton klingen drei Sekunden lang kein weiterer, ein Ton in der Sperre fällt weg. */
 export const SOUND_LOCK_MS = 3000;
 
-/** Standard je Art (D3), nach den Stufen von `tierOf`: „Hält einen Agenten an“ Glocke, „Wartet auf dich“ Tropfen,
+/** Standard je Art (D3), nach den Stufen von `tierOf`: „Hält einen Agenten an“ Glocke, „Wartet auf dich“ Tropfen (auch `worktree`),
  *  „Fehler und Pausen“ Klopfen, alle an; `ready` Zirpen und `done` Gong, aus. */
 const DEFAULTS: Record<DashboardTaskKind, { enabled: boolean; sound: BuiltinSound }> = {
   question: { enabled: true, sound: 'bell' },
@@ -33,6 +33,7 @@ const DEFAULTS: Record<DashboardTaskKind, { enabled: boolean; sound: BuiltinSoun
   paused: { enabled: true, sound: 'knock' },
   ready: { enabled: false, sound: 'chirp' },
   done: { enabled: false, sound: 'gong' },
+  worktree: { enabled: true, sound: 'drop' },
 };
 
 export function defaultSound(kind: DashboardTaskKind): { enabled: boolean; sound: BuiltinSound } {

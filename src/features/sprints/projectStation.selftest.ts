@@ -1,5 +1,5 @@
 // Selbsttest der Sprint-Station (Fix-Runde 3): `node src/features/sprints/projectStation.selftest.ts` (`pnpm selftest`).
-import { agentSessionId, showsStatusChip } from './projectStation.ts';
+import { agentSessionId, masterStateText, showsStatusChip } from './projectStation.ts';
 
 let failed = 0;
 function check(name: string, actual: unknown, expected: unknown): void {
@@ -28,6 +28,16 @@ check(
 );
 check('die Sprint-Ansicht zeigt keinen Chip der Umsetzung', showsStatusChip(true), false);
 check('die gewöhnliche Umsetzung zeigt ihren Chip', showsStatusChip(false), true);
+check(
+  'ein Master, dessen Frage beim Nutzer liegt, fragt dich',
+  masterStateText('asking'),
+  'Master fragt dich',
+);
+check(
+  'ein Master, der auf einen Master der Kette wartet, wartet nur',
+  masterStateText('waiting'),
+  'Master wartet',
+);
 if (failed > 0) {
   throw new Error(`${String(failed)} Fälle fehlgeschlagen`);
 }

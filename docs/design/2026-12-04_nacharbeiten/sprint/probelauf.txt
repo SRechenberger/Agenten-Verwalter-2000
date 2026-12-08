@@ -1,0 +1,97 @@
+Probelauf Nacharbeiten 0.83.0, Lane sprint (Taiga 366, Befunde 1 bis 12), Station Probelauf, Fr 4. Dez 2026, 17:20–17:47 UTC
+=================================================================================================================
+
+Aufbau: App aus dem Worktree (pnpm tauri dev), Vite 1451 mit --strictPort, Xvfb :51, Wegwerf-HOME mit frisch migrierter
+Datenbank (alle Migrationen des Worktrees), kein Agent (VERWALTER_CLAUDE_PATH zeigt auf eine Attrappe, die mit 1 endet und
+nie gebraucht wurde), kein Kontingent verbraucht. Klicks echt per XTEST auf :51, Texte, Stile und Attribute aus dem DOM über
+einen Treiber, den Vite einspielt. Geprüfter Stand: der Stand nach Fix-Runde 1 und Review.
+Seed: vier Sprints (laufend „Release 0.83.0“, pausiert „Release 0.82.1“, abgeschlossen „Release 0.82.0“, abgebrochen
+„Release 0.81.9“), je mit Sprint-Master und Plan; Kind-Vorhaben mit Master; ein Endpunkt „GPU-Server“ (vLLM,
+http://127.0.0.1:18451, ohne Server dahinter), Typ „Lokal“ mit Endpunkt-Modell, ein Vorhaben mit Umsetzung „Lokale Lane“
+(Station 1-1 mit Session auf dem Endpunkt und sehr langem Titel, Station 1-2 ohne Session mit Typ „Lokal“),
+Standard-Endpunkt gesetzt. Erst hell, dann nach Neustart mit neuem Seed dunkel (color-scheme am <html>: dark).
+
+P1 (Befund 1): abgebrochener Sprint, Kind-Master ruht (p1-abgebrochener-sprint-hell, -dunkel)
+  Weg: Umsetzung „Release 0.81.9“ öffnen, Karte und Zeile der Station S-1 lesen.
+  Erwartet: Karte und Zeile der Sprint-Station zeigen nicht „läuft“; die Karte sagt „Master ruht“; keine neue Karte im Dashboard.
+  Tatsächlich: Zeile „S-1 · Vorhaben Altes Vorhaben B · – · Master ruht — wartet“, Karte Zustand „wartet“, Master „Master ruht“.
+  Dashboard: kein Eintrag des abgebrochenen Sprints (Ordner „Sprints“ nennt nur 0.82.1 und 0.83.0, Zähler bleibt 1).
+  Hell und dunkel gleich. Urteil: belegt.
+
+P2 (Befund 6): „Master fragt dich“ an Karte und Zeitleiste
+  Nicht seedbar: Der gespeicherte wartende Kind-Master („Master Endpunkte“) erscheint nach dem Start als „Master pausiert“
+  (p3-sprint-ansicht-*), ohne Prozess gibt es keine offene Frage beim Nutzer.
+  Durch Test belegt, in der App offen: Rust a_waiting_child_master_shows_asking_only_when_its_question_lies_with_the_user
+  (in diesem Lauf grün, siehe unten), Selbsttest projectStation (masterStateText('asking') = „Master fragt dich“).
+  Urteil: offen (durch Test belegt).
+
+P3 (Befunde 7, 12): Namen und ⏸ (p3-sprint-ansicht-hell, -dunkel, DOM)
+  Weg: Umsetzung „Release 0.83.0“ öffnen, Leiste der Umsetzung und Seitenleiste lesen.
+  Erwartet: Knopf „⏸ Sprint pausieren“ mit aria-label „Sprint pausieren“; Zeile des Masters heißt „Sprint-Master“ mit dem
+  Namen im Tooltip; das ⏸ eines pausierten Sprints trägt role="img".
+  Tatsächlich: <button class="implementation-bar__button" aria-label="Sprint pausieren" title="Hält den Sprint an: …">⏸ Sprint
+  pausieren</button>; jede Master-Zeile unter einem Sprint: Text „Sprint-Master“, title „Master Release 0.83.0“ usw.;
+  <span class="sidebar-sprint__phase" role="img" title="pausiert" aria-label="pausiert">⏸</span>.
+  Hell und dunkel gleich. Urteil: belegt.
+
+P4 (Befund 11): alte Sprints einklappen
+  Weg: Seitenleiste nach dem Start ansehen, dann je einen Chevron per echtem Klick (XTEST).
+  Erwartet: abgeschlossener und abgebrochener Sprint nur mit ihrer Zeile, der Chevron klappt den Master auf; laufender und
+  pausierter Sprint bleiben offen (ohne Chevron).
+  Je Bild:
+  - p4-eingeklappt-hell: abgeschlossen „Release 0.82.0“ eingeklappt, abgebrochen „Release 0.81.9“ eingeklappt; laufend
+    0.83.0 und pausiert 0.82.1 offen mit Sprint-Master. Zwei Chevrons, beide aria-expanded=false, „Master von … aufklappen“.
+  - p4-abgebrochen-aufgeklappt-hell: nach Klick auf den Chevron von „Release 0.81.9“: abgebrochen 0.81.9 aufgeklappt (Master
+    #6 darunter, „Master von Release 0.81.9 einklappen“), abgeschlossen 0.82.0 eingeklappt.
+  - p4-eingeklappt-dunkel: abgeschlossen 0.82.0 eingeklappt, abgebrochen 0.81.9 eingeklappt; 0.83.0 und 0.82.1 offen.
+  - p4-abgeschlossen-aufgeklappt-dunkel: nach Klick auf den Chevron von „Release 0.82.0“: abgeschlossen 0.82.0 aufgeklappt
+    (Master #4 darunter, „Master von Release 0.82.0 einklappen“), abgebrochen 0.81.9 eingeklappt.
+  Die Bilder p1, p3, p5 hell zeigen 0.81.9 weiter aufgeklappt (Zustand bleibt im Speicher), die dunklen 0.82.0.
+  Urteil: belegt.
+
+P5 (Befunde 3, 4): Standard bei Typ mit Endpunkt, Sprint-Station ohne Kind-Master
+  Weg: Station „1-2 · Doku“ der „Lokalen Lane“ (Typ „Lokal“, Endpunkt-Modell vom Typ, ohne Session) und Station „S-2“ des
+  laufenden Sprints (kein Kind-Master) anklicken.
+  Erwartet: „Standard: <Endpunkt>“ gedrückt; bei S-2 weder Modell noch Master des Sprint-Masters.
+  Tatsächlich: <button class="segment-group__button segment-group__button--on" aria-pressed="true">Standard:
+  GPU-Server/Qwen/Qwen3-Coder-30B</button>, Hinweis „Läuft auf GPU-Server/Qwen/Qwen3-Coder-30B (Endpunkt-Modell: Typ)“
+  (p5-typ-mit-endpunkt-*). Karte S-2: Kopf ohne Marke und ohne Modell, Fakten nur Vorhaben, Repositories, Gruppe, Priorität
+  (keine Zeile „Master“), Agent „kein Typ“ (p5-sprint-station-ohne-master-*). Hell und dunkel gleich. Urteil: belegt.
+
+P6 (Befunde 5, 8, 9): Marke, Titel, Knöpfe, Zeitleiste (p6-*)
+  Weg: Einstellungen › Agent › Standard-Endpunkt (echter Klick), „Neues Vorhaben“ › Modellmenü (echter Klick), Umsetzung
+  „Lokale Lane“, DOM.
+  - Gruppenkopf mit Art: <div class="model-menu__group"> Marke „◯ GPU-Server“ + <span class="model-menu__kind">vLLM</span>, in
+    den Einstellungen (p6-einstellungen-menue-hell, -dunkel) und in „Neues Vorhaben“ (p6-modellmenue-neue-session-hell).
+  - Hover der Marke: title="Endpunkt: GPU-Server · Qwen/Qwen3-Coder-30B\nvLLM · http://127.0.0.1:18451" an Karte (Kopf von
+    1-1), Sitzungskopf, Wert „Standard-Endpunkt“; im Gruppenkopf "Endpunkt: GPU-Server\nvLLM · http://127.0.0.1:18451".
+    Natives Tooltip erscheint auf keinem Bild, der Beleg ist das DOM.
+  - Wert „Standard-Endpunkt“: <span class="select-button__value"> enthält die Anbieter-Marke; aria-label bleibt Text
+    „Standard-Endpunkt: GPU-Server/Qwen/Qwen3-Coder-30B“.
+  - Kartentitel 1-1: white-space nowrap, overflow hidden, text-overflow ellipsis, Höhe 21 px (eine Zeile), voller Titel im
+    title; die Marke steht in der Zeile darunter, weil der lange Titel die Breite braucht (p6-karte-titel-*).
+  - Knöpfe der Karte („Chat öffnen“, „✳ Mit Claude wiederholen“): border-radius 2px (--radius-flat).
+  - Zeitleiste: .timeline__meta „GPU-Server/Qwen/Qwen3-Coder-30B“ statt „Modell · Denkaufwand“ bei 1-1 (mit Session, wegen des
+    langen Titels zu „G…“ gekürzt) und 1-2 (ohne Session, Typ „Lokal“).
+  Hell und dunkel gleich. Urteil: belegt.
+
+Vorgabe des Masters, Hover aus Fix-Runde 1 (hell, DOM)
+  - Composer (renderModelName), Session „Lokale Umsetzung“ auf dem Endpunkt (h1-composer-hell): <span class="provider-mark
+    provider-mark--endpoint" title="Endpunkt: GPU-Server · Qwen/Qwen3-Coder-30B\nvLLM · http://127.0.0.1:18451">. Belegt.
+  - „Neues Vorhaben“, Knopf des Modellmenüs (new-session__model, Standard-Endpunkt vorgewählt; h2-neue-session-hell): Marke mit
+    title="Endpunkt: GPU-Server · Qwen/Qwen3-Coder-30B\nvLLM · http://127.0.0.1:18451". Belegt.
+
+Befund 2 (PlanGuard) und 10 (Wortlaut der Frage): brauchen einen Agenten; durch Test belegt, in der App offen.
+  cargo test --lib mit den Filtern a_cancelled_sprint_never_shows_its_resting_station_as_running,
+  a_waiting_child_master_shows_asking_only_when_its_question_lies_with_the_user,
+  a_successful_plan_tool_call_settles_the_guard_and_every_open_missing_plan_notice,
+  the_agent_name_is_claude_codex_or_the_name_of_the_endpoint,
+  the_summary_of_a_box_names_the_agent_that_asks_not_always_claude: 5 bestanden, 0 fehlgeschlagen, Exit 0
+
+Hinweise ohne Befund: Der Gruppenkopf „Claude“ im Modellmenü trägt den Tooltip „Claude: Claude“. Der Tooltip der Zeitleiste
+nennt „<Endpunkt>/<Modell>“ wörtlich (bekannt, Station Abschluss). „Sprint-Master“ wird in der Leiste gekürzt (bekannt).
+
+Ergebnis: P1, P3, P4, P5, P6 und beide Hover aus Fix-Runde 1 belegt; P2, Befund 2 und 10 durch Test belegt, in der App offen.
+Kein verfehltes Kriterium.
+Aufräumen: Prozessgruppen von App (zweimal, hell und dunkel) und Xvfb :51 per PID-Datei beendet, danach kein Prozess der Gruppen
+mehr, Port 1451 frei, Display :51 frei. Wegwerf-HOME liegt nur im Scratchpad der Station.

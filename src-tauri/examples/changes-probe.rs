@@ -106,6 +106,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             commits: session_commits::load_for(connection, &session_ids)?,
             touched: session_files::load_for(connection, &session_ids)?,
             untracked_before: sessions::untracked_before(connection, &session_ids)?,
+            folders: Vec::new(),
         };
         let since_ms = match reach {
             Reach::Session => row.created_at,
@@ -129,6 +130,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             ticket_folders: remembered.clone(),
             discovered: discovered.clone(),
             since_ms: row.created_at,
+            worktree_bases: Vec::new(),
             own: Ownership::default(),
         };
         let ticket_folders = sources::scope_ticket_folders(&ticket_roots, remembered, &own.touched);
@@ -139,6 +141,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             ticket_folders,
             discovered,
             since_ms,
+            worktree_bases: Vec::new(),
             own,
         };
         Ok((input, scan_input))

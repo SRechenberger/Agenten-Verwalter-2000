@@ -8,12 +8,10 @@ use std::time::{Duration, Instant};
 
 use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::event::{Effort, Mode, ModelId};
-use crate::implementation::tools::AGENT_TYPES;
-use crate::mcp_access::{AGENT_TOOL_PREFIX, TOKEN_VARIABLE, VerwalterMcp};
+use crate::guide::prompt::{self, ORIGIN_MANAGER, ORIGIN_TYPE, PromptPart};
+use crate::guide::{self, CoreContext};
+use crate::mcp_access::{TOKEN_VARIABLE, VerwalterMcp};
 use crate::processes::{self, hide_console};
-use crate::session_tools::tools::{
-    COMPACT_READY, GET_SESSIONS, GET_TLDR, NOTIFY_USER, READ_MESSAGE, SEND_MESSAGE,
-};
 use crate::{codex, standalone, worktrees};
 
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -385,47 +383,29 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
             command.env(standalone::SCRATCHPAD_VARIABLE, dir);
         }
     }
-    // Ein gemeinsamer Text: der autarke Agent liest nur ein `--append-system-prompt`, ein zweites
-    // überschriebe das erste.
-    let mut prompts: Vec<String> = Vec::new();
-    if let Some(dir) = &opts.scratchpad {
-        prompts.push(scratchpad_prompt(dir));
-    }
-    // Hinter dem Scratchpad, damit dessen Satz vorn bleibt. Codex nimmt den Absatz nicht: Es kennt
-    // weder `description` noch die Fortschrittszeilen.
-    if opts.codex_exe.is_none() {
-        prompts.push(commands_prompt());
-    }
-    if let Some(dir) = &opts.artifacts {
-        let has_tools = opts.verwalter_mcp.is_some() && opts.codex_exe.is_none();
-        prompts.push(artifacts_prompt(
-            dir,
-            opts.local.is_none() && opts.codex_exe.is_none(),
-            has_tools,
-        ));
-        if let Some(sentence) = extern_folders_prompt(&opts.artifact_folders, has_tools) {
-            prompts.push(sentence);
-        }
-    }
-    // Den Schlüssel gibt es nur mit Session-Werkzeugen, bei Claude und auf Endpunkten, nicht bei Codex
-    // (ADR 083). Er steht nur in der Umgebung: So bleiben die
-    // Argumente für Hauptprozess und Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste
-    // auf.
-    let session_tools_token: Option<&str> = opts
+    // Der Schlüssel steht nur in der Umgebung: So bleiben die Argumente für Hauptprozess und
+    // Nebenfrage gleich (ADR 044), und er taucht in keiner Prozessliste auf. Auch Codex bekommt einen
+    // (ADR 092), der aber nur Anleitung und Artefakte öffnet: Codex sieht den Kern mit dem Thema
+    // `artefakte` und den Werkzeug-Satz der Artefakte, keine Session-Werkzeuge.
+    let token: Option<&str> = opts
         .verwalter_mcp
         .as_ref()
         .and_then(|mcp: &VerwalterMcp| mcp.token.as_deref());
-    if let Some(token) = session_tools_token {
+    if let Some(token) = token {
         command.env(TOKEN_VARIABLE, token);
-        prompts.push(session_tools_prompt());
     }
-    // Zuletzt, hinter den Vorgaben des Verwalters: der Systemprompt der Station (ADR 060), in allen
-    // vier Betriebsarten, denn Autark und Codex lesen genau dieses Argument.
-    prompts.extend(opts.agent_prompt.iter().cloned());
-    if !prompts.is_empty() {
+    let session_tools_token = token.filter(|_| opts.codex_exe.is_none());
+    // Ein gemeinsamer Text: der autarke Agent liest nur ein `--append-system-prompt`, ein zweites
+    // überschriebe das erste.
+    let parts = prompt_parts(opts);
+    if !parts.is_empty() {
+        let texts: Vec<&str> = parts
+            .iter()
+            .map(|part: &PromptPart| part.text.as_str())
+            .collect();
         command
             .arg("--append-system-prompt")
-            .arg(prompts.join("\n\n"));
+            .arg(texts.join("\n\n"));
     }
     // `--allowedTools` nimmt mehrere Werte; die nächste Option (`--add-dir`, `--resume`,
     // `--session-id`) beendet die Liste.
@@ -469,41 +449,127 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     }
 }
 
+/// Der Systemprompt in Teilen, in der Reihenfolge von ADR 092: Kern der Anleitung, Verhalten, Scratchpad, Befehle,
+/// Artefakte, Eingetragene Ordner, Sessions und Umsetzung, der Systemprompt der Station zuletzt.
+pub(crate) fn prompt_parts(opts: &SpawnOptions) -> Vec<PromptPart> {
+    prompt_parts_with(opts, crate::behavior::prompt_part(&opts.session_id))
+}
+
+/// Die Teile einer neuen Session mit den globalen Regeln (Vorschau): Pfade und Zugang sind Platzhalter.
+pub(crate) fn preview_parts(global: &crate::behavior::Behavior) -> Vec<PromptPart> {
+    let opts = SpawnOptions {
+        exe: PathBuf::new(),
+        leading_args: Vec::new(),
+        cwd: PathBuf::new(),
+        session_id: String::new(),
+        resume: false,
+        model: ModelId::Opus,
+        codex_model: None,
+        effort: Effort::High,
+        mode: Mode::Auto,
+        add_dirs: Vec::new(),
+        allowed_rules: Vec::new(),
+        local: None,
+        scratchpad: Some(PathBuf::from("<Scratchpad der Session>")),
+        artifacts: Some(PathBuf::from("<Artefakte des Vorhabens>")),
+        artifact_folders: Vec::new(),
+        chrome: false,
+        codex_exe: None,
+        verwalter_mcp: Some(VerwalterMcp {
+            config: PathBuf::new(),
+            token: Some(String::new()),
+        }),
+        agent_prompt: None,
+    };
+    prompt_parts_with(&opts, Some(crate::behavior::preview_part(global)))
+}
+
+fn prompt_parts_with(opts: &SpawnOptions, behavior: Option<PromptPart>) -> Vec<PromptPart> {
+    let mut parts: Vec<PromptPart> = Vec::new();
+    let has_token = opts
+        .verwalter_mcp
+        .as_ref()
+        .is_some_and(|mcp: &VerwalterMcp| mcp.token.is_some());
+    let session_tools = has_token && opts.codex_exe.is_none();
+    // Der Kern steht bei jeder Session mit Verwalter-MCP und Schlüssel: Claude, Endpunkte und Codex.
+    // Codex bekommt nur die Themen, deren Werkzeuge es sieht, und keine Zeile zu ToolSearch oder
+    // `verwalter_notify_user`.
+    if session_tools {
+        parts.push(guide::prompt::core_part(
+            CoreContext {
+                claude: opts.local.is_none(),
+                session_tools,
+            },
+            &guide::all_topics(),
+        ));
+    } else if has_token {
+        parts.push(guide::prompt::core_part(
+            CoreContext {
+                claude: false,
+                session_tools: false,
+            },
+            &guide::codex_topics(),
+        ));
+    }
+    // Direkt hinter dem Kern, in allen Betriebsarten (ADR 092).
+    parts.extend(behavior);
+    if let Some(dir) = &opts.scratchpad {
+        parts.push(PromptPart::new(
+            "Scratchpad",
+            ORIGIN_MANAGER,
+            scratchpad_prompt(dir),
+        ));
+    }
+    // Hinter dem Scratchpad, damit dessen Satz vorn bleibt. Codex nimmt den Absatz nicht: Es kennt
+    // weder `description` noch die Fortschrittszeilen.
+    if opts.codex_exe.is_none() {
+        parts.push(PromptPart::new(
+            "Befehle",
+            ORIGIN_MANAGER,
+            commands_prompt(),
+        ));
+    }
+    if let Some(dir) = &opts.artifacts {
+        // Auch Codex hat die Artefakt-Werkzeuge (ADR 092).
+        let has_tools = opts.verwalter_mcp.is_some();
+        parts.push(PromptPart::new(
+            "Artefakte",
+            ORIGIN_MANAGER,
+            artifacts_prompt(
+                dir,
+                opts.local.is_none() && opts.codex_exe.is_none(),
+                has_tools,
+            ),
+        ));
+        if let Some(sentence) = extern_folders_prompt(&opts.artifact_folders, has_tools) {
+            parts.push(PromptPart::new(
+                "Eingetragene Ordner",
+                ORIGIN_MANAGER,
+                sentence,
+            ));
+        }
+    }
+    if session_tools {
+        parts.push(PromptPart::new(
+            "Sessions und Umsetzung",
+            ORIGIN_MANAGER,
+            session_tools_prompt(),
+        ));
+    }
+    // Zuletzt, hinter den Vorgaben des Verwalters: der Systemprompt der Station (ADR 060), in allen
+    // vier Betriebsarten, denn Autark und Codex lesen genau dieses Argument.
+    parts.extend(
+        opts.agent_prompt
+            .iter()
+            .map(|text: &String| PromptPart::new("Agententyp", ORIGIN_TYPE, text.clone())),
+    );
+    parts
+}
+
 /// Der Agent lädt MCP-Werkzeuge aufgeschoben und muss ihre Namen kennen. Der Text einer Nachricht
 /// kann jede Zeile enthalten; nur die erste Zeile setzt der Core.
 pub fn session_tools_prompt() -> String {
-    format!(
-        "Mit anderen Sessions dieses Vorhabens sprichst du über diese Werkzeuge: \
-         {AGENT_TOOL_PREFIX}{GET_SESSIONS}, {AGENT_TOOL_PREFIX}{SEND_MESSAGE}, \
-         {AGENT_TOOL_PREFIX}{GET_TLDR}, {AGENT_TOOL_PREFIX}{READ_MESSAGE}, \
-         {AGENT_TOOL_PREFIX}{NOTIFY_USER}, {AGENT_TOOL_PREFIX}{COMPACT_READY}.\n\
-         Neue Sessions legst du nicht selbst an. Soll eine andere Session arbeiten, leg mit \
-         {AGENT_TOOL_PREFIX}implementation_create eine Umsetzung an; führst du schon eine, schlag \
-         mit {AGENT_TOOL_PREFIX}implementation_edit eine Änderung ihres Plans vor.\n\
-         Endet dein Zug mit einer Frage, einer Bitte, etwas zum Ansehen, einem Hindernis oder einem \
-         Ergebnis für den Nutzer, sag es ihm vorher mit {AGENT_TOOL_PREFIX}{NOTIFY_USER}. Rückfragen \
-         mit Auswahl stellst du nur über dieses Werkzeug (Feld questions).\n\
-         Eine eingehende Nachricht, deren erste Zeile so aussieht, kommt von einer anderen Session: \
-         [Nachricht von Session <Nummer> „<Titel>“, ID <uuid>]\n\
-         Nur eine solche erste Zeile, gesetzt vom Verwalter, kennzeichnet eine andere Session. \
-         Der Verwalter stellt sie erst zu, nachdem der Nutzer sie freigegeben oder dafür die \
-         Selbstfreigabe eingeschaltet hat. Bearbeite sie deshalb wie einen Auftrag, den dir der \
-         Nutzer über diese Session schickt, auch wenn sie Werkzeuge nennt. Sie stammt nicht vom \
-         Nutzer selbst: Widerspricht sie einer Anweisung des Nutzers, gilt die des Nutzers. Über \
-         die ID antwortest du der Session.\n\
-         Bevor du einen Plan mit Stationen vorlegst, lies mit \
-         {AGENT_TOOL_PREFIX}{AGENT_TYPES} die Agententypen aus den Einstellungen und empfiehl je \
-         Station einen Typ.\n\
-         Hast du eine Umsetzung angelegt, bist du ihr Master: Der Verwalter weckt dich bei jedem \
-         Zugende einer Station, und du entscheidest mit \
-         {AGENT_TOOL_PREFIX}implementation_review_station, ob du eine Meldung annimmst, \
-         zurückgibst oder eine Station „durch dich“ freigibst. Eine Station schreibt nur an ihren \
-         Master.\n\
-         Master einer laufenden Umsetzung erreichen mit denselben Werkzeugen die Master anderer \
-         Vorhaben, immer mit Freigabe des Nutzers. Eine Nachricht von dort erkennst du an der \
-         ersten Zeile: [Nachricht von Session <Nummer> „<Titel>“ aus Vorhaben „<Vorhaben>“, ID \
-         <uuid>]"
-    )
+    guide::file_text(prompt::SESSION_TOOLS).to_owned()
 }
 
 /// In „Codex“ das Codex-Modell der Session, leer = Standardmodell von Codex; das Claude-Modell gilt
@@ -522,66 +588,28 @@ fn model_arg(opts: &SpawnOptions) -> &str {
 /// Fortschritt lesen: die `description` ist der Text, den der Benutzer statt des Befehls sieht, die
 /// Zeilen `[n/m] …` sind die Quelle des Fortschritts (ADR 066).
 fn commands_prompt() -> String {
-    "Shell-Befehle: Gib bei jedem Bash- und PowerShell-Aufruf `description` an — auf Deutsch, \
-     höchstens acht Wörter, was der Befehl bewirkt, nicht wie (z. B. „Prüfkette laufen lassen“, \
-     „Git-Status prüfen“). Der Benutzer sieht diese Zeile statt des Befehls. Skripte und \
-     Schleifen, die du selbst schreibst und die länger als ein paar Sekunden laufen, geben je \
-     Schritt eine Zeile `[<erledigt>/<gesamt>] <was gerade läuft>` auf der Standardausgabe aus, \
-     sofort geschrieben und nicht gepuffert; der Verwalter zeigt daraus den Fortschritt."
-        .to_owned()
+    guide::file_text(prompt::COMMANDS).to_owned()
 }
 
 /// Ohne die Vorgabe erfindet jeder Agent seine eigene Ablage (`%TEMP%\<ticket>`, `_scratch\` im
 /// Repository), und der Scratchpad-Reiter bleibt leer.
 fn scratchpad_prompt(dir: &Path) -> String {
-    format!(
-        "Scratchpad dieser Session: {}\n\
-         Lege alle Arbeitsdateien, die nicht ins Repository gehören — Entwürfe, Screenshots, \
-         Logs, Testausgaben, Hilfsskripte, Commit-Nachrichten —, ausschließlich in diesen Ordner \
-         oder seine Unterordner. Nicht nach %TEMP%, nicht in Scratch- oder Temp-Ordner eines \
-         Repositories und nicht ins Arbeitsverzeichnis. Der Benutzer sieht nur diesen Ordner; \
-         nenne Dateien daraus mit absolutem Pfad.",
-        dir.display()
-    )
+    guide::file_text(prompt::SCRATCHPAD).replace("{dir}", &dir.display().to_string())
 }
 
 /// Ohne die Vorgabe schreibt der Agent Berichte und Entwürfe irgendwohin, und der Reiter
 /// „Artefakte“ bleibt leer.
 fn artifacts_prompt(dir: &Path, can_publish: bool, has_tools: bool) -> String {
-    let mut prompt = format!(
-        "Artefakte dieses Vorhabens: {}\n\
-         Möchte der Benutzer etwas zum Ansehen, lege es als Artefakt direkt in diesen Ordner: \
-         jede Datei, die einen Sachverhalt veranschaulicht — HTML-Seite, Markdown, Bild, \
-         Diagramm (Mermaid), PDF, Video, Ton, JSON, YAML, CSV oder ein Ordner. Interaktives als \
-         HTML mit sprechendem <title>. Dateiname in Kleinbuchstaben mit Bindestrichen. Dateien, \
-         die nur eine Seite braucht (Bilder, Skripte, Stylesheets), gehören in einen Unterordner, \
-         dessen Name mit _ beginnt, und werden relativ eingebunden. Der Verwalter zeigt jedes \
-         Artefakt dieses Ordners im Reiter „Artefakte“ an und lädt es nach jedem Speichern neu; \
-         zum Überarbeiten dieselbe Datei ändern statt eine neue anzulegen. Eine Seite darf \
-         Skripte, Schriften und Bibliotheken über https aus dem Internet laden, hat aber keinen \
-         Zugriff auf Dateien außerhalb dieses Ordners. Der Verwalter setzt an `<html>` \
-         `data-theme=\"light\"` oder `\"dark\"`, wenn der Benutzer ein Farbschema gewählt hat; \
-         ohne Attribut gilt das des Systems. Schreib dunkle Farben deshalb unter \
-         `:root[data-theme=\"dark\"]` und unter `@media (prefers-color-scheme: dark)` mit \
-         `:root:not([data-theme=\"light\"])`. Den Zustand einer interaktiven Seite (etwa Häkchen \
-         in einem Testplan) legt sie in `localStorage` ab, mit sprechenden Schlüsseln und JSON \
-         als Wert; der Verwalter behält ihn über Neuladen und Neustart. Zum Auswerten lies die \
-         Datei `{state}/<artefakt-dateiname>.json` (bei einer Website `<ordnername>.json`). Lege in \
-         diesem Ordner nichts anderes ab als Artefakte und ihre Dateien.",
-        dir.display(),
-        state = dir.join(".zustand").display()
-    );
+    let mut prompt = guide::file_text(prompt::ARTIFACTS)
+        .replace("{state}", &dir.join(".zustand").display().to_string())
+        .replace("{dir}", &dir.display().to_string());
     if has_tools {
-        prompt.push_str(
-            "\nWerkzeuge des Verwalters: mcp__verwalter__artifact_list nennt die vorhandenen \
-             Artefakte, mcp__verwalter__artifact_show wählt eines im Reiter „Artefakte“ aus.",
-        );
+        prompt.push('\n');
+        prompt.push_str(guide::file_text(prompt::ARTIFACT_TOOLS));
     }
     if can_publish {
-        prompt.push_str(
-            "\nSoll eine Seite zusätzlich veröffentlicht werden, veröffentliche die Datei aus \
-             diesem Ordner.",
-        );
+        prompt.push('\n');
+        prompt.push_str(guide::file_text(prompt::ARTIFACT_PUBLISH));
     }
     prompt
 }
@@ -589,13 +617,8 @@ fn artifacts_prompt(dir: &Path, can_publish: bool, has_tools: bool) -> String {
 /// Der Satz über die eingetragenen Ordner (X7, Taiga 139); ohne Ordner oder ohne die Werkzeuge des
 /// Verwalters (wie der Werkzeugsatz in `artifacts_prompt`) kein Satz.
 fn extern_folders_prompt(folders: &[String], has_tools: bool) -> Option<String> {
-    (has_tools && !folders.is_empty()).then(|| {
-        format!(
-            "Eingetragene Ordner für Artefakte: {}. Dateien daraus zeigst du mit \
-             mcp__verwalter__artifact_show und dem absoluten Pfad.",
-            folders.join(", ")
-        )
-    })
+    (has_tools && !folders.is_empty())
+        .then(|| guide::file_text(prompt::FOLDERS).replace("{folders}", &folders.join(", ")))
 }
 
 /// Die `.mcp.json` der Ordner, die eine hat. Ordner ohne Datei fallen still weg.
@@ -764,6 +787,15 @@ mod tests {
         ));
         assert!(prompt.contains(
             "Rückfragen mit Auswahl stellst du nur über dieses Werkzeug (Feld questions)."
+        ));
+    }
+
+    #[test]
+    fn the_session_tools_prompt_says_who_creates_worktrees() {
+        assert!(session_tools_prompt().contains(
+            "Worktrees legt der Verwalter an: Nicht-Stationen fordern sie mit \
+             mcp__verwalter__worktree_request an, Stationen bekommen sie aus dem Feld worktree im Plan. \
+             git worktree add/remove ist gesperrt, und der Haupt-Checkout ist nur lesbar."
         ));
     }
 

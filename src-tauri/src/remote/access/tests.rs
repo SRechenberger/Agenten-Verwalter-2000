@@ -580,3 +580,122 @@ fn project_move_is_refused_for_a_guest_even_as_holder_and_never_goes_to_the_host
     );
     assert!(!routes_to_host("project_move"), "ein Gast ordnet nur lokal");
 }
+
+#[test]
+fn the_viewer_commands_are_never_guest_open_and_a_guest_is_refused() {
+    for command in ["file_view_url", "file_open_default"] {
+        assert_eq!(class_of(command), Some(Class::NeverGuestOpen), "{command}");
+        assert_eq!(
+            entry_of(command).map(|(_, kind)| kind),
+            Some(Some(IdKind::Session)),
+            "{command}"
+        );
+        assert_eq!(
+            check_call(
+                command,
+                json!({ "sessionId": OWN_SESSION, "path": "/x/bild.png" }),
+                Actor::Guest("a"),
+                &held_by_a(),
+            ),
+            Err(Denied::NotAllowed),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn the_session_file_commands_have_their_class_and_a_session_id() {
+    for (command, class) in [
+        ("session_files_list", Class::HostRead),
+        ("session_file_read", Class::HostRead),
+        ("file_open_in_editor", Class::NeverGuestOpen),
+    ] {
+        assert_eq!(class_of(command), Some(class), "{command}");
+        assert_eq!(
+            entry_of(command).map(|(_, kind)| kind),
+            Some(Some(IdKind::Session)),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_guest_holder_lists_and_reads_session_files_but_may_not_open_them_in_the_editor() {
+    let control = held_by_a();
+    for command in ["session_files_list", "session_file_read"] {
+        assert_eq!(
+            check_call(
+                command,
+                json!({ "sessionId": OWN_SESSION, "path": "/x/bild.png" }),
+                Actor::Guest("a"),
+                &control,
+            ),
+            Ok(()),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        check_call(
+            "file_open_in_editor",
+            json!({ "sessionId": OWN_SESSION, "path": "/x/lib.rs", "line": 3 }),
+            Actor::Guest("a"),
+            &control,
+        ),
+        Err(Denied::NotAllowed)
+    );
+}
+
+#[test]
+fn the_worktree_bases_are_read_for_a_guest_like_the_list() {
+    assert_eq!(
+        check_call(
+            "worktree_bases",
+            json!({ "projectId": PROJECT, "repository": "repo" }),
+            Actor::Guest("a"),
+            &held_by_a(),
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn the_worktree_commands_are_read_for_the_list_and_never_from_a_guest_for_the_rest() {
+    let control = held_by_a();
+    assert_eq!(
+        check_call(
+            "worktree_list",
+            json!({ "projectId": PROJECT }),
+            Actor::Guest("a"),
+            &control,
+        ),
+        Ok(())
+    );
+    for command in [
+        "worktree_create",
+        "worktree_release",
+        "worktree_adopt",
+        "worktree_forget",
+    ] {
+        let payload = json!({ "projectId": PROJECT });
+        assert_eq!(
+            check_call(command, payload.clone(), Actor::Guest("a"), &control),
+            Err(Denied::NotAllowed),
+            "{command} nie vom Gast"
+        );
+        assert_eq!(
+            check_call(command, payload, Actor::HostSurface, &control),
+            Err(Denied::ControlledBy(device("a"))),
+            "{command} gesperrt, solange ein Gast steuert"
+        );
+        assert_eq!(
+            check_call(
+                command,
+                json!({ "projectId": PROJECT }),
+                Actor::HostSurface,
+                &Control::default(),
+            ),
+            Ok(()),
+            "{command} geht dem Host ohne Gast"
+        );
+    }
+}

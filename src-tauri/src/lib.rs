@@ -6,6 +6,7 @@ pub mod archive;
 pub mod artifacts;
 pub mod attachments;
 pub mod background;
+pub mod behavior;
 pub mod changes;
 pub mod cli_update;
 pub mod codex;
@@ -18,8 +19,10 @@ pub mod endpoints;
 pub mod environment;
 pub mod error;
 pub mod file_links;
+pub mod files;
 pub mod filesystem;
 pub mod git;
+pub mod guide;
 pub mod implementation;
 pub mod mcp;
 pub mod mcp_access;
@@ -34,6 +37,8 @@ pub mod repositories;
 pub mod retro;
 pub mod review;
 pub mod runs;
+pub mod session_folders;
+pub mod session_listing;
 pub mod session_tools;
 pub mod sessions;
 pub mod settings;
@@ -48,6 +53,7 @@ pub mod tempo;
 pub mod terminal;
 pub mod tldr;
 pub mod usage;
+pub mod viewer;
 pub mod voice;
 pub mod worktrees;
 
@@ -71,6 +77,7 @@ use remote::wire::Timing;
 use sessions::registry::SessionRegistry;
 use terminal::TerminalService;
 use usage::UsageService;
+use viewer::handles::ViewHandles;
 use voice::VoiceService;
 
 const DATABASE_FILE: &str = "verwalter.db";
@@ -165,6 +172,12 @@ pub fn run() {
             if let Err(error) = settings::migrate_provider_limits(&database) {
                 eprintln!("Umzug der Grenze je Anbieter gescheitert: {error}");
             }
+            // Die Ergänzungen zur Anleitung gehen in jeden Systemprompt, den `common_args` baut (ADR 092).
+            guide::set_addenda(
+                settings::load(&database)
+                    .map(|loaded| loaded.guide_addenda)
+                    .unwrap_or_default(),
+            );
             attachments::clear_staging(app.handle());
             // Themes (ADR 086): liegengebliebene Importordner und nicht verwiesene Dateien aufräumen, dann
             // das Fenster-Symbol des aktiven Themes setzen.
@@ -191,7 +204,9 @@ pub fn run() {
             app.manage(VoiceService::new());
             app.manage(TerminalService::new());
             SessionRegistry::start_reaper(app.handle().clone());
-            // Ohne Server fehlen nur die Artefakte; `artifacts_list` meldet das.
+            app.manage(ViewHandles::default());
+            // Ohne Server fehlen nur die Artefakte und der Betrachter; `artifacts_list` und
+            // `file_view_url` melden das.
             match artifacts::server::start(app.handle().clone()) {
                 Ok(server) => {
                     app.manage(server);
@@ -223,9 +238,21 @@ pub fn run() {
             commands::projects::project_create,
             commands::projects::project_rename,
             commands::projects::project_set_self_release,
+            commands::behavior::project_set_behavior,
             commands::projects::project_set_priority,
             commands::projects::project_add_repository,
             commands::projects::project_archive,
+            commands::session_folders::session_folders,
+            commands::session_folders::session_folders_start,
+            commands::session_folders::session_folders_change,
+            commands::worktrees::worktree_list,
+            commands::worktrees::worktree_bases,
+            commands::worktrees::worktree_create,
+            commands::worktrees::worktree_release,
+            commands::worktrees::worktree_adopt,
+            commands::worktrees::worktree_forget,
+            commands::worktrees::worktree_answer,
+            commands::worktrees::disk_answer,
             commands::projects::project_group_list,
             commands::projects::project_group_create,
             commands::projects::project_group_rename,
@@ -278,6 +305,9 @@ pub fn run() {
             commands::sessions::session_set_chrome,
             commands::sessions::session_set_codex_model,
             commands::sessions::session_set_endpoint,
+            commands::behavior::session_set_behavior,
+            commands::behavior::session_behavior,
+            commands::behavior::session_system_prompt,
             commands::sessions::session_log,
             commands::chat::chat_history,
             commands::chat::chat_send,
@@ -322,6 +352,12 @@ pub fn run() {
             commands::changes::changes_load,
             commands::changes::changes_file_diff,
             commands::changes::changes_file_lines,
+            commands::files::files_tree,
+            commands::files::files_ignored_children,
+            commands::files::files_read,
+            commands::files::files_history,
+            commands::files::files_commit_diff,
+            commands::files::files_open_in_editor,
             commands::git::git_status,
             commands::git::git_branches,
             commands::git::git_commit,
@@ -338,11 +374,16 @@ pub fn run() {
             commands::git::git_pull_rebase,
             commands::git::git_merge,
             commands::git::git_delete_branch,
-            commands::git::git_create_ticket_worktree,
             commands::git::git_open,
             commands::git::git_log,
             commands::git::git_suggest_message,
             commands::file_links::file_link_open,
+            commands::viewer::file_view_url,
+            commands::viewer::file_open_default,
+            commands::file_links::file_link_resolve,
+            commands::session_files::session_files_list,
+            commands::session_files::session_file_read,
+            commands::session_files::file_open_in_editor,
             commands::artifacts::artifacts_list,
             commands::artifacts::artifact_open_default,
             commands::artifacts::artifact_reveal,
@@ -438,6 +479,8 @@ pub fn run() {
             commands::voice::voice_model_download,
             commands::voice::voice_model_cancel_download,
             commands::sounds::sound_play,
+            commands::guide::guide_topics,
+            commands::behavior::system_prompt_preview,
             commands::voice::voice_start,
             commands::voice::voice_stop,
             commands::voice::voice_cancel,

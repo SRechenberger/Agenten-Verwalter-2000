@@ -19,7 +19,9 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::agents::claude::local::{self, LocalBackend};
 use crate::agents::claude::locate::{self, find_claude};
-use crate::agents::claude::process::{ClaudeProcess, ProcessOutput, SpawnOptions, spawn};
+use crate::agents::claude::process::{
+    ClaudeProcess, ProcessOutput, SpawnOptions, prompt_parts, spawn,
+};
 use crate::agents::claude::protocol::{
     allow, control_request, deny, get_context_usage, mcp_status, stop_task, user_message,
     user_message_content,
@@ -42,12 +44,14 @@ use crate::background::output::{
     find_local_url, read_head, read_tail, tail_text,
 };
 use crate::background::scratchpad;
+use crate::behavior::{self, Behavior};
 use crate::changes::ChangesInput;
 use crate::changes::attribution::{self, Ownership};
 use crate::changes::model::ChangesReach;
 use crate::changes::sources;
 use crate::context::model::{ContextBreakdown, ContextChangedEvent, SessionContext};
 use crate::dashboard::notify::{self, Notification};
+use crate::db::behavior as behavior_rows;
 use crate::db::implementations as implementation_rows;
 use crate::db::project_groups as group_rows;
 use crate::db::projects::{self as project_rows, ProjectRow};
@@ -56,12 +60,13 @@ use crate::db::sessions::{self as session_rows, SessionRow};
 use crate::db::sprints as sprint_rows;
 use crate::db::{
     Database, background as background_rows, chat_entries, repositories as repository_rows,
-    session_commits, session_files, session_repositories, session_ticket_worktrees, token_usage,
-    tool_details as tool_detail_rows,
+    session_commits, session_files, session_links, session_repositories, session_ticket_worktrees,
+    token_usage, tool_details as tool_detail_rows,
 };
 use crate::endpoints::Provider;
 use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
+use crate::files::history::{HistoryInput, SessionRef as HistorySessionRef};
 use crate::filesystem::workspace::{home_dir, new_session_workspace, stored_session_workspace};
 use crate::git::model::GitBusySession;
 use crate::implementation::plan::{
@@ -80,6 +85,7 @@ use crate::review::{
     model::{CommentTarget, ReviewComment},
 };
 use crate::runs::{self, model::RunStatus};
+use crate::session_folders::store;
 use crate::session_tools::model::SelfRelease;
 use crate::sessions::auto_resume::{self, ArmedResume};
 use crate::sessions::model::{
@@ -97,20 +103,25 @@ use crate::tempo;
 use crate::tldr::model::{ProjectTldr, SessionTldr};
 use crate::tldr::transcript::with_project_tldr;
 use crate::usage::{UsageService, reset_text};
+use crate::worktrees::model::SpaceRefusal;
+use crate::worktrees::watch::DiskWatch;
 use crate::worktrees::{self, SessionRepository, TicketRoot, WorktreeCheck};
 
 mod artifacts;
 mod commit_scan;
 mod compact;
 mod dashboard;
+mod folders;
 mod implementation;
 mod inbox;
+mod links;
 mod mcp;
 mod overlaps;
 mod queue;
 mod remote;
 mod restore;
 mod retro;
+mod rules;
 mod run_watch;
 mod session_tools;
 mod sprint;
@@ -124,13 +135,24 @@ mod side;
 mod terminal;
 mod tldr;
 mod warm;
+mod worktree;
+mod worktree_agents;
+mod worktree_cards;
 
 /// Die Texte der Bitte und der Erinnerung; die Probe `compact-probe` misst genau sie (ADR 070, Nachtrag).
 pub use self::compact::{READY_REPLY, REMINDER_TEXT, request_text};
+pub use self::folders::{SESSION_FOLDERS_CHANGED_EVENT, emit_session_folders_changed};
 use self::implementation::ReportUpdate;
 pub use self::inbox::INBOX_CHANGED_EVENT;
 pub use self::queue::{AGENT_QUEUE_CHANGED_EVENT, schedule_pass};
 pub use self::sprint_station::{SprintContext, SprintProject};
+pub use self::worktree::{
+    CreateDetails, CreatedWorktree, WORKTREES_CHANGED_EVENT, WorktreeRepository,
+    emit_worktrees_changed,
+};
+use self::worktree_agents::StationWait;
+pub use self::worktree_agents::{ONLY_NON_STATIONS, WorktreeStart};
+pub use self::worktree_cards::{SessionNotice, SpaceWait};
 
 const SESSION_CHANGED_EVENT: &str = "session://changed";
 const PROJECT_CHANGED_EVENT: &str = "project://changed";
@@ -201,6 +223,21 @@ pub struct SessionRegistry {
     /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
     /// Nur im Speicher; ein Neustart der App beginnt bei 0.
     sprint_user_questions: Mutex<HashMap<String, u32>>,
+    /// Je Vorhaben die Anforderungen, die wegen Platz abgelehnt wurden (ADR 093); nur im Speicher.
+    worktree_refusals: Mutex<HashMap<String, Vec<SpaceRefusal>>>,
+    /// Hält das Anlegen von Worktrees bis vor das Einrichten an (ADR 093): Ein zweiter Aufruf für denselben
+    /// Ordner bekommt denselben Worktree.
+    worktree_creation: Mutex<()>,
+    /// Je Station, worauf ihr Start wartet: Platz oder einen laufenden Schreiber in ihrem Worktree (ADR 093).
+    /// Nur im Speicher; jeder Durchgang der Warteschlange prüft neu.
+    station_waits: Mutex<HashMap<String, StationWait>>,
+    /// Je Ordner (`worktrees::normalized_dir`) der Anspruch einer startenden Station mit `write` (ADR 093):
+    /// Station und Anzeige, von der Prüfung bis `release_start`. Er zählt nur, solange sie startet.
+    worktree_claims: Mutex<HashMap<String, (String, String)>>,
+    /// Der Merker der Karte „Plattenplatz knapp“ je Vorhaben und Dateisystem (ADR 093); nur im Speicher.
+    worktree_disk_watch: Mutex<DiskWatch>,
+    /// Eine Messung des Takts läuft: Es läuft nie eine zweite.
+    worktree_disk_measuring: AtomicBool,
 }
 
 /// Was ein Vorhaben selbst trägt; Workspace und Repositories liegen gleich an jeder seiner Sessions.
@@ -398,9 +435,15 @@ struct SessionState {
     /// Anbieter, mit dem der laufende Prozess gestartet wurde — Claude und Codex haben beide kein
     /// Backend, ein Wechsel zwischen ihnen zeigt sich nur hier.
     process_provider: Provider,
+    /// Regeln, mit denen der laufende Prozess gestartet wurde: Eine geänderte Sperre braucht einen
+    /// neuen Prozess (ADR 092).
+    process_behavior: Option<Behavior>,
     /// Anzahl Repositories, mit denen der laufende Prozess gestartet wurde — `--add-dir` gibt es
     /// nur beim Start, ein angehängtes Repository braucht einen neuen Prozess.
     process_repository_count: usize,
+    /// Seit dem Start kam ein Worktree ins Vorhaben (ADR 093, D10): Der nächste Zug startet den Prozess mit
+    /// neuen Regeln, sobald er ruht.
+    stale_rules: bool,
     /// `system/init` wurde mindestens einmal gesehen. Erst dann kennt Claude die Session und
     /// erlaubt `--resume`; davor bricht es mit „No conversation found“ ab.
     has_agent_history: bool,
@@ -513,6 +556,9 @@ struct SessionState {
     /// die Ausgabe laufender Vordergrund-Befehle nach `<task_id>.output`. Nicht dokumentiert, nur
     /// im Speicher.
     cli_tasks_dir: Option<PathBuf>,
+    /// Das Scratchpad der Kommandozeile, wie sie es mit `system/init` meldet; gespeichert (ADR 091,
+    /// Nachtrag Stufe 2) und Teil der Grenze der Session-Dateien.
+    cli_scratchpad_dir: Option<String>,
     /// Einträge, deren Ausgabedatei gerade ein Wächter liest (`run_watch`); höchstens einer je Eintrag.
     watched_runs: HashSet<String>,
     /// Ordner `.artefakte` des Vorhabens, gesetzt bei jedem Agent-Start; daran erkennt `apply_event`
@@ -760,6 +806,10 @@ struct Outbox {
     mcp_changed: bool,
     /// Neu gemeldeter Scratchpad-Ordner, der für das Asset-Protokoll freigegeben wird.
     scratchpad_dir: Option<String>,
+    /// Neu gemeldetes Scratchpad der Kommandozeile, das `persist` speichert.
+    cli_scratchpad_dir: Option<String>,
+    /// Absolute Pfade aus neuen Antworten als (Pfad, ms), ADR 091 (Nachtrag Stufe 2).
+    links: Vec<(String, f64)>,
     /// Neu zugeordnete Ticket-Worktrees als (Position, Ordnername).
     ticket_worktrees: Vec<(u32, String)>,
     /// Von Agent oder Subagent geschriebene Dateien als (normalisierter Pfad, ms).
@@ -836,6 +886,12 @@ impl SessionRegistry {
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
             sprint_user_questions: Mutex::new(HashMap::new()),
+            worktree_refusals: Mutex::new(HashMap::new()),
+            worktree_creation: Mutex::new(()),
+            station_waits: Mutex::new(HashMap::new()),
+            worktree_claims: Mutex::new(HashMap::new()),
+            worktree_disk_watch: Mutex::new(DiskWatch::default()),
+            worktree_disk_measuring: AtomicBool::new(false),
         }
     }
 
@@ -1217,6 +1273,10 @@ impl SessionRegistry {
             access: self.remote.with(|control| control.access(project_id)),
             priority,
             position,
+            behavior: self
+                .database
+                .with(|connection| behavior_rows::project(connection, project_id))
+                .unwrap_or_default(),
         })
     }
 
@@ -1553,6 +1613,9 @@ impl SessionRegistry {
             }
         }
         self.lock_projects().remove(project_id);
+        // Worktrees des Vorhabens (ADR 093): sichere gelöscht, unsichere bekommen die Bitte um Freigabe.
+        // Die Zeilen sind archiviert, die Karte „Worktree freigeben?“ bleibt für sie.
+        worktree::schedule_release(app, Arc::clone(&self.database), project_id);
         // Alle Sessions teilen Workspace und Repositories — einmal aufräumen reicht.
         if let Some(first) = members.first() {
             let repositories = first.repositories();
@@ -2566,7 +2629,7 @@ impl SessionRegistry {
             .iter()
             .any(|comment: &ReviewComment| matches!(&comment.target, CommentTarget::Diff))
         {
-            let Ok(input) = self.changes_input(session_id, ChangesReach::Session) else {
+            let Ok(input) = self.changes_input(session_id, ChangesReach::Project) else {
                 return vec![None; comments.len()];
             };
             sources::sources(&input)
@@ -2643,35 +2706,28 @@ impl SessionRegistry {
         }
     }
 
-    /// Merkt der Session einen Ticket-Worktree, den die App selbst angelegt hat — derselbe Weg wie bei
-    /// einem, den der Agent benutzt: danach erscheint er als eigener Eintrag der Changes und bleibt
-    /// über den Neustart erhalten.
-    pub fn remember_ticket_worktree(
-        &self,
-        session_id: &str,
-        position: u32,
-        folder: &str,
-    ) -> Result<(), CommandError> {
-        let session = self.get(session_id)?;
-        {
-            let mut state = session.lock();
-            let is_known = state.ticket_worktrees.iter().any(
-                |(known_position, known_folder): &(u32, String)| {
-                    *known_position == position && known_folder.eq_ignore_ascii_case(folder)
-                },
-            );
-            if !is_known {
-                state.ticket_worktrees.push((position, folder.to_owned()));
-            }
+    /// Die Sessions der Umsetzung, zu der `session` gehört: Stationen und Rückfragen derselben
+    /// Umsetzung im Zuhause der Session; ohne Umsetzung ein Fehler. Eine Session ohne Umsetzung zählt nicht.
+    fn implementation_members(&self, session: &Session) -> Result<Vec<Arc<Session>>, CommandError> {
+        let implementation_id = {
+            let state = session.lock();
+            state
+                .station_of
+                .clone()
+                .or_else(|| state.inquiry_of.clone())
         }
-        // Die Datenbank erst nach der Session-Sperre; `INSERT OR IGNORE` verträgt den Doppelaufruf.
-        self.database.with(|connection| {
-            session_ticket_worktrees::insert_all(
-                connection,
-                session_id,
-                &[(position, folder.to_owned())],
-            )
-        })
+        .ok_or_else(|| {
+            CommandError::Internal("Die Session gehört zu keiner Umsetzung.".to_owned())
+        })?;
+        Ok(self
+            .home_members(session)
+            .into_iter()
+            .filter(|member: &Arc<Session>| {
+                let state = member.lock();
+                state.station_of.as_deref() == Some(implementation_id.as_str())
+                    || state.inquiry_of.as_deref() == Some(implementation_id.as_str())
+            })
+            .collect())
     }
 
     /// Workspace, Repositories, Ticket-Worktrees und eigene Commits/Dateien der Reichweite. Nie zwei
@@ -2706,29 +2762,8 @@ impl SessionRegistry {
                 )
             }
             ChangesReach::Implementation => {
-                let (implementation_id, ticket_roots) = {
-                    let state = session.lock();
-                    (
-                        state
-                            .station_of
-                            .clone()
-                            .or_else(|| state.inquiry_of.clone()),
-                        state.ticket_roots.clone(),
-                    )
-                };
-                let implementation_id = implementation_id.ok_or_else(|| {
-                    CommandError::Internal("Die Session gehört zu keiner Umsetzung.".to_owned())
-                })?;
-                // Stationen und Rückfragen derselben Umsetzung; eine Session ohne Umsetzung zählt nicht.
-                let members: Vec<Arc<Session>> = self
-                    .home_members(&session)
-                    .into_iter()
-                    .filter(|member: &Arc<Session>| {
-                        let state = member.lock();
-                        state.station_of.as_deref() == Some(implementation_id.as_str())
-                            || state.inquiry_of.as_deref() == Some(implementation_id.as_str())
-                    })
-                    .collect();
+                let members = self.implementation_members(&session)?;
+                let ticket_roots = session.lock().ticket_roots.clone();
                 let since_ms = members
                     .iter()
                     .map(|member: &Arc<Session>| member.lock().created_at)
@@ -2758,17 +2793,28 @@ impl SessionRegistry {
                 (ids, remembered, ticket_roots, since_ms)
             }
         };
-        let own = self.database.with(|connection| {
-            Ok(Ownership {
-                commits: session_commits::load_for(connection, &ids)?,
-                touched: session_files::load_for(connection, &ids)?,
-                untracked_before: session_rows::untracked_before(connection, &ids)?,
-            })
+        let folder_paths = self.scope_folders(&ids)?;
+        let (mut own, worktree_bases) = self.database.with(|connection| {
+            Ok((
+                Ownership {
+                    commits: session_commits::load_for(connection, &ids)?,
+                    touched: session_files::load_for(connection, &ids)?,
+                    untracked_before: session_rows::untracked_before(connection, &ids)?,
+                    folders: Vec::new(),
+                },
+                store::worktree_bases(connection)?,
+            ))
         })?;
+        own.folders = folder_paths
+            .iter()
+            .map(|folder: &String| attribution::normalize_path(folder))
+            .collect();
         let ticket_folders = sources::scope_ticket_folders(&ticket_roots, remembered, &own.touched);
         let repositories = session.repositories();
         // Dateisystem, deshalb außerhalb der Session-Sperre.
-        let discovered = worktrees::discover(&repositories, &own.touched);
+        let mut discovered = worktrees::discover(&repositories, &own.touched);
+        let found = store::folder_worktrees(&repositories, &folder_paths, &discovered);
+        discovered.extend(found);
         Ok(ChangesInput {
             workspace: session.workspace.clone(),
             repositories,
@@ -2776,8 +2822,43 @@ impl SessionRegistry {
             ticket_folders,
             discovered,
             since_ms,
+            worktree_bases,
             own,
         })
+    }
+
+    /// Für den Verlauf: das `ChangesInput` der Reichweite, deren Sessions (wie in `changes_input`) und die
+    /// Paare `(Session, Commit)`.
+    pub fn history_input(
+        &self,
+        session_id: &str,
+        reach: ChangesReach,
+    ) -> Result<HistoryInput, CommandError> {
+        let input = self.changes_input(session_id, reach)?;
+        let session = self.get(session_id)?;
+        let members = match reach {
+            ChangesReach::Session => vec![Arc::clone(&session)],
+            ChangesReach::Implementation => self.implementation_members(&session)?,
+            ChangesReach::Project => self.home_members(&session),
+        };
+        let mut sessions: Vec<HistorySessionRef> = Vec::new();
+        for member in members {
+            let state = member.lock();
+            sessions.push(HistorySessionRef {
+                id: member.id.clone(),
+                number: member.number,
+                name: state.name.clone(),
+                created_at: state.created_at,
+            });
+        }
+        let ids: Vec<String> = sessions
+            .iter()
+            .map(|session: &HistorySessionRef| session.id.clone())
+            .collect();
+        let pairs = self
+            .database
+            .with(|connection| session_commits::load_by_session(connection, &ids))?;
+        Ok((input, sessions, pairs))
     }
 
     /// Name und Arbeitsordner jedes Repositorys der Session — dort suchen Skills und Befehle.
@@ -2897,10 +2978,10 @@ impl SessionRegistry {
             app,
             &session,
             |state: &mut SessionState, outbox: &mut Outbox| {
-                let Some(task_ref) = state.stop_target(item_id) else {
+                let Some(request) = state.stop_request(item_id) else {
                     return Err(CommandError::Internal("Eintrag läuft nicht".to_owned()));
                 };
-                state.send_control(outbox, stop_task(&task_ref))
+                state.send_control(outbox, request)
             },
         )
     }
@@ -2935,6 +3016,13 @@ impl SessionRegistry {
     pub fn scratchpad_dir(&self, session_id: &str) -> Result<Option<PathBuf>, CommandError> {
         let session = self.get(session_id)?;
         let dir = session.lock().scratchpad_dir.clone();
+        Ok(dir.map(PathBuf::from))
+    }
+
+    /// Das Scratchpad der Kommandozeile der Session; `None`, solange sie keines gemeldet hat.
+    pub fn cli_scratchpad_dir(&self, session_id: &str) -> Result<Option<PathBuf>, CommandError> {
+        let session = self.get(session_id)?;
+        let dir = session.lock().cli_scratchpad_dir.clone();
         Ok(dir.map(PathBuf::from))
     }
 
@@ -2998,6 +3086,8 @@ impl SessionRegistry {
                     registry.quota_tick(&app);
                     // Prompt-Cache der ruhenden Master warmhalten (ADR 082).
                     registry.warm_tick(&app);
+                    // Freier Platz der Worktrees prüfen, wenn es fällig ist (ADR 093).
+                    registry.disk_tick(&app);
                 }
             });
         // Ohne den Reaper laufen ruhende Agenten nur länger — kein Grund, die App zu beenden.
@@ -3076,6 +3166,10 @@ fn build_session(
         let _ = app.asset_protocol_scope().allow_directory(dir, true);
     }
     let mut state = SessionState::restored(&row);
+    state.cli_scratchpad_dir = database
+        .with(|connection| session_rows::load_cli_scratchpad(connection, &row.id))
+        .ok()
+        .flatten();
     state.ticket_roots = worktrees::ticket_roots(&repositories);
     state.ticket_worktrees = ticket_worktrees;
     state.station_of = station_of;
@@ -3175,7 +3269,9 @@ impl SessionState {
             endpoint: None,
             process_backend: None,
             process_provider: Provider::Claude,
+            process_behavior: None,
             process_repository_count: 0,
+            stale_rules: false,
             has_agent_history: false,
             mode,
             created_at: now,
@@ -3231,6 +3327,7 @@ impl SessionState {
             background: Vec::new(),
             scratchpad_dir: None,
             cli_tasks_dir: None,
+            cli_scratchpad_dir: None,
             watched_runs: HashSet::new(),
             artifacts_dir: None,
             ticket_roots: Vec::new(),
@@ -3614,6 +3711,7 @@ impl SessionState {
             description: oldest.description.clone(),
             expected_ms: oldest.expected_ms,
             progress: oldest.progress,
+            progress_at: oldest.progress_at,
             last_line: oldest.last_line.clone(),
         })
     }
@@ -3655,6 +3753,7 @@ impl SessionState {
             started_at: oldest.started_at,
             expected_ms: oldest.expected_ms,
             progress: oldest.progress,
+            progress_at: oldest.progress_at,
             last_line: oldest.last_line.clone(),
         })
     }
@@ -4206,6 +4305,7 @@ impl SessionState {
             AgentEvent::Text(text) => {
                 self.wake_if_idle(outbox);
                 self.stop_thinking(outbox);
+                note_links(outbox, &text);
                 let lines: Vec<HandoffLine> = handoff::handoff_lines(&text);
                 if self.handoff_lines != lines {
                     self.handoff_lines = lines;
@@ -4385,6 +4485,10 @@ impl SessionState {
                 self.cli_tasks_dir = Path::new(&dir)
                     .parent()
                     .map(|parent: &Path| parent.join(CLI_TASKS_DIR));
+                if self.cli_scratchpad_dir.as_deref() != Some(dir.as_str()) {
+                    self.cli_scratchpad_dir = Some(dir.clone());
+                    outbox.cli_scratchpad_dir = Some(dir);
+                }
             }
             AgentEvent::CommandStarted {
                 tool_use_id,
@@ -4486,6 +4590,7 @@ impl SessionState {
                             tool,
                             target,
                             text: None,
+                            at: Some(now_ms()),
                         },
                     );
                     self.touch_background(outbox, index);
@@ -4503,6 +4608,7 @@ impl SessionState {
                             tool: String::new(),
                             target: String::new(),
                             text: Some(clip_step_text(&text)),
+                            at: Some(now_ms()),
                         },
                     );
                     item.result = Some(text);
@@ -4634,6 +4740,7 @@ impl SessionState {
             description: new.description,
             expected_ms: None,
             progress: None,
+            progress_at: None,
             last_line: None,
         });
         self.touch_background(outbox, self.background.len() - 1);
@@ -4690,6 +4797,12 @@ impl SessionState {
         }
         self.touch_background(outbox, index);
         self.watch_run(outbox, index);
+    }
+
+    /// Die Anfrage an den Agenten, die den Eintrag `item_id` anhält; `None`, wenn er nicht anzuhalten ist.
+    fn stop_request(&self, item_id: &str) -> Option<Value> {
+        self.stop_target(item_id)
+            .map(|task_ref: String| stop_task(&task_ref))
     }
 
     /// Der laufende Eintrag, den „Anhalten“ trifft, als Vorgang des Agenten; ein Befehl im
@@ -4763,6 +4876,9 @@ impl SessionState {
             return true;
         };
         if item.progress != progress || item.last_line != last_line {
+            if item.progress != progress {
+                item.progress_at = progress.is_some().then(now_ms);
+            }
             item.progress = progress;
             item.last_line = last_line;
             outbox.live_changed = true;
@@ -5393,6 +5509,14 @@ fn update<R>(
         result
     };
     outbox.emit(app, session);
+    // Ein Kind-Master ist keine Station: Die Sprint-Station folgt ihm nur, wenn die Umsetzung des Sprints
+    // neu gemeldet wird (B3). Ein Gast sieht keinen Sprint (ADR 084).
+    if outbox.summary_dirty
+        && let Some(registry) = app.try_state::<SessionRegistry>()
+        && let Some(view) = registry.child_master_view(&session.id)
+    {
+        crate::implementation::announce(app, &view);
+    }
     if outbox.inbox_changed
         && let Some(registry) = app.try_state::<SessionRegistry>()
     {
@@ -5591,6 +5715,12 @@ fn persist(session: &Session, state: &mut SessionState, outbox: &mut Outbox) {
         if !outbox.touched_files.is_empty() {
             session_files::upsert_all(connection, &session.id, &outbox.touched_files)?;
         }
+        if let Some(dir) = &outbox.cli_scratchpad_dir {
+            session_rows::set_cli_scratchpad(connection, &session.id, dir)?;
+        }
+        if !outbox.links.is_empty() {
+            session_links::upsert_all(connection, &session.id, &outbox.links)?;
+        }
         if !outbox.token_rows.is_empty() {
             token_usage::upsert_all(connection, &session.id, &outbox.token_rows)?;
         }
@@ -5600,6 +5730,14 @@ fn persist(session: &Session, state: &mut SessionState, outbox: &mut Outbox) {
         state.push_log(format!("Speichern fehlgeschlagen: {error}"));
     }
     record_runs(session, state, outbox);
+}
+
+/// Merkt die absoluten Pfade im Antworttext des Agenten (ADR 091, Nachtrag Stufe 2).
+fn note_links(outbox: &mut Outbox, text: &str) {
+    let seen_at = now_ms();
+    for path in crate::session_listing::links::link_candidates(text) {
+        outbox.links.push((path, seen_at));
+    }
 }
 
 /// Trägt die Schätzung in neu gestartete Einträge ein — im Zustand und in den Kopien der `Outbox`.
@@ -5759,12 +5897,32 @@ fn start_turn(
     let has_new_repository = session.repositories().len() != state.process_repository_count;
     let has_new_backend = state.process_backend != backend || state.process_provider != provider;
     let has_new_chrome = state.chrome != state.process_chrome;
-    if state.process.is_none()
-        || state.effort != state.process_effort
-        || ((has_new_repository || has_new_backend || has_new_chrome) && state.is_resting())
-    {
+    // Eine geänderte Sperre (Committen, Pushen) gilt nur für einen neuen Prozess (ADR 092).
+    let now_rules: Behavior = rules::rules_of(session).effective.value;
+    let has_new_lock = state
+        .process_behavior
+        .is_some_and(|started: Behavior| behavior::locks_differ(&started, &now_rules));
+    let restarts = rules::needs_restart(
+        state.process.is_none(),
+        state.effort != state.process_effort,
+        has_new_repository
+            || has_new_backend
+            || has_new_chrome
+            || state.stale_rules
+            || has_new_lock,
+        state.is_resting(),
+    );
+    if restarts {
         start_process(app, session, state, outbox, &provider, backend.as_ref())?;
     }
+    // Der Hinweis sagt, was sich seit dem Start geändert hat. Er geht nur an den Agenten, der Chat zeigt
+    // die Nachricht des Absenders. Der Compact trägt keinen und lässt ihn für die nächste Nachricht offen.
+    let is_compact = matches!(origin, TurnOrigin::Compact);
+    let hint: Option<String> = rules::turn_hint(
+        restarts,
+        is_compact,
+        rules::pending_hint(session, &now_rules),
+    );
     // Der Chat zeigt die Nachricht so, wie sie an den Agenten geht.
     let sent_text: &str = match &input.carried {
         Some(with_tldr) if state.status == SessionStatus::New && state.carries_project_tldr => {
@@ -5779,7 +5937,6 @@ fn start_turn(
         // Ein Wächter bleibt, wie er ist.
         TurnOrigin::Compact => PlanTurn::Reminder,
     };
-    let is_compact = matches!(origin, TurnOrigin::Compact);
     let mut by_hand = false;
     let (titled, line) = match origin {
         TurnOrigin::User {
@@ -5807,10 +5964,13 @@ fn start_turn(
             } else {
                 station_agent_text(session, sent_text, station_subject, provider.clone())?
             };
-            let agent_text = with_overlap_hint(
-                review::agent_text(&for_agent, &comments, folders),
-                state,
-                input.overlap.as_ref(),
+            let agent_text = behavior::with_hint(
+                with_overlap_hint(
+                    review::agent_text(&for_agent, &comments, folders),
+                    state,
+                    input.overlap.as_ref(),
+                ),
+                hint.as_deref(),
             );
             let line = message_line(&agent_text, &agent_attachments)?;
             let titled = state.begin_turn(outbox, session, text, &agent_text);
@@ -5836,10 +5996,13 @@ fn start_turn(
         } => {
             // Ohne die Werkzeuge einer Claude-Session geht der ganze Text wie bisher.
             let readable = readable(reference, provider.clone());
-            let agent_text = with_overlap_hint(
-                session_tools::agent_message(session, sender, sent_text, readable)?,
-                state,
-                input.overlap.as_ref(),
+            let agent_text = behavior::with_hint(
+                with_overlap_hint(
+                    session_tools::agent_message(session, sender, sent_text, readable)?,
+                    state,
+                    input.overlap.as_ref(),
+                ),
+                hint.as_deref(),
             );
             let line = user_message(&agent_text);
             let titled = state.begin_turn(outbox, session, text, &agent_text);
@@ -5854,7 +6017,7 @@ fn start_turn(
             folders,
             planning,
         } => {
-            let released = release_queued_as(
+            let released = release_queued_with_hint(
                 session,
                 state,
                 outbox,
@@ -5862,6 +6025,7 @@ fn start_turn(
                 folders,
                 input.overlap.as_ref(),
                 planning,
+                hint.as_deref(),
             )?;
             by_hand = released.by_hand;
             (released.titled, released.line)
@@ -5880,6 +6044,9 @@ fn start_turn(
     // Der Merker gehört zum Zug: Scheitert das Schreiben, setzt der nächste Zug ihn zurück.
     state.enter_running(outbox, is_compact, by_hand);
     outbox.write(state, line)?;
+    if let Some(hint) = &hint {
+        rules::record_hint(session, hint, &now_rules);
+    }
     Ok(titled)
 }
 
@@ -5907,6 +6074,7 @@ fn release_queued(
 
 /// Wie `release_queued`; mit `PlanTurn::Start` geht der Text in `plan_prompt` an den Agenten, der Chat
 /// zeigt ihn wie eingereiht (der erste Zug eines Sprint-Masters, ADR 084).
+#[cfg(test)]
 fn release_queued_as(
     session: &Session,
     state: &mut SessionState,
@@ -5915,6 +6083,24 @@ fn release_queued_as(
     folders: &[Option<PathBuf>],
     overlap: Option<&SessionOverlap>,
     planning: PlanTurn,
+) -> Result<QueuedTurn, CommandError> {
+    release_queued_with_hint(
+        session, state, outbox, seq, folders, overlap, planning, None,
+    )
+}
+
+/// Wie `release_queued_as`; `hint` ist der Hinweis auf geänderte Regeln, der der Nachricht vorangeht
+/// (ADR 092).
+#[allow(clippy::too_many_arguments)]
+fn release_queued_with_hint(
+    session: &Session,
+    state: &mut SessionState,
+    outbox: &mut Outbox,
+    seq: u32,
+    folders: &[Option<PathBuf>],
+    overlap: Option<&SessionOverlap>,
+    planning: PlanTurn,
+    hint: Option<&str>,
 ) -> Result<QueuedTurn, CommandError> {
     let Some(ChatEntry::User {
         text,
@@ -5937,10 +6123,13 @@ fn release_queued_as(
     } else {
         Cow::Borrowed(&text)
     };
-    let agent_text = with_overlap_hint(
-        review::agent_text(&for_agent, &comments, folders),
-        state,
-        overlap,
+    let agent_text = behavior::with_hint(
+        with_overlap_hint(
+            review::agent_text(&for_agent, &comments, folders),
+            state,
+            overlap,
+        ),
+        hint,
     );
     let line = message_line(&agent_text, &agent_attachments)?;
     let titled = state.begin_turn(outbox, session, &text, &agent_text);
@@ -6182,45 +6371,56 @@ fn start_process(
     let scratchpad_dir = use_scratchpad(session, state, outbox);
     let artifacts_dir = use_artifacts(session, state);
     let session_tools = has_session_tools(provider);
-    let verwalter_mcp = app
-        .try_state::<Arc<McpAccess>>()
-        .and_then(|access| access.config_for(&session.id, ProcessKind::Main, session_tools));
+    let project_worktrees = worktree_agents::project_worktree_dirs(session, &repositories);
+    // Die Regeln dieses Starts: Teil „Verhalten“ im Systemprompt und die Sperren (ADR 092).
+    let start_rules = rules::prepare_start(session);
+    let verwalter_mcp = app.try_state::<Arc<McpAccess>>().and_then(|access| {
+        if *provider == Provider::Codex {
+            access.config_for_codex(&session.id)
+        } else {
+            access.config_for(&session.id, ProcessKind::Main, session_tools)
+        }
+    });
     state.generation += 1;
     let generation = state.generation;
     let callback_app = app.clone();
     let callback_session = Arc::clone(session);
-    let process = spawn(
-        SpawnOptions {
-            exe,
-            leading_args,
-            cwd: session.workspace.clone(),
-            session_id: session.id.clone(),
-            resume,
-            model: state.model,
-            codex_model: state.codex_model.clone(),
-            effort: state.effort,
-            mode: state.mode,
-            add_dirs,
-            allowed_rules: with_sprint_denials(
+    let options = SpawnOptions {
+        exe,
+        leading_args,
+        cwd: session.workspace.clone(),
+        session_id: session.id.clone(),
+        resume,
+        model: state.model,
+        codex_model: state.codex_model.clone(),
+        effort: state.effort,
+        mode: state.mode,
+        add_dirs,
+        allowed_rules: behavior::with_denials(
+            process_rules(
                 session,
-                allowed_rules(&repositories, &state.read_only_dirs),
+                rules_of(&repositories, &project_worktrees, &state.read_only_dirs),
             ),
-            local: backend.cloned(),
-            scratchpad: scratchpad_dir,
-            artifacts: artifacts_dir,
-            artifact_folders: app
-                .try_state::<SessionRegistry>()
-                .map(|registry| registry.artifact_folders())
-                .unwrap_or_default(),
-            chrome: state.chrome,
-            codex_exe,
-            verwalter_mcp,
-            agent_prompt: state.agent_prompt.clone(),
-        },
-        move |output: ProcessOutput| {
-            handle_output(&callback_app, &callback_session, generation, output);
-        },
-    )?;
+            &start_rules.effective.value,
+        ),
+        local: backend.cloned(),
+        scratchpad: scratchpad_dir,
+        artifacts: artifacts_dir,
+        artifact_folders: app
+            .try_state::<SessionRegistry>()
+            .map(|registry| registry.artifact_folders())
+            .unwrap_or_default(),
+        chrome: state.chrome,
+        codex_exe,
+        verwalter_mcp,
+        agent_prompt: state.agent_prompt.clone(),
+    };
+    let parts = prompt_parts(&options);
+    let process = spawn(options, move |output: ProcessOutput| {
+        handle_output(&callback_app, &callback_session, generation, output);
+    })?;
+    rules::record_start(session, parts, &start_rules.effective.value);
+    state.process_behavior = Some(start_rules.effective.value);
     state.process = Some(Arc::new(process));
     state.process_effort = state.effort;
     state.process_chrome = state.chrome;
@@ -6236,6 +6436,7 @@ fn start_process(
     state.process_backend = backend.cloned();
     state.process_provider = provider.clone();
     state.process_repository_count = repositories.len();
+    state.stale_rules = false;
     state.translator = Translator::default();
     // Die erste Zeile des neuen Prozesses setzt den Anker neu, auch bei gleicher `message.id`.
     state.cache_message_id = None;
@@ -6250,11 +6451,33 @@ fn start_process(
     Ok(())
 }
 
-/// `--allowedTools` einer Session: die Ticket-Worktrees ihrer Repositories und die Ordner, die sie nur lesen
-/// darf (S2, ADR 084).
-fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
-    let mut rules = worktrees::permission_rules(repositories);
+/// Die Regeln einer Session aus ihren Repositories und den Worktrees ihres Vorhabens (`worktrees::session_rules`,
+/// ADR 093) und den Ordnern, die sie nur lesen darf (S2, ADR 084).
+fn rules_of(
+    repositories: &[SessionRepository],
+    project: &worktrees::ProjectWorktreeDirs,
+    read_only_dirs: &[PathBuf],
+) -> Vec<String> {
+    let mut rules = worktrees::session_rules(repositories, project);
     rules.extend(worktrees::read_only_rules(read_only_dirs));
+    rules
+}
+
+/// `rules_of` ohne Worktrees des Vorhabens, wie beim Sprint-Master.
+#[cfg(test)]
+fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf]) -> Vec<String> {
+    rules_of(
+        repositories,
+        &worktrees::ProjectWorktreeDirs::default(),
+        read_only_dirs,
+    )
+}
+
+/// `--allowedTools` eines Starts, gleich für Hauptprozess und Nebenfrage (ADR 044): die Regeln, die Verbote im
+/// laufenden Sprint und für jede Session `WORKTREE_DENIED_TOOLS` (ADR 093).
+fn process_rules(session: &Session, rules: Vec<String>) -> Vec<String> {
+    let mut rules = with_sprint_denials(session, rules);
+    rules.extend(worktrees::deny_rules(&worktrees::WORKTREE_DENIED_TOOLS));
     rules
 }
 
@@ -11313,6 +11536,243 @@ mod tests {
         );
         fs::remove_dir_all(&base).ok();
     }
+
+    // Ab hier Taiga-Story 291: Ansicht „Dateien“.
+
+    /// Ein Repository mit einem Commit und eine Registry mit den Sessions `(Kennung, Station von)` im
+    /// Vorhaben `p` (dazu `m` aus `registry_with_one_slot`); jede Session hat das Repository.
+    fn project_with_repo(sessions: &[(&str, Option<&str>)]) -> (SessionRegistry, PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("verwalter-291-{}", uuid::Uuid::new_v4()));
+        let repo = base.join("repo");
+        fs::create_dir_all(&repo).expect("Repository");
+        git_in(&repo, &["init", "-q", "-b", "main"]);
+        fs::write(repo.join("start.txt"), "a\n").expect("Datei");
+        git_in(&repo, &["add", "."]);
+        git_in(&repo, &["commit", "-q", "-m", "start"]);
+        let head = crate::processes::command("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .expect("rev-parse");
+        let head = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+        let registry = registry_with_one_slot();
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch("PRAGMA foreign_keys = OFF")?;
+                Ok(())
+            })
+            .expect("Schlüssel");
+        for (id, implementation) in sessions {
+            match implementation {
+                Some(implementation) => registry.add_station_session_for_test(
+                    id,
+                    "p",
+                    implementation,
+                    SessionStatus::Completed,
+                ),
+                None => registry.add_session_for_test(id, "p", SessionStatus::Completed),
+            }
+            *registry
+                .get(id)
+                .expect("Session")
+                .repositories
+                .write()
+                .expect("Sperre") = vec![SessionRepository {
+                name: "repo".to_owned(),
+                repository_path: repo.clone(),
+                base_ref: "main".to_owned(),
+                base_commit: head.clone(),
+                checkout: crate::worktrees::RepositoryCheckout::Main,
+            }];
+        }
+        (registry, repo, base)
+    }
+
+    fn history_ids(registry: &SessionRegistry, anchor: &str, reach: ChangesReach) -> Vec<String> {
+        let (_, sessions, _) = registry.history_input(anchor, reach).expect("Verlauf");
+        let mut ids: Vec<String> = sessions.into_iter().map(|session| session.id).collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn files_history_in_the_session_reach_lists_only_that_session() {
+        let (registry, _, base) = project_with_repo(&[("a1", Some("i1")), ("b1", Some("i2"))]);
+        assert_eq!(history_ids(&registry, "a1", ChangesReach::Session), ["a1"]);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn files_history_in_the_implementation_reach_lists_only_its_station_sessions() {
+        let (registry, _, base) = project_with_repo(&[
+            ("a1", Some("i1")),
+            ("a2", None),
+            ("b1", Some("i2")),
+            ("x", None),
+        ]);
+        registry.set_inquiry_for_test("a2", "i1");
+        // Stationen und Rückfragen derselben Umsetzung, von jeder ihrer Sessions aus.
+        assert_eq!(
+            history_ids(&registry, "a1", ChangesReach::Implementation),
+            ["a1", "a2"]
+        );
+        assert_eq!(
+            history_ids(&registry, "a2", ChangesReach::Implementation),
+            ["a1", "a2"]
+        );
+        assert_eq!(
+            history_ids(&registry, "b1", ChangesReach::Implementation),
+            ["b1"]
+        );
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn files_history_in_the_project_reach_lists_every_session_of_the_project() {
+        let (registry, _, base) =
+            project_with_repo(&[("a1", Some("i1")), ("b1", Some("i2")), ("x", None)]);
+        assert_eq!(
+            history_ids(&registry, "a1", ChangesReach::Project),
+            ["a1", "b1", "m", "x"]
+        );
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn files_history_without_an_implementation_fails_like_changes_input() {
+        let (registry, _, base) = project_with_repo(&[("x", None)]);
+        let from_history = registry
+            .history_input("x", ChangesReach::Implementation)
+            .err()
+            .expect("Fehler");
+        let from_changes = registry
+            .changes_input("x", ChangesReach::Implementation)
+            .err()
+            .expect("Fehler");
+        assert_eq!(format!("{from_history:?}"), format!("{from_changes:?}"));
+        fs::remove_dir_all(&base).ok();
+    }
+
+    fn diff_comment(key: &str) -> ReviewComment {
+        ReviewComment {
+            target: CommentTarget::Diff,
+            repository_key: key.to_owned(),
+            repository_name: "repo".to_owned(),
+            path: "start.txt".to_owned(),
+            kind: crate::changes::model::DiffLineKind::Added,
+            line: 1,
+            code: "a".to_owned(),
+            text: "Anmerkung".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_comment_folder_that_resolved_in_the_session_reach_still_resolves() {
+        let (registry, repo, base) = project_with_repo(&[("a1", Some("i1"))]);
+        let input = registry
+            .changes_input("a1", ChangesReach::Session)
+            .expect("Eingabe");
+        let key = sources::sources(&input).remove(0).key;
+        let folders = registry.comment_folders("a1", &[diff_comment(&key)]);
+        assert_eq!(folders, vec![Some(repo)]);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn a_comment_on_a_file_of_another_session_of_the_project_resolves() {
+        let (registry, repo, base) = project_with_repo(&[("a1", Some("i1")), ("b1", Some("i2"))]);
+        // `b1` schreibt in einem verknüpften Arbeitsbaum, den `a1` nie angefasst hat.
+        let linked = base.join("linked");
+        git_in(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "ticket",
+                &linked.to_string_lossy(),
+            ],
+        );
+        fs::write(linked.join("neu.txt"), "neu\n").expect("Datei");
+        let path = attribution::normalize_path(&linked.join("neu.txt").to_string_lossy());
+        registry
+            .database
+            .with(|connection| session_files::upsert_all(connection, "b1", &[(path, 1.0)]))
+            .expect("geschrieben");
+        let project = registry
+            .changes_input("a1", ChangesReach::Project)
+            .expect("Eingabe");
+        let canonical = fs::canonicalize(&linked).expect("Ordner");
+        let entry = sources::sources(&project)
+            .into_iter()
+            .find(|entry| fs::canonicalize(&entry.dir).ok() == Some(canonical.clone()))
+            .expect("Eintrag im Vorhaben");
+        // In der Reichweite Session kennt `a1` ihn nicht: dort wäre der Kommentar unauflösbar gewesen.
+        let own = registry
+            .changes_input("a1", ChangesReach::Session)
+            .expect("Eingabe");
+        assert!(
+            sources::sources(&own)
+                .iter()
+                .all(|source| source.key != entry.key)
+        );
+        let folders = registry.comment_folders("a1", &[diff_comment(&entry.key)]);
+        assert_eq!(folders, vec![Some(entry.dir)]);
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_key_migration_restores_case_and_slashes_from_the_file_system() {
+        let (registry, repo, base) = project_with_repo(&[("x", None)]);
+        fs::create_dir_all(repo.join("Src")).expect("Ordner");
+        fs::write(repo.join("Src/Main.RS"), "neu\n").expect("Datei");
+        let old_key = repo
+            .join("Src/Main.RS")
+            .to_string_lossy()
+            .to_lowercase()
+            .replace('/', "\\");
+        let shown = |registry: &SessionRegistry| -> Vec<String> {
+            let input = registry
+                .changes_input("x", ChangesReach::Session)
+                .expect("Eingabe");
+            crate::changes::load(&input)
+                .repositories
+                .into_iter()
+                .flat_map(|repository| repository.files.into_iter().map(|file| file.path))
+                .collect()
+        };
+        registry
+            .database
+            .with(|connection| {
+                connection.execute(
+                    "INSERT INTO session_files (session_id, path, touched_at, first_touched_at) \
+                     VALUES ('x', ?1, 1.0, 1.0)",
+                    [&old_key],
+                )?;
+                Ok(())
+            })
+            .expect("alte Zeile");
+        assert!(shown(&registry).is_empty());
+        registry
+            .database
+            .with(|connection| session_files::rekey_to_file_system(connection))
+            .expect("Migration");
+        let keys: Vec<String> = registry
+            .database
+            .with(|connection| session_files::load_for(connection, &["x".to_owned()]))
+            .expect("Zeilen")
+            .into_keys()
+            .collect();
+        assert_eq!(
+            keys,
+            [repo.join("Src/Main.RS").to_string_lossy().into_owned()]
+        );
+        assert_eq!(shown(&registry), ["Src/Main.RS"]);
+        fs::remove_dir_all(&base).ok();
+    }
 }
 
 #[cfg(test)]
@@ -11449,6 +11909,74 @@ mod command_tests {
             "angehalten wird der Vorgang"
         );
         assert_eq!(state.stop_target("t2"), None, "ein Befehl im Vordergrund");
+    }
+
+    #[test]
+    fn the_stop_request_names_the_task_of_the_entry_not_its_own_id() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandStarted {
+                tool_use_id: "t1".to_owned(),
+                command: "make".to_owned(),
+                description: None,
+            },
+        );
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::CommandBackgrounded {
+                tool_use_id: "t1".to_owned(),
+                task_id: "task9".to_owned(),
+            },
+        );
+        let request = state.stop_request("t1").expect("läuft");
+        assert_eq!(request["subtype"], "stop_task");
+        assert_eq!(request["task_id"], "task9");
+        assert_eq!(state.stop_request("gibt-es-nicht"), None);
+    }
+
+    #[test]
+    fn an_ended_process_has_nothing_to_stop() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        assert_eq!(state.stop_target("b1").as_deref(), Some("b1"));
+        state.background[0].state = BackgroundState::Completed;
+        assert_eq!(state.stop_target("b1"), None);
+        assert_eq!(state.stop_request("b1"), None);
+    }
+
+    #[test]
+    fn the_moment_of_a_progress_change_is_kept_and_stays_while_only_the_line_changes() {
+        let mut state = state();
+        let mut outbox = Outbox::default();
+        running_process(&mut state, &mut outbox);
+        let reading = |done: u32, line: &str| {
+            Some((
+                Some(RunProgress {
+                    done,
+                    total: 4,
+                    unit: ProgressUnit::Count,
+                }),
+                Some(line.to_owned()),
+            ))
+        };
+        assert_eq!(state.background[0].progress_at, None);
+        assert!(state.apply_live_run(&mut outbox, "b1", reading(1, "[1/4]")));
+        let first = state.background[0].progress_at.expect("gesetzt");
+        state.background[0].progress_at = Some(first - 5000.0);
+        assert!(state.apply_live_run(&mut outbox, "b1", reading(1, "[1/4] weiter")));
+        assert_eq!(
+            state.background[0].progress_at,
+            Some(first - 5000.0),
+            "nur die Zeile wechselte"
+        );
+        assert!(state.apply_live_run(&mut outbox, "b1", reading(2, "[2/4]")));
+        assert!(
+            state.background[0].progress_at > Some(first - 5000.0),
+            "done wechselte"
+        );
     }
 
     #[test]
@@ -11684,12 +12212,14 @@ mod summary_tests {
                 tool: String::new(),
                 target: String::new(),
                 text: None,
+                at: None,
             }],
             result: None,
             task_id: None,
             description: None,
             expected_ms: None,
             progress: None,
+            progress_at: None,
             last_line: None,
         };
         let json = serde_json::to_value(&item).expect("json");
@@ -11703,6 +12233,15 @@ mod summary_tests {
             assert!(json.get(key).is_none(), "{key} fehlt statt null");
         }
         assert!(json["steps"][0].get("text").is_none());
+    }
+
+    #[test]
+    fn unset_serde_default_fields_of_the_summary_are_left_out_of_the_json() {
+        let session = session(Some("p"), state());
+        let summary = serde_json::to_value(summarize(&session, &session.lock())).expect("json");
+        for key in ["compactPhase", "questionRelay"] {
+            assert!(summary.get(key).is_none(), "{key} fehlt statt null");
+        }
     }
 
     #[test]
@@ -11874,6 +12413,31 @@ mod activity_tests {
         assert_eq!(steps.len(), MAX_SUBAGENT_STEPS);
         assert_eq!(steps[0].target, "1", "der älteste fällt weg");
         assert_eq!(steps[MAX_SUBAGENT_STEPS - 1].text.as_deref(), Some("neu"));
+    }
+
+    #[test]
+    fn a_new_step_carries_the_time_it_arrived_and_an_old_one_has_none() {
+        let (mut state, mut outbox) = running();
+        subagent(&mut state, &mut outbox, "a");
+        state.apply_event(
+            &mut outbox,
+            AgentEvent::SubagentStep {
+                parent_tool_use_id: "use-a".to_owned(),
+                tool: "Read".to_owned(),
+                target: "a.rs".to_owned(),
+                used_paths: Vec::new(),
+            },
+        );
+        step_text(&mut state, &mut outbox, "Fertig.");
+        let item = &state.background[0];
+        for step in &item.steps {
+            assert!(step.at.is_some_and(|at: f64| at >= item.started_at));
+        }
+        let old: SubagentStep =
+            serde_json::from_str(r#"{"tool":"Read","target":"a.rs"}"#).expect("alter Schritt");
+        assert_eq!(old.at, None);
+        let json = serde_json::to_value(&old).expect("json");
+        assert!(json.get("at").is_none(), "at fehlt statt null");
     }
 
     #[test]

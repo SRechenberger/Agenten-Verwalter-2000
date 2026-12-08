@@ -2,6 +2,8 @@
 
 **Status:** angenommen · **Datum:** 2026-10-02
 
+Ergänzt durch ADR 090: Die Ansicht „Dateien“ ersetzt „Changes“; „Geändert“ folgt weiter der Reichweite (Session, Umsetzung, Vorhaben), der Verlauf je Session kommt hinzu.
+
 ## Kontext
 
 Die Changes einer Session zeigten alles seit der Basis des Vorhabens ([ADR 006](006-changes-und-diff.md), [ADR 011](011-vorhaben-und-sessions.md)): auch Commits aus anderen Werkzeugen, Änderungen von Hand im geteilten Haupt-Checkout und die Arbeit anderer Sessions. Gewollt ist: eine Session zeigt nur, was sie selbst geändert hat, die Übersicht des Vorhabens die Summe seiner Sessions.
@@ -41,3 +43,12 @@ Löst ab: in ADR 011 den Satz „Die Changes gehören dem Vorhaben: …“, in A
 - Parallele Sessions im selben Fenster teilen sich einen Commit.
 - Ein Commit, den Sascha selbst für die Session macht, gehört ihr nicht.
 - Die Commit-Suche braucht Git und läuft deshalb in einem eigenen Thread (`sessions/registry/commit_scan.rs`), nicht unter der Session-Sperre. Ein Commit erscheint daher kurz nach dem Ende des Befehls.
+
+## Nachtrag (Taiga 105, [ADR 094](094-ordner-je-session.md))
+
+- **Zugewiesene Ordner:** Ein Ordner, den eine Session zugewiesen hat (oder ein Worktree, der automatisch dazugehört),
+  macht jede Datei darin zu einer eigenen: jeder Commit seit der Basis des Eintrags, der sie ändert, und jede uncommittete
+  Änderung, auch Untracked; `foreign` ist dort `false`. Alle übrigen Dateien bleiben bei den Regeln dieser ADR.
+- **Bezugspunkt eines Ticket-Worktrees:** Gibt es `refs/remotes/origin/<B>` für den Branch `B`, von dem er abgezweigt wurde
+  (`worktrees.base`, sonst der ausgecheckte Branch des Haupt-Checkouts), misst die Ansicht ab `merge-base(HEAD, origin/<B>)`
+  statt ab der Abzweigung vom lokalen Standard-Branch; ohne diesen Branch gilt die bisherige Regel.

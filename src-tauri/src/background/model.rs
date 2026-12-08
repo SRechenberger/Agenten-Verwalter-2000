@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::artifacts::model::ArtifactKind;
 use crate::runs::model::RunProgress;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -37,6 +38,10 @@ pub struct SubagentStep {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text: Option<String>,
+    // Zeitpunkt des Schritts, Millisekunden seit der Epoche; ältere Schritte haben keinen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub at: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -79,6 +84,11 @@ pub struct BackgroundItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub progress: Option<RunProgress>,
+    // Wann `progress` zuletzt wechselte, Millisekunden seit der Epoche. Eigenes Feld statt Teil von
+    // `RunProgress`, das für den Vergleich `Eq` ableitet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub progress_at: Option<f64>,
     // Letzte Ausgabezeile, höchstens 160 Zeichen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -131,6 +141,14 @@ pub struct ScratchpadEntry {
     #[ts(type = "number")]
     pub size_bytes: u64,
     pub modified_ms: f64,
+    /// `true`: „Mit Standardprogramm öffnen“ ist gesperrt (`artifacts::is_program_locked` am
+    /// kanonischen Ziel, ADR 091); für Ordner `false`.
+    #[serde(default)]
+    pub executable: bool,
+    /// Typ der Datei aus der Endung ihres kanonischen Ziels (`artifacts::kind_of`); für Ordner `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<ArtifactKind>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

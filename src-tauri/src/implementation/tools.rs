@@ -66,6 +66,11 @@ impl ToolSet for ImplementationTools {
         "implementation_"
     }
 
+    /// Umsetzungen gibt es bei Claude und auf Endpunkten, nicht in Codex (ADR 092).
+    fn requires_claude(&self) -> bool {
+        true
+    }
+
     fn tools(&self) -> Vec<ToolSpec> {
         vec![
             ToolSpec {
@@ -121,7 +126,7 @@ impl ToolSet for ImplementationTools {
                 description: "Schlägt die vollständige Liste der kommenden Phasen vor (alle \
                               Phasen ohne gestartete Station); der Benutzer übernimmt oder \
                               verwirft sie. Eine `id` an einer Station ist ein \
-                              Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter. Eine Station einer kommenden Lane, die du mit ihrer Kennung nennst, behält sie. Die Antwort nennt je neue Station Alias und Kennung. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz.",
+                              Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter. Eine Station einer kommenden Lane, die du mit ihrer Kennung nennst, behält sie. Eine Agenten-Station kann `folders` nennen (Ordner, die ihre Session beim Start zugewiesen bekommt, wie bei implementation_create). Die Antwort nennt je neue Station Alias und Kennung. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz.",
                 input_schema: json!({
                     "type": "object",
                     "properties": { "phases": set_phases_schema() },
@@ -145,7 +150,13 @@ impl ToolSet for ImplementationTools {
                               und Zusatztext änderst du nur, wenn der Benutzer es will. Gestartete \
                               und fertige Stationen bleiben, wie sie sind. Eine `id` an einer neuen \
                               Station ist ein Alias nur für diesen Aufruf; die Kennung `<Lane>-<n>` vergibt der Verwalter. Bestehende Stationen nennst du mit \
-                              ihrer Kennung, etwa „C-5“. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz.",
+                              ihrer Kennung, etwa „C-5“. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. \
+                              `worktree` einer Agenten-Station (wie bei implementation_create) setzt \
+                              auch `change`, und zwar ganz; ebenso `folders`: die Liste ersetzt die \
+                              alte, eine leere Liste entfernt sie. Ein Worktree hat zu jeder Zeit höchstens \
+                              einen Schreiber: Bringt die Änderung zwei Stationen mit `write` auf \
+                              denselben Ordner ohne Ordnung über `after` zusammen, auch neben einer \
+                              gestarteten, lehnt der Verwalter ab.",
                 input_schema: json!({
                     "type": "object",
                     "properties": {
@@ -180,6 +191,8 @@ impl ToolSet for ImplementationTools {
                                     "cwd": { "type": "string", "description": "Nur einer nicht gestarteten Befehls-Station: neuer Ordner; leer: Ordner des Vorhabens" },
                                     "to": { "type": "string", "description": "Nur einer nicht gestarteten Station „Nachricht“: neuer Empfänger, \"master\" oder Kennung einer Station" },
                                     "text": { "type": "string", "maxLength": MAX_PROMPT_CHARS, "description": "Nur einer nicht gestarteten Station „Nachricht“: neue Vorlage (Platzhalter wie bei implementation_create)" },
+                                    "worktree": worktree_schema(),
+                                    "folders": folders_schema(),
                                 },
                                 "required": ["id"],
                                 "additionalProperties": false,
@@ -340,6 +353,9 @@ impl ToolSet for ImplementationTools {
             CANCEL => cancel(call, &registry),
             other => Err(format!("Unbekanntes Werkzeug: {other}")),
         };
+        if matches!(call.name, CREATE | SET_PHASES | EDIT) && outcome.is_ok() {
+            registry.note_plan_tool_succeeded(call.app, call.session_id);
+        }
         outcome.unwrap_or_else(ToolResult::Err)
     }
 }
@@ -409,7 +425,7 @@ const CREATE_DESCRIPTION: &str = "Legt nach der Freigabe eines Plans die Umsetzu
      Benutzer app-weit. Nennt keine Station `after`, gilt das alte Schema: Stationen einer Lane nacheinander, \
      aufeinanderfolgende Lanes mit derselben `wave` gleichzeitig, sonst eine nach der anderen. Zyklen, \
      unbekannte Kennungen und Selbstverweise lehnt der Verwalter mit einem Satz ab, der die Stationen \
-     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Im Plan eines Sprints gibt es nur Sprint-Stationen (`kind: \"project\"` mit `project`; Repositories und Gruppen liest sprint_context) und Stationen `by: \"you\"`; eine Sprint-Station legt ein Vorhaben an und startet darin einen Master, der es plant und an dich meldet. Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint starten“ drückt; autoStart und startsAutomatically gelten danach für die Folgestationen. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
+     nennt. Eine Station `by: \"message\"` mit `to` (`\"master\"` oder Kennung einer Station) und `text` (Mustache-Vorlage mit den Platzhaltern station, umsetzung, master, vorgaenger, ergebnis, notiz) stellt der Verwalter sofort zu, ohne Agent und ohne Platz. Im Plan eines Sprints gibt es nur Sprint-Stationen (`kind: \"project\"` mit `project`; Repositories und Gruppen liest sprint_context) und Stationen `by: \"you\"`; eine Sprint-Station legt ein Vorhaben an und startet darin einen Master, der es plant und an dich meldet. Der Plan des Sprints startet erst, wenn der Nutzer „▶ Sprint starten“ drückt; autoStart und startsAutomatically gelten danach für die Folgestationen. Eine Agenten-Station nennt in `worktree` den Worktree, in dem sie arbeitet: `{ \"path\": \"<Ordner eines aktiven Worktrees des Vorhabens>\" }` (Ordner aus worktree_list) oder `{ \"repository\": \"<Name>\", \"branch\": \"feat/x\", \"base\": \"dev\" }`, dann legt der Verwalter ihn beim Start an; `access` ist `write` (Standard) oder `read`. Ohne `worktree` schreibt eine Station in kein Repository, nur in Ordner ohne Git. Ein Worktree hat zu jeder Zeit höchstens einen Schreiber: Zwei Stationen mit `write` auf denselben Ordner müssen über `after` geordnet sein (auch über Zwischenstationen), sonst lehnt der Verwalter ab; ein Leser daneben ist erlaubt. Die Fix-Runde übernimmt den Worktree der Station, von der sie Modell und Skill übernimmt. Eine Agenten-Station nennt in `folders` (Liste absoluter Pfade) Ordner, deren Änderungen ihre Session zusätzlich zu ihren eigenen zeigt: ein Ordner in einem Repository des Vorhabens, in einem Unterordner oder in einem Worktree <Repository>-wt-<Name>. Der Verwalter weist sie beim Start zu; ein ungültiger Eintrag steht im Log der Session und hält den Start nicht auf. Die Fix-Runde übernimmt `folders` der Station, von der sie Modell und Skill übernimmt. Reicht der Platz nicht oder schreibt eine andere Station gerade im selben Ordner, wartet die Station ohne Fehler. Liefert die vergebenen Kennungen und den Lagebericht samt Startstationen.";
 
 /// `is_delta`: die neuen Lanes von `implementation_edit`. Dort gilt nur das Kanten-Schema (ADR 061): Es gibt
 /// keine `wave`, und eine Station ohne `after` startet sofort, auch neben der Station davor.
@@ -452,6 +468,31 @@ fn project_schema() -> Value {
     })
 }
 
+/// Die Ordner einer Agenten-Station (ADR 094).
+fn folders_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 },
+        "description": "Nur an Agenten-Stationen: absolute Ordner im Vorhaben (Repository, Unterordner oder <Repository>-wt-<Name>), deren Änderungen die Session der Station zusätzlich zeigt; sie bekommt sie beim Start zugewiesen. Bei implementation_edit ersetzt die Liste die alte, eine leere entfernt sie",
+    })
+}
+
+/// Der Worktree einer Agenten-Station (ADR 093); eigene Funktion wie `project_schema`.
+fn worktree_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "Nur an Agenten-Stationen: der Worktree, in dem die Station arbeitet. Genau eines von path oder repository mit branch. Ohne worktree schreibt die Station in kein Repository",
+        "properties": {
+            "path": { "type": "string", "minLength": 1, "description": "Absoluter Ordner eines aktiven Worktrees des Vorhabens (worktree_list)" },
+            "repository": { "type": "string", "minLength": 1, "description": "Repository des Vorhabens mit Git (Name wie in worktree_list); der Verwalter legt <Repository>-wt-<branch> beim Start an" },
+            "branch": { "type": "string", "minLength": 1, "description": "Branch, z. B. feat/x; nur mit repository" },
+            "base": { "type": "string", "minLength": 1, "description": "Basis eines neuen Branches ohne origin/, z. B. dev; nur mit repository" },
+            "access": { "type": "string", "enum": ["write", "read"], "description": "write (Standard): höchstens ein Schreiber zu jeder Zeit, sonst über after ordnen; read: nur lesen" },
+        },
+        "additionalProperties": false,
+    })
+}
+
 fn phases_schema_with_wave() -> Value {
     json!({
         "type": "array",
@@ -486,6 +527,8 @@ fn phases_schema_with_wave() -> Value {
                             "priority": { "type": "integer", "description": "Vorrang unter bereiten Stationen, höher zuerst; Standard 0" },
                             "kind": { "type": "string", "enum": ["project"], "description": "Nur in der Umsetzung eines Sprints und dort Pflicht (außer bei by \"you\"): Sprint-Station. Der Verwalter legt das Vorhaben `project` an und startet darin eine Master-Session mit `brief` als Auftrag; `agent`, `model`, `effort` und `prompt` gelten für diese Session. Sie plant das Vorhaben und meldet es mit implementation_complete_station an dich. Ohne `by`" },
                             "project": project_schema(),
+                            "worktree": worktree_schema(),
+                            "folders": folders_schema(),
                         },
                         "required": ["stage"],
                         "additionalProperties": false,

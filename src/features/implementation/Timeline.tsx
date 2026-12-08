@@ -52,6 +52,7 @@ import {
   CANCEL_COUNTDOWN_LABEL,
   CANCEL_COUNTDOWN_TITLE,
   waitsOnLead,
+  ENDPOINT_META_TITLE,
 } from '@/features/implementation/implementationTexts';
 import {
   cardAgentFacts,
@@ -63,14 +64,17 @@ import { DoneConfirm } from '@/features/implementation/DoneConfirm';
 import { asksBeforeDone, isDoneByYou } from '@/features/implementation/stationControls';
 import { StationDot } from '@/features/implementation/StationDot';
 import { type WaitChip, waitChip } from '@/features/implementation/stationLive';
+import { choiceLabel, stationEndpointOf } from '@/features/implementation/stationProvider';
 import {
   isQuotaHeld,
   messageWaitText,
   quotaHeldUntil,
   sessionWaitPosition,
 } from '@/features/queue/queueTexts';
-import { useOperatingMode } from '@/features/remote/useOperatingMode';
+import { useEndpointList, useOperatingMode } from '@/features/remote/useOperatingMode';
 import type { ChangeView } from '@/lib/bindings/ChangeView';
+import type { Endpoint } from '@/lib/bindings/Endpoint';
+import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
@@ -138,6 +142,7 @@ export function Timeline({
   /** Station, deren „Erledigt“ gerade nachfragt (ohne Freigabe des Masters). */
   const [askingDoneId, setAskingDoneId] = useState<string | null>(null);
   const operatingMode: OperatingMode = useOperatingMode(implementation.projectId);
+  const endpoints: Endpoint[] = useEndpointList();
   const queue: AgentQueue | null = useAgentQueueStore((state) => state.queue);
   const hostQueues: Readonly<Record<string, AgentQueue>> = useAgentQueueStore(
     (state) => state.hostQueues,
@@ -251,18 +256,19 @@ export function Timeline({
         </span>
       );
     }
-    const facts: CardAgentFacts = cardAgentFacts(
-      station,
-      operatingMode,
-      sessionById(agentSessionId(station)),
-      ruleSession,
-    );
-    const text: string = [
-      facts.model === null ? null : shortModel(facts.model.value),
-      facts.effort === null ? null : shortEffort(facts.effort.value),
-    ]
-      .filter((part: string | null): part is string => part !== null)
-      .join(' · ');
+    const session: SessionSummary | null = sessionById(agentSessionId(station));
+    const facts: CardAgentFacts = cardAgentFacts(station, operatingMode, session, ruleSession);
+    // Auf einem Endpunkt steht dessen Modell statt „Modell · Denkaufwand“ (ADR 083, Taiga 366).
+    const endpoint: EndpointChoice | null = stationEndpointOf(station, session);
+    const text: string =
+      endpoint === null
+        ? [
+            facts.model === null ? null : shortModel(facts.model.value),
+            facts.effort === null ? null : shortEffort(facts.effort.value),
+          ]
+            .filter((part: string | null): part is string => part !== null)
+            .join(' · ')
+        : choiceLabel(endpoints, endpoint);
     const isWaiting: boolean = !isBegun(station);
     const isManual: boolean = isWaiting && station.autoStart === false && implementation.autoStart;
     const isAutomatic: boolean =
@@ -272,7 +278,11 @@ export function Timeline({
         {text !== '' && (
           <span
             className="timeline__meta"
-            title={metaTitle(facts.model, facts.effort, facts.isStarted)}
+            title={
+              endpoint === null
+                ? metaTitle(facts.model, facts.effort, facts.isStarted)
+                : ENDPOINT_META_TITLE
+            }
           >
             {text}
           </span>

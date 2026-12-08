@@ -19,6 +19,10 @@ use verwalter_lib::{
         BackgroundChangedEvent, BackgroundItem, BackgroundKind, BackgroundState, ScratchpadEntry,
         ScratchpadListing, SessionBackground, SubagentStep, TextPreview,
     },
+    behavior::{
+        Behavior, BehaviorOverrides, BehaviorSources, EffectiveBehavior, Language, Level,
+        LoadedTopic, PromptHint, SessionBehavior, SessionSystemPrompt, Style, SystemPromptRecord,
+    },
     changes::model::{
         ChangeKind, ChangeScope, ChangesReach, DiffLine, DiffLineKind, FileChange, FileDiff,
         FileLines, LineStat, RepositoryChanges, SessionChanges,
@@ -43,15 +47,21 @@ use verwalter_lib::{
         BrokenLink, EnvironmentStatus, LinkCheck, MirrorDiff, MirrorKind, MirrorRun, MirrorState,
     },
     error::CommandError,
+    file_links::FileLinkTarget,
+    files::model::{
+        DirEntry, FileContent, HistoryCommit, HistoryFile, HistorySession, IgnoredEntry,
+        ProjectHistory, RepoTree, TreeFile,
+    },
     git::model::{
         GitBranch, GitBusySession, GitEntryStatus, GitForeignFile, GitLog, GitLogCommit,
         GitOpenTarget, GitOperation, GitOwnCommit, GitSessionStatus, GitSwitchMode,
     },
+    guide::{GuideTopicView, prompt::PromptPart},
     implementation::model::{
         BriefChange, BriefChangeKind, ChangeSummary, ChangeView, ImplementationChangedEvent,
         ImplementationRemovedEvent, ImplementationView, InquiryCreated, OnError, PendingChange,
         PhaseInput, PhaseMark, PhaseView, PlanEdit, PredecessorsMay, StationAddition, StationInput,
-        StationOptions, StationPatch, StationSettings, StationState, StationView,
+        StationOptions, StationPatch, StationSettings, StationState, StationView, StationWorktree,
     },
     implementation::provider::{ProviderSwitch, ProviderSwitched, ProviderTarget},
     implementation::slots::{AgentQueue, ProviderSlots, QueueEntry},
@@ -75,6 +85,10 @@ use verwalter_lib::{
     retro::model::{RetroExport, RetroProgress},
     review::model::{CommentTarget, ReviewComment},
     runs::model::{ProgressUnit, RunProgress, RunStatus},
+    session_folders::model::{FolderOrigin, SessionFolder, SessionFoldersChangedEvent},
+    session_listing::model::{
+        SessionFile, SessionFileGroup, SessionFileOrigin, SessionFilesListing,
+    },
     session_tools::model::SelfRelease,
     sessions::model::{
         AwaitedScript, ChatEntryEvent, ChatPage, DiscardOutcome, SendOutcome, SessionOverlap,
@@ -103,6 +117,12 @@ use verwalter_lib::{
         UsageStatus,
     },
     voice::model::{VoiceLevelEvent, VoiceModelEvent, VoiceModelState, VoicePartialEvent},
+    worktrees::model::{
+        CleanupItem, CleanupKind, DiskAnswer, DiskCleanup, DiskSpace, ProjectWorktrees,
+        RefusedRequest, ReleaseAnswer, ReleaseOutcome, ReleaseRequest, UnmanagedWorktree,
+        WorktreeAccess, WorktreeBases, WorktreeCard, WorktreeOrigin, WorktreeState,
+        WorktreeStation, WorktreeView, WorktreesChangedEvent,
+    },
 };
 
 fn main() -> Result<(), ts_rs::ExportError> {
@@ -117,6 +137,16 @@ fn main() -> Result<(), ts_rs::ExportError> {
     DashboardFlowState::export_all(&cfg)?;
     DashboardSession::export_all(&cfg)?;
     DashboardSessionState::export_all(&cfg)?;
+    TreeFile::export_all(&cfg)?;
+    IgnoredEntry::export_all(&cfg)?;
+    RepoTree::export_all(&cfg)?;
+    DirEntry::export_all(&cfg)?;
+    FileContent::export_all(&cfg)?;
+    FileLinkTarget::export_all(&cfg)?;
+    HistoryFile::export_all(&cfg)?;
+    HistoryCommit::export_all(&cfg)?;
+    HistorySession::export_all(&cfg)?;
+    ProjectHistory::export_all(&cfg)?;
     ModelId::export_all(&cfg)?;
     Effort::export_all(&cfg)?;
     Mode::export_all(&cfg)?;
@@ -199,6 +229,10 @@ fn main() -> Result<(), ts_rs::ExportError> {
     TextPreview::export_all(&cfg)?;
     ScratchpadEntry::export_all(&cfg)?;
     ScratchpadListing::export_all(&cfg)?;
+    SessionFileOrigin::export_all(&cfg)?;
+    SessionFile::export_all(&cfg)?;
+    SessionFileGroup::export_all(&cfg)?;
+    SessionFilesListing::export_all(&cfg)?;
     BackgroundChangedEvent::export_all(&cfg)?;
     ContextCategory::export_all(&cfg)?;
     ContextFile::export_all(&cfg)?;
@@ -249,6 +283,42 @@ fn main() -> Result<(), ts_rs::ExportError> {
     BuiltinSound::export_all(&cfg)?;
     SoundKindOverride::export_all(&cfg)?;
     SoundSettings::export_all(&cfg)?;
+    WorktreeOrigin::export_all(&cfg)?;
+    WorktreeAccess::export_all(&cfg)?;
+    WorktreeState::export_all(&cfg)?;
+    WorktreeStation::export_all(&cfg)?;
+    ReleaseRequest::export_all(&cfg)?;
+    WorktreeView::export_all(&cfg)?;
+    UnmanagedWorktree::export_all(&cfg)?;
+    DiskSpace::export_all(&cfg)?;
+    WorktreeBases::export_all(&cfg)?;
+    ProjectWorktrees::export_all(&cfg)?;
+    ReleaseOutcome::export_all(&cfg)?;
+    WorktreesChangedEvent::export_all(&cfg)?;
+    FolderOrigin::export_all(&cfg)?;
+    SessionFolder::export_all(&cfg)?;
+    SessionFoldersChangedEvent::export_all(&cfg)?;
+    WorktreeCard::export_all(&cfg)?;
+    CleanupItem::export_all(&cfg)?;
+    CleanupKind::export_all(&cfg)?;
+    RefusedRequest::export_all(&cfg)?;
+    ReleaseAnswer::export_all(&cfg)?;
+    DiskAnswer::export_all(&cfg)?;
+    DiskCleanup::export_all(&cfg)?;
+    GuideTopicView::export_all(&cfg)?;
+    PromptPart::export_all(&cfg)?;
+    Behavior::export_all(&cfg)?;
+    BehaviorOverrides::export_all(&cfg)?;
+    BehaviorSources::export_all(&cfg)?;
+    EffectiveBehavior::export_all(&cfg)?;
+    Language::export_all(&cfg)?;
+    Level::export_all(&cfg)?;
+    Style::export_all(&cfg)?;
+    SessionBehavior::export_all(&cfg)?;
+    SessionSystemPrompt::export_all(&cfg)?;
+    SystemPromptRecord::export_all(&cfg)?;
+    PromptHint::export_all(&cfg)?;
+    LoadedTopic::export_all(&cfg)?;
     SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;
@@ -298,6 +368,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     StationPatch::export_all(&cfg)?;
     PhaseInput::export_all(&cfg)?;
     StationInput::export_all(&cfg)?;
+    StationWorktree::export_all(&cfg)?;
     StationSettings::export_all(&cfg)?;
     StationOptions::export_all(&cfg)?;
     OnError::export_all(&cfg)?;

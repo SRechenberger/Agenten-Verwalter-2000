@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { Markdown } from '@/components/Markdown';
 import { FileLinkSessionContext } from '@/components/FileLinkSessionContext';
+import type { LinkSession } from '@/features/files/openFromLink';
 import { QuestionBlock } from '@/features/chat/QuestionBlock';
 import { SessionToolBlock } from '@/features/chat/SessionToolBlock';
 import {
@@ -94,7 +95,7 @@ export interface PopupProps {
 
 const NOT_OPEN_ANYMORE = 'Diese Sache ist nicht mehr offen.';
 
-function Layout({
+export function Layout({
   open,
   children,
   actions,
@@ -611,6 +612,11 @@ function OpenAnswerBody({
   const text: string = useDashboardStore((state) => state.drafts[task.id] ?? '');
   const setDraft = useDashboardStore((state) => state.setDraft);
   const { exchange, error } = useLastExchange(sessionId);
+  // Ein Dateilink im Popup führt zur Session des Popups; ihr Vorhaben trägt die Karte.
+  const linkSession: LinkSession = useMemo(
+    () => ({ sessionId, projectId: task.projectId }),
+    [sessionId, task.projectId],
+  );
   const isEmpty: boolean = isMessageEmpty(text);
   const send = (): void => {
     run(async () => {
@@ -674,7 +680,7 @@ function OpenAnswerBody({
         </div>
       )}
       {error !== null && <p role="alert">{error}</p>}
-      <FileLinkSessionContext.Provider value={sessionId}>
+      <FileLinkSessionContext.Provider value={linkSession}>
         {exchange !== null && exchange.before !== null && (
           <div className="popup-message popup-message--markdown popup-message--before">
             <Markdown text={exchange.before} />

@@ -190,8 +190,9 @@ pub fn may_start(phases: &[PhaseView], station_id: &str) -> bool {
 }
 
 /// Die Stationen, für die der automatische Start jetzt einen Countdown planen darf: bereit, mit
-/// wirksamem „Automatisch starten“ (der Station, sonst der Umsetzung), nicht vom Benutzer und ohne
-/// Startfehler; zuerst höherer Vorrang, dann die Planreihenfolge.
+/// wirksamem „Automatisch starten“ (der Station, sonst der Umsetzung), nicht vom Benutzer, ohne
+/// Startfehler und ohne Warten auf Platz oder einen Schreiber in ihrem Worktree (ADR 093: das prüft jeder
+/// Durchgang neu); zuerst höherer Vorrang, dann die Planreihenfolge.
 pub fn due_for_countdown(phases: &[PhaseView]) -> Vec<(&PhaseView, &StationView)> {
     let mut due: Vec<(&PhaseView, &StationView)> = phases
         .iter()
@@ -205,6 +206,7 @@ pub fn due_for_countdown(phases: &[PhaseView]) -> Vec<(&PhaseView, &StationView)
             station.state == StationState::Ready
                 && station.starts_automatically
                 && station.kind == StationKind::Agent
+                && station.waits_for.is_none()
                 && may_start(phases, &station.id)
         })
         .collect();

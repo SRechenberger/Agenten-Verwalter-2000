@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { SessionGauge } from '@/app/SessionGauge';
+import { SessionBehaviorChip } from '@/features/behavior/SessionBehaviorChip';
 import { Popover } from '@/components/Popover';
 import { StatusIcon } from '@/components/StatusIcon';
 import { formatCount } from '@/features/changes/changesScope';
@@ -39,7 +40,7 @@ const MORE_MENU_WIDTH = 200;
 
 const VIEW_LABEL: Record<SessionView, string> = {
   chat: 'Chat',
-  changes: 'Changes',
+  files: 'Dateien',
   artifacts: 'Artefakte',
   note: 'Notiz',
 };
@@ -56,6 +57,8 @@ interface SessionHeaderProps {
   gitStatus: GitSessionStatus | null;
   /** Artefakte des Vorhabens; „Artefakte“ erscheint erst ab dem ersten. */
   artifactCount: number;
+  /** Ohne Repository erscheint „Dateien“ nur mit Session-Dateien. */
+  hasSessionFiles: boolean;
   /** Laufende Prozesse und Subagenten der Session. */
   runningActivityCount: number;
   isActivityOpen: boolean;
@@ -78,6 +81,7 @@ export function SessionHeader({
   changes,
   gitStatus,
   artifactCount,
+  hasSessionFiles,
   runningActivityCount,
   isActivityOpen,
   onToggleActivity,
@@ -121,12 +125,12 @@ export function SessionHeader({
       ? session.runningMs
       : session.runningMs + Math.max(0, now - session.runningSince);
   const notePlacement = useNotePlacement(session.projectId);
-  // „Changes“ gibt es nur mit mindestens einem Repository, „Artefakte“ nur mit mindestens einem Artefakt,
+  // „Dateien“ gibt es nur mit Repository oder Session-Datei, „Artefakte“ nur mit mindestens einem Artefakt,
   // „Notiz“ nur mit der Einstellung „Als Reiter oben“ und bei einem eigenen Vorhaben.
   const views: readonly SessionView[] = SESSION_VIEWS.filter(
     (view: SessionView) =>
       view === 'chat' ||
-      (view === 'changes' && session.repositoryCount > 0) ||
+      (view === 'files' && (session.repositoryCount > 0 || hasSessionFiles)) ||
       (view === 'artifacts' && artifactCount > 0) ||
       (view === 'note' && notePlacement === 'tab'),
   );
@@ -307,7 +311,7 @@ export function SessionHeader({
           status={gitStatus}
           changes={changes}
           onOpenChanges={(): void => {
-            onShowView('changes');
+            onShowView('files');
           }}
         />
       </div>
@@ -331,7 +335,7 @@ export function SessionHeader({
                 {formatCount(reviewCount)}
               </span>
             )}
-            {view === 'changes' && changesCount !== null && changesCount > 0 && (
+            {view === 'files' && changesCount !== null && changesCount > 0 && (
               <span className="session-header__tab-count">{formatCount(changesCount)}</span>
             )}
             {view === 'artifacts' && (
@@ -394,6 +398,7 @@ export function SessionHeader({
           )}
           <span className="session-header__background-label">{ACTIVITY_LABEL}</span>
         </button>
+        <SessionBehaviorChip session={session} projectName={projectName} />
         <SessionGauge session={session} runtime={formatRuntime(runningMs)} isMaster={isMaster} />
         <TempoButton
           projectId={session.projectId}

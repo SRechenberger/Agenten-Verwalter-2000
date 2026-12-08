@@ -43,12 +43,25 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         &[
             "artifacts_list",
             "background_load",
+            "session_behavior",
+            "session_system_prompt",
             "background_output",
             "scratchpad_list",
             "scratchpad_read",
+            // Zugewiesene Ordner der Session (ADR 094): ein Gast liest sie als Inhaber.
+            "session_folders",
+            "session_folders_start",
             "changes_load",
             "changes_file_diff",
             "changes_file_lines",
+            "files_tree",
+            "files_ignored_children",
+            "files_read",
+            "files_history",
+            "files_commit_diff",
+            "file_link_resolve",
+            "session_files_list",
+            "session_file_read",
             "chat_history",
             "context_load",
             "context_refresh",
@@ -68,7 +81,14 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
     (
         Class::HostRead,
         Some(IdKind::Project),
-        &["dashboard_seen", "terminal_list", "tldr_project_load"],
+        &[
+            "dashboard_seen",
+            "terminal_list",
+            "tldr_project_load",
+            // Worktrees des Vorhabens (ADR 093): ein Gast liest sie als Inhaber.
+            "worktree_list",
+            "worktree_bases",
+        ],
     ),
     (
         Class::HostRead,
@@ -90,6 +110,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         Some(IdKind::Session),
         &[
             "artifact_state_reset",
+            "session_folders_change",
             "artifact_state_save",
             "background_stop",
             "chat_send",
@@ -116,7 +137,6 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "git_pull_rebase",
             "git_merge",
             "git_delete_branch",
-            "git_create_ticket_worktree",
             "git_suggest_message",
             "mcp_reconnect",
             "mcp_toggle",
@@ -133,6 +153,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "session_set_effort",
             "session_set_codex_model",
             "session_set_endpoint",
+            "session_set_behavior",
             "side_ask",
             "side_dismiss",
             "tldr_session_create",
@@ -146,6 +167,7 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
         &[
             "project_rename",
             "project_set_self_release",
+            "project_set_behavior",
             "project_set_priority",
             "retro_run",
             "session_create_in_project",
@@ -202,6 +224,14 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "project_add_repository",
             "project_archive",
             "project_restore",
+            // Worktrees (ADR 093): anlegen und löschen ändert Ordner auf dem Host, nie vom Gast.
+            "worktree_create",
+            "worktree_release",
+            "worktree_adopt",
+            "worktree_forget",
+            // Die Antworten auf die Karten der Worktrees (ADR 093): löschen Ordner auf dem Host.
+            "worktree_answer",
+            "disk_answer",
         ],
     ),
     (
@@ -211,6 +241,10 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "artifact_open_default",
             "artifact_reveal",
             "file_link_open",
+            "file_open_default",
+            "file_view_url",
+            "file_open_in_editor",
+            "files_open_in_editor",
             "git_open",
         ],
     ),
@@ -321,6 +355,10 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             "voice_model_cancel_download",
             // Tonsignal (ADR 088): Ein Gast spielt auf seinem eigenen Rechner.
             "sound_play",
+            // Anleitung für Agenten (ADR 092): gehört zu den Einstellungen des Hosts.
+            "guide_topics",
+            // Vorschau des Systemprompts einer neuen Session mit den globalen Regeln (ADR 092).
+            "system_prompt_preview",
             "voice_start",
             "voice_stop",
             "voice_cancel",

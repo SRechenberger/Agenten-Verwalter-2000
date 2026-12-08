@@ -2,13 +2,15 @@
 //! ist, soweit es der Session oder dem Vorhaben gehört (ADR 014) — in drei Blickwinkeln, gelesen
 //! nur mit Plumbing-Befehlen, die im Worktree keine Sperre nehmen (ADR 006).
 pub mod attribution;
+#[cfg(test)]
+mod folder_tests;
 pub mod history;
 pub mod model;
 pub mod parse;
 pub mod scan;
 pub mod sources;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread::{self, ScopedJoinHandle};
@@ -21,16 +23,16 @@ use crate::changes::model::{
 };
 use crate::changes::sources::Source;
 use crate::error::CommandError;
-use crate::filesystem::native_path;
+use crate::filesystem::{canonical_path, native_path};
 use crate::git;
 use crate::worktrees::{
     self, DiscoveredWorktree, RepositoryCheckout, SessionRepository, TicketRoot, TicketWorktree,
 };
 
 /// Größere untracked Dateien gelten als binär: ihre Zeilen zu zählen hieße, sie ganz zu lesen.
-const MAX_UNTRACKED_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_UNTRACKED_BYTES: u64 = 8 * 1024 * 1024;
 /// So viele Bytes prüft auch Git auf ein NUL-Byte, bevor es eine Datei binär nennt.
-const BINARY_PROBE_BYTES: usize = 8000;
+pub(crate) const BINARY_PROBE_BYTES: usize = 8000;
 const WORKTREE_MISSING: &str =
     "Worktree fehlt — die nächste Nachricht an den Agenten legt ihn neu an.";
 const THREAD_FAILED: &str = "interner Fehler beim Lesen der Changes";
@@ -38,6 +40,7 @@ const HEAD: &str = "HEAD";
 const NO_OWN_COMMITS: &str = "Die Datei hat keine eigenen Commits in dieser Ansicht";
 const NO_TEXT: &str = "Kein Text: Binärdatei, größer als 8 MB oder nicht mehr vorhanden.";
 const SHORT_COMMIT_CHARS: usize = 7;
+const MS_PER_SECOND: f64 = 1000.0;
 /// Basis eines Ticket-Worktrees, wenn sie sich nicht bestimmen ließ; der Eintrag trägt dann den Fehler.
 const UNKNOWN_BASE: &str = "unbekannt";
 
@@ -53,6 +56,9 @@ pub struct ChangesInput {
     pub discovered: Vec<DiscoveredWorktree>,
     /// Beginn der Reichweite in ms; Basis der inneren Repositories.
     pub since_ms: f64,
+    /// Der Branch, von dem ein Ticket-Worktree abgezweigt wurde (`worktrees.base`), je Ordner des Worktrees
+    /// (roh; die Zuordnung macht `worktrees::same_dir`). Ohne Eintrag gilt der ausgecheckte Branch des Haupt-Checkouts (O1).
+    pub worktree_bases: Vec<(String, String)>,
     pub own: Ownership,
 }
 
@@ -79,8 +85,7 @@ pub fn load(input: &ChangesInput) -> SessionChanges {
                 // Ein panischer Thread trifft nur seinen Eintrag, nicht die ganze Ansicht.
                 let changes = handle.join().unwrap_or_else(|_| {
                     failed(
-                        source.key.clone(),
-                        source.name.clone(),
+                        source,
                         branch_label(&source.repository),
                         source.repository.base_ref.clone(),
                         THREAD_FAILED.to_owned(),
@@ -104,12 +109,31 @@ fn is_plain_folder(repository: &SessionRepository) -> bool {
     matches!(repository.checkout, RepositoryCheckout::Folder)
 }
 
-/// Geschriebene Dateien der Reichweite unter `dir`.
+/// Geschriebene Dateien der Reichweite unter `dir`; ein zugewiesener Ordner, der `dir` enthält oder darin
+/// liegt, zählt wie eine geschriebene Datei (ADR 094). Die Ordner sind kanonisch, `dir` wird es dafür.
 pub(crate) fn has_touched_under(dir: &Path, own: &Ownership) -> bool {
-    let prefix = format!("{}\\", attribution::normalize_path(&dir.to_string_lossy()));
-    own.touched
+    let key = attribution::normalize_path(&dir.to_string_lossy());
+    let prefix = format!("{key}{}", attribution::NORMALIZED_SEPARATOR);
+    if own
+        .touched
         .keys()
         .any(|path: &String| path.starts_with(&prefix))
+    {
+        return true;
+    }
+    if own.folders.is_empty() {
+        return false;
+    }
+    let canonical = attribution::normalize_path(&canonical_path(dir).to_string_lossy());
+    own.folders.iter().any(|folder: &String| {
+        attribution::is_within(folder, &canonical) || attribution::is_within(&canonical, folder)
+    })
+}
+
+/// Ob die Datei `path` (relativ zum Repository mit `/`) in einem zugewiesenen Ordner liegt. `anchor` ist der
+/// kanonische Pfad des Eintrags (`canonical_path`), einmal je Eintrag berechnet, denn die Ordner sind kanonisch.
+fn in_folder(anchor: &Path, own: &Ownership, path: &str) -> bool {
+    own.in_folder(&anchor.join(native_path(path)).to_string_lossy())
 }
 
 fn read_source(source: &Source, own: &Ownership) -> RepositoryChanges {
@@ -124,15 +148,7 @@ fn read_source(source: &Source, own: &Ownership) -> RepositoryChanges {
                     .any(|entry: &scan::RevListEntry| own.commits.contains(&entry.id))
             });
         if !has_own_commits {
-            return RepositoryChanges {
-                key: source.key.clone(),
-                name: source.name.clone(),
-                branch: String::new(),
-                base_ref: source.repository.base_ref.clone(),
-                commit_count: 0,
-                files: Vec::new(),
-                error: None,
-            };
+            return empty_entry(source, String::new(), source.repository.base_ref.clone());
         }
     }
     if let Some(error) = &source.error {
@@ -158,7 +174,7 @@ fn base_of(source: &Source) -> Result<(String, String), CommandError> {
     }
     let repository = &source.repository;
     if let Some(ticket) = &source.ticket {
-        return worktrees::ticket_base(repository, ticket);
+        return worktrees::ticket_base_from(repository, ticket, source.base_branch.as_deref());
     }
     if !repository.repository_path.join(".git").exists() {
         return Err(CommandError::RepositoryMissing(
@@ -188,7 +204,7 @@ pub(crate) fn foreign_uncommitted(
 ) -> Result<BTreeMap<String, LineStat>, CommandError> {
     let commits = history::read(dir, base)?;
     let mut dirty = dirty_stats(dir)?;
-    let own_uncommitted = open_uncommitted(dir, &dirty, &commits, own);
+    let own_uncommitted = open_uncommitted(dir, &canonical_path(dir), &dirty, &commits, own);
     dirty.retain(|path: &String, _: &mut LineStat| !own_uncommitted.contains_key(path));
     Ok(dirty)
 }
@@ -215,13 +231,13 @@ fn load_repository(source: &Source, own: &Ownership) -> RepositoryChanges {
     };
     match read_changes(&source.dir, &base, own) {
         Ok((files, commit_count)) => RepositoryChanges {
-            key: source.key.clone(),
-            name: source.name.clone(),
-            branch: branch_label(repository),
-            base_ref: repository.base_ref.clone(),
             commit_count,
             files,
-            error: None,
+            ..empty_entry(
+                source,
+                branch_label(repository),
+                repository.base_ref.clone(),
+            )
         },
         Err(error) => failed_source(source, error.to_string()),
     }
@@ -230,32 +246,20 @@ fn load_repository(source: &Source, own: &Ownership) -> RepositoryChanges {
 /// Ein Ticket-Worktree gegen seine Abzweigung vom Standard-Branch, mit den Änderungen der
 /// Reichweite auf dem Branch.
 fn load_ticket(source: &Source, worktree: &TicketWorktree, own: &Ownership) -> RepositoryChanges {
-    let key = source.key.clone();
-    let name = source.name.clone();
     let branch = ticket_branch_label(worktree);
     let (base_commit, base_ref) = match base_of(source) {
         Ok(base) => base,
         Err(error) => {
-            return failed(
-                key,
-                name,
-                branch,
-                UNKNOWN_BASE.to_owned(),
-                error.to_string(),
-            );
+            return failed(source, branch, UNKNOWN_BASE.to_owned(), error.to_string());
         }
     };
     match read_changes(&worktree.path, &base_commit, own) {
         Ok((files, commit_count)) => RepositoryChanges {
-            key,
-            name,
-            branch,
-            base_ref,
             commit_count,
             files,
-            error: None,
+            ..empty_entry(source, branch, base_ref)
         },
-        Err(error) => failed(key, name, branch, base_ref, error.to_string()),
+        Err(error) => failed(source, branch, base_ref, error.to_string()),
     }
 }
 
@@ -274,18 +278,33 @@ fn read_changes(
     own: &Ownership,
 ) -> Result<(Vec<FileChange>, u32), CommandError> {
     let commits = history::read(worktree, base)?;
-    let own_files = attribution::own_files(&commits, &own.commits);
+    let anchor = canonical_path(worktree);
+    let is_folder_file = |path: &str| in_folder(&anchor, own, path);
+    let own_files = attribution::own_files(&commits, &own.commits, &is_folder_file);
     let dirty = dirty_stats(worktree)?;
-    let uncommitted = open_uncommitted(worktree, &dirty, &commits, own);
+    let uncommitted = open_uncommitted(worktree, &anchor, &dirty, &commits, own);
     let committed = committed_stats(worktree, &own_files)?;
     let all = all_stats(worktree, &own_files, &dirty, &uncommitted)?;
-    let commit_count = attribution::own_commit_count(&commits, &own.commits);
+    let commit_count = attribution::own_commit_count(&commits, &own.commits, &is_folder_file);
+    let commit_times: HashMap<&str, i64> = commits
+        .iter()
+        .map(|commit: &CommitInfo| (commit.id.as_str(), commit.time))
+        .collect();
 
     let mut files: BTreeMap<String, FileChange> = BTreeMap::new();
     for path in all.keys().chain(committed.keys()).chain(uncommitted.keys()) {
         if files.contains_key(path) {
             continue;
         }
+        let last_commit = own_files.get(path).map(|file: &OwnFile| file.to.clone());
+        let changed_at = changed_at(
+            worktree,
+            &anchor,
+            path,
+            last_commit.as_deref(),
+            &commit_times,
+            own,
+        );
         files.insert(
             path.clone(),
             FileChange {
@@ -293,10 +312,46 @@ fn read_changes(
                 all: all.get(path).cloned(),
                 committed: committed.get(path).cloned(),
                 uncommitted: uncommitted.get(path).cloned(),
+                last_commit,
+                changed_at,
             },
         );
     }
     Ok((files.into_values().collect(), commit_count))
+}
+
+/// Wann die Reichweite die Datei zuletzt geändert hat, in ms: das Spätere aus der Committer-Zeit des
+/// letzten eigenen Commits und dem letzten Schreiben des Agenten; ohne beides 0.
+fn changed_at(
+    worktree: &Path,
+    anchor: &Path,
+    path: &str,
+    last_commit: Option<&str>,
+    commit_times: &HashMap<&str, i64>,
+    own: &Ownership,
+) -> f64 {
+    let committed_at = last_commit
+        .and_then(|commit: &str| commit_times.get(commit))
+        .map_or(0.0, |seconds: &i64| *seconds as f64 * MS_PER_SECOND);
+    let absolute = worktree.join(native_path(path));
+    let written_at = own
+        .touched
+        .get(&attribution::normalize_path(&absolute.to_string_lossy()))
+        .copied()
+        .or_else(|| {
+            // Eine Datei in einem zugewiesenen Ordner hat kein Schreiben des Agenten: es gilt ihre Änderungszeit.
+            in_folder(anchor, own, path)
+                .then(|| {
+                    fs::metadata(&absolute)
+                        .and_then(|metadata| metadata.modified())
+                        .ok()
+                })
+                .flatten()
+                .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|elapsed| elapsed.as_secs_f64() * MS_PER_SECOND)
+        })
+        .unwrap_or(0.0);
+    committed_at.max(written_at)
 }
 
 /// Alles Uncommittete im Arbeitsordner, egal von wem: `HEAD` → Arbeitsverzeichnis und die untracked
@@ -316,6 +371,7 @@ fn dirty_stats(worktree: &Path) -> Result<BTreeMap<String, LineStat>, CommandErr
 /// Der Teil von `dirty`, den die Reichweite geschrieben und seitdem nicht committet hat.
 fn open_uncommitted(
     worktree: &Path,
+    anchor: &Path,
     dirty: &BTreeMap<String, LineStat>,
     commits: &[CommitInfo],
     own: &Ownership,
@@ -325,9 +381,11 @@ fn open_uncommitted(
         .filter(|(path, _): &(&String, &LineStat)| {
             let absolute = worktree.join(native_path(path));
             let key = attribution::normalize_path(&absolute.to_string_lossy());
-            own.touched.get(&key).is_some_and(|touched_at: &f64| {
-                attribution::is_open(*touched_at, path, commits, &own.commits)
-            })
+            // Im zugewiesenen Ordner zählt jede Änderung, auch Untracked, ohne auf ein Schreiben zu sehen.
+            in_folder(anchor, own, path)
+                || own.touched.get(&key).is_some_and(|touched_at: &f64| {
+                    attribution::is_open(*touched_at, path, commits, &own.commits)
+                })
         })
         .map(|(path, stat): (&String, &LineStat)| (path.clone(), stat.clone()))
         .collect()
@@ -511,7 +569,9 @@ fn checked_dir(source: &Source) -> Result<(PathBuf, String), CommandError> {
     }
     let worktree: PathBuf = source.dir.clone();
     let base: String = match &source.ticket {
-        Some(ticket) => worktrees::ticket_base(repository, ticket)?.0,
+        Some(ticket) => {
+            worktrees::ticket_base_from(repository, ticket, source.base_branch.as_deref())?.0
+        }
         None => {
             if is_app_worktree_missing(repository, &worktree) {
                 return Err(CommandError::Io(WORKTREE_MISSING.to_owned()));
@@ -558,7 +618,9 @@ fn own_file(
     path: &str,
 ) -> Result<Option<OwnFile>, CommandError> {
     let commits = history::read(worktree, base)?;
-    Ok(attribution::own_files(&commits, &own.commits).remove(path))
+    let anchor = canonical_path(worktree);
+    let is_folder_file = |file: &str| in_folder(&anchor, own, file);
+    Ok(attribution::own_files(&commits, &own.commits, &is_folder_file).remove(path))
 }
 
 /// Der Pfad kommt aus der Oberfläche und landet bei untracked Dateien im Dateisystem: nichts
@@ -624,12 +686,12 @@ fn text_lines(content: &str) -> Vec<&str> {
     texts
 }
 
-fn line_count(content: &str) -> u32 {
+pub(crate) fn line_count(content: &str) -> u32 {
     u32::try_from(text_lines(content).len()).unwrap_or(u32::MAX)
 }
 
 /// Git hält eine Datei für binär, wenn in den ersten Bytes ein NUL steht.
-fn is_binary(content: &[u8]) -> bool {
+pub(crate) fn is_binary(content: &[u8]) -> bool {
     content[..content.len().min(BINARY_PROBE_BYTES)].contains(&0)
 }
 
@@ -694,28 +756,32 @@ fn branch_label(repository: &SessionRepository) -> String {
 
 fn failed_source(source: &Source, error: String) -> RepositoryChanges {
     failed(
-        source.key.clone(),
-        source.name.clone(),
+        source,
         branch_label(&source.repository),
         source.repository.base_ref.clone(),
         error,
     )
 }
 
-fn failed(
-    key: String,
-    name: String,
-    branch: String,
-    base_ref: String,
-    error: String,
-) -> RepositoryChanges {
+fn failed(source: &Source, branch: String, base_ref: String, error: String) -> RepositoryChanges {
     RepositoryChanges {
-        key,
-        name,
+        error: Some(error),
+        ..empty_entry(source, branch, base_ref)
+    }
+}
+
+/// Ein Eintrag ohne Dateien und Commits, mit Schlüssel, Namen und Gruppe aus dem `Source`.
+fn empty_entry(source: &Source, branch: String, base_ref: String) -> RepositoryChanges {
+    RepositoryChanges {
+        key: source.key.clone(),
+        name: source.name.clone(),
+        group: source.group.clone(),
+        group_name: source.group_name.clone(),
+        is_main: source.is_main,
         branch,
         base_ref,
         commit_count: 0,
         files: Vec::new(),
-        error: Some(error),
+        error: None,
     }
 }

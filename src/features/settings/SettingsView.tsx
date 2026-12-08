@@ -3,10 +3,19 @@ import { useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ModeMenu } from '@/components/ModeMenu';
 import { ModelMenu } from '@/components/ModelMenu';
+import { ProviderMark } from '@/components/ProviderMark';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { Switch } from '@/components/Switch';
+import {
+  BehaviorAgentTypesRow,
+  BehaviorProjectSessionRow,
+  BehaviorRuleRow,
+  GuideRow,
+  SystemPromptPreviewRow,
+} from '@/features/behavior/BehaviorRows';
 import { AccountRow } from '@/features/account/AccountRow';
 import { AgentTypesRow } from '@/features/agenttypes/AgentTypesRow';
+import { endpointDetail } from '@/features/endpoints/endpointTexts';
 import { EndpointsRow } from '@/features/endpoints/EndpointsRow';
 import { PromptTemplatesRow } from '@/features/prompttemplates/PromptTemplatesRow';
 import { runningSessionCount } from '@/features/appupdate/appUpdateTexts';
@@ -42,6 +51,8 @@ import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
 import { MasterCompactRow } from '@/features/settings/MasterCompactRow';
 import { MasterWarmRow } from '@/features/settings/MasterWarmRow';
+import { WorktreeNumberRow } from '@/features/settings/WorktreeNumberRow';
+import { WorktreeSetupRow } from '@/features/settings/WorktreeSetupRow';
 import { MaxAgentsRow } from '@/features/settings/MaxAgentsRow';
 import { OperatingModeSegment } from '@/features/settings/OperatingModeSegment';
 import { SelectButton } from '@/features/settings/SelectButton';
@@ -94,6 +105,8 @@ type OpenMenu = 'model' | 'mode' | 'defaultEndpoint' | 'selfReleaseModel' | null
 
 const NO_DEFAULT_ENDPOINT_LABEL = 'keiner — Betriebsart';
 const NO_DEFAULT_ENDPOINT_ID = 'none';
+const BEHAVIOR_NOTE =
+  'Gilt für neue Sessions. Vorhaben, Agententyp und Session können abweichen; die engere Ebene gewinnt.';
 
 interface SettingsViewProps {
   /** Alle Sessions; ein Update des Verwalters unterbricht die laufenden. */
@@ -198,6 +211,19 @@ export function SettingsView({
     }
     const endpoint: Endpoint | null = endpointOf(endpointList, choice);
     return endpoint === null ? choice.model : endpointModelLabel(endpoint.name, choice.model);
+  }
+
+  /** Die Anbieter-Marke der Wahl wie in Leiste und Kopf; ohne Wahl oder bei einem unbekannten Endpunkt der Text. */
+  function defaultEndpointMark(choice: EndpointChoice | null): ReactElement | undefined {
+    const endpoint: Endpoint | null = choice === null ? null : endpointOf(endpointList, choice);
+    return choice === null || endpoint === null ? undefined : (
+      <ProviderMark
+        provider="endpoint"
+        name={endpoint.name}
+        model={choice.model}
+        detail={endpointDetail(endpoint)}
+      />
+    );
   }
 
   function saveDefaultModel(model: ModelId): void {
@@ -449,6 +475,7 @@ export function SettingsView({
             <SelectButton
               label="Standard-Endpunkt"
               value={defaultEndpointLabel(current.defaultEndpoint)}
+              mark={defaultEndpointMark(current.defaultEndpoint)}
               isOpen={openMenu === 'defaultEndpoint'}
               onToggle={(): void => {
                 toggleMenu('defaultEndpoint');
@@ -570,6 +597,27 @@ export function SettingsView({
       case 'selfReleaseTldr':
       case 'selfReleaseTldrModel':
         return renderSelfReleaseRow(id, current);
+      case 'behaviorStyle':
+      case 'behaviorVault':
+      case 'behaviorTicket':
+      case 'behaviorCommit':
+      case 'behaviorPush':
+      case 'behaviorLanguage':
+        return <BehaviorRuleRow id={id} settings={current} save={save} />;
+      case 'guide':
+        return <GuideRow settings={current} />;
+      case 'systemPromptPreview':
+        return <SystemPromptPreviewRow />;
+      case 'behaviorAgentTypes':
+        return (
+          <BehaviorAgentTypesRow
+            onOpenAgentTypes={(): void => {
+              selectCategory('agent');
+            }}
+          />
+        );
+      case 'behaviorProjectSession':
+        return <BehaviorProjectSessionRow />;
       case 'userSkills':
         return (
           <SettingRow id={id}>
@@ -615,6 +663,38 @@ export function SettingsView({
               </span>
             </span>
             {renderRevealButton(loaded.workspacesDir)}
+          </SettingRow>
+        );
+      case 'worktreeSetup':
+        return <WorktreeSetupRow value={current.worktreeSetup} save={save} />;
+      case 'worktreeMinNeed':
+        return (
+          <WorktreeNumberRow
+            field="worktreeMinNeedGb"
+            value={current.worktreeMinNeedGb}
+            save={save}
+          />
+        );
+      case 'worktreeWarnBelow':
+        return (
+          <WorktreeNumberRow
+            field="worktreeWarnBelowGb"
+            value={current.worktreeWarnBelowGb}
+            save={save}
+          />
+        );
+      case 'worktreeCheckMinutes':
+        return (
+          <WorktreeNumberRow
+            field="worktreeCheckMinutes"
+            value={current.worktreeCheckMinutes}
+            save={save}
+          />
+        );
+      case 'worktreeBranch':
+        return (
+          <SettingRow id={id}>
+            <span className="settings-view__plain">gemergt → löschen · nur gepusht → behalten</span>
           </SettingRow>
         );
       case 'fileAccess':
@@ -669,6 +749,9 @@ export function SettingsView({
               group.section
             )}
           </h2>
+          {group.section === 'Verhalten der Agenten' && (
+            <p className="settings-view__note">{BEHAVIOR_NOTE}</p>
+          )}
           {group.entries.map((entry: SettingEntry) => (
             <div key={entry.id} hidden={isSearching && !hitIds.has(entry.id)}>
               {renderRow(entry.id, current, loaded)}

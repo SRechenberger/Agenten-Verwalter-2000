@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::db::Database;
 use crate::error::CommandError;
+use crate::guide;
 use crate::sessions::registry::schedule_pass;
 use crate::settings::{
     self,
@@ -39,6 +40,8 @@ pub async fn settings_update(
             | SettingsChange::OperatingMode { .. }
     );
     let updated = settings::update(&database, change)?;
+    // Neue Prozesse bekommen die geänderte Ergänzung im Kern der Anleitung (ADR 092).
+    guide::set_addenda(updated.guide_addenda.clone());
     // Das Fenster-Symbol folgt dem gewählten Theme (ADR 086).
     if changes_skin_style {
         skins::icon::apply_with(&app, &database);

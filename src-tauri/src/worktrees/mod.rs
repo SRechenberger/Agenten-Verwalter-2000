@@ -9,6 +9,18 @@ use crate::db::repositories::RepositoryRow;
 use crate::error::CommandError;
 use crate::filesystem::native_path;
 use crate::git;
+use model::WorktreeAccess;
+
+pub mod cleanup;
+pub mod managed;
+pub mod model;
+pub mod space;
+#[cfg(test)]
+pub(crate) mod test_support;
+#[cfg(test)]
+mod tests;
+pub mod tools;
+pub mod watch;
 
 /// Namensregel eines Ticket-Worktrees: Nachbarordner `<Ordner des Repositorys>-wt-<Name>`.
 pub const TICKET_WORKTREE_INFIX: &str = "-wt-";
@@ -366,8 +378,96 @@ pub fn tool_denials(rules: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Werkzeuge, die keine Session des Verwalters aufrufen darf, auch nicht die Nebenfrage (ADR 093): Worktrees
+/// legt der Verwalter an und gibt sie frei. Schreibweise wie `SPRINT_DENIED_TOOLS`; der Mittel-`*` trifft auch
+/// eine Commit-Nachricht, die „worktree add“ enthält.
+pub const WORKTREE_DENIED_TOOLS: [&str; 4] = [
+    "Bash(git worktree add:*)",
+    "Bash(git worktree remove:*)",
+    "Bash(git -C * worktree add *)",
+    "Bash(git -C * worktree remove *)",
+];
+
+/// Was eine Session an den aktiven Worktrees ihres Vorhabens darf (ADR 093).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum WorktreeScope {
+    /// Keine Station: jeden schreiben.
+    #[default]
+    Free,
+    /// Eine Station: nur ihren eigenen aus dem Plan, sobald er feststeht, und bei `read` nur lesen.
+    Station(Option<(PathBuf, WorktreeAccess)>),
+}
+
+/// Die Worktrees des Vorhabens einer Session beim Start: aktive, nicht übernommene `-wt-`-Ordner (Bestand)
+/// und was die Session darf. Leer ohne Vorhaben (Sprint-Master).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectWorktreeDirs {
+    pub active: Vec<PathBuf>,
+    pub unmanaged: Vec<PathBuf>,
+    pub scope: WorktreeScope,
+}
+
+/// Die Regeln einer Session in der Schreibweise von `permission_rules` (ADR 093):
+/// - je aktiver Worktree des Vorhabens `Edit` und `Read`; eine Station bekommt `Edit` nur für ihren eigenen
+///   bei `write`, die übrigen nur mit `Read`
+/// - je Haupt-Checkout und inneres Repository `Read` ohne `Edit`, daraus macht `write_denials` die Verbote,
+///   dazu ein Lese-Glob auf ihre `-wt-`-Ordner, der kein Verbot erzeugt
+/// - je nicht übernommener `-wt-`-Ordner (`unmanaged`) `Read` ohne `Edit`
+/// - Ordner ohne Git bekommen keine Regel und bleiben über `--add-dir` schreibbar; App-Worktrees ebenso
+///
+/// Die Verbote `WORKTREE_DENIED_TOOLS` hängt der Start jeder Session an (`deny_rules`).
+pub fn session_rules(
+    repositories: &[SessionRepository],
+    project: &ProjectWorktreeDirs,
+) -> Vec<String> {
+    let mut rules: Vec<String> = Vec::new();
+    for worktree in &project.active {
+        let pattern = format!("{}/**", rule_path(worktree));
+        let writes = match &project.scope {
+            WorktreeScope::Free => true,
+            WorktreeScope::Station(own) => {
+                own.as_ref()
+                    .is_some_and(|(path, access): &(PathBuf, WorktreeAccess)| {
+                        *access == WorktreeAccess::Write && same_dir(path, worktree)
+                    })
+            }
+        };
+        if writes {
+            rules.push(format!("Edit({pattern})"));
+        }
+        rules.push(format!("Read({pattern})"));
+    }
+    for repository in repositories {
+        let folder = &repository.repository_path;
+        let mut read_only: Vec<PathBuf> = match repository.checkout {
+            RepositoryCheckout::AppWorktree { .. } => continue,
+            RepositoryCheckout::Main => vec![folder.clone()],
+            RepositoryCheckout::Folder => Vec::new(),
+        };
+        read_only.extend(
+            inner_repositories(folder)
+                .iter()
+                .map(|name: &String| folder.join(name)),
+        );
+        for dir in read_only {
+            rules.push(format!("Read({}/**)", rule_path(&dir)));
+            if let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) {
+                rules.push(format!(
+                    "Read({}/{}{TICKET_WORKTREE_INFIX}*/**)",
+                    rule_path(parent),
+                    name.to_string_lossy()
+                ));
+            }
+        }
+    }
+    rules.extend(read_only_rules(&project.unmanaged));
+    rules
+}
+
 /// Die Schreibverbote für `--disallowedTools`: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
-/// `Edit(…)` und `Write(…)`. Ein schreibender Bash-Befehl fällt nicht darunter (ADR 084).
+/// `Edit(…)` und `Write(…)`. Ein schreibender Bash-Befehl fällt nicht darunter (ADR 084). Ein Muster mit `*`
+/// vor dem `/**` (der Lese-Glob `<repo>-wt-*` aus `session_rules`) gibt nur zum Lesen frei: In Claude Code
+/// schlägt ein Verbot jede Freigabe, ein Verbots-Glob sperrte also auch die eigenen Worktrees.
 pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
     let inner = |prefix: &str, rule: &str| -> Option<String> {
         rule.strip_prefix(prefix)?
@@ -382,6 +482,7 @@ pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
         .iter()
         .filter_map(|rule: &String| inner("Read(", rule))
         .filter(|pattern: &String| !written.contains(pattern))
+        .filter(|pattern: &String| !pattern.trim_end_matches("/**").contains('*'))
         .flat_map(|pattern: String| [format!("Edit({pattern})"), format!("Write({pattern})")])
         .collect()
 }
@@ -707,10 +808,38 @@ pub fn ticket_base(
     Ok((commit, reference))
 }
 
+/// Wie `ticket_base`, aber gemessen am Branch, von dem der Worktree abgezweigt wurde (ADR 094, O1): `branch`,
+/// sonst der ausgecheckte des Haupt-Checkouts. Gibt es `refs/remotes/origin/<Branch>`, ist die Basis die
+/// Abzweigung davon; sonst, auch bei losgelöstem HEAD, gilt `ticket_base`.
+pub fn ticket_base_from(
+    repository: &SessionRepository,
+    worktree: &TicketWorktree,
+    branch: Option<&str>,
+) -> Result<(String, String), CommandError> {
+    let branch = match branch {
+        Some(branch) => Some(branch.to_owned()),
+        None => git::head_branch(&repository.repository_path)?,
+    };
+    if let Some(branch) = branch
+        && git::origin_branch_exists(&repository.repository_path, &branch)?
+    {
+        let reference = format!("refs/remotes/origin/{branch}");
+        let commit = git::merge_base(&worktree.path, HEAD, &reference)?;
+        return Ok((commit, branch));
+    }
+    ticket_base(repository, worktree)
+}
+
 /// Gleicher Ordner ohne Rücksicht auf Groß/Klein, Schrägstrich-Richtung und abschließenden Trenner:
-/// Git nennt unter Windows `C:/Users/...`, die Session kennt `C:\Users\...`.
-fn same_dir(first: &Path, second: &Path) -> bool {
+/// Git nennt unter Windows `C:/Users/...`, die Session kennt `C:\Users\...`. Stimmen die Schreibweisen
+/// nicht überein, entscheidet das Dateisystem: ein Kurzname (`RUNNER~1`) oder ein Link meint denselben Ordner
+/// wie der Pfad, den Git schreibt.
+pub(crate) fn same_dir(first: &Path, second: &Path) -> bool {
     normalized_dir(first) == normalized_dir(second)
+        || matches!(
+            (fs::canonicalize(first), fs::canonicalize(second)),
+            (Ok(first), Ok(second)) if first == second
+        )
 }
 
 pub fn normalized_dir(path: &Path) -> String {
@@ -753,5 +882,41 @@ fn prefixed(repository_name: &str, error: CommandError) -> CommandError {
     match error {
         CommandError::Git(message) => CommandError::Git(format!("{repository_name}: {message}")),
         other => other,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod same_dir_tests {
+    use super::*;
+
+    #[test]
+    fn a_linked_worktree_belongs_to_a_repository_known_by_another_spelling_of_its_path() {
+        let base =
+            std::env::temp_dir().join(format!("verwalter-same-dir-{}", uuid::Uuid::new_v4()));
+        let real = base.join("real");
+        let repository = real.join("repo");
+        let worktree = base.join("wt");
+        fs::create_dir_all(&repository).expect("Repository");
+        fs::create_dir_all(&worktree).expect("Arbeitsbaum");
+        // Wie ein Kurzname unter Windows: die Session kennt den Ordner über einen Link, Git schreibt den echten Pfad.
+        std::os::unix::fs::symlink(&real, base.join("link")).expect("Link");
+        fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}/.git/worktrees/wt\n", repository.display()),
+        )
+        .expect("gitdir");
+        let file = worktree.join("neu.txt");
+        let repositories = vec![SessionRepository {
+            name: "repo".to_owned(),
+            repository_path: base.join("link").join("repo"),
+            base_ref: "main".to_owned(),
+            base_commit: String::new(),
+            checkout: RepositoryCheckout::Main,
+        }];
+        let touched = HashMap::from([(file.to_string_lossy().into_owned(), 1.0)]);
+        let found = discover(&repositories, &touched);
+        fs::remove_dir_all(&base).ok();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].position, 0);
     }
 }

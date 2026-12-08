@@ -78,7 +78,8 @@ import { useAttachmentsStore } from '@/stores/attachments';
 import { useChatStore } from '@/stores/chat';
 import { NO_COMMENTS, useReviewStore } from '@/stores/review';
 import type { CollectedComment } from '@/stores/review';
-import { agentNameOf, providerOf, switchableEndpoints } from '@/lib/provider';
+import { endpointDetail } from '@/features/endpoints/endpointTexts';
+import { agentNameOf, endpointOf, providerOf, switchableEndpoints } from '@/lib/provider';
 import type { Provider } from '@/lib/provider';
 import { useSessionsStore } from '@/stores/sessions';
 import { useSideStore } from '@/stores/side';
@@ -394,8 +395,8 @@ function ComposerForm({
   function runSessionCommand(command: SessionCommand): void {
     if (command === 'rename') {
       startRename('session', session.id);
-    } else if (command === 'changes') {
-      showView('changes');
+    } else if (command === 'files') {
+      showView('files');
     } else if (command === 'mcp') {
       setOpenMenu('mcp');
     } else if (command === 'chrome') {
@@ -467,11 +468,13 @@ function ComposerForm({
     if (!showsMark) {
       return <span>{modelLabel}</span>;
     }
+    const endpoint: Endpoint | null = endpointOf(endpointList, session.endpoint);
     return (
       <ProviderMark
         provider={provider}
         name={agentNameOf(operatingMode, session.endpoint, endpointList)}
         model={modelLabel}
+        detail={endpoint === null ? undefined : endpointDetail(endpoint)}
       />
     );
   }

@@ -25,6 +25,7 @@ const INDEX_LOCK_MARKER: &str = "index.lock";
 const INDEX_LOCK_RETRY_DELAY: Duration = Duration::from_millis(500);
 const INDEX_LOCK_BUSY: &str = "Git ist gerade beschäftigt — gleich noch einmal versuchen.";
 const LOCAL_BRANCH_PREFIX: &str = "refs/heads/";
+const ORIGIN_BRANCH_PREFIX: &str = "refs/remotes/origin/";
 /// Wird geprüft, wenn `origin/HEAD` keinen Standard-Branch nennt — in dieser Reihenfolge.
 const FALLBACK_DEFAULT_BRANCHES: [&str; 2] = ["main", "master"];
 
@@ -82,6 +83,15 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, CommandError> {
     )
 }
 
+/// Ob es `refs/remotes/origin/<branch>` gibt.
+pub fn origin_branch_exists(repo: &Path, branch: &str) -> Result<bool, CommandError> {
+    let reference = format!("{ORIGIN_BRANCH_PREFIX}{branch}");
+    exit_means_yes_or_no(
+        repo,
+        &args(&["show-ref", "--verify", "--quiet", &reference]),
+    )
+}
+
 pub fn worktree_add_new(
     repo: &Path,
     path: &Path,
@@ -105,6 +115,37 @@ pub fn worktree_add_existing(repo: &Path, path: &Path, branch: &str) -> Result<(
         "add".as_ref(),
         path.as_os_str(),
         branch.as_ref(),
+    ];
+    run(repo, &arguments).map(|_| ())
+}
+
+/// Legt den Worktree mit neuem Branch `branch` ab `start` an, ohne Upstream (`--no-track`): ein
+/// späteres `git push` darf nicht in die Basis laufen (ADR 093).
+pub fn worktree_add_no_track(
+    repo: &Path,
+    path: &Path,
+    branch: &str,
+    start: &str,
+) -> Result<(), CommandError> {
+    let arguments: Vec<&OsStr> = vec![
+        "worktree".as_ref(),
+        "add".as_ref(),
+        "--no-track".as_ref(),
+        "-b".as_ref(),
+        branch.as_ref(),
+        path.as_os_str(),
+        start.as_ref(),
+    ];
+    run(repo, &arguments).map(|_| ())
+}
+
+/// Mit `--force`: auch geänderte, neue und ignorierte Dateien gehen mit (ADR 093, „Freigeben“).
+pub fn worktree_remove_force(repo: &Path, path: &Path) -> Result<(), CommandError> {
+    let arguments: Vec<&OsStr> = vec![
+        "worktree".as_ref(),
+        "remove".as_ref(),
+        "--force".as_ref(),
+        path.as_os_str(),
     ];
     run(repo, &arguments).map(|_| ())
 }
@@ -155,6 +196,93 @@ fn parse_worktree_block(block: &str) -> Option<WorktreeEntry> {
         head,
         branch,
     })
+}
+
+/// Ob die Referenz (`refs/remotes/origin/x`, `refs/heads/x` …) vollständig benannt existiert.
+pub fn ref_exists(repo: &Path, reference: &str) -> Result<bool, CommandError> {
+    exit_means_yes_or_no(repo, &args(&["show-ref", "--verify", "--quiet", reference]))
+}
+
+/// `git fetch origin`: holt `origin` und nichts sonst (ADR 093: vor jeder Prüfung eines Worktrees).
+pub fn fetch_origin(dir: &Path) -> Result<(), CommandError> {
+    run_write(dir, &args(&["fetch", "origin"])).map(|_| ())
+}
+
+/// Die Zeilen von `git status --porcelain`: geändert, gestaged und unversioniert (jede Datei einzeln,
+/// auch bei `status.showUntrackedFiles=no` in der Git-Konfiguration), nicht ignoriert.
+pub fn status_porcelain(dir: &Path) -> Result<Vec<String>, CommandError> {
+    let output = run_raw(
+        dir,
+        &args(&["status", "--porcelain", "--untracked-files=all"]),
+    )?;
+    Ok(output
+        .lines()
+        .map(|line: &str| line.trim_end_matches('\r').to_owned())
+        .filter(|line: &String| !line.is_empty())
+        .collect())
+}
+
+/// Die Zahl der Commits in `range` (`a..b`).
+pub fn count_commits(dir: &Path, range: &str) -> Result<u32, CommandError> {
+    let output = run(dir, &args(&["rev-list", "--count", range]))?;
+    output
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| CommandError::Git(format!("Unerwartete Ausgabe von rev-list: {output}")))
+}
+
+/// Die Zahl der Commits von `HEAD`, die auf keinem Remote stehen.
+pub fn count_commits_on_no_remote(dir: &Path) -> Result<u32, CommandError> {
+    let output = run(
+        dir,
+        &args(&["rev-list", "--count", "HEAD", "--not", "--remotes"]),
+    )?;
+    output
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| CommandError::Git(format!("Unerwartete Ausgabe von rev-list: {output}")))
+}
+
+/// `git log --oneline` über `range`, höchstens `limit` Zeilen.
+pub fn log_oneline(dir: &Path, range: &str, limit: usize) -> Result<Vec<String>, CommandError> {
+    let count = format!("--max-count={limit}");
+    let output = run(dir, &args(&["log", "--oneline", &count, range]))?;
+    Ok(output.lines().map(str::to_owned).collect())
+}
+
+/// Die Patch-ID (`git patch-id --stable`) des Gesamtdiffs `from..to` (Stand gegen Stand); `None` bei
+/// leerem Diff.
+pub fn range_patch_id(dir: &Path, from: &str, to: &str) -> Result<Option<String>, CommandError> {
+    let diff = run_raw(
+        dir,
+        &args(&["diff", "--no-color", "--no-ext-diff", from, to]),
+    )?;
+    if diff.is_empty() {
+        return Ok(None);
+    }
+    let output = run_raw_with_input(dir, &args(&["patch-id", "--stable"]), diff)?;
+    Ok(output.split_whitespace().next().map(str::to_owned))
+}
+
+/// Die Patch-IDs der Commits in `range`, höchstens `limit` neueste (`git log -p | git patch-id`).
+pub fn commit_patch_ids(
+    dir: &Path,
+    range: &str,
+    limit: usize,
+) -> Result<HashSet<String>, CommandError> {
+    let count = format!("--max-count={limit}");
+    let log = run_raw(
+        dir,
+        &args(&["log", "-p", "--no-color", "--no-merges", &count, range]),
+    )?;
+    if log.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let output = run_raw_with_input(dir, &args(&["patch-id", "--stable"]), log)?;
+    Ok(output
+        .lines()
+        .filter_map(|line: &str| line.split_whitespace().next().map(str::to_owned))
+        .collect())
 }
 
 pub fn merge_base(dir: &Path, first: &str, second: &str) -> Result<String, CommandError> {
@@ -249,6 +377,40 @@ pub fn untracked_files(worktree: &Path) -> Result<String, CommandError> {
     )
 }
 
+/// `git ls-files -z -s` — alle versionierten Einträge als `<Modus> <Objekt> <Stufe>\t<Pfad>\0`.
+pub fn ls_files_staged(dir: &Path) -> Result<String, CommandError> {
+    run_raw(dir, &args(&["ls-files", "-z", "-s"]))
+}
+
+/// `git ls-files -z --others --exclude-standard` — neue, nicht ignorierte Dateien.
+pub fn ls_files_others(dir: &Path) -> Result<String, CommandError> {
+    run_raw(
+        dir,
+        &args(&["ls-files", "-z", "--others", "--exclude-standard"]),
+    )
+}
+
+/// `git status --porcelain=v1 -z --ignored --untracked-files=normal` — ignorierte Einträge mit
+/// Präfix `!! `, ein ganz ignorierter Ordner als ein Eintrag mit `/` am Ende. Liest nur:
+/// `git_command` setzt `GIT_OPTIONAL_LOCKS=0`, der Index wird nicht aufgefrischt (ADR 006).
+pub fn status_ignored(dir: &Path) -> Result<String, CommandError> {
+    run_raw(
+        dir,
+        &args(&[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--ignored",
+            "--untracked-files=normal",
+        ]),
+    )
+}
+
+/// `git check-ignore -q -- <path>` — ob Git `path` ignoriert.
+pub fn is_ignored(dir: &Path, path: &str) -> Result<bool, CommandError> {
+    exit_means_yes_or_no(dir, &args(&["check-ignore", "-q", "--", path]))
+}
+
 /// `git rev-list --reverse --topo-order --no-merges --timestamp --parents <from>..HEAD`
 pub fn commits_since(worktree: &Path, from: &str) -> Result<String, CommandError> {
     let range = format!("{from}..HEAD");
@@ -280,6 +442,76 @@ pub fn commit_files(worktree: &Path, commits: &[String]) -> Result<String, Comma
             "-r",
             "--no-renames",
             "--name-only",
+            "-z",
+        ]),
+        input,
+    )
+}
+
+/// Die IDs aus `ids`, die als Commit im Objektspeicher liegen — `git cat-file --batch-check` mit den
+/// IDs auf der Standardeingabe (keine Grenze der Befehlszeile).
+pub fn existing_commits(dir: &Path, ids: &[String]) -> Result<HashSet<String>, CommandError> {
+    if ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut input = ids.join("\n");
+    input.push('\n');
+    let output = run_raw_with_input(dir, &args(&["cat-file", "--batch-check"]), input)?;
+    Ok(output
+        .lines()
+        .filter_map(|line: &str| {
+            let mut fields = line.split(' ');
+            let (id, kind) = (fields.next()?, fields.next()?);
+            (kind == "commit").then(|| id.to_owned())
+        })
+        .collect())
+}
+
+/// Kopf je Commit in der Reihenfolge von `ids`: `<ID>\t<Eltern>\t<Committer-Zeit>\t<Betreff>`. Alle
+/// IDs müssen im Objektspeicher liegen (`existing_commits`).
+pub fn commit_heads(dir: &Path, ids: &[String]) -> Result<String, CommandError> {
+    if ids.is_empty() {
+        return Ok(String::new());
+    }
+    let mut input = ids.join("\n");
+    input.push('\n');
+    run_raw_with_input(
+        dir,
+        &args(&[
+            "log",
+            "--no-walk=unsorted",
+            "--stdin",
+            "--format=%H%x09%P%x09%ct%x09%s",
+        ]),
+        input,
+    )
+}
+
+/// `git log --no-walk=unsorted --stdin --no-renames --name-status -z` je Commit hinter `\x01<ID>\0`.
+pub fn commit_name_status(dir: &Path, ids: &[String]) -> Result<String, CommandError> {
+    commit_changes(dir, ids, "--name-status")
+}
+
+/// `git log --no-walk=unsorted --stdin --no-renames --numstat -z` je Commit hinter `\x01<ID>\0`.
+pub fn commit_numstat(dir: &Path, ids: &[String]) -> Result<String, CommandError> {
+    commit_changes(dir, ids, "--numstat")
+}
+
+fn commit_changes(dir: &Path, ids: &[String], mode: &str) -> Result<String, CommandError> {
+    if ids.is_empty() {
+        return Ok(String::new());
+    }
+    let mut input = ids.join("\n");
+    input.push('\n');
+    run_raw_with_input(
+        dir,
+        &args(&[
+            "log",
+            "--no-walk=unsorted",
+            "--stdin",
+            "--no-renames",
+            "--format=%x01%H",
+            mode,
             "-z",
         ]),
         input,

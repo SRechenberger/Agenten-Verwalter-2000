@@ -1,10 +1,12 @@
 import type { ReactElement } from 'react';
 import { ProviderMark } from '@/components/ProviderMark';
 import { type StationMark, stationMarkOf } from '@/features/implementation/stationProvider';
+import { endpointDetail } from '@/features/endpoints/endpointTexts';
 import { useEndpointList, useShowsProviderMark } from '@/features/remote/useOperatingMode';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import { modelName } from '@/lib/labels';
+import { endpointOf } from '@/lib/provider';
 
 interface StationProviderMarkProps {
   session: SessionSummary | null;
@@ -22,11 +24,13 @@ export function StationProviderMark({
   if (mark === null) {
     return null;
   }
+  const endpoint = endpointOf(endpoints, session?.endpoint ?? null);
   return (
     <ProviderMark
       provider={mark.provider}
       name={mark.name}
       model={mark.claudeModel === null ? (mark.model ?? undefined) : modelName(mark.claudeModel)}
+      detail={endpoint === null ? undefined : endpointDetail(endpoint)}
     />
   );
 }

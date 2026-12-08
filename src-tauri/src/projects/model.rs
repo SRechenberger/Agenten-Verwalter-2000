@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::behavior::BehaviorOverrides;
 use crate::remote::model::ProjectAccess;
 use crate::session_tools::model::SelfRelease;
 use crate::sessions::model::SessionSummary;
@@ -27,6 +28,10 @@ pub struct ProjectSummary {
     /// Entfernte Vorhaben stehen beim Gast hinter den eigenen (`guest_view`).
     #[serde(default)]
     pub position: i32,
+    // Regeln dieses Vorhabens (ADR 092); `None` erbt alles von den globalen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub behavior: Option<BehaviorOverrides>,
 }
 
 // Priorität eines Vorhabens in der globalen Warteschlange (ADR 068): hoch rückt vor normal vor

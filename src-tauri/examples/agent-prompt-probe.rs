@@ -131,6 +131,7 @@ fn agent_type(prompt: &str, files: &[String]) -> AgentType {
         prompt: prompt.to_owned(),
         files: files.to_vec(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 

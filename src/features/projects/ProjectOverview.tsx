@@ -8,6 +8,7 @@ import {
   type LineSums,
 } from '@/features/changes/changesScope';
 import { AddRepositoryMenu } from '@/features/projects/AddRepositoryMenu';
+import { ProjectBehaviorCard } from '@/features/behavior/ProjectBehaviorCard';
 import { ProjectSessionCard } from '@/features/projects/ProjectSessionCard';
 import { RemoteShareBlock, useShowsShareBlock } from '@/features/remote/RemoteShareBlock';
 import { useProjectLocked } from '@/features/remote/useProjectAccess';
@@ -15,6 +16,9 @@ import { RetroButton } from '@/features/retro/RetroButton';
 import { SelfReleaseSettings } from '@/features/settings/SelfReleaseSettings';
 import { ProjectTldrCard } from '@/features/tldr/ProjectTldrCard';
 import { useProjectTldr } from '@/features/tldr/useProjectTldr';
+import { useKnownRepositories } from '@/features/repositories/useKnownRepositories';
+import type { KnownRepository } from '@/lib/bindings/KnownRepository';
+import { WorktreesCard } from '@/features/worktrees/WorktreesCard';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectSessionTldr } from '@/lib/bindings/ProjectSessionTldr';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
@@ -31,6 +35,9 @@ import './ProjectOverview.css';
 
 /** Ein Agent in diesen Zuständen kennt ein angehängtes Repository erst nach seinem nächsten Start. */
 const RUNNING_STATUSES: readonly SessionStatus[] = ['starting', 'running', 'waiting'];
+
+const READ_ONLY_TITLE =
+  'Edit und Write gesperrt, git worktree add/remove gesperrt: Agenten schreiben in den Worktrees des Vorhabens (ADR 093).';
 
 const NEW_SESSION_TITLE =
   'Startet eine frische Claude-Session in diesem Vorhaben: gleiche Repositories und gleicher Arbeitsordner, aber ohne den bisherigen Verlauf.';
@@ -64,6 +71,12 @@ export function ProjectOverview({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { view: tldrView, error: tldrError } = useProjectTldr(project.id);
   const isLocked: boolean = useProjectLocked(project.id);
+  const { repositories: known } = useKnownRepositories();
+  // Ein Ordner ohne Git bleibt schreibbar; ein unbekannter Name (Vorhaben eines Hosts) gilt als Git.
+  const hasGitRepository: boolean = project.repositoryNames.some(
+    (name: string) =>
+      known.find((candidate: KnownRepository) => candidate.name === name)?.kind !== 'folder',
+  );
   const showsShareBlock: boolean = useShowsShareBlock(project.access);
   const sharedGroupIds: string[] = useRemoteStore((state) => state.sharedGroupIds);
   const viaGroup: ProjectGroup | null =
@@ -106,7 +119,7 @@ export function ProjectOverview({
     return (
       <>
         <span className="project-overview__changes">
-          Changes: {fileCountLabel(countChangedFiles(changes))}
+          Geändert: {fileCountLabel(countChangedFiles(changes))}
         </span>
         <span className="project-overview__added">+{formatCount(sums.added)}</span>
         <span className="project-overview__deleted">−{formatCount(sums.deleted)}</span>
@@ -143,6 +156,11 @@ export function ProjectOverview({
           </span>
         ))}
         {addMenu}
+        {hasGitRepository && (
+          <span className="project-overview__chip" title={READ_ONLY_TITLE}>
+            🔒 Haupt-Checkouts: Agenten lesen nur
+          </span>
+        )}
         {renderChangesSummary()}
       </div>
     );
@@ -167,6 +185,13 @@ export function ProjectOverview({
           </div>
         )}
         {renderRepositories()}
+        {project.repositoryNames.length > 0 && (
+          <WorktreesCard
+            projectId={project.id}
+            projectName={project.name}
+            isLocked={isLocked || project.access.kind === 'remote'}
+          />
+        )}
         {showsShareBlock && (
           <RemoteShareBlock
             project={project}
@@ -175,6 +200,7 @@ export function ProjectOverview({
             onProjectChanged={onProjectChanged}
           />
         )}
+        {project.access.kind !== 'remote' && <ProjectBehaviorCard project={project} />}
         <section className="project-overview__sessions">
           <div className="project-overview__sessions-head">
             <div className="project-overview__sessions-title">

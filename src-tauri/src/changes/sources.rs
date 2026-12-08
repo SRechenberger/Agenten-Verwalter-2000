@@ -1,7 +1,7 @@
-//! Die Einträge der Changes-Ansicht einer Reichweite — die eine Stelle, die Schlüssel baut und
+//! Die Einträge der Ansicht „Dateien“ einer Reichweite — die eine Stelle, die Schlüssel baut und
 //! auflöst (ADR 020).
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::changes::ChangesInput;
 use crate::error::CommandError;
@@ -9,14 +9,23 @@ use crate::worktrees::{
     self, DiscoveredWorktree, RepositoryCheckout, SessionRepository, TicketRoot, TicketWorktree,
 };
 
-/// Ein Eintrag der Changes-Ansicht, bevor Git seine Dateien liest.
+/// Ein Eintrag der Ansicht „Dateien“, bevor Git seine Dateien liest.
 pub struct Source {
     /// `RepositoryChanges.key`: `"<P>"`, `"<P>/<Ordner>"` oder `"<P>:<Ordner>"`.
     pub key: String,
     pub name: String,
+    /// Repository, zu dem der Eintrag gehört: `"<P>"` für ein angehängtes Repository und seine
+    /// Ticket-Worktrees, `"<P>:<innerer Ordner>"` für ein inneres Repository und seine.
+    pub group: String,
+    /// Name des Repositorys ohne Worktree-Ordner: `"facepass"` bzw. `"facepass/app"`.
+    pub group_name: String,
+    /// Der Checkout des Repositorys selbst, kein Ticket-Worktree.
+    pub is_main: bool,
     /// Wogegen gemessen wird; bei inneren Repositories aus `inner_checkout`.
     pub repository: SessionRepository,
     pub ticket: Option<TicketWorktree>,
+    /// Nur Ticket-Worktrees: der Branch, von dem er abgezweigt wurde, laut Zeile in `worktrees` (O1).
+    pub base_branch: Option<String>,
     /// Ordner, in dem Git liest: Ticket-Worktree, sonst `repository.working_dir(workspace)`.
     pub dir: PathBuf,
     /// Nur innere Repositories: entfällt in `changes::load`, wenn es nichts zeigt.
@@ -56,8 +65,12 @@ pub fn sources(input: &ChangesInput) -> Vec<Source> {
             sources.push(Source {
                 key: position.to_string(),
                 name: repository.name.clone(),
+                group: position.to_string(),
+                group_name: repository.name.clone(),
+                is_main: true,
                 repository: repository.clone(),
                 ticket: None,
+                base_branch: None,
                 dir: repository.working_dir(&input.workspace),
                 optional: false,
                 error: None,
@@ -75,8 +88,12 @@ pub fn sources(input: &ChangesInput) -> Vec<Source> {
                 sources.push(Source {
                     key: format!("{position}/{}", worktree.folder),
                     name: format!("{} · {}", repository.name, worktree.folder),
+                    group: position.to_string(),
+                    group_name: repository.name.clone(),
+                    is_main: false,
                     repository: repository.clone(),
                     dir: worktree.path.clone(),
+                    base_branch: base_branch_of(input, &worktree),
                     ticket: Some(worktree),
                     optional: false,
                     error: None,
@@ -117,6 +134,9 @@ fn inner_sources(
         Err(error) => {
             let path = outer.repository_path.join(inner);
             return vec![Source {
+                group: key.clone(),
+                group_name: name.clone(),
+                is_main: true,
                 key,
                 name,
                 repository: SessionRepository {
@@ -127,6 +147,7 @@ fn inner_sources(
                     checkout: RepositoryCheckout::Main,
                 },
                 ticket: None,
+                base_branch: None,
                 dir: path,
                 optional: true,
                 error: Some(error.to_string()),
@@ -148,11 +169,15 @@ fn inner_sources(
         ),
     );
     let mut sources = vec![Source {
-        key,
+        group: key.clone(),
+        group_name: name.clone(),
+        is_main: true,
+        key: key.clone(),
         name: name.clone(),
         dir: inner_repository.repository_path.clone(),
         repository: inner_repository.clone(),
         ticket: None,
+        base_branch: None,
         optional: true,
         error: None,
     }];
@@ -162,14 +187,27 @@ fn inner_sources(
             .map(|worktree: TicketWorktree| Source {
                 key: format!("{position}:{}", worktree.folder),
                 name: format!("{name} · {}", worktree.folder),
+                group: key.clone(),
+                group_name: name.clone(),
+                is_main: false,
                 repository: inner_repository.clone(),
                 dir: worktree.path.clone(),
+                base_branch: base_branch_of(input, &worktree),
                 ticket: Some(worktree),
                 optional: false,
                 error: None,
             }),
     );
     sources
+}
+
+/// Der Branch, von dem der Ticket-Worktree abgezweigt wurde, wenn die App ihn kennt (`worktrees.base`).
+fn base_branch_of(input: &ChangesInput, worktree: &TicketWorktree) -> Option<String> {
+    input
+        .worktree_bases
+        .iter()
+        .find(|(path, _): &&(String, String)| worktrees::same_dir(Path::new(path), &worktree.path))
+        .map(|(_, branch): &(String, String)| branch.clone())
 }
 
 /// Die Pfade der Arbeitsbäume, die die geschriebenen Dateien dem Repository `position` (oder seinem

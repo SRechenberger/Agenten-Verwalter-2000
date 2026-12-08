@@ -15,7 +15,10 @@ pub mod slots;
 pub mod start;
 pub mod tools;
 pub mod wake;
+pub mod worktree;
 
+#[cfg(test)]
+mod folder_tests;
 #[cfg(test)]
 mod tests;
 
@@ -41,7 +44,7 @@ use model::{
     MAX_RETURN_CHARS, MAX_SKILL_CHARS, MAX_STATION_RESULT_CHARS, OnError, PendingCancel,
     PendingChange, PhaseInput, PhaseView, PredecessorsMay, StationInput, StationKind,
     StationOptions, StationPause, StationPauseReason, StationReport, StationSettings, StationState,
-    StationView, StoredReport, check_length, station_label,
+    StationView, StationWorktree, StoredReport, check_length, station_label,
 };
 
 pub const IMPLEMENTATION_CHANGED_EVENT: &str = "implementation://changed";
@@ -1916,6 +1919,10 @@ struct Carried {
     on_error: OnError,
     predecessors_may: PredecessorsMay,
     auto_resume: Option<bool>,
+    /// ADR 093: Die Fix-Runde schreibt im Worktree der Station, von der sie Modell und Skill übernimmt.
+    worktree: Option<StationWorktree>,
+    /// ADR 094: ebenso die Ordner der Station.
+    folders: Option<Vec<String>>,
 }
 
 impl Carried {
@@ -1931,6 +1938,8 @@ impl Carried {
             on_error: station.on_error,
             predecessors_may: station.predecessors_may,
             auto_resume: station.auto_resume,
+            worktree: station.worktree.clone(),
+            folders: station.folders.clone(),
         }
     }
 }
@@ -2007,6 +2016,9 @@ fn fix_stations(
         project: None,
         endpoint: carried.endpoint,
         planned: None,
+        worktree: carried.worktree,
+        worktree_id: None,
+        folders: carried.folders,
     };
     vec![
         row(FIX_STAGE.to_owned(), FIX_BRIEF.to_owned(), fix_carried),
@@ -2039,6 +2051,15 @@ pub struct SessionLive {
     pub waits_for_quota: bool,
     /// Warum die Session pausiert ist (ADR 051); nur im Speicher.
     pub pause_reason: Option<PauseReason>,
+}
+
+/// Dringendster Zustand über die Stationen (`StationState::urgency_rank`); ohne Station `Done`.
+pub fn urgency_of<'a>(stations: impl Iterator<Item = &'a StationView>) -> StationState {
+    stations
+        .flat_map(|station: &StationView| [Some(station.state), station.live])
+        .flatten()
+        .max_by_key(|state: &StationState| state.urgency_rank())
+        .unwrap_or(StationState::Done)
 }
 
 /// Baut die Ansicht aus den Zeilen. `live` enthält die Sessions der Stationen, `numbers` die
@@ -2092,12 +2113,7 @@ pub fn build_view(
         .iter()
         .position(|phase: &PhaseView| !phase.stations.iter().all(is_done))
         .unwrap_or(phases.len().saturating_sub(1));
-    let urgency = all_stations
-        .iter()
-        .flat_map(|station: &&StationView| [Some(station.state), station.live])
-        .flatten()
-        .max_by_key(|state: &StationState| state.urgency_rank())
-        .unwrap_or(StationState::Done);
+    let urgency = urgency_of(all_stations.iter().copied());
     let mut last_activity_at = row.created_at;
     let mut unread = false;
     for station in &all_stations {
@@ -2422,6 +2438,11 @@ fn station_view(
                 master_state: None,
             }
         }),
+        // Ordner und Warten trägt die Registry ein (`view_of`).
+        worktree: station.worktree.clone(),
+        worktree_path: None,
+        folders: station.folders.clone(),
+        waits_for: None,
     }
 }
 
@@ -2869,5 +2890,8 @@ pub fn station_row(
         project: project_station::row_of(station),
         endpoint: station.endpoint_choice(),
         planned: None,
+        worktree: station.worktree_spec(),
+        worktree_id: None,
+        folders: station.folders_spec(),
     }
 }

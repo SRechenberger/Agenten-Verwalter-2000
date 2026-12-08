@@ -19,7 +19,7 @@ import type { ImplementationViewKind } from '@/stores/sessions';
 
 export const VIEW_LABEL: Record<ImplementationViewKind, string> = {
   flow: 'Ablauf',
-  changes: 'Changes',
+  files: 'Dateien',
   artifacts: 'Artefakte',
   note: 'Notiz',
 };
@@ -618,6 +618,9 @@ export const ADDITION_LABEL = 'Zusatz';
 export const ADDITION_PLACEHOLDER = 'Optional: Ergänzung zum Rollentext nur für diese Station';
 export const SYSTEM_PROMPT_HINT =
   'Der Rollentext kommt aus dem Agententyp (Einstellungen) und wird beim Start festgeschrieben.';
+
+/** Tooltip der Zeile einer Station auf einem Endpunkt in der Zeitleiste. */
+export const ENDPOINT_META_TITLE = 'Läuft auf einem Endpunkt; der Denkaufwand gilt dort nicht.';
 
 /** „Standard: Opus“; ohne Wert „Standard: wie die Session“. */
 export function standardOption(text: string | null): string {

@@ -1,0 +1,113 @@
+.behavior-levels {
+  &__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+    padding: var(--space-sm) 0;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  &__row:first-of-type {
+    border-top: 0;
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__note {
+    font-size: var(--font-size-xs);
+    color: var(--color-fg-muted);
+  }
+
+  &__ctl {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    font-size: var(--font-size-xs);
+  }
+
+  &__origin {
+    padding: 0 var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-flat);
+    font-size: var(--font-size-xs);
+    color: var(--color-fg-secondary);
+  }
+
+  &__link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-accent);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-md);
+  }
+
+  &__grow {
+    flex: 1;
+  }
+}
+
+.behavior-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+
+  &__foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    font-size: var(--font-size-xs);
+    color: var(--color-fg-muted);
+  }
+}
+
+.behavior-hint-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border-subtle);
+  border-bottom: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-secondary);
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Wie `.session-header__anchor`: Die Hülle schrumpft im Kopf nicht. `nowrap` nur am Knopf, das Popover in der Hülle
+   muss weiter umbrechen. */
+.behavior-chip {
+  position: relative;
+  flex-shrink: 0;
+
+  &__button {
+    white-space: nowrap;
+  }
+}
+
+.behavior-levels__fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

@@ -30,7 +30,6 @@ export const FAILURE = {
   pullRebase: 'Pull mit Rebase fehlgeschlagen',
   merge: 'Merge fehlgeschlagen',
   deleteBranch: 'Branch löschen fehlgeschlagen',
-  ticketWorktree: 'Ticket-Worktree anlegen fehlgeschlagen',
   open: 'Öffnen fehlgeschlagen',
   suggest: 'Vorschlag fehlgeschlagen',
 } as const;
@@ -50,7 +49,7 @@ export function notMergedQuestion(branch: string): string {
   return `${branch} ist nicht gemergt. Trotzdem löschen?`;
 }
 
-/** Nur der Haupt-Checkout eines Repositorys (`<P>`) bekommt einen Ticket-Worktree daneben. */
+/** Nur der Haupt-Checkout eines Repositorys (`<P>`) bekommt einen Worktree des Vorhabens daneben. */
 export function isMainCheckoutKey(key: string): boolean {
   return !key.includes('/') && !key.includes(':');
 }

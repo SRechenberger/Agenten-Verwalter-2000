@@ -36,13 +36,22 @@
   &__head {
     display: flex;
     gap: var(--space-md);
+    flex-wrap: wrap;
     align-items: baseline;
+
+    /* Als Grid-Element sonst so breit wie sein längster Titel: Die Ellipse des Titels griffe nie. */
+    min-width: 0;
   }
 
+  /* Einzeilig neben der Marke; was daneben nicht mehr passt, rückt in die nächste Zeile, statt den Titel auf
+     nichts zu drücken. Der volle Titel steht im `title` (Taiga 366). */
   &__title {
-    flex: 1;
+    flex: 1 1 12em;
     min-width: 0;
+    overflow: hidden;
     font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__number {
@@ -53,12 +62,14 @@
 
   &__phase,
   &__state,
+  &__worktree,
   &__question,
   &__result {
     margin: 0;
   }
 
-  &__phase {
+  &__phase,
+  &__worktree {
     color: var(--color-fg-muted);
     font-size: var(--font-size-xs);
   }
@@ -123,7 +134,7 @@
     height: 28px;
     padding: 0 var(--space-lg);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-flat);
     background: transparent;
     color: var(--color-fg-secondary);
     font: inherit;
@@ -467,7 +478,7 @@
   &__mini {
     padding: 0 7px;
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-flat);
     background: var(--color-bg-base);
     color: var(--color-fg-primary);
     font: inherit;

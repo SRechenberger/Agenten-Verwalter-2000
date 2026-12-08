@@ -24,10 +24,12 @@ import { GitSwitchDialog } from '@/features/git/GitSwitchDialog';
 import { useGitActions } from '@/features/git/useGitActions';
 import { useGitPush } from '@/features/git/useGitPush';
 import { useMenuAnchor, type MenuAnchor } from '@/features/git/useMenuAnchor';
+import { NewWorktreeDialog } from '@/features/worktrees/NewWorktreeDialog';
 import type { GitEntryStatus } from '@/lib/bindings/GitEntryStatus';
 import type { GitSwitchMode } from '@/lib/bindings/GitSwitchMode';
 import { commandErrorText } from '@/lib/errors';
 import { gitDeleteBranch, gitPull, gitSwitch } from '@/lib/git';
+import { useProjectAccessStore } from '@/stores/projectAccess';
 import './GitEntryBar.css';
 
 interface GitEntryBarProps {
@@ -52,6 +54,13 @@ export function GitEntryBar({
 }: GitEntryBarProps): ReactElement {
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [newWorktree, setNewWorktree] = useState<string | null>(null);
+  const projectId: string | undefined = useProjectAccessStore(
+    (state) => state.projectOfSession[sessionId],
+  );
+  const projectName: string = useProjectAccessStore((state) =>
+    projectId === undefined ? '' : (state.names[projectId] ?? ''),
+  );
   const branchMenu: MenuAnchor = useMenuAnchor();
   const moreMenu: MenuAnchor = useMenuAnchor();
   const { run, isRunning } = useGitActions(sessionId, onChanged);
@@ -114,6 +123,13 @@ export function GitEntryBar({
             onClose={branchMenu.close}
             onSwitch={requestSwitch}
             onChanged={onChanged}
+            onNewWorktree={
+              projectId === undefined
+                ? null
+                : (branch: string): void => {
+                    setNewWorktree(branch);
+                  }
+            }
           />
         </GitMenuHost>
       )}
@@ -170,6 +186,17 @@ export function GitEntryBar({
           }}
           onForceDelete={(): void => {
             deleteBranch(pendingDelete, true);
+          }}
+        />
+      )}
+      {newWorktree !== null && projectId !== undefined && (
+        <NewWorktreeDialog
+          projectId={projectId}
+          projectName={projectName}
+          repositories={[entryName]}
+          initialBranch={newWorktree}
+          onClose={(): void => {
+            setNewWorktree(null);
           }}
         />
       )}

@@ -1,9 +1,10 @@
+import { ruleOf } from '@/features/behavior/behaviorTexts';
 import type { Settings } from '@/lib/bindings/Settings';
 
 // Alle Zeilen der Einstellungsseite: Name, ⓘ-Text, Kategorie, Abschnitt (ADR 057).
 // Neue Zeile = Eintrag hier + Zweig in `renderRow`.
 
-export type SettingsCategoryId = 'general' | 'agent' | 'skills' | 'app';
+export type SettingsCategoryId = 'general' | 'agent' | 'behavior' | 'skills' | 'app';
 
 /** Wofür ein Punkt an einer Kategorie in der Leiste steht. */
 export type SettingsAttention = 'update' | 'environment';
@@ -23,8 +24,9 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
     summary:
       'Betriebsart · Modelle · Endpunkte · Modus · Agententypen · Prompt-Vorlagen · Claude Code · Selbstfreigabe',
   },
+  { id: 'behavior', label: 'Verhalten', summary: 'Stil · Schalter · Anleitung' },
   { id: 'skills', label: 'Skills & Umgebung', summary: 'Skills · Umgebung' },
-  { id: 'app', label: 'App', summary: 'Version · Ordner · Rechte · Fernsteuerung' },
+  { id: 'app', label: 'App', summary: 'Version · Ordner · Worktrees · Rechte · Fernsteuerung' },
 ];
 
 /** Was außer den Einstellungen bestimmt, welche Zeilen da sind: der Stand der Fernsteuerung. */
@@ -268,6 +270,66 @@ const ENTRY_DATA = {
     label: 'Modell des TL;DR',
     info: 'Mit diesem Modell entsteht das TL;DR, das ein Agent über das Session-Werkzeug abruft.',
   },
+  behaviorStyle: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('style').label,
+    info: ruleOf('style').info,
+  },
+  behaviorVault: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('vault').label,
+    info: ruleOf('vault').info,
+  },
+  behaviorTicket: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('ticket').label,
+    info: ruleOf('ticket').info,
+  },
+  behaviorCommit: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('commit').label,
+    info: ruleOf('commit').info,
+  },
+  behaviorPush: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('push').label,
+    info: ruleOf('push').info,
+  },
+  behaviorLanguage: {
+    category: 'behavior',
+    section: 'Verhalten der Agenten',
+    label: ruleOf('language').label,
+    info: ruleOf('language').info,
+  },
+  guide: {
+    category: 'behavior',
+    section: 'Anleitung für Agenten',
+    label: 'Anleitung',
+    info: 'Die mitgelieferten Texte sind nur lesbar und gehören zur Version. Zum Kern und zu jedem Thema kannst du einen eigenen Text ergänzen, der angehängt wird. Der Agent holt die Themen mit verwalter_anleitung.',
+  },
+  systemPromptPreview: {
+    category: 'behavior',
+    section: 'Anleitung für Agenten',
+    label: 'Vorschau',
+    info: 'Der Systemprompt, den eine neue Session mit den globalen Einstellungen bekommt, Teil für Teil mit Herkunft.',
+  },
+  behaviorAgentTypes: {
+    category: 'behavior',
+    section: 'Weitere Ebenen',
+    label: 'Je Agententyp',
+    info: 'Ein Typ kann Regeln für seine Stationen setzen; „erben“ nimmt den Wert des Vorhabens, sonst den globalen.',
+  },
+  behaviorProjectSession: {
+    category: 'behavior',
+    section: 'Weitere Ebenen',
+    label: 'Je Vorhaben und je Session',
+    info: 'Die engere Ebene gewinnt: global, Vorhaben, Agententyp, Session. Eine laufende Session bekommt eine Änderung als Hinweis mit der nächsten Nachricht.',
+  },
   userSkills: {
     category: 'skills',
     section: 'Skills',
@@ -317,11 +379,41 @@ const ENTRY_DATA = {
     label: 'Ordner für Artefakte',
     info: 'Aus diesen Ordnern, etwa dem Vault, darf ein Agent mit artifact_show eine Datei zeigen, wenn er ihren absoluten Pfad nennt. Sie erscheint im Reiter Artefakte in der Gruppe „Extern“, nur lesend und kommentierbar. Ein Pfad außerhalb, auch über „..“ oder einen Symlink, wird abgelehnt; wer einen Ordner austrägt, nimmt damit auch dessen gezeigte Dateien zurück. Eingetragen wird der kanonische Pfad eines vorhandenen Ordners; fehlt er später, bleibt er in der Liste, bis du ihn entfernst. Gäste der Fernsteuerung sehen und kommentieren diese Dateien wie der Host, tragen aber selbst keine Ordner ein. Gilt für die ganze App.',
   },
+  worktreeSetup: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Einrichten je Repository',
+    info: 'Dieser Befehl läuft im neuen Worktree, bevor das Werkzeug oder der Dialog antwortet, ohne Shell und mit Wörtern wie bei Befehls-Stationen („…“ hält Leerraum zusammen), höchstens 15 Minuten. Scheitert er, bleibt der Worktree stehen, und der Fehler nennt Ordner, Exit und die letzten Zeilen der Ausgabe. Leer = kein Befehl. Gilt für Worktrees, die der Verwalter anlegt: per Werkzeug, aus dem Plan und im Dialog „Neuer Worktree“.',
+  },
+  worktreeMinNeed: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Mindestbedarf je Worktree',
+    info: 'So viel Platz braucht ein neuer Worktree mindestens. Geschätzt wird je Repository aus den letzten Worktrees (Mittel der letzten 5 gemessenen Größen, freigegebene eingeschlossen), mindestens dieser Wert. Reicht der freie Platz auf dem Dateisystem des Elternordners nicht, legt der Verwalter nichts an. 1 GB sind 10⁹ Byte. Erlaubt 1 bis 1000, Standard 10.',
+  },
+  worktreeWarnBelow: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Warnen unter … frei',
+    info: 'Liegt der freie Platz eines Dateisystems der Repositories unter dieser Schwelle, erscheint im Postfach die Karte „Plattenplatz knapp“ mit einem Aufräumvorschlag. Laufendes läuft weiter. Erlaubt 1 bis 10000 GB, Standard 30.',
+  },
+  worktreeCheckMinutes: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Prüfen alle …',
+    info: 'So oft prüft der Verwalter den freien Platz auf den Dateisystemen der Repositories nicht archivierter Vorhaben und misst die Größen der Worktrees nach. Erlaubt 1 bis 60 Minuten, Standard 5.',
+  },
+  worktreeBranch: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Branch beim Freigeben',
+    info: 'Fest: Ein gemergter Branch (auch per Squash, erkannt an der Patch-ID) wird beim Freigeben lokal gelöscht; ein nur gepushter bleibt. Ein Worktree mit ungesicherter Arbeit wird nur nach deiner Bestätigung gelöscht; sein Branch bleibt.',
+  },
   fileAccess: {
     category: 'app',
     section: 'Rechte',
     label: 'Dateizugriff',
-    info: 'Ein Agent arbeitet im Workspace seines Vorhabens, in den Haupt-Checkouts von dessen Repositories und in deren Ticket-Worktrees — nicht im übrigen Benutzerverzeichnis.',
+    info: 'Ein Agent arbeitet im Workspace seines Vorhabens, in den Haupt-Checkouts von dessen Repositories (nur lesend) und in den Worktrees des Vorhabens — nicht im übrigen Benutzerverzeichnis.',
   },
   remoteEnabled: {
     category: 'app',

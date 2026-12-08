@@ -6,8 +6,11 @@
 //! laufen unter Windows auch im iframe. Eine Seite von `127.0.0.1` ist für Tauri entfernte
 //! Herkunft — jeder Befehl wird ohne Remote-Capability abgewiesen, auch wenn er durchkäme.
 //!
-//! Adresse: `http://127.0.0.1:<port>/<token>/<session-id>/<pfad>`. Der Zufalls-Token hält andere
-//! Seiten (etwa im Browser) draußen, die Prüfung des `Host`-Kopfes DNS-Rebinding.
+//! Adresse: `http://127.0.0.1:<port>/<token>/<session-id>/<pfad>`; eine einzelne geprüfte Datei
+//! liefert `…/<token>/~datei/<handle>/<name>` (ADR 091, `ViewHandles`). Der Zufalls-Token hält andere
+//! Seiten (etwa im Browser) draußen, die Prüfung des `Host`-Kopfes DNS-Rebinding. Die CSP trennt die
+//! Bereiche; bei einer Umleitung prüft sie den Pfad aber nicht, dann schützt allein der zufällige
+//! Handle.
 //!
 //! Gehört die Session zu einem Host (ADR 059), holt der Server Dateien und Listen über die
 //! Verbindung (`remote_artifact`); Brücke, Betrachter und Content-Security-Policy setzt er wie für
@@ -27,15 +30,20 @@ use tauri::{AppHandle, Manager};
 use super::extern_files;
 use super::folder::{list_folder, resolve_folder};
 use super::model::ArtifactKind;
+use super::range::{self, Span};
 use super::{kind_of, resolve, state, viewers};
 use crate::error::CommandError;
 use crate::filesystem::native_path;
 use crate::remote::client::RemoteClients;
 use crate::remote::content::Content;
 use crate::sessions::registry::SessionRegistry;
+use crate::viewer::handles::ViewHandles;
 
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// Liest ein Client nicht mehr weiter (etwa ein angehaltenes Video), wird er danach getrennt; so hält
+/// er weder Thread noch Datei. WebKit fragt dann mit `Range` neu an.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const TEXT_PLAIN: &str = "text/plain; charset=utf-8";
 const HTML: &str = "text/html; charset=utf-8";
 const JSON: &str = "application/json";
@@ -48,6 +56,9 @@ const REMOTE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Anhänge eines Hosts sind Daten: nichts darin darf Skripte ausführen.
 const FILE_CSP: &str = "default-src 'none'; sandbox";
 const FILE_SEGMENT: &str = "file";
+/// Steht hinter dem Token vor den einzelnen Dateien; eine Session-ID heißt nie so.
+const HANDLE_SEGMENT: &str = "~datei";
+pub const SERVER_MISSING: &str = "Der Server für Artefakte ist nicht gestartet";
 
 /// Der laufende Server; als Tauri-State verwaltet.
 pub struct ArtifactServer {
@@ -70,6 +81,17 @@ impl ArtifactServer {
     /// kodierte Session-ID, `/` und der Pfad auf dem Host.
     pub fn asset_base(&self) -> String {
         format!("{}/{}/{FILE_SEGMENT}/", self.origin, self.token)
+    }
+
+    /// Adresse der Betrachter-Seite einer einzelnen Datei hinter ihrem Handle; ohne `?view=1`
+    /// liefert der Server die Datei selbst. `name` ist ihr Dateiname.
+    pub fn file_url(&self, handle: &str, name: &str) -> String {
+        format!(
+            "{}/{}/{HANDLE_SEGMENT}/{handle}/{}?view=1",
+            self.origin,
+            self.token,
+            percent_encode(name)
+        )
     }
 }
 
@@ -116,6 +138,42 @@ pub(crate) struct Reply {
     pub(crate) content_type: String,
     pub(crate) body: Vec<u8>,
     pub(crate) csp: Option<String>,
+    /// `Access-Control-Allow-Origin: *`; mit `csp` setzt es `write_reply` ohnehin.
+    pub(crate) cross_origin: bool,
+    /// Rohdatei, für die der Server `Range` beantwortet.
+    pub(crate) accepts_ranges: bool,
+    pub(crate) content_range: Option<String>,
+    /// Rohdatei, erstes Byte und Länge: `write_reply` streamt diese Spanne statt `body`.
+    pub(crate) file: Option<(fs::File, u64, u64)>,
+}
+
+impl Reply {
+    /// Eine vollständige Antwort unter der CSP des Bereichs `scope`.
+    fn page(content_type: &str, body: Vec<u8>, scope: &str) -> Reply {
+        Reply {
+            status: 200,
+            reason: "OK",
+            content_type: content_type.to_owned(),
+            body,
+            csp: Some(artifact_csp(scope)),
+            cross_origin: false,
+            accepts_ranges: false,
+            content_range: None,
+            file: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Reply {
+    /// Der Körper, wie ihn `write_reply` schickte: `body` und die gestreamte Spanne; nimmt die Datei.
+    pub(crate) fn bytes(&mut self) -> Vec<u8> {
+        let mut bytes = self.body.clone();
+        if let Some((mut file, first, len)) = self.file.take() {
+            range::copy_span(&mut file, first, len, &mut bytes).expect("lesbar");
+        }
+        bytes
+    }
 }
 
 /// Warum eine Datei nicht kommt.
@@ -217,6 +275,8 @@ pub(crate) enum Source {
         folders: Vec<String>,
     },
     Remote(RemoteSource),
+    /// Eine einzelne Datei hinter ihrem Handle (ADR 091): der kanonische Pfad, schon geprüft.
+    Handle(PathBuf),
 }
 
 impl Source {
@@ -225,7 +285,7 @@ impl Source {
     fn folder_name(&self, relative: &str) -> Result<String, Failure> {
         match self {
             Source::Local(dir) => Ok(name_of(&resolve_folder(dir, relative)?)),
-            Source::Extern { .. } => Err(Failure::NotFound),
+            Source::Extern { .. } | Source::Handle(_) => Err(Failure::NotFound),
             Source::Remote(remote) => {
                 // ponytail: Die Liste kommt zweimal über die Verbindung (hier und im Betrachter);
                 // ein Befehl, der nur den Status liefert, spart das.
@@ -243,7 +303,7 @@ impl Source {
                 serde_json::to_vec(&list_folder(dir, &folder, relative))
                     .map_err(|_| Failure::NotFound)
             }
-            Source::Extern { .. } => Err(Failure::NotFound),
+            Source::Extern { .. } | Source::Handle(_) => Err(Failure::NotFound),
             Source::Remote(remote) => remote
                 .fetch("remote_artifact", &format!("{relative}/"))?
                 .bytes()
@@ -262,6 +322,7 @@ impl Source {
             Source::Extern { dir, folders } => {
                 Ok(name_of(&extern_files::resolve(dir, relative, folders)?))
             }
+            Source::Handle(path) => Ok(name_of(path)),
             Source::Remote(remote) => {
                 // ponytail: Eine Datei bis 8 MiB geht zweimal über die Verbindung (hier und im
                 // Betrachter); ein Befehl, der nur den Status liefert, spart das.
@@ -280,7 +341,7 @@ impl Source {
         match self {
             Source::Local(dir) => state::artifact_for(dir, relative),
             // `respond` setzt für `.extern/…` selbst den leeren Stand.
-            Source::Extern { .. } => None,
+            Source::Extern { .. } | Source::Handle(_) => None,
             Source::Remote(remote) => {
                 let pages = if relative.contains('/') {
                     remote.page_names()?
@@ -297,7 +358,7 @@ impl Source {
     fn state(&self, artifact: &str) -> String {
         match self {
             Source::Local(dir) => state::read(dir, artifact),
-            Source::Extern { .. } => "{}".to_owned(),
+            Source::Extern { .. } | Source::Handle(_) => "{}".to_owned(),
             Source::Remote(remote) => remote
                 .state_fetch
                 .as_ref()
@@ -316,9 +377,27 @@ impl Source {
         }
     }
 
+    /// Der geprüfte Pfad der Datei `relative`, wenn sie auf der Platte liegt; ein Host liefert ganz.
+    fn local_target(&self, relative: &str) -> Option<Result<PathBuf, Failure>> {
+        match self {
+            Source::Local(dir) => {
+                Some(resolve(dir, &native_path(relative).to_string_lossy()).map_err(Failure::from))
+            }
+            Source::Extern { dir, folders } => {
+                Some(extern_files::resolve(dir, relative, folders).map_err(Failure::from))
+            }
+            Source::Handle(path) => Some(Ok(path.clone())),
+            Source::Remote(_) => None,
+        }
+    }
+
     /// Inhalt und Typ der Datei `relative`.
     fn read(&self, relative: &str) -> Result<(String, Vec<u8>), Failure> {
         match self {
+            Source::Handle(path) => {
+                let body = fs::read(path).map_err(|_| Failure::NotFound)?;
+                Ok((content_type(path).to_owned(), body))
+            }
             Source::Local(dir) => {
                 let target = resolve(dir, &native_path(relative).to_string_lossy())?;
                 let body = fs::read(&target).map_err(|_| Failure::NotFound)?;
@@ -356,6 +435,7 @@ fn last_segment(relative: &str) -> String {
 impl Connection {
     fn serve(self, mut stream: TcpStream) {
         let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
+        let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
         let reply = match read_head(&mut stream) {
             Some(head) => self.answer(&head),
             None => text_reply(400, "Bad Request", "Ungültige Anfrage"),
@@ -364,15 +444,10 @@ impl Connection {
     }
 
     fn answer(&self, head: &str) -> Reply {
-        let mut lines = head.split("\r\n");
-        let mut request_line = lines.next().unwrap_or_default().split(' ');
+        let mut request_line = head.split("\r\n").next().unwrap_or_default().split(' ');
         let method = request_line.next().unwrap_or_default();
         let target = request_line.next().unwrap_or_default();
-        let host = lines
-            .filter_map(|line: &str| line.split_once(':'))
-            .find(|(name, _): &(&str, &str)| name.trim().eq_ignore_ascii_case("host"))
-            .map(|(_, value): (&str, &str)| value.trim());
-        if host != Some(self.host.as_str()) {
+        if header_value(head, "host") != Some(self.host.as_str()) {
             return text_reply(403, "Forbidden", "Nicht erlaubt");
         }
         if method != "GET" {
@@ -389,6 +464,35 @@ impl Connection {
         else {
             return not_found();
         };
+        let range = header_value(head, "range");
+        let handle_rest = rest
+            .strip_prefix(HANDLE_SEGMENT)
+            .and_then(|rest: &str| rest.strip_prefix('/'));
+        let mut reply = match handle_rest {
+            Some(handle_rest) => match self.app.try_state::<ViewHandles>() {
+                Some(handles) => {
+                    let base = format!("{}/{}", self.origin, self.token);
+                    answer_handle(&handles, &base, handle_rest, wants_viewer, range)
+                }
+                None => not_found(),
+            },
+            None => self.answer_artifact(rest, wants_list, wants_viewer, range),
+        };
+        // Die Betrachter laufen mit leerer Herkunft: ohne diesen Kopf sähe ihr `fetch` statt eines
+        // 404 nur einen Netzfehler. Erst hinter dem Token, sonst ertastete jede Seite den Server.
+        reply.cross_origin = true;
+        reply
+    }
+
+    /// Datei, Liste oder Ordner-Betrachter aus `.artefakte` (oder die Datei eines Hosts): `rest` ist
+    /// `<session-id>/<pfad>`.
+    fn answer_artifact(
+        &self,
+        rest: &str,
+        wants_list: bool,
+        wants_viewer: bool,
+        range: Option<&str>,
+    ) -> Reply {
         let Some((session_part, file_part)) = rest.split_once('/') else {
             return not_found();
         };
@@ -426,7 +530,7 @@ impl Connection {
             self.token,
             percent_encode(&session_id)
         );
-        respond(&source, &scope, relative, wants_list, wants_viewer)
+        respond_with(&source, &scope, relative, wants_list, wants_viewer, range)
     }
 
     /// Die Datei einer entfernten Session für `/<token>/file/<session-id>/<pfad>`; `relative` ist
@@ -478,8 +582,8 @@ impl Connection {
     }
 }
 
-/// Die Antwort auf `GET <pfad>` einer Session: Dateiliste (`?list=1`), Betrachter (`?view=1`) oder
-/// die Datei selbst, aus `source`. `scope` ist die Adresse ihres Ordners, ohne den Anfragetext.
+/// Wie `respond_with` ohne `Range`-Kopf, und legt eine gestreamte Rohdatei in `body`.
+#[cfg(test)]
 pub(crate) fn respond(
     source: &Source,
     scope: &str,
@@ -487,13 +591,23 @@ pub(crate) fn respond(
     wants_list: bool,
     wants_viewer: bool,
 ) -> Reply {
-    let ok = |content_type: &str, body: Vec<u8>| Reply {
-        status: 200,
-        reason: "OK",
-        content_type: content_type.to_owned(),
-        body,
-        csp: Some(artifact_csp(scope)),
-    };
+    let mut reply = respond_with(source, scope, relative, wants_list, wants_viewer, None);
+    reply.body = reply.bytes();
+    reply
+}
+
+/// Die Antwort auf `GET <pfad>`: Dateiliste (`?list=1`), Betrachter (`?view=1`) oder die Datei selbst,
+/// aus `source`. `scope` ist die Adresse ihres Ordners, ohne den Anfragetext; `range` der Kopf
+/// `Range`, den nur eine Rohdatei von der Platte beantwortet (nicht HTML, nicht der Host).
+pub(crate) fn respond_with(
+    source: &Source,
+    scope: &str,
+    relative: String,
+    wants_list: bool,
+    wants_viewer: bool,
+    range: Option<&str>,
+) -> Reply {
+    let ok = |content_type: &str, body: Vec<u8>| Reply::page(content_type, body, scope);
     // `<ordner>/?list=1` ist die Dateiliste, `<ordner>/?view=1` der Ordner-Betrachter.
     if wants_list || (wants_viewer && relative.ends_with('/')) {
         let folder_relative = relative.trim_end_matches('/');
@@ -532,6 +646,13 @@ pub(crate) fn respond(
         };
         (HTML.to_owned(), with_bridge(page.into_bytes()))
     } else {
+        match source.local_target(&relative) {
+            Some(Err(failure)) => return failure.reply(),
+            Some(Ok(target)) if content_type(&target) != HTML => {
+                return raw_reply(&target, range, scope);
+            }
+            _ => {}
+        }
         match source.read(&relative) {
             Ok((content_type, body)) if content_type == HTML => {
                 // Eine Datei aus einem eingetragenen Ordner hat keinen dauerhaften Zustand (ADR 081):
@@ -566,9 +687,99 @@ pub(crate) fn file_reply(remote: &RemoteSource, path: &str) -> Reply {
             content_type,
             body,
             csp: Some(FILE_CSP.to_owned()),
+            cross_origin: false,
+            accepts_ranges: false,
+            content_range: None,
+            file: None,
         },
         Err(failure) => failure.reply(),
     }
+}
+
+/// Eine einzelne Datei hinter ihrem Handle (ADR 091): `rest` ist genau `<handle>/<name>`, `base` die
+/// Adresse bis hinter den Token. Geliefert wird nur, solange der Name stimmt und am geprüften Ort noch
+/// dieselbe Datei liegt.
+fn answer_handle(
+    handles: &ViewHandles,
+    base: &str,
+    rest: &str,
+    wants_viewer: bool,
+    range: Option<&str>,
+) -> Reply {
+    let Some((handle, name_part)) = rest.split_once('/') else {
+        return not_found();
+    };
+    if name_part.contains('/') {
+        return not_found();
+    }
+    let Some(name) = percent_decode(name_part) else {
+        return not_found();
+    };
+    let Some(path) = handles.get(handle) else {
+        return not_found();
+    };
+    if name_of(&path) != name || !is_still_in_place(&path) {
+        return not_found();
+    }
+    // `handle` hat einen ausgegebenen Handle buchstabengleich getroffen, darum darf er in die CSP.
+    let scope = format!("{base}/{HANDLE_SEGMENT}/{handle}/");
+    respond_with(
+        &Source::Handle(path),
+        &scope,
+        name,
+        false,
+        wants_viewer,
+        range,
+    )
+}
+
+/// Ob am geprüften Ort noch dieselbe Datei liegt. `path` ist kanonisch: eine später dorthin gelegte
+/// Verknüpfung führte sonst zu einem Ziel, das nie geprüft wurde.
+fn is_still_in_place(path: &Path) -> bool {
+    path.is_file() && fs::canonicalize(path).is_ok_and(|real: PathBuf| real == path)
+}
+
+/// Eine Rohdatei von der Platte, auf Wunsch nur eine Spanne daraus: ohne `206` spult `<video>` nicht.
+/// Nichts davon kommt in den Speicher: `write_reply` streamt die Spanne (`range::copy_span`). Ein
+/// offenes Ende läuft bis zum Dateiende, den Rest bestimmt der Client, indem er die Verbindung schließt.
+fn raw_reply(target: &Path, range: Option<&str>, scope: &str) -> Reply {
+    let Ok(file) = fs::File::open(target) else {
+        return not_found();
+    };
+    let Ok(size) = file.metadata().map(|metadata: fs::Metadata| metadata.len()) else {
+        return not_found();
+    };
+    let mut reply = Reply::page(content_type(target), Vec::new(), scope);
+    reply.accepts_ranges = true;
+    match range.map_or(Span::Whole, |header: &str| range::parse(header, size)) {
+        Span::Whole => reply.file = Some((file, 0, size)),
+        Span::Part { first, last } => {
+            reply.status = 206;
+            reply.reason = "Partial Content";
+            reply.content_range = Some(format!("bytes {first}-{last}/{size}"));
+            reply.file = Some((file, first, last - first + 1));
+        }
+        Span::Unsatisfiable => return unsatisfiable(reply, size),
+    }
+    reply
+}
+
+fn unsatisfiable(mut reply: Reply, size: u64) -> Reply {
+    reply.status = 416;
+    reply.reason = "Range Not Satisfiable";
+    reply.content_type = TEXT_PLAIN.to_owned();
+    reply.body = Vec::new();
+    reply.content_range = Some(format!("bytes */{size}"));
+    reply
+}
+
+/// Der Wert der Kopfzeile `name` (Groß-/Kleinschreibung egal) aus dem Anfragekopf.
+fn header_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.split("\r\n")
+        .skip(1)
+        .filter_map(|line: &str| line.split_once(':'))
+        .find(|(header, _): &(&str, &str)| header.trim().eq_ignore_ascii_case(name))
+        .map(|(_, value): (&str, &str)| value.trim())
 }
 
 /// Setzt das Skript mit dem gespeicherten Zustand (`state_json`) an den Anfang von `<head>`, vor
@@ -659,6 +870,7 @@ fn read_head(stream: &mut TcpStream) -> Option<String> {
     String::from_utf8(buffer).ok()
 }
 
+/// Wird die Datei beim Streamen kürzer, endet die Verbindung vor `Content-Length`.
 fn write_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
     let mut head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
@@ -666,16 +878,29 @@ fn write_reply(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
         reply.status,
         reply.reason,
         reply.content_type,
-        reply.body.len()
+        reply
+            .file
+            .as_ref()
+            .map_or(reply.body.len() as u64, |(_, _, len)| *len)
     );
+    if reply.cross_origin || reply.csp.is_some() {
+        head.push_str("Access-Control-Allow-Origin: *\r\n");
+    }
     if let Some(csp) = &reply.csp {
-        head.push_str(&format!(
-            "Access-Control-Allow-Origin: *\r\nContent-Security-Policy: {csp}\r\n"
-        ));
+        head.push_str(&format!("Content-Security-Policy: {csp}\r\n"));
+    }
+    if reply.accepts_ranges {
+        head.push_str("Accept-Ranges: bytes\r\n");
+    }
+    if let Some(content_range) = &reply.content_range {
+        head.push_str(&format!("Content-Range: {content_range}\r\n"));
     }
     head.push_str("\r\n");
     stream.write_all(head.as_bytes())?;
     stream.write_all(&reply.body)?;
+    if let Some((mut file, first, len)) = reply.file {
+        range::copy_span(&mut file, first, len, stream)?;
+    }
     stream.flush()
 }
 
@@ -690,6 +915,10 @@ fn text_reply(status: u16, reason: &'static str, text: &str) -> Reply {
         content_type: TEXT_PLAIN.to_owned(),
         body: text.as_bytes().to_vec(),
         csp: None,
+        cross_origin: false,
+        accepts_ranges: false,
+        content_range: None,
+        file: None,
     }
 }
 
@@ -1222,5 +1451,361 @@ mod extern_tests {
             setup.root.join("geheim.md").display()
         );
         assert!(crate::remote::content::artifact_in(&setup.dir, &outside, &setup.folders).is_err());
+    }
+
+    #[test]
+    fn a_raw_file_from_a_registered_folder_answers_a_range_with_206() {
+        let setup = Setup::new("film.mp4", "0123456789");
+        let mut reply = respond_with(
+            &setup.source(&setup.folders),
+            "scope",
+            setup.key_path.clone(),
+            false,
+            false,
+            Some("bytes=2-4"),
+        );
+        assert_eq!(reply.status, 206);
+        assert_eq!(reply.bytes(), b"234");
+        assert_eq!(reply.content_range.as_deref(), Some("bytes 2-4/10"));
+        assert!(reply.accepts_ranges);
+    }
+}
+
+#[cfg(test)]
+mod viewer_tests {
+    use super::*;
+
+    struct Setup {
+        root: PathBuf,
+        handles: ViewHandles,
+    }
+
+    const BASE: &str = "http://127.0.0.1:1/tok";
+
+    impl Setup {
+        fn new() -> Setup {
+            let root = fs::canonicalize({
+                let root = std::env::temp_dir().join(format!(
+                    "verwalter-viewer-server-{}-{}",
+                    std::process::id(),
+                    uuid::Uuid::new_v4().simple()
+                ));
+                fs::create_dir_all(&root).expect("Ordner");
+                root
+            })
+            .expect("kanonisch");
+            Setup {
+                root,
+                handles: ViewHandles::default(),
+            }
+        }
+
+        fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+            let path = self.root.join(name);
+            fs::write(&path, bytes).expect("Datei");
+            path
+        }
+
+        /// Gibt der Datei einen Handle und fragt `<handle>/<name>`.
+        fn get(&self, path: &Path, query: (bool, Option<&str>)) -> Reply {
+            let handle = self.handles.issue(path.to_path_buf());
+            let rest = format!("{handle}/{}", percent_encode(&name_of(path)));
+            answer_handle(&self.handles, BASE, &rest, query.0, query.1)
+        }
+    }
+
+    impl Drop for Setup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// Was `write_reply` auf die Leitung schreibt.
+    fn on_the_wire(reply: Reply) -> String {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("Port");
+        let address = listener.local_addr().expect("Adresse");
+        let writer = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("Verbindung");
+            write_reply(&mut stream, reply).expect("geschrieben");
+        });
+        let mut stream = TcpStream::connect(address).expect("verbunden");
+        let mut text = Vec::new();
+        stream.read_to_end(&mut text).expect("gelesen");
+        writer.join().expect("Thread");
+        String::from_utf8_lossy(&text).into_owned()
+    }
+
+    #[test]
+    fn an_issued_handle_delivers_the_file_with_200() {
+        let setup = Setup::new();
+        let path = setup.file("bild.png", b"PNGDATA");
+        let mut reply = setup.get(&path, (false, None));
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.bytes(), b"PNGDATA");
+        assert_eq!(reply.content_type, "image/png");
+        assert!(reply.accepts_ranges, "jede Rohdatei trägt Accept-Ranges");
+    }
+
+    #[test]
+    fn a_range_on_a_handle_gets_206_with_only_that_span() {
+        let setup = Setup::new();
+        let path = setup.file("film.mp4", b"0123456789");
+        let reply = setup.get(&path, (false, Some("bytes=3-5")));
+        assert_eq!(reply.status, 206);
+        assert_eq!(reply.content_range.as_deref(), Some("bytes 3-5/10"));
+        assert!(reply.body.is_empty(), "die Spanne liegt nicht im Speicher");
+        let wire = on_the_wire(reply);
+        assert!(wire.starts_with("HTTP/1.1 206 Partial Content"), "{wire}");
+        assert!(wire.contains("Content-Range: bytes 3-5/10\r\n"), "{wire}");
+        assert!(wire.contains("Accept-Ranges: bytes\r\n"), "{wire}");
+        assert!(wire.contains("Content-Length: 3\r\n"), "{wire}");
+        assert!(wire.ends_with("\r\n\r\n345"), "genau die Spanne: {wire}");
+    }
+
+    #[test]
+    fn an_open_range_runs_to_the_last_byte_without_a_cap() {
+        let setup = Setup::new();
+        let path = setup.file("film.mp4", b"0123456789");
+        let wire = on_the_wire(setup.get(&path, (false, Some("bytes=4-"))));
+        assert!(wire.contains("Content-Range: bytes 4-9/10\r\n"), "{wire}");
+        assert!(wire.contains("Content-Length: 6\r\n"), "{wire}");
+        assert!(wire.ends_with("\r\n\r\n456789"), "{wire}");
+    }
+
+    #[test]
+    fn a_range_outside_the_file_gets_416_with_the_size() {
+        let setup = Setup::new();
+        let path = setup.file("film.mp4", b"0123456789");
+        let reply = setup.get(&path, (false, Some("bytes=50-")));
+        assert_eq!(reply.status, 416);
+        assert_eq!(reply.content_range.as_deref(), Some("bytes */10"));
+        assert!(reply.body.is_empty());
+    }
+
+    #[test]
+    fn several_ranges_or_another_unit_send_the_whole_file_with_200() {
+        let setup = Setup::new();
+        let path = setup.file("film.mp4", b"0123456789");
+        for header in ["bytes=0-1,4-5", "lines=0-1"] {
+            let mut reply = setup.get(&path, (false, Some(header)));
+            assert_eq!(reply.status, 200, "{header}");
+            assert_eq!(reply.bytes(), b"0123456789", "{header}");
+        }
+    }
+
+    #[test]
+    fn a_handle_nobody_issued_is_not_found() {
+        let setup = Setup::new();
+        let path = setup.file("bild.png", b"x");
+        setup.handles.issue(path);
+        let reply = answer_handle(
+            &setup.handles,
+            BASE,
+            "00000000000000000000000000000000/bild.png",
+            false,
+            None,
+        );
+        assert_eq!(reply.status, 404);
+    }
+
+    #[test]
+    fn a_wrong_name_behind_a_good_handle_is_not_found() {
+        let setup = Setup::new();
+        let path = setup.file("bild.png", b"x");
+        setup.file("anderes.png", b"y");
+        let handle = setup.handles.issue(path);
+        for name in ["anderes.png", "BILD.png", "bild.png%2Fx", "../bild.png", ""] {
+            let reply = answer_handle(
+                &setup.handles,
+                BASE,
+                &format!("{handle}/{name}"),
+                false,
+                None,
+            );
+            assert_eq!(reply.status, 404, "{name}");
+        }
+        let reply = answer_handle(
+            &setup.handles,
+            BASE,
+            &format!("{handle}/a/bild.png"),
+            false,
+            None,
+        );
+        assert_eq!(reply.status, 404, "mit Unterordner");
+        let reply = answer_handle(&setup.handles, BASE, &handle, false, None);
+        assert_eq!(reply.status, 404, "ohne Namen");
+    }
+
+    #[test]
+    fn the_viewer_page_of_a_handle_carries_the_csp_scope_of_that_handle() {
+        let setup = Setup::new();
+        let path = setup.file("bild.png", b"x");
+        let handle = setup.handles.issue(path.clone());
+        let reply = setup.get(&path, (true, None));
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.content_type, HTML);
+        let page = String::from_utf8(reply.body).expect("utf-8");
+        assert!(page.contains("\"bild.png\""), "der Name steht in der Seite");
+        assert!(page.contains("\"image\""), "Betrachter für Bilder");
+        let scope = format!("{BASE}/~datei/{handle}/");
+        let csp = reply.csp.expect("CSP");
+        assert!(csp.contains(&format!("default-src {scope} ")), "{csp}");
+        assert!(csp.contains(&format!("connect-src {scope} ")), "{csp}");
+        assert!(csp.contains(&format!("base-uri {scope}")), "{csp}");
+    }
+
+    #[test]
+    fn a_html_file_behind_a_handle_never_gets_206() {
+        let setup = Setup::new();
+        let path = setup.file("seite.html", b"<html><body>0123456789</body></html>");
+        let reply = setup.get(&path, (false, Some("bytes=0-3")));
+        assert_eq!(reply.status, 200);
+        assert!(reply.content_range.is_none());
+        assert!(!reply.accepts_ranges);
+        assert!(String::from_utf8_lossy(&reply.body).contains("</body>"));
+    }
+
+    #[test]
+    fn a_deleted_file_is_not_found_behind_its_handle() {
+        let setup = Setup::new();
+        let path = setup.file("bild.png", b"x");
+        let handle = setup.handles.issue(path.clone());
+        fs::remove_file(&path).expect("gelöscht");
+        let reply = answer_handle(
+            &setup.handles,
+            BASE,
+            &format!("{handle}/bild.png"),
+            false,
+            None,
+        );
+        assert_eq!(reply.status, 404);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_replaced_by_a_symlink_is_not_found_behind_its_handle() {
+        let setup = Setup::new();
+        let path = setup.file("bild.png", b"x");
+        let secret = setup.file("geheim.txt", b"GEHEIM");
+        let handle = setup.handles.issue(path.clone());
+        fs::remove_file(&path).expect("gelöscht");
+        std::os::unix::fs::symlink(&secret, &path).expect("Symlink");
+        let reply = answer_handle(
+            &setup.handles,
+            BASE,
+            &format!("{handle}/bild.png"),
+            false,
+            None,
+        );
+        assert_eq!(reply.status, 404);
+        assert!(!String::from_utf8_lossy(&reply.body).contains("GEHEIM"));
+    }
+
+    #[test]
+    fn a_reply_behind_the_token_carries_allow_origin_even_for_a_404() {
+        let wire = on_the_wire(Reply {
+            cross_origin: true,
+            ..not_found()
+        });
+        assert!(wire.starts_with("HTTP/1.1 404 Not Found"), "{wire}");
+        assert!(
+            wire.contains("Access-Control-Allow-Origin: *\r\n"),
+            "{wire}"
+        );
+        // Ohne den Token, also ohne `cross_origin`, bleibt es aus.
+        assert!(!on_the_wire(not_found()).contains("Access-Control-Allow-Origin"));
+    }
+
+    #[test]
+    fn a_video_in_the_artifact_folder_gets_206() {
+        let setup = Setup::new();
+        setup.file("film.mp4", b"0123456789");
+        let mut reply = respond_with(
+            &Source::Local(setup.root.clone()),
+            "scope",
+            "film.mp4".to_owned(),
+            false,
+            false,
+            Some("bytes=0-3"),
+        );
+        assert_eq!(reply.status, 206);
+        assert_eq!(reply.bytes(), b"0123");
+        assert_eq!(reply.content_range.as_deref(), Some("bytes 0-3/10"));
+    }
+
+    #[test]
+    fn a_html_file_in_the_artifact_folder_never_gets_206() {
+        let setup = Setup::new();
+        setup.file("seite.html", b"<html><body>0123456789</body></html>");
+        for header in ["bytes=0-3", "bytes=50-", "bytes=0-1,4-5"] {
+            let reply = respond_with(
+                &Source::Local(setup.root.clone()),
+                "scope",
+                "seite.html".to_owned(),
+                false,
+                false,
+                Some(header),
+            );
+            assert_eq!(reply.status, 200, "{header}");
+            assert!(reply.content_range.is_none(), "{header}");
+            assert!(!reply.accepts_ranges, "{header}");
+        }
+    }
+
+    #[test]
+    fn a_raw_file_without_a_range_header_is_whole_and_announces_ranges() {
+        let setup = Setup::new();
+        setup.file("film.mp4", b"0123456789");
+        let reply = respond(
+            &Source::Local(setup.root.clone()),
+            "scope",
+            "film.mp4".to_owned(),
+            false,
+            false,
+        );
+        assert_eq!(reply.status, 200);
+        assert!(reply.content_range.is_none());
+        let wire = on_the_wire(reply);
+        assert!(wire.contains("Accept-Ranges: bytes\r\n"), "{wire}");
+        assert!(wire.contains("Content-Length: 10\r\n"), "{wire}");
+        assert!(
+            wire.ends_with("\r\n\r\n0123456789"),
+            "die ganze Datei: {wire}"
+        );
+    }
+
+    #[test]
+    fn a_file_of_a_host_is_always_delivered_whole() {
+        use base64::Engine as _;
+        let data = base64::engine::general_purpose::STANDARD.encode("0123456789");
+        let source = Source::Remote(RemoteSource::new(move |_, _| {
+            Ok(Content {
+                content_type: "video/mp4".to_owned(),
+                data_base64: data.clone(),
+            })
+        }));
+        let reply = respond_with(
+            &source,
+            "scope",
+            "film.mp4".to_owned(),
+            false,
+            false,
+            Some("bytes=0-3"),
+        );
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.body, b"0123456789");
+        assert!(!reply.accepts_ranges);
+    }
+
+    #[test]
+    fn the_server_address_of_a_file_names_handle_and_name() {
+        let server = ArtifactServer {
+            origin: "http://127.0.0.1:7".to_owned(),
+            token: "tok".to_owned(),
+        };
+        assert_eq!(
+            server.file_url("abc", "mein bild.png"),
+            "http://127.0.0.1:7/tok/~datei/abc/mein%20bild.png?view=1"
+        );
     }
 }

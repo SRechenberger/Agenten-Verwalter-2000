@@ -2,12 +2,13 @@
 //! unlesbar, gilt der Standardwert, ohne dass der gespeicherte Text überschrieben wird.
 pub mod model;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::de::DeserializeOwned;
 use tauri::AppHandle;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::behavior::Behavior;
 use crate::db::settings as setting_rows;
 use crate::db::skins as skin_rows;
 use crate::db::{Database, enum_from_text, enum_to_text};
@@ -50,6 +51,11 @@ const KEY_QUOTA_HOLD_PERCENT: &str = "quota_hold_percent";
 const KEY_MASTER_COMPACT_TOKENS: &str = "master_compact_tokens";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 082).
 const KEY_MASTER_WARM_HOURS: &str = "master_warm_hours";
+/// JSON-Objekt `{<Repository-Pfad>: <Befehl>}` (ADR 093); fehlt der Schlüssel, ist es leer.
+const KEY_WORKTREE_SETUP: &str = "worktree_setup";
+const KEY_WORKTREE_MIN_NEED_GB: &str = "worktree_min_need_gb";
+const KEY_WORKTREE_WARN_BELOW_GB: &str = "worktree_warn_below_gb";
+const KEY_WORKTREE_CHECK_MINUTES: &str = "worktree_check_minutes";
 /// JSON-Liste; fehlt der Schlüssel, gilt `DEFAULT_COMMAND_PROGRAMS` (ADR 073).
 const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
@@ -60,6 +66,10 @@ const KEY_DASHBOARD_READER_PLACEMENT: &str = "dashboard_reader_placement";
 const KEY_ACTIVITY_PLACEMENT: &str = "activity_placement";
 const KEY_ACTIVITY_OPEN: &str = "activity_open";
 const KEY_SOUNDS: &str = "sounds";
+/// JSON-Objekt Schlüssel → Text (ADR 092): die Ergänzungen zur Anleitung für Agenten.
+const KEY_GUIDE_ADDENDA: &str = "guide_addenda";
+/// JSON von `Behavior` (ADR 092): Verhalten der Agenten auf der Ebene global.
+const KEY_BEHAVIOR: &str = "behavior";
 const KEY_TERMINAL_HEIGHT: &str = "terminal_height";
 const KEY_TERMINAL_WIDTH: &str = "terminal_width";
 const KEY_REMOTE_ENABLED: &str = "remote_enabled";
@@ -75,6 +85,15 @@ pub const MASTER_COMPACT_RANGE: std::ops::RangeInclusive<u32> = 50_000..=2_000_0
 /// Erlaubte Werte von „Master warmhalten bis … Stunden Ruhe“.
 pub const MASTER_WARM_RANGE: std::ops::RangeInclusive<u32> = 1..=24;
 
+/// Erlaubte Werte von „Mindestbedarf je Worktree“ in GB (ADR 093).
+pub const WORKTREE_MIN_NEED_RANGE: std::ops::RangeInclusive<u32> = 1..=1000;
+
+/// Erlaubte Werte von „Warnschwelle“ in GB frei (ADR 093).
+pub const WORKTREE_WARN_RANGE: std::ops::RangeInclusive<u32> = 1..=10_000;
+
+/// Erlaubte Werte von „Prüftakt“ in Minuten (ADR 093).
+pub const WORKTREE_CHECK_RANGE: std::ops::RangeInclusive<u32> = 1..=60;
+
 /// Grenzen für die gemerkte Größe des Terminal-Docks in Pixeln.
 const TERMINAL_SIZE_RANGE: std::ops::RangeInclusive<u32> = 100..=10000;
 
@@ -85,7 +104,7 @@ const PANEL_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 120..=10000;
 fn panel_key(panel: PanelId) -> &'static str {
     match panel {
         PanelId::Sidebar => "panel_width.sidebar",
-        PanelId::ChangesTree => "panel_width.changes_tree",
+        PanelId::FilesTree => "panel_width.changes_tree",
         PanelId::ArtifactsList => "panel_width.artifacts_list",
         PanelId::Background => "panel_width.background",
         PanelId::SettingsNav => "panel_width.settings_nav",
@@ -100,7 +119,7 @@ fn panel_key(panel: PanelId) -> &'static str {
 /// Alle Leisten in der Reihenfolge von `PanelId`.
 const ALL_PANELS: [PanelId; 10] = [
     PanelId::Sidebar,
-    PanelId::ChangesTree,
+    PanelId::FilesTree,
     PanelId::ArtifactsList,
     PanelId::Background,
     PanelId::SettingsNav,
@@ -115,7 +134,7 @@ const ALL_PANELS: [PanelId; 10] = [
 fn collapsed_key(panel: PanelId) -> &'static str {
     match panel {
         PanelId::Sidebar => "panel_collapsed.sidebar",
-        PanelId::ChangesTree => "panel_collapsed.changes_tree",
+        PanelId::FilesTree => "panel_collapsed.changes_tree",
         PanelId::ArtifactsList => "panel_collapsed.artifacts_list",
         PanelId::Background => "panel_collapsed.background",
         PanelId::SettingsNav => "panel_collapsed.settings_nav",
@@ -154,6 +173,10 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     quota_hold_percent: Some(90),
     master_compact_tokens: Some(150_000),
     master_warm_hours: Some(8),
+    worktree_setup: BTreeMap::new(),
+    worktree_min_need_gb: 10,
+    worktree_warn_below_gb: 30,
+    worktree_check_minutes: 5,
     // ponytail: eine `const` hält keine Zeichenketten; `load` setzt `DEFAULT_COMMAND_PROGRAMS` ein.
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
@@ -163,7 +186,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     terminal_width: 460,
     panel_widths: PanelWidths {
         sidebar: None,
-        changes_tree: None,
+        files_tree: None,
         artifacts_list: None,
         background: None,
         settings_nav: None,
@@ -178,6 +201,8 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     activity_placement: ReaderPlacement::Right,
     activity_open: false,
     sounds: SoundSettings::DEFAULT,
+    guide_addenda: BTreeMap::new(),
+    behavior: Behavior::DEFAULT,
 };
 
 /// Die gespeicherte ID eines Pakets der Art `kind`; `None`, wenn nichts gewählt ist oder das Paket
@@ -287,6 +312,28 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .map_or(DEFAULT_SETTINGS.master_warm_hours, |text: &String| {
                 stored_master_warm_hours(text)
             }),
+        worktree_setup: stored
+            .get(KEY_WORKTREE_SETUP)
+            .and_then(|text: &String| serde_json::from_str(text).ok())
+            .unwrap_or_default(),
+        worktree_min_need_gb: stored_in_range(
+            &stored,
+            KEY_WORKTREE_MIN_NEED_GB,
+            &WORKTREE_MIN_NEED_RANGE,
+            DEFAULT_SETTINGS.worktree_min_need_gb,
+        ),
+        worktree_warn_below_gb: stored_in_range(
+            &stored,
+            KEY_WORKTREE_WARN_BELOW_GB,
+            &WORKTREE_WARN_RANGE,
+            DEFAULT_SETTINGS.worktree_warn_below_gb,
+        ),
+        worktree_check_minutes: stored_in_range(
+            &stored,
+            KEY_WORKTREE_CHECK_MINUTES,
+            &WORKTREE_CHECK_RANGE,
+            DEFAULT_SETTINGS.worktree_check_minutes,
+        ),
         command_programs: stored
             .get(KEY_COMMAND_PROGRAMS)
             .and_then(|text: &String| serde_json::from_str::<Vec<String>>(text).ok())
@@ -311,7 +358,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .unwrap_or(DEFAULT_SETTINGS.terminal_width),
         panel_widths: PanelWidths {
             sidebar: stored_panel_width(&stored, PanelId::Sidebar),
-            changes_tree: stored_panel_width(&stored, PanelId::ChangesTree),
+            files_tree: stored_panel_width(&stored, PanelId::FilesTree),
             artifacts_list: stored_panel_width(&stored, PanelId::ArtifactsList),
             background: stored_panel_width(&stored, PanelId::Background),
             settings_nav: stored_panel_width(&stored, PanelId::SettingsNav),
@@ -347,7 +394,23 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .get(KEY_SOUNDS)
             .and_then(|text: &String| serde_json::from_str::<SoundSettings>(text).ok())
             .map_or(SoundSettings::DEFAULT, SoundSettings::normalized),
+        guide_addenda: stored
+            .get(KEY_GUIDE_ADDENDA)
+            .and_then(|text: &String| serde_json::from_str(text).ok())
+            .unwrap_or_default(),
+        behavior: stored
+            .get(KEY_BEHAVIOR)
+            .and_then(|text: &String| serde_json::from_str(text).ok())
+            .unwrap_or(DEFAULT_SETTINGS.behavior),
     })
+}
+
+/// Nur das Verhalten auf der Ebene global (ADR 092), ohne die übrigen Einstellungen zu laden.
+pub fn load_behavior(connection: &rusqlite::Connection) -> Result<Behavior, CommandError> {
+    Ok(setting_rows::read_all(connection)?
+        .get(KEY_BEHAVIOR)
+        .and_then(|text: &String| serde_json::from_str(text).ok())
+        .unwrap_or(DEFAULT_SETTINGS.behavior))
 }
 
 /// Speichert genau die geänderten Schlüssel und gibt den ganzen neuen Stand zurück.
@@ -398,6 +461,25 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
         return Err(CommandError::Internal(
             "Master warmhalten: 1 bis 24 Stunden oder leer".to_owned(),
         ));
+    }
+    let worktree_number = match &change {
+        SettingsChange::WorktreeMinNeedGb { value } => Some((
+            value,
+            &WORKTREE_MIN_NEED_RANGE,
+            "Mindestbedarf je Worktree: 1 bis 1000 GB",
+        )),
+        SettingsChange::WorktreeWarnBelowGb { value } => {
+            Some((value, &WORKTREE_WARN_RANGE, "Warnschwelle: 1 bis 10000 GB"))
+        }
+        SettingsChange::WorktreeCheckMinutes { value } => {
+            Some((value, &WORKTREE_CHECK_RANGE, "Prüftakt: 1 bis 60 Minuten"))
+        }
+        _ => None,
+    };
+    if let Some((value, range, message)) = worktree_number
+        && !range.contains(value)
+    {
+        return Err(CommandError::Internal(message.to_owned()));
     }
     if let SettingsChange::PanelWidth {
         value: Some(width), ..
@@ -508,6 +590,35 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     .unwrap_or_default();
                 setting_rows::write(&transaction, KEY_MASTER_WARM_HOURS, &text)?;
             }
+            SettingsChange::WorktreeSetup {
+                repository,
+                command,
+            } => {
+                let mut setup: BTreeMap<String, String> = setting_rows::read_all(&transaction)?
+                    .get(KEY_WORKTREE_SETUP)
+                    .and_then(|text: &String| serde_json::from_str(text).ok())
+                    .unwrap_or_default();
+                match command.as_deref().map(str::trim) {
+                    Some(command) if !command.is_empty() => {
+                        setup.insert(repository, command.to_owned());
+                    }
+                    _ => {
+                        setup.remove(&repository);
+                    }
+                }
+                let text = serde_json::to_string(&setup)
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_WORKTREE_SETUP, &text)?;
+            }
+            SettingsChange::WorktreeMinNeedGb { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_MIN_NEED_GB, &value.to_string())?;
+            }
+            SettingsChange::WorktreeWarnBelowGb { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_WARN_BELOW_GB, &value.to_string())?;
+            }
+            SettingsChange::WorktreeCheckMinutes { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_CHECK_MINUTES, &value.to_string())?;
+            }
             SettingsChange::CommandPrograms { value } => {
                 let programs = checked_programs(&value)?;
                 let text = serde_json::to_string(&programs)
@@ -534,6 +645,26 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                 let text = serde_json::to_string(&value.normalized())
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
                 setting_rows::write(&transaction, KEY_SOUNDS, &text)?;
+            }
+            SettingsChange::GuideAddendum { topic, text } => {
+                let mut addenda: BTreeMap<String, String> = setting_rows::read_all(&transaction)?
+                    .get(KEY_GUIDE_ADDENDA)
+                    .and_then(|stored: &String| serde_json::from_str(stored).ok())
+                    .unwrap_or_default();
+                match crate::guide::checked_addendum(&topic, &text)
+                    .map_err(CommandError::Internal)?
+                {
+                    Some(checked) => addenda.insert(topic, checked),
+                    None => addenda.remove(&topic),
+                };
+                let text = serde_json::to_string(&addenda)
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_GUIDE_ADDENDA, &text)?;
+            }
+            SettingsChange::Behavior { value } => {
+                let text = serde_json::to_string(&value)
+                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                setting_rows::write(&transaction, KEY_BEHAVIOR, &text)?;
             }
             SettingsChange::NotePlacement { value } => {
                 setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;
@@ -773,6 +904,20 @@ fn stored_master_warm_hours(text: &str) -> Option<u32> {
         .ok()
         .filter(|hours: &u32| MASTER_WARM_RANGE.contains(hours))
         .or(DEFAULT_SETTINGS.master_warm_hours)
+}
+
+/// Gespeicherte Zahl; unlesbar oder außerhalb der Grenzen gilt der Standard.
+fn stored_in_range(
+    stored: &HashMap<String, String>,
+    key: &str,
+    range: &std::ops::RangeInclusive<u32>,
+    default: u32,
+) -> u32 {
+    stored
+        .get(key)
+        .and_then(|text: &String| text.trim().parse::<u32>().ok())
+        .filter(|value: &u32| range.contains(value))
+        .unwrap_or(default)
 }
 
 fn stored_or<T: DeserializeOwned>(stored: &HashMap<String, String>, key: &str, default: T) -> T {
@@ -1064,11 +1209,11 @@ mod tests {
     #[test]
     fn collapsed_panels_come_in_panel_id_order() {
         let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
-        collapse(&database, PanelId::ChangesTree, true);
+        collapse(&database, PanelId::FilesTree, true);
         collapse(&database, PanelId::Sidebar, true);
         assert_eq!(
             load(&database).expect("laden").collapsed_panels,
-            vec![PanelId::Sidebar, PanelId::ChangesTree]
+            vec![PanelId::Sidebar, PanelId::FilesTree]
         );
     }
 
@@ -1224,5 +1369,69 @@ mod tests {
             .is_err()
         );
         assert!(update(&database, SettingsChange::MaxAgentsCodex { value: Some(0) }).is_err());
+    }
+
+    #[test]
+    fn the_worktree_settings_default_and_check_their_ranges() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let loaded = load(&database).expect("laden");
+        assert_eq!(
+            (
+                loaded.worktree_min_need_gb,
+                loaded.worktree_warn_below_gb,
+                loaded.worktree_check_minutes
+            ),
+            (10, 30, 5)
+        );
+        assert!(loaded.worktree_setup.is_empty());
+        for refused in [
+            SettingsChange::WorktreeMinNeedGb { value: 0 },
+            SettingsChange::WorktreeMinNeedGb { value: 1001 },
+            SettingsChange::WorktreeWarnBelowGb { value: 0 },
+            SettingsChange::WorktreeWarnBelowGb { value: 10_001 },
+            SettingsChange::WorktreeCheckMinutes { value: 0 },
+            SettingsChange::WorktreeCheckMinutes { value: 61 },
+        ] {
+            assert!(update(&database, refused).is_err());
+        }
+        update(&database, SettingsChange::WorktreeMinNeedGb { value: 1000 }).expect("erlaubt");
+        update(&database, SettingsChange::WorktreeWarnBelowGb { value: 1 }).expect("erlaubt");
+        update(
+            &database,
+            SettingsChange::WorktreeCheckMinutes { value: 60 },
+        )
+        .expect("erlaubt");
+        let loaded = load(&database).expect("laden");
+        assert_eq!(
+            (
+                loaded.worktree_min_need_gb,
+                loaded.worktree_warn_below_gb,
+                loaded.worktree_check_minutes
+            ),
+            (1000, 1, 60)
+        );
+    }
+
+    #[test]
+    fn a_setup_command_is_stored_per_repository_and_an_empty_one_deletes_the_entry() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        let set = |repository: &str, command: Option<&str>| {
+            update(
+                &database,
+                SettingsChange::WorktreeSetup {
+                    repository: repository.to_owned(),
+                    command: command.map(str::to_owned),
+                },
+            )
+            .expect("speichern")
+            .worktree_setup
+        };
+        set("/r/a", Some("pnpm install"));
+        let both = set("/r/b", Some("  cargo fetch  "));
+        assert_eq!(both["/r/a"], "pnpm install");
+        assert_eq!(both["/r/b"], "cargo fetch", "getrimmt");
+        assert_eq!(set("/r/a", Some("   ")).len(), 1, "leer löscht");
+        assert!(set("/r/b", None).is_empty(), "None löscht");
+        assert!(load(&database).expect("laden").worktree_setup.is_empty());
     }
 }

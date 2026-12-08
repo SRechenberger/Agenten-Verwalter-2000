@@ -46,7 +46,7 @@ Die Attrappe stellt ihre Rückfrage 180 Sekunden nach dem Start (`NACHWEIS_SEKUN
 
 Nicht im Probelauf geprüft (kein Windows-Rechner). Wie beim Tonsignal nimmt dieser Weg die echte Claude-Kommandozeile mit
 deinem Konto (die Attrappe ist ein Node-Skript und startet unter Windows nicht als Programm): zwei kurze Antworten mit Haiku,
-ihr Verlauf landet in deinem echten Claude-Ordner. Der Kern liest den Datenordner der App über `USERPROFILE`.
+ihr Verlauf landet in deinem echten Claude-Ordner. Der Kern liest den Datenordner der App über `VERWALTER_DATA_DIR`, nicht über `USERPROFILE`.
 
 ```powershell
 $W = "C:\pfad\zum\worktree"                                    # Ordner dieses Branches
@@ -54,11 +54,8 @@ $D = Join-Path $env:TEMP ("verwalter-nachweis-" + [guid]::NewGuid())
 New-Item -ItemType Directory $D | Out-Null
 pnpm -C $W install --frozen-lockfile
 node "$W\docs\design\2026-12-02_tonsignal\nachweis\seed" $D claude
-$env:VERWALTER_CLAUDE_PATH = (Get-Command claude).Source       # vor dem Umstellen von USERPROFILE ermitteln
-$env:CLAUDE_CONFIG_DIR = Join-Path $env:USERPROFILE ".claude"  # Anmeldung der Claude-Kommandozeile bleibt deine
-$env:CARGO_HOME = Join-Path $env:USERPROFILE ".cargo"
-$env:RUSTUP_HOME = Join-Path $env:USERPROFILE ".rustup"
-$env:USERPROFILE = $D
+$env:VERWALTER_CLAUDE_PATH = (Get-Command claude).Source
+$env:VERWALTER_DATA_DIR = Join-Path $D ".verwalter"            # Datenordner der App; USERPROFILE bleibt deins
 pnpm -C $W tauri dev
 ```
 

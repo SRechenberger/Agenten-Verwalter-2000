@@ -29,7 +29,7 @@ interface ImplementationHeaderProps {
   sprint?: Sprint | undefined;
   projectName: string;
   activeView: ImplementationViewKind;
-  /** Ohne Repository gibt es keine Changes und keinen Reiter dafür. */
+  /** Ohne Repository gibt es keine Dateien und keinen Reiter dafür. */
   hasChanges: boolean;
   /** Dateien unter „Alle“; `null`, solange die Changes nicht gelesen sind. */
   changesCount: number | null;
@@ -40,7 +40,8 @@ interface ImplementationHeaderProps {
   /** Laufende Terminals des Vorhabens. */
   terminalCount: number;
   isTerminalOpen: boolean;
-  onToggleTerminal: () => void;
+  /** Ohne Funktion kein Knopf `>_`: Die Sprint-Ansicht hat kein Dock. */
+  onToggleTerminal?: (() => void) | undefined;
   /** Alle Sessions; „Master“ wählt unter denen des Vorhabens. */
   sessions: readonly SessionSummary[];
   /** Alle Umsetzungen; „Master“ sperrt Sessions, die schon eine unfertige führen. */
@@ -50,7 +51,7 @@ interface ImplementationHeaderProps {
   run: ActionError['run'];
 }
 
-/** Kopfzeile „<Vorhaben> › Umsetzung <Name>“ mit den Reitern „Ablauf · Changes · Artefakte“ und dem
+/** Kopfzeile „<Vorhaben> › Umsetzung <Name>“ mit den Reitern „Ablauf · Dateien · Artefakte“ und dem
  *  Fortschritt. */
 export function ImplementationHeader({
   implementation,
@@ -75,7 +76,7 @@ export function ImplementationHeader({
   const views: readonly ImplementationViewKind[] = IMPLEMENTATION_VIEWS.filter(
     (view: ImplementationViewKind) =>
       view === 'flow' ||
-      (view === 'changes' && hasChanges) ||
+      (view === 'files' && hasChanges) ||
       (view === 'artifacts' && artifactCount > 0) ||
       (view === 'note' && notePlacement === 'tab'),
   );
@@ -146,7 +147,7 @@ export function ImplementationHeader({
           >
             {view === 'note' && <PencilIcon />}
             {VIEW_LABEL[view]}
-            {view === 'changes' && changesCount !== null && changesCount > 0 && (
+            {view === 'files' && changesCount !== null && changesCount > 0 && (
               <span className="session-header__tab-count">{formatCount(changesCount)}</span>
             )}
             {view === 'artifacts' && (
@@ -171,19 +172,21 @@ export function ImplementationHeader({
         {implementation.projectId !== null && (
           <RemoteHostBadge projectId={implementation.projectId} />
         )}
-        <button
-          type="button"
-          className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
-          aria-pressed={isTerminalOpen}
-          aria-label="Terminal ein-/ausblenden"
-          title="Terminal ein-/ausblenden (Strg+Ö)"
-          onClick={onToggleTerminal}
-        >
-          <span className="session-header__mono">&gt;_</span>
-          {terminalCount > 0 && (
-            <span className="session-header__background-count">{String(terminalCount)}</span>
-          )}
-        </button>
+        {onToggleTerminal !== undefined && (
+          <button
+            type="button"
+            className={`session-header__background${isTerminalOpen ? ' session-header__background--active' : ''}`}
+            aria-pressed={isTerminalOpen}
+            aria-label="Terminal ein-/ausblenden"
+            title="Terminal ein-/ausblenden (Strg+Ö)"
+            onClick={onToggleTerminal}
+          >
+            <span className="session-header__mono">&gt;_</span>
+            {terminalCount > 0 && (
+              <span className="session-header__background-count">{String(terminalCount)}</span>
+            )}
+          </button>
+        )}
         {implementation.projectId !== null && (
           <RemoteGiveBack projectId={implementation.projectId} />
         )}

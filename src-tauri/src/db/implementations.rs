@@ -13,9 +13,11 @@ use std::collections::BTreeMap;
 
 use crate::implementation::model::{
     BriefChange, OnError, PhaseMark, PredecessorsMay, StationKind, StationOptions, StationSettings,
+    StationWorktree,
 };
 use crate::implementation::schedule;
 use crate::projects::model::ProjectPriority;
+use crate::worktrees::model::WorktreeAccess;
 
 #[derive(Debug, Clone)]
 pub struct ImplementationRow {
@@ -120,6 +122,12 @@ pub struct StationRow {
     /// Der geplante Anbieter, den „Anbieter umstellen“ vor der ersten Umstellung merkt (ADR 048, Nachtrag);
     /// in der Datenbank als JSON.
     pub planned: Option<PlannedProvider>,
+    /// Der Worktree aus dem Plan (ADR 093); in der Datenbank als JSON.
+    pub worktree: Option<StationWorktree>,
+    /// `worktrees.id`, sobald die Station beim Start ihren Worktree hat.
+    pub worktree_id: Option<i64>,
+    /// Die Ordner aus dem Plan (ADR 094); in der Datenbank als JSON-Liste, `None` ohne Feld.
+    pub folders: Option<Vec<String>>,
 }
 
 /// Modell oder Endpunkt-Modell, wie der Plan sie nannte, bevor „Anbieter umstellen“ sie ersetzte.
@@ -204,7 +212,8 @@ const STATION_COLUMNS: &str = "s.id, s.phase_id, s.position, s.stage, s.model, s
      s.reported_at, s.report, s.returns, s.released_at, s.command, s.cwd, s.vars, s.step, s.output, \
      s.command_error, s.message_to, s.message_text, s.message_sent, s.message_error, \
      s.project_name, s.project_repositories, s.project_group, s.project_priority, \
-     s.child_project_id, s.child_master_session_id, s.endpoint_id, s.endpoint_model, s.planned_provider";
+     s.child_project_id, s.child_master_session_id, s.endpoint_id, s.endpoint_model, s.planned_provider, \
+     s.worktree, s.worktree_id, s.folders";
 
 /// Legt die Umsetzung mit ihren Phasen und Stationen in einem Zug an.
 pub fn insert(
@@ -274,10 +283,11 @@ fn insert_phases(
                  report, returns, released_at, command, cwd, vars, step, output, command_error, \
                  message_to, message_text, message_sent, message_error, project_name, \
                  project_repositories, project_group, project_priority, child_project_id, \
-                 child_master_session_id, endpoint_id, endpoint_model, planned_provider) \
+                 child_master_session_id, endpoint_id, endpoint_model, planned_provider, worktree, \
+                 worktree_id, folders) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
                  ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, \
-                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50)",
+                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53)",
             params![
                 station.id,
                 station.phase_id,
@@ -329,10 +339,31 @@ fn insert_phases(
                 station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
                 station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
                 planned_json(station.planned.as_ref())?,
+                worktree_json(station.worktree.as_ref())?,
+                station.worktree_id,
+                folders_json(station.folders.as_deref())?,
             ],
         )?;
     }
     Ok(())
+}
+
+fn worktree_json(worktree: Option<&StationWorktree>) -> Result<Option<String>, CommandError> {
+    worktree
+        .map(|worktree: &StationWorktree| {
+            serde_json::to_string(worktree)
+                .map_err(|error| CommandError::Database(error.to_string()))
+        })
+        .transpose()
+}
+
+fn folders_json(folders: Option<&[String]>) -> Result<Option<String>, CommandError> {
+    folders
+        .map(|folders: &[String]| {
+            serde_json::to_string(folders)
+                .map_err(|error| CommandError::Database(error.to_string()))
+        })
+        .transpose()
 }
 
 fn vars_json(vars: &BTreeMap<String, String>) -> Result<Option<String>, CommandError> {
@@ -579,6 +610,8 @@ struct StoredStation {
     endpoint_id: Option<String>,
     endpoint_model: Option<String>,
     planned: Option<String>,
+    worktree: Option<String>,
+    folders: Option<String>,
 }
 
 fn planned_json(planned: Option<&PlannedProvider>) -> Result<Option<String>, CommandError> {
@@ -631,6 +664,9 @@ impl StoredStation {
                 project: None,
                 endpoint: None,
                 planned: None,
+                worktree: None,
+                worktree_id: row.get(51)?,
+                folders: None,
             },
             kind: row.get(5)?,
             command: row.get(31)?,
@@ -652,6 +688,8 @@ impl StoredStation {
             endpoint_id: row.get(47)?,
             endpoint_model: row.get(48)?,
             planned: row.get(49)?,
+            worktree: row.get(50)?,
+            folders: row.get(52)?,
             model: row.get(4)?,
             effort: row.get(14)?,
             after: row.get(19)?,
@@ -726,9 +764,33 @@ impl StoredStation {
                         .map_err(|error| CommandError::Database(error.to_string()))
                 })
                 .transpose()?,
+            // Eine unlesbare Angabe gilt als keine: Die Station läuft dann ohne Worktree und schreibt kein
+            // Repository, statt die ganze Umsetzung unlesbar zu machen.
+            worktree: self
+                .worktree
+                .as_deref()
+                .and_then(|json: &str| serde_json::from_str(json).ok()),
+            // Wie beim Worktree: eine unlesbare Liste gilt als keine.
+            folders: self
+                .folders
+                .as_deref()
+                .and_then(|json: &str| serde_json::from_str(json).ok()),
             ..self.row
         })
     }
+}
+
+/// Setzt den Worktree, den die Station beim Start bekommen hat (ADR 093).
+pub fn set_station_worktree_id(
+    connection: &Connection,
+    station_id: &str,
+    worktree_id: i64,
+) -> Result<(), CommandError> {
+    connection.execute(
+        "UPDATE implementation_stations SET worktree_id = ?2 WHERE id = ?1",
+        params![station_id, worktree_id],
+    )?;
+    Ok(())
 }
 
 pub fn update_phase_text(
@@ -1015,9 +1077,9 @@ pub fn accept_station_with_followups(
                 "INSERT INTO implementation_stations (id, phase_id, position, stage, model, \
                      kind, skill, brief, agent, agent_used, effort, prompt, start_error, edited, \
                      plan_id, after_ids, priority, auto_start, on_error, predecessors_may, \
-                     auto_resume, endpoint_id, endpoint_model) \
+                     auto_resume, endpoint_id, endpoint_model, worktree, folders) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-                     ?18, ?19, ?20, ?21, ?22, ?23)",
+                     ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
                 params![
                     followup.id,
                     phase_id,
@@ -1042,6 +1104,8 @@ pub fn accept_station_with_followups(
                     followup.auto_resume,
                     followup.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
                     followup.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
+                    worktree_json(followup.worktree.as_ref())?,
+                    folders_json(followup.folders.as_deref())?,
                 ],
             )?;
         }
@@ -1559,7 +1623,7 @@ pub fn apply_plan_edit(
             "UPDATE implementation_stations SET stage = ?2, model = ?3, skill = ?4, brief = ?5, \
                  agent = ?6, effort = ?7, prompt = ?8, after_ids = ?9, priority = ?10, \
                  brief_changes = ?11, command = ?12, cwd = ?13, message_to = ?14, message_text = ?15, \
-                 endpoint_id = ?16, endpoint_model = ?17 \
+                 endpoint_id = ?16, endpoint_model = ?17, worktree = ?18, folders = ?19 \
              WHERE id = ?1 AND session_id IS NULL AND started_at IS NULL AND completed_at IS NULL",
             params![
                 station.id,
@@ -1586,6 +1650,8 @@ pub fn apply_plan_edit(
                 station.message.as_ref().map(|message: &MessageRow| message.text.clone()),
                 station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.endpoint_id.clone()),
                 station.endpoint.as_ref().map(|choice: &EndpointChoice| choice.model.clone()),
+                worktree_json(station.worktree.as_ref())?,
+                folders_json(station.folders.as_deref())?,
             ],
         )?;
         if changed != 1 {
@@ -1663,6 +1729,181 @@ pub fn station_of_session(
         )
         .optional()?;
     Ok(found)
+}
+
+/// Der Worktree einer Station, die eine Session ist (ADR 093): die Angabe aus dem Plan (eine unlesbare gilt als
+/// keine) und der Ordner ihres aktiven Worktrees, sobald sie ihn hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionStationWorktree {
+    pub spec: Option<StationWorktree>,
+    pub path: Option<String>,
+}
+
+/// `None`, wenn die Session keine Station ist.
+pub fn station_worktree_of_session(
+    connection: &Connection,
+    session_id: &str,
+) -> Result<Option<SessionStationWorktree>, CommandError> {
+    let found: Option<(Option<String>, Option<String>)> = connection
+        .query_row(
+            "SELECT s.worktree, w.path FROM implementation_stations s \
+             LEFT JOIN worktrees w ON w.id = s.worktree_id AND w.released_at IS NULL \
+             WHERE s.session_id = ?1",
+            params![session_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(found.map(
+        |(json, path): (Option<String>, Option<String>)| SessionStationWorktree {
+            spec: json.and_then(|json: String| serde_json::from_str(&json).ok()),
+            path,
+        },
+    ))
+}
+
+/// Eine Station, die gerade in einem Worktree arbeitet (`working_in_worktree`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkingStation {
+    pub id: String,
+    pub plan_id: String,
+    pub stage: String,
+    pub spec: Option<StationWorktree>,
+}
+
+impl WorkingStation {
+    /// Sie arbeitet mit `access: write`.
+    pub fn writes(&self) -> bool {
+        self.spec
+            .as_ref()
+            .is_some_and(|spec: &StationWorktree| spec.access() == WorktreeAccess::Write)
+    }
+}
+
+/// Die Stationen, die gerade in diesem Worktree arbeiten (ADR 093): gestartet, weder gemeldet noch fertig noch
+/// freigegeben, in einer nicht abgebrochenen Umsetzung.
+pub fn working_in_worktree(
+    connection: &Connection,
+    worktree_id: i64,
+) -> Result<Vec<WorkingStation>, CommandError> {
+    let mut statement = connection.prepare(
+        "SELECT s.id, s.plan_id, s.stage, s.worktree FROM implementation_stations s \
+         JOIN implementation_phases p ON p.id = s.phase_id \
+         JOIN implementations i ON i.id = p.implementation_id \
+         WHERE s.worktree_id = ?1 AND s.started_at IS NOT NULL AND s.reported_at IS NULL \
+         AND s.completed_at IS NULL AND s.released_at IS NULL AND i.cancelled_at IS NULL",
+    )?;
+    let rows = statement
+        .query_map(params![worktree_id], |row| {
+            Ok(WorkingStation {
+                id: row.get(0)?,
+                plan_id: row.get(1)?,
+                stage: row.get(2)?,
+                spec: row
+                    .get::<_, Option<String>>(3)?
+                    .and_then(|json: String| serde_json::from_str(&json).ok()),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<WorkingStation>>>()?;
+    Ok(rows)
+}
+
+/// Eine Station, die einen Worktree hat (`stations_of_worktree`), für die Spalte „Station“ der Karte.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorktreeStationRow {
+    pub implementation_id: String,
+    pub id: String,
+    pub plan_id: String,
+    pub stage: String,
+    pub spec: Option<StationWorktree>,
+    /// Gestartet, weder gemeldet noch fertig.
+    pub running: bool,
+    /// Gemeldet oder fertig.
+    pub done: bool,
+    pub started_at: f64,
+}
+
+/// Die Stationen nicht abgebrochener Umsetzungen mit diesem Worktree (`worktree_id`).
+pub fn stations_of_worktree(
+    connection: &Connection,
+    worktree_id: i64,
+) -> Result<Vec<WorktreeStationRow>, CommandError> {
+    let mut statement = connection.prepare(
+        "SELECT p.implementation_id, s.plan_id, s.stage, s.worktree, \
+         s.started_at IS NOT NULL AND s.reported_at IS NULL AND s.completed_at IS NULL, \
+         s.reported_at IS NOT NULL OR s.completed_at IS NOT NULL, COALESCE(s.started_at, 0), s.id \
+         FROM implementation_stations s \
+         JOIN implementation_phases p ON p.id = s.phase_id \
+         JOIN implementations i ON i.id = p.implementation_id \
+         WHERE s.worktree_id = ?1 AND i.cancelled_at IS NULL",
+    )?;
+    let rows = statement
+        .query_map(params![worktree_id], |row| {
+            Ok(WorktreeStationRow {
+                implementation_id: row.get(0)?,
+                plan_id: row.get(1)?,
+                stage: row.get(2)?,
+                spec: row
+                    .get::<_, Option<String>>(3)?
+                    .and_then(|json: String| serde_json::from_str(&json).ok()),
+                running: row.get(4)?,
+                done: row.get(5)?,
+                started_at: row.get(6)?,
+                id: row.get(7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<WorktreeStationRow>>>()?;
+    Ok(rows)
+}
+
+/// Die Angabe `worktree` einer Station aus dem Plan (ADR 093); `None` ohne Station oder Angabe.
+pub fn station_worktree_spec(
+    connection: &Connection,
+    station_id: &str,
+) -> Result<Option<StationWorktree>, CommandError> {
+    let json: Option<Option<String>> = connection
+        .query_row(
+            "SELECT worktree FROM implementation_stations WHERE id = ?1",
+            params![station_id],
+            |row: &Row<'_>| row.get(0),
+        )
+        .optional()?;
+    Ok(json
+        .flatten()
+        .and_then(|json: String| serde_json::from_str(&json).ok()))
+}
+
+/// Eine Station dieses Worktrees hat gemeldet oder ist fertig (ADR 093): Ihr Build-Ordner steht im
+/// Aufräumvorschlag.
+pub fn worktree_has_finished_station(
+    connection: &Connection,
+    worktree_id: i64,
+) -> Result<bool, CommandError> {
+    let found: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM implementation_stations WHERE worktree_id = ?1 \
+             AND (reported_at IS NOT NULL OR completed_at IS NOT NULL) LIMIT 1",
+            params![worktree_id],
+            |row: &Row<'_>| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+/// `true`, solange die Station noch starten kann (ADR 093, Warten auf ihren Worktree): Sie besteht, ist weder
+/// gestartet noch fertig, und ihre Umsetzung läuft. Eine entfernte Station ist es nicht.
+pub fn station_may_start(connection: &Connection, station_id: &str) -> Result<bool, CommandError> {
+    let found: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM implementation_stations s \
+             JOIN implementation_phases p ON p.id = s.phase_id \
+             JOIN implementations i ON i.id = p.implementation_id \
+             WHERE s.id = ?1 AND s.started_at IS NULL AND s.completed_at IS NULL \
+             AND s.released_at IS NULL AND i.cancelled_at IS NULL AND i.finished_at IS NULL",
+            params![station_id],
+            |row: &Row<'_>| row.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
 }
 
 /// `true`, wenn die Station der Session angenommen ist (`completed_at`, ADR 070); eine Session ohne Station ist es nicht.

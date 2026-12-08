@@ -544,3 +544,25 @@ fn the_overhead_of_the_own_agent_stays_within_the_stated_value() {
         super::AGENT_OVERHEAD_TOKENS
     );
 }
+
+#[test]
+fn the_agent_name_is_claude_codex_or_the_name_of_the_endpoint() {
+    use super::{Provider, agent_name};
+    use crate::endpoints::model::EndpointChoice;
+
+    let endpoints = [stored("e1", "GPU-Server")];
+    let on = |id: &str| {
+        Provider::Endpoint(EndpointChoice {
+            endpoint_id: id.to_owned(),
+            model: "Qwen/Qwen3-32B".to_owned(),
+        })
+    };
+    assert_eq!(agent_name(&Provider::Claude, &endpoints), "Claude");
+    assert_eq!(agent_name(&Provider::Codex, &endpoints), "Codex");
+    assert_eq!(agent_name(&on("e1"), &endpoints), "GPU-Server");
+    assert_eq!(
+        agent_name(&on("weg"), &endpoints),
+        "Ein lokales Modell",
+        "ein gelöschter Endpunkt hat keinen Namen mehr"
+    );
+}

@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::db::Database;
 use crate::db::repositories::{self as rows, RepositoryRow};
 use crate::error::CommandError;
-use crate::filesystem::workspace::DATA_DIR_NAME;
+use crate::filesystem::workspace::data_dir_under;
 use crate::git;
 use crate::worktrees::normalized_dir;
 use model::{KnownRepository, RepositoryKind};
@@ -113,7 +113,7 @@ fn has_git_above(path: &Path) -> bool {
 fn check_folder_allowed(dir: &Path, home: &Path) -> Result<(), CommandError> {
     let dir_text = normalized_dir(dir);
     let home_text = normalized_dir(home);
-    let data_text = normalized_dir(&home.join(DATA_DIR_NAME));
+    let data_text = normalized_dir(&data_dir_under(home));
     let is_drive_root = dir.parent().is_none();
     let is_home_or_above = is_same_or_inside(&home_text, &dir_text);
     let is_data_dir = is_same_or_inside(&dir_text, &data_text);

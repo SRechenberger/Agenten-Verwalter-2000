@@ -538,3 +538,26 @@ fn the_summary_names_the_project_only_for_the_recipient_in_another_project() {
         "{text}"
     );
 }
+
+#[test]
+fn the_summary_of_a_box_names_the_agent_that_asks_not_always_claude() {
+    let request = ToolRequest::SendMessage {
+        recipients: vec![sender("fa")],
+        message: "Hallo".to_owned(),
+        subject: None,
+        other_projects: Vec::new(),
+        chain: None,
+    };
+    let text = super::tool_question_by(&request, "GPU-Server").question;
+    assert!(
+        text.starts_with("GPU-Server möchte eine Nachricht an Session 4 „Architekt“ senden:"),
+        "{text}"
+    );
+    let proposal = ToolRequest::GetTldr {
+        target: sender("fa"),
+    };
+    assert_eq!(
+        super::tool_question_by(&proposal, "Codex").question,
+        "Codex möchte das TL;DR von Session 4 „Architekt“ lesen."
+    );
+}

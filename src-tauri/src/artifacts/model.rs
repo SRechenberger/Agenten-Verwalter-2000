@@ -79,6 +79,10 @@ pub struct Artifact {
     pub entries: Option<u32>,
     /// Html, Site oder ein Typ mit Betrachter; sonst zeigt die Oberfläche die Rest-Karte.
     pub viewable: bool,
+    /// `true`: „Mit Standardprogramm öffnen“ ist gesperrt, das Ziel könnte ein Programm starten
+    /// (`artifacts::is_program_locked`, ADR 091).
+    #[serde(default)]
+    pub executable: bool,
     /// Letzte Änderung, ms seit 1970.
     pub modified_at: f64,
     /// Session des Vorhabens, die das Artefakt angelegt hat (Tabelle `session_files`, kleinste erste

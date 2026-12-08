@@ -1,0 +1,16 @@
+$ tauri dev --config '{"build":{"devUrl":"http://localhost:1452","beforeDevCommand":"pnpm dev --port 1452 --strictPort"}}'
+     Running BeforeDevCommand (`pnpm dev --port 1452 --strictPort`)
+$ vite --port 1452 --strictPort
+
+  VITE v8.3.1  ready in 674 ms
+
+  ➜  Local:   http://localhost:1452/
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info Watching /home/srechenberger/Coding/Agenten-Verwalter-2000-wt-fix-nacharbeiten-aktivitaet/src-tauri for changes...
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.73s
+     Running `target/debug/verwalter`
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+16:37:35 [vite] (client) hmr update /src/features/background/VirtualPanelList.tsx
+[ELIFECYCLE] Command failed with exit code 143.
+[ELIFECYCLE] Command failed.

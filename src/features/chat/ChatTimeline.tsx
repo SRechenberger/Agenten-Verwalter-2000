@@ -39,21 +39,21 @@ import { TodoList } from '@/features/chat/TodoList';
 import { ToolGroup } from '@/features/chat/ToolGroup';
 import { COMPACT_WAIT_MARK, compactPhaseOf } from '@/features/chat/compactTexts';
 import { UserMessage } from '@/features/chat/UserMessage';
-import { commandDurations } from '@/features/chat/toolSummary';
 import {
   runBody,
   runInputOf,
   runText,
   statusParts,
   findActiveTodoLabel,
+  waitingCountLabel,
 } from '@/features/chat/statusLine';
 import type { StatusParts } from '@/features/chat/statusLine';
 import { useStatusLine } from '@/features/chat/useStatusLine';
 import type { StatusLine } from '@/features/chat/useStatusLine';
 import { WorkingIndicator } from '@/features/chat/WorkingIndicator';
-import { useSessionBackground } from '@/features/background/useSessionBackground';
 import type { RunView } from '@/features/runs/runTexts';
 import { useRunView } from '@/features/runs/useRunView';
+import type { LinkSession } from '@/features/files/openFromLink';
 import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
@@ -104,6 +104,8 @@ interface ChatTimelineProps {
   entries: readonly ChatEntry[];
   /** Subagenten und Hintergrundprozesse nach `toolUseId`; ihre Werkzeug-Zeilen werden zu eigenen Zeilen. */
   backgroundByToolUseId: ReadonlyMap<string, BackgroundItem>;
+  /** Dauer beendeter Befehle nach `toolUseId`, für die Zeilen der Werkzeuge. */
+  durationByToolUseId: ReadonlyMap<string, number>;
   /** Für die Karten im Verlauf: Titel, Uhrzeit und ob die Datei noch da ist. */
   artifacts: ArtifactList | null;
   hasMore: boolean;
@@ -140,6 +142,7 @@ export function ChatTimeline({
   session,
   entries,
   backgroundByToolUseId,
+  durationByToolUseId,
   artifacts,
   hasMore,
   loadingOlder,
@@ -167,6 +170,11 @@ export function ChatTimeline({
   const { lock } = answering;
   // Ein Dateiverweis öffnete die Datei am Bildschirm des Hosts: Bei dessen Vorhaben bleibt der Pfad Text.
   const isRemote: boolean = useProjectIsRemote(session.projectId);
+  // Stabil, damit nicht jeder neue Eintrag alle Dateiverweise im Verlauf neu rendert.
+  const linkSession: LinkSession = useMemo(
+    () => ({ sessionId: session.id, projectId: homeIdOf(session) }),
+    [session],
+  );
   // „Session N“ und Session-IDs im Text werden Links (Taiga 108); Namen der Vorhaben für den Tooltip.
   const projects = useProjectAccessStore((state) => state.projects);
   const sessionRefs: SessionRefs = useMemo(
@@ -255,12 +263,6 @@ export function ChatTimeline({
       : hasWaitLine && awaited !== null
         ? runInputOf(awaited)
         : null,
-  );
-  // Die Dauer beendeter Befehle für die Zeilen der Werkzeuge.
-  const { background } = useSessionBackground(session.id);
-  const durationByToolUseId: ReadonlyMap<string, number> = useMemo(
-    () => commandDurations(background?.items ?? []),
-    [background],
   );
   const oldestOpenQuestion: QuestionEntry | null = useMemo(
     () => findOldestOpenQuestion(entries),
@@ -599,7 +601,13 @@ export function ChatTimeline({
     if (hasWaitLine && awaited !== null) {
       const label: string = runText(awaited.description, awaited.title);
       return (
-        <WorkingIndicator main={label} detail={null} count={null} run={run} showsHint={false} />
+        <WorkingIndicator
+          main={label}
+          detail={waitingCountLabel(awaited.count)}
+          count={null}
+          run={run}
+          showsHint={false}
+        />
       );
     }
     const body: string | null =
@@ -662,7 +670,7 @@ export function ChatTimeline({
           </p>
         )}
         <SessionRefsContext.Provider value={sessionRefs}>
-          <FileLinkSessionContext.Provider value={isRemote ? null : session.id}>
+          <FileLinkSessionContext.Provider value={isRemote ? null : linkSession}>
             <div
               className="chat-timeline__surface"
               style={{ height: `${String(Math.max(totalSize, containerHeight))}px` }}

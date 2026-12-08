@@ -894,3 +894,141 @@ fn the_plan_of_a_sprint_binds_its_implementation_and_the_view_carries_the_sprint
     assert_eq!(sprint.implementation_id.as_deref(), Some(view.id.as_str()));
     assert_eq!(view.sprint_id.as_deref(), Some(sprint.id.as_str()));
 }
+
+#[test]
+fn a_cancelled_sprint_never_shows_its_resting_station_as_running() {
+    use crate::implementation::model::StationState;
+
+    let scratch = Scratch::new("abgebrochen");
+    let registry = registry_with(None);
+    let (sprint, _, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    let state_of = || {
+        let shown = registry.implementation_view(&view.id).expect("Ansicht");
+        (first_station(&shown).state, shown.urgency)
+    };
+    assert_eq!(state_of().0, StationState::Running, "vor dem Abbruch");
+    registry
+        .database
+        .with(|connection| implementation_rows::cancel(connection, &view.id, 1.0))
+        .expect("abgebrochen");
+
+    child_master.lock().status = SessionStatus::Completed;
+    let (state, urgency) = state_of();
+    assert_eq!(state, StationState::Pending, "der Master ruht");
+    assert_eq!(urgency, StationState::Pending, "keine neue Dringlichkeit");
+    let shown = registry.implementation_view(&view.id).expect("Ansicht");
+    assert_eq!(
+        first_station(&shown)
+            .project
+            .as_ref()
+            .and_then(|project| project.master_state.as_deref()),
+        Some("completed"),
+        "die Karte sagt wie heute „Master ruht“"
+    );
+
+    child_master.lock().status = SessionStatus::Running;
+    assert_eq!(state_of().0, StationState::Running, "der Master arbeitet");
+}
+
+#[test]
+fn a_waiting_child_master_shows_asking_only_when_its_question_lies_with_the_user() {
+    use crate::agents::event::{Question, QuestionKind, SessionRef};
+    use crate::sessions::model::QuestionRelay;
+
+    let scratch = Scratch::new("fragt");
+    let registry = registry_with(None);
+    let (sprint, sprint_master, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    let master_state = || {
+        let shown = registry.implementation_view(&view.id).expect("Ansicht");
+        first_station(&shown)
+            .project
+            .as_ref()
+            .and_then(|project| project.master_state.clone())
+    };
+    assert_eq!(master_state().as_deref(), Some("paused"));
+
+    child_master.lock().ask(
+        &mut Outbox::default(),
+        "ask-1".to_owned(),
+        QuestionKind::AskUser,
+        vec![Question {
+            question: "Soll es auch /api/v0/models geben?".to_owned(),
+            header: String::new(),
+            options: Vec::new(),
+            multi_select: false,
+        }],
+        serde_json::Value::Null,
+        None,
+    );
+    assert_eq!(
+        master_state().as_deref(),
+        Some("asking"),
+        "ohne Kette liegt die Frage beim Nutzer"
+    );
+
+    let relay = |holder: Option<SessionRef>| QuestionRelay {
+        question_id: "ask-1".to_owned(),
+        sprint: sprint.title.clone(),
+        asker: "Master „Vorhaben a“".to_owned(),
+        hops: Vec::new(),
+        holder,
+    };
+    child_master.lock().question_relay = Some(relay(Some(SessionRef {
+        id: sprint_master.id.clone(),
+        number: sprint_master.number,
+        title: "Sprint-Master".to_owned(),
+    })));
+    assert_eq!(
+        master_state().as_deref(),
+        Some("waiting"),
+        "bei einem Master der Kette fragt der Master nicht den Nutzer (F4)"
+    );
+
+    child_master.lock().question_relay = Some(relay(None));
+    assert_eq!(
+        master_state().as_deref(),
+        Some("asking"),
+        "hochgereicht bis zum Nutzer"
+    );
+}
+
+#[test]
+fn a_child_master_reports_the_sprint_implementation_with_its_fresh_master_state() {
+    use crate::agents::event::{Question, QuestionKind};
+
+    let scratch = Scratch::new("kind-master-meldet");
+    let registry = registry_with(None);
+    let (sprint, sprint_master, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    let reported = |session: &Session| {
+        registry.child_master_view(&session.id).map(|shown| {
+            first_station(&shown)
+                .project
+                .as_ref()
+                .and_then(|project| project.master_state.clone())
+        })
+    };
+    assert_eq!(reported(&child_master), Some(Some("paused".to_owned())));
+    assert_eq!(reported(&sprint_master), None, "nur der Kind-Master meldet");
+
+    child_master.lock().ask(
+        &mut Outbox::default(),
+        "ask-1".to_owned(),
+        QuestionKind::AskUser,
+        vec![Question {
+            question: "Soll es auch /api/v0/models geben?".to_owned(),
+            header: String::new(),
+            options: Vec::new(),
+            multi_select: false,
+        }],
+        serde_json::Value::Null,
+        None,
+    );
+    assert_eq!(
+        reported(&child_master),
+        Some(Some("asking".to_owned())),
+        "die gemeldete Umsetzung trägt den neuen Zustand"
+    );
+}

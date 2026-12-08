@@ -4,6 +4,7 @@ import { SessionImageViewer } from '@/features/attachments/ImageViewer';
 import { ChatTaskRow, type ChatTaskActions } from '@/features/chat/ChatTaskRow';
 import { chatTasks, type ChatCard, type ChatTasks } from '@/features/chat/chatTasks';
 import { ChatTimeline, type JumpRequest } from '@/features/chat/ChatTimeline';
+import { SessionHintBar } from '@/features/behavior/SessionHintBar';
 import { Composer } from '@/features/chat/Composer';
 import { useChatEntries } from '@/features/chat/useChatEntries';
 import { useNow } from '@/features/background/useNow';
@@ -36,6 +37,8 @@ interface ChatViewProps {
   session: SessionSummary;
   projectName: string;
   backgroundByToolUseId: ReadonlyMap<string, BackgroundItem>;
+  /** Dauer beendeter Befehle nach `toolUseId`. */
+  durationByToolUseId: ReadonlyMap<string, number>;
   /** Artefakte des Vorhabens; `null`, bis die erste Abfrage antwortet. */
   artifacts: ArtifactList | null;
   /** Nimmt eine angelegte Session in die Liste auf und wählt sie aus. */
@@ -64,6 +67,7 @@ export function ChatView({
   session,
   projectName,
   backgroundByToolUseId,
+  durationByToolUseId,
   artifacts,
   onSessionCreated,
   selfRelease,
@@ -194,6 +198,7 @@ export function ChatView({
         session={session}
         entries={entries}
         backgroundByToolUseId={backgroundByToolUseId}
+        durationByToolUseId={durationByToolUseId}
         artifacts={artifacts}
         hasMore={hasMore}
         loadingOlder={loadingOlder}
@@ -234,6 +239,7 @@ export function ChatView({
         )}
       </div>
       <div ref={bottomRef} className="chat-view__bottom">
+        <SessionHintBar session={session} />
         <Composer
           session={session}
           onSessionCreated={onSessionCreated}

@@ -9,7 +9,7 @@ export function mentionInChat(sessionId: string, label: string): void {
   const separator: string = draft === '' || /\s$/.test(draft) ? '' : ' ';
   useSessionsStore.getState().showView('chat');
   useChatStore.getState().setDraft(sessionId, `${draft}${separator}Zu ${label}: `);
-  // Der Chat wird beim Wechsel aus den Changes neu gemountet — das Textfeld gibt es erst im nächsten Frame.
+  // Der Chat wird beim Wechsel aus „Dateien“ neu gemountet — das Textfeld gibt es erst im nächsten Frame.
   window.requestAnimationFrame(() => {
     document.getElementById(COMPOSER_INPUT_ID)?.focus();
   });

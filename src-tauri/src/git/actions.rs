@@ -1,5 +1,5 @@
 //! Schreibende Git-Befehle der Changes einer Session (ADR 025): Commit, Push, Pull, Fetch, Branch
-//! wechseln, anlegen und löschen, Verwerfen, Stash, Merge, Rebase, Ticket-Worktree. Ob die Sperre
+//! wechseln, anlegen und löschen, Verwerfen, Stash, Merge, Rebase. Ob die Sperre
 //! greift, prüft der Command davor.
 use std::path::Path;
 use std::process::Stdio;
@@ -11,7 +11,6 @@ use crate::git;
 use crate::git::model::{GitOperation, GitSwitchMode};
 use crate::git::status;
 use crate::processes::{self, hide_console};
-use crate::worktrees;
 
 const COMMIT_CONVENTION_PATH: &str = "docs/conventions/commits.md";
 const SUGGEST_CONVENTION_MAX_CHARS: usize = 8_000;
@@ -217,39 +216,6 @@ pub fn delete_branch(dir: &Path, branch: &str, force: bool) -> Result<(), Comman
     git::delete_branch(dir, branch, force)
 }
 
-/// Legt `<Ordner des Haupt-Checkouts>-wt-<name>` neben `main_dir` an, mit neuem Branch `name` vom
-/// aktuellen `HEAD`, und gibt den Ordnernamen zurück. Der Name darf nur Zeichen haben, an denen der
-/// Agent den Ordner im Text wiedererkennt (`worktrees::mentioned_ticket_worktrees`).
-pub fn create_ticket_worktree(main_dir: &Path, name: &str) -> Result<String, CommandError> {
-    git::check_branch_name(main_dir, name)?;
-    let suffix = name.replace('/', "-");
-    if !suffix.chars().all(worktrees::is_folder_character) {
-        return Err(CommandError::Git(format!(
-            "„{name}“ geht nicht als Ordnername — nur Buchstaben, Ziffern, - _ . und /."
-        )));
-    }
-    let (Some(parent), Some(main_name)) = (main_dir.parent(), main_dir.file_name()) else {
-        return Err(CommandError::Internal(format!(
-            "Ungültiger Ordner {}",
-            main_dir.display()
-        )));
-    };
-    let folder = format!(
-        "{}{}{suffix}",
-        main_name.to_string_lossy(),
-        worktrees::TICKET_WORKTREE_INFIX
-    );
-    let path = parent.join(&folder);
-    if path.exists() {
-        return Err(CommandError::Git(format!("Ordner {folder} gibt es schon.")));
-    }
-    if git::branch_exists(main_dir, name)? {
-        return Err(CommandError::Git(format!("Branch {name} gibt es schon.")));
-    }
-    git::worktree_add_new(main_dir, &path, name, "HEAD")?;
-    Ok(folder)
-}
-
 /// Das Programm, das VS Code öffnet: unter Windows `code.cmd`, weil `code` dort ein `.cmd`-Skript ist,
 /// das ein direkter Start ohne Endung nicht findet.
 fn vs_code_program(windows: bool) -> &'static str {
@@ -264,8 +230,32 @@ fn vs_code_command(windows: bool, dir: &Path) -> std::process::Command {
     command
 }
 
+/// `code <Datei>`, mit Zeile `code --goto <Datei>:<Zeile>`; sonst wie `vs_code_command`.
+fn vs_code_file_command(windows: bool, file: &Path, line: Option<u32>) -> std::process::Command {
+    let mut command = processes::command(vs_code_program(windows));
+    match line {
+        Some(line) => {
+            let mut target = file.as_os_str().to_owned();
+            target.push(format!(":{line}"));
+            command.arg("--goto").arg(target);
+        }
+        None => {
+            command.arg(file);
+        }
+    }
+    command.stdin(Stdio::null());
+    command
+}
+
 pub fn open_in_vs_code(dir: &Path) -> Result<(), CommandError> {
-    let mut command = vs_code_command(cfg!(windows), dir);
+    run_code(vs_code_command(cfg!(windows), dir))
+}
+
+pub fn open_file_in_vs_code(file: &Path, line: Option<u32>) -> Result<(), CommandError> {
+    run_code(vs_code_file_command(cfg!(windows), file, line))
+}
+
+fn run_code(mut command: std::process::Command) -> Result<(), CommandError> {
     hide_console(&mut command);
     let not_found =
         || CommandError::Git("VS Code nicht gefunden (Befehl „code“ fehlt im PATH).".to_owned());
@@ -354,5 +344,22 @@ mod tests {
         let command = vs_code_command(false, Path::new("/tmp/a&b"));
         assert_eq!(command.get_program(), "code");
         assert_eq!(args(&command), ["/tmp/a&b"]);
+    }
+
+    #[test]
+    fn vs_code_opens_a_file_at_its_line_with_goto_and_without_a_shell() {
+        let file = Path::new("C:\\work").join("a&b.rs");
+        let with_line = vs_code_file_command(true, &file, Some(12));
+        assert_eq!(with_line.get_program(), "code.cmd");
+        assert_eq!(
+            args(&with_line),
+            [
+                "--goto".to_owned(),
+                format!("{}:12", file.to_string_lossy())
+            ]
+        );
+        let without = vs_code_file_command(false, Path::new("/x/y.rs"), None);
+        assert_eq!(without.get_program(), "code");
+        assert_eq!(args(&without), ["/x/y.rs"]);
     }
 }

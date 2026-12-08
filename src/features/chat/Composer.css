@@ -57,6 +57,7 @@
 
   &__bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-xs);
     padding: var(--space-xs) var(--space-sm) var(--space-sm);

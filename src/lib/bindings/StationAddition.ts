@@ -3,6 +3,7 @@ import type { EndpointChoice } from "./EndpointChoice";
 import type { OnError } from "./OnError";
 import type { PredecessorsMay } from "./PredecessorsMay";
 import type { ProjectInput } from "./ProjectInput";
+import type { StationWorktree } from "./StationWorktree";
 
 export type StationAddition = { lane: string, stage: string, 
 /**
@@ -13,4 +14,4 @@ model?: 'fable' | 'opusplan' | 'opus' | 'sonnet' | 'haiku',
  * ADR 083: Endpunkt-Modell. Die Werkzeuge nennen es als `model: "<Endpunktname>/<Modell>"`; der Kern
  * löst es vor dem Speichern in diese Wahl auf und leert `model`.
  */
-endpoint?: EndpointChoice, by?: 'agent' | 'you' | 'command' | 'message', skill?: string, brief?: string, agent?: string, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', prompt?: string, id?: string, after?: Array<string>, priority?: number, autoStart?: boolean, onError?: OnError, predecessorsMay?: PredecessorsMay, command?: Array<string>, cwd?: string, to?: string, text?: string, kind?: 'project', project?: ProjectInput, };
+endpoint?: EndpointChoice, by?: 'agent' | 'you' | 'command' | 'message', skill?: string, brief?: string, agent?: string, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', prompt?: string, id?: string, after?: Array<string>, priority?: number, autoStart?: boolean, onError?: OnError, predecessorsMay?: PredecessorsMay, command?: Array<string>, cwd?: string, to?: string, text?: string, kind?: 'project', project?: ProjectInput, worktree?: StationWorktree, folders?: Array<string>, };

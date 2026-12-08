@@ -1,4 +1,4 @@
-//! Review-Kommentare aus der Changes-Ansicht: Prüfung beim Senden und der Text, den der Agent
+//! Review-Kommentare aus der Ansicht „Dateien“: Prüfung beim Senden und der Text, den der Agent
 //! dazu bekommt.
 pub mod model;
 

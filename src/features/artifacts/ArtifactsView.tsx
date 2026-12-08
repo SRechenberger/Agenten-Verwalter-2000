@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { ExecutableLockHint } from '@/components/ExecutableLockHint';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { ArtifactFrame } from '@/features/artifacts/ArtifactFrame';
 import { ArtifactFullscreen } from '@/features/artifacts/ArtifactFullscreen';
@@ -55,6 +56,7 @@ export function ArtifactsView({
   heading = ARTIFACTS_HEADING,
 }: ArtifactsViewProps): ReactElement | null {
   const listWidth = usePanelWidth('artifactsList');
+  const lockId: string = useId();
   // Die Dateien liegen beim Host: Sein Standardprogramm und sein Dateimanager laufen an seinem Bildschirm, nicht hier.
   const isRemote: boolean = useProjectIsRemote(projectId);
   const [reloadToken, setReloadToken] = useState<number>(0);
@@ -403,6 +405,8 @@ export function ArtifactsView({
               <button
                 type="button"
                 className="artifacts__button"
+                disabled={selected.executable}
+                aria-describedby={selected.executable ? lockId : undefined}
                 onClick={(): void => {
                   runOnFile(openArtifactDefault, selected);
                 }}
@@ -425,6 +429,11 @@ export function ArtifactsView({
             )}
           </div>
         </header>
+        {selected.executable && !isRemote && selected.externalDir === undefined ? (
+          <div className="artifacts__lock">
+            <ExecutableLockHint id={lockId} />
+          </div>
+        ) : null}
         {isCommenting ? (
           <div className="artifacts__hint">
             <span>Element anklicken, um es zu kommentieren · Esc beendet</span>
@@ -457,6 +466,7 @@ export function ArtifactsView({
             <ArtifactOtherCard
               item={selected}
               canOpen={!isRemote && selected.externalDir === undefined}
+              lockId={lockId}
               onOpen={(): void => {
                 runOnFile(openArtifactDefault, selected);
               }}

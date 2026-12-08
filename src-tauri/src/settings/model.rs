@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agents::event::{Effort, Mode, ModelId};
+use crate::behavior::Behavior;
 use crate::dashboard::model::DashboardTaskKind;
 use crate::endpoints::model::EndpointChoice;
 use crate::session_tools::model::SelfRelease;
@@ -40,8 +41,8 @@ pub enum NotePlacement {
 pub enum PanelId {
     /// Seitenleiste mit den Vorhaben.
     Sidebar,
-    /// Dateibaum der Changes.
-    ChangesTree,
+    /// Dateibaum der Ansicht „Dateien“.
+    FilesTree,
     /// Liste der Artefakte.
     ArtifactsList,
     /// Hintergrund-Leiste.
@@ -65,7 +66,7 @@ pub enum PanelId {
 #[serde(rename_all = "camelCase")]
 pub struct PanelWidths {
     pub sidebar: Option<u32>,
-    pub changes_tree: Option<u32>,
+    pub files_tree: Option<u32>,
     pub artifacts_list: Option<u32>,
     pub background: Option<u32>,
     pub settings_nav: Option<u32>,
@@ -195,6 +196,15 @@ pub struct Settings {
     // „Master warmhalten bis … Stunden Ruhe“ (ADR 082, Taiga 142): so lange nach dem letzten eigenen Zug
     // hält der Verwalter den Prompt-Cache eines ruhenden Masters mit einem Ping warm; `None` = aus.
     pub master_warm_hours: Option<u32>,
+    // Einrichtungsbefehl je Repository (ADR 093): Schlüssel ist `repositories.path`, Wert der Befehl, der
+    // nach dem Anlegen eines Worktrees in dessen Ordner läuft; Standard leer.
+    pub worktree_setup: BTreeMap<String, String>,
+    // „Mindestbedarf je Worktree“ in GB zu 10⁹ Byte (ADR 093): 1 bis 1000, Standard 10.
+    pub worktree_min_need_gb: u32,
+    // „Warnschwelle“ in GB frei (ADR 093): 1 bis 10000, Standard 30.
+    pub worktree_warn_below_gb: u32,
+    // „Prüftakt“ des freien Platzes in Minuten (ADR 093): 1 bis 60, Standard 5.
+    pub worktree_check_minutes: u32,
     // Freigabeliste der Befehls-Stationen (ADR 073): nur diese Programme führt der Verwalter aus, als
     // bloße Namen ohne Pfad; Standard `gh` und `glab`.
     pub command_programs: Vec<String>,
@@ -220,6 +230,11 @@ pub struct Settings {
     pub activity_open: bool,
     // Tonsignal bei neuen Karten (ADR 088); gilt je Gerät.
     pub sounds: SoundSettings,
+    // Ergänzungen des Nutzers zur Anleitung für Agenten (ADR 092): Schlüssel `kern` oder die Id eines
+    // Themas, Wert der Text (höchstens 8000 Zeichen, nie leer).
+    pub guide_addenda: BTreeMap<String, String>,
+    // Verhalten der Agenten auf der Ebene global (ADR 092); die engeren Ebenen überschreiben es je Feld.
+    pub behavior: Behavior,
 }
 
 /// Was die Einstellungsseite zeigt: die Werte und die Ordner, die sie nur anzeigt.
@@ -294,6 +309,23 @@ pub enum SettingsChange {
     MasterWarmHours {
         value: Option<u32>,
     },
+    // `None` oder ein leerer Befehl löscht den Eintrag des Repositorys (ADR 093).
+    WorktreeSetup {
+        repository: String,
+        command: Option<String>,
+    },
+    // 1 bis 1000 (ADR 093).
+    WorktreeMinNeedGb {
+        value: u32,
+    },
+    // 1 bis 10000 (ADR 093).
+    WorktreeWarnBelowGb {
+        value: u32,
+    },
+    // 1 bis 60 (ADR 093).
+    WorktreeCheckMinutes {
+        value: u32,
+    },
     // `None` = unbegrenzt (ADR 068).
     MaxAgents {
         value: Option<u32>,
@@ -352,5 +384,15 @@ pub enum SettingsChange {
     // Ersetzt den ganzen Wert (ADR 088); der Kern klemmt die Lautstärken und lässt leere Einträge weg.
     Sounds {
         value: SoundSettings,
+    },
+    // Setzt die Ergänzung zu `topic` (`kern` oder die Id eines Themas); ein leerer Text (nach `trim`)
+    // entfernt sie (ADR 092).
+    GuideAddendum {
+        topic: String,
+        text: String,
+    },
+    // Ersetzt das ganze Verhalten auf der Ebene global (ADR 092).
+    Behavior {
+        value: Behavior,
     },
 }

@@ -2,6 +2,8 @@
 
 **Status:** angenommen · **Datum:** 2026-10-05
 
+Geändert durch ADR 090: Ziel des Klicks (Quelltext und Dokumente öffnen in „Dateien“, HTML und PDF im Standardprogramm).
+
 ## Kontext
 
 Agenten nennen in ihren Antworten Dateien, die der Benutzer ansehen soll — in facepass etwa die Change-Übersichten unter `reports/`, die ungetrackt liegen und in den Changes nicht auftauchen. Bisher musste der Benutzer sie im Explorer suchen. Ein Klick auf den Pfad soll die Datei mit dem Standardprogramm von Windows öffnen. Der Pfad stammt aus einer Agenten-Antwort, also aus fremdem Text: Das Standardprogramm von `.cmd`, `.exe` oder `.lnk` führt die Datei aus.
@@ -34,3 +36,7 @@ Agenten nennen in ihren Antworten Dateien, die der Benutzer ansehen soll — in 
 - **Darstellung im Fließtext:** Der Link ist ein Knopf (`inline-block` in WebKitGTK) und bricht nicht in sich um; eine lange ID springt als Ganzes in die nächste Zeile.
 - **Wo:** Agentenantworten (Plugin `remarkSessionRefs` setzt Links mit dem Schema `session-ref:`, `MarkdownLink` und `InlineCode` lösen sie auf) und Nutzernachrichten (`SessionRefText`).
 - **Technik:** Die Erkennung ist die reine Funktion `splitSessionRefs` in `src/lib/sessionRefs.ts` (Selbsttest `sessionRefs.selftest.ts`). Die Sessions kommen über `SessionRefsContext`, gesetzt in `ChatTimeline`; keine neue Abhängigkeit, der Core ändert sich nicht.
+
+## Nachtrag: Stufe 2, Session-Dateien (Taiga 292, 387)
+
+Dateilinks außerhalb der Repositories werden zu einer Session-Datei oder einem Artefakt, und die Pfade, die der Agent in seinen Antworten nennt, werden erfasst: [ADR 091](091-betrachter.md), Nachtrag „Stufe 2, Session-Dateien“, Abschnitte „Erfassen“ und „Dateilinks“.

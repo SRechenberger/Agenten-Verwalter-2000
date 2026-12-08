@@ -54,6 +54,7 @@ import { StationFlowSection } from '@/features/implementation/StationFlowSection
 import { typeNamed, typeOfStation } from '@/features/implementation/stationAgent';
 import { type WaitChip, waitChip } from '@/features/implementation/stationLive';
 import { stationTone } from '@/features/implementation/stationState';
+import { stationWorktreeText } from '@/features/worktrees/worktreeTexts';
 import type { AgentType } from '@/lib/bindings/AgentType';
 import type { EndpointChoice } from '@/lib/bindings/EndpointChoice';
 import type { OperatingMode } from '@/lib/bindings/OperatingMode';
@@ -348,7 +349,7 @@ export function StationCard({
               onShowChanges(station.id);
             }}
           >
-            Changes · {String(changesCount)} Dateien
+            Dateien · {String(changesCount)} geändert
           </button>
         )}
       </div>
@@ -361,7 +362,9 @@ export function StationCard({
       aria-label={stationDisplay(station)}
     >
       <div className="station-card__head">
-        <b className="station-card__title">{stationDisplay(station)}</b>
+        <b className="station-card__title" title={stationDisplay(station)}>
+          {stationDisplay(station)}
+        </b>
         <span className="station-card__number">{number}</span>
         <StationProviderMark session={session} operatingMode={operatingMode} />
         <TempoStation
@@ -381,6 +384,14 @@ export function StationCard({
           </span>
         )}
       </p>
+      {station.worktreePath !== undefined && (
+        <p className="station-card__worktree" title={station.worktreePath}>
+          {stationWorktreeText(station.worktreePath, station.worktree?.access)}
+        </p>
+      )}
+      {station.waitsFor !== undefined && (
+        <p className="station-card__worktree">{station.waitsFor}</p>
+      )}
       {renderPurpose()}
       {station.released && (
         <span className="station-card__mark station-card__mark--ok" title={RELEASED_TITLE}>

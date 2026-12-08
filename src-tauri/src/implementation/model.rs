@@ -11,6 +11,7 @@ use crate::db::enum_from_text;
 use crate::endpoints::model::EndpointChoice;
 use crate::projects::model::ProjectPriority;
 use crate::sessions::model::SessionSummary;
+use crate::worktrees::model::WorktreeAccess;
 
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_SOURCE_CHARS: usize = 300;
@@ -239,6 +240,21 @@ pub struct StationView {
     // ADR 084, Sprint-Station: das Vorhaben, seine Bindung, sein Fortschritt und der Zustand seines Masters.
     // `None` bei einer anderen Art.
     pub project: Option<ProjectStation>,
+    // Ab hier ADR 093: der Worktree aus dem Plan, sein Ordner (aufgelöst, sobald die Station ihn hat, sonst
+    // geplant) und worauf die Station wartet („wartet auf Platz: …“, „wartet: <label> schreibt in …“).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree: Option<StationWorktree>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree_path: Option<String>,
+    // ADR 094: die Ordner aus dem Plan; `None` ohne Feld.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub waits_for: Option<String>,
 }
 
 /// Das Vorhaben einer Sprint-Station (ADR 084). `child_*` sind gesetzt, sobald die Station es angelegt hat.
@@ -253,7 +269,8 @@ pub struct ProjectStation {
     pub child_master_session_id: Option<String>,
     /// Angenommene von allen Stationen der Umsetzungen des Kind-Vorhabens; `None` ohne Station.
     pub progress: Option<ProjectProgress>,
-    /// Zustand der Kind-Master-Session (`SessionStatus` als Text); `None` ohne Master.
+    /// Zustand der Kind-Master-Session (`SessionStatus` als Text, dazu `asking`, wenn der wartende Master eine
+    /// Frage beim Nutzer hat); `None` ohne Master.
     pub master_state: Option<String>,
 }
 
@@ -280,6 +297,103 @@ pub struct ProjectInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "'high' | 'normal' | 'low' | 'paused'")]
     pub priority: Option<String>,
+}
+
+// Der Worktree einer Agenten-Station im Plan (ADR 093): genau eines von `path` (Ordner eines aktiven
+// Worktrees des Vorhabens) oder `repository` mit `branch` (der Verwalter legt ihn beim Start an, `base` wie
+// beim Anlegen). `access` ohne Angabe `write`; ein Worktree hat zu jeder Zeit höchstens einen Schreiber.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StationWorktree {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub access: Option<WorktreeAccess>,
+}
+
+impl StationWorktree {
+    /// `write` ohne Angabe.
+    pub fn access(&self) -> WorktreeAccess {
+        self.access.unwrap_or(WorktreeAccess::Write)
+    }
+
+    pub fn trimmed(&self) -> StationWorktree {
+        let text = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|value: &&str| !value.is_empty())
+                .map(str::to_owned)
+        };
+        StationWorktree {
+            path: text(&self.path),
+            repository: text(&self.repository),
+            branch: text(&self.branch),
+            base: text(&self.base),
+            access: self.access,
+        }
+    }
+}
+
+/// Der Satz, wenn eine Station, die keine Agenten-Station ist, `worktree` nennt (ADR 093).
+pub(crate) fn worktree_only_at_agents(field: &str) -> String {
+    format!(
+        "{field}.worktree: nur an Agenten-Stationen, nicht bei by \"{BY_USER}\", \"{BY_COMMAND}\", \"{BY_MESSAGE}\" oder kind \"{KIND_PROJECT}\""
+    )
+}
+
+/// Die Form des Feldes `folders` (ADR 094): nur an Agenten-Stationen. Ob jeder Eintrag zum Vorhaben gehört,
+/// prüft die Registry (`check_station_folders`).
+fn check_folders_field(station: &StationInput) -> Result<(), String> {
+    if station.folders.is_some() && station.kind() != StationKind::Agent {
+        return Err(FOLDERS_ONLY_AT_AGENTS.to_owned());
+    }
+    Ok(())
+}
+
+/// Der Satz, wenn eine Station, die keine Agenten-Station ist, `folders` nennt (ADR 094).
+pub(crate) const FOLDERS_ONLY_AT_AGENTS: &str = "Abgelehnt: folders gilt nur für Agenten-Stationen (nicht bei by command, message, you und nicht bei kind project).";
+
+/// Die Form des Feldes `worktree` (ADR 093): nur an Agenten-Stationen, genau eines von `path` (absolut) und
+/// `repository` mit `branch`, `base` nur dort. Ob der Ordner und das Repository zum Vorhaben gehören, prüft die
+/// Registry (`check_station_worktrees`).
+fn check_worktree_field(field: &str, station: &StationInput) -> Result<(), String> {
+    let Some(worktree) = station.worktree_spec() else {
+        return Ok(());
+    };
+    if station.kind() != StationKind::Agent {
+        return Err(worktree_only_at_agents(field));
+    }
+    match (&worktree.path, &worktree.repository, &worktree.branch) {
+        (Some(path), None, None) => {
+            if worktree.base.is_some() {
+                return Err(format!(
+                    "{field}.worktree.base: nur mit repository und branch"
+                ));
+            }
+            if !std::path::Path::new(path).is_absolute() {
+                return Err(format!(
+                    "{field}.worktree.path: ein absoluter Ordner, nicht „{path}“"
+                ));
+            }
+            Ok(())
+        }
+        (None, Some(_), Some(_)) => Ok(()),
+        _ => Err(format!(
+            "{field}.worktree: genau eines von path oder repository mit branch"
+        )),
+    }
 }
 
 /// Empfänger, Vorlage und zugestellter Text einer Station „Nachricht“.
@@ -557,6 +671,14 @@ pub struct StationPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text: Option<String>,
+    // ADR 093: nur bei einer nicht gestarteten Agenten-Station; ersetzt die Angabe ganz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree: Option<StationWorktree>,
+    // ADR 094: nur bei einer nicht gestarteten Agenten-Station; ersetzt die Liste, eine leere entfernt sie.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<String>>,
 }
 
 /// Die Übergabenotiz einer Fertigmeldung (ADR 061, Werkzeuge): `note` ergänzt den Auftrag jedes
@@ -740,6 +862,14 @@ pub struct StationInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub project: Option<ProjectInput>,
+    // ADR 093: der Worktree einer Agenten-Station.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub worktree: Option<StationWorktree>,
+    // ADR 094: Ordner, die die Station beim Start als zugewiesene Ordner bekommt (nur Agenten-Stationen).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folders: Option<Vec<String>>,
 }
 
 /// Die Einstellungen einer Station von der Karte (ADR 060): `implementation_set_station_agent`
@@ -812,6 +942,23 @@ impl StationInput {
 
     pub fn is_by_user(&self) -> bool {
         self.by.as_deref() == Some(BY_USER)
+    }
+
+    /// Der Worktree aus dem Plan, getrimmt; leere Texte fallen weg (ADR 093).
+    pub fn worktree_spec(&self) -> Option<StationWorktree> {
+        self.worktree.as_ref().map(StationWorktree::trimmed)
+    }
+
+    /// Die Ordner aus dem Plan, getrimmt; leere Einträge und eine leere Liste fallen weg (ADR 094).
+    pub fn folders_spec(&self) -> Option<Vec<String>> {
+        let folders: Vec<String> = self
+            .folders
+            .iter()
+            .flatten()
+            .map(|folder: &String| folder.trim().to_owned())
+            .filter(|folder: &String| !folder.is_empty())
+            .collect();
+        (!folders.is_empty()).then_some(folders)
     }
 
     pub fn kind(&self) -> StationKind {
@@ -940,6 +1087,8 @@ pub fn validate_station(field: &str, station: &StationInput) -> Result<(), Strin
     check_command_fields(field, station)?;
     message::check_fields(field, station)?;
     check_project_fields(field, station)?;
+    check_worktree_field(field, station)?;
+    check_folders_field(station)?;
     if let Some(skill) = &station.skill {
         check_length(
             &format!("{field}.skill"),

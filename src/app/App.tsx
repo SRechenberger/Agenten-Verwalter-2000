@@ -17,6 +17,7 @@ import { IMPLEMENTATION_ARTIFACTS_HEADING } from '@/features/artifacts/artifactT
 import { ArtifactsView } from '@/features/artifacts/ArtifactsView';
 import { useProjectArtifacts } from '@/features/artifacts/useProjectArtifacts';
 import { ChatView } from '@/features/chat/ChatView';
+import { commandDurations } from '@/features/chat/toolSummary';
 import { DashboardView } from '@/features/dashboard/DashboardView';
 import { useDashboard } from '@/features/dashboard/useDashboard';
 import { useGitStatus } from '@/features/git/useGitStatus';
@@ -33,8 +34,11 @@ import { useImplementations } from '@/features/implementation/useImplementations
 import { useAgentQueueSync } from '@/features/queue/useAgentQueueSync';
 import { useInboxSync } from '@/features/queue/useInboxSync';
 import { countChangedFiles } from '@/features/changes/changesScope';
-import { ChangesView } from '@/features/changes/ChangesView';
 import { useSessionChanges } from '@/features/changes/useSessionChanges';
+import { FilesView } from '@/features/files/FilesView';
+import type { FilesPlace } from '@/features/files/filesReach';
+import { filesViewKeyOfSession } from '@/features/files/openFromLink';
+import { useSessionFileCount } from '@/features/files/useSessionFileCount';
 import { ProjectOverview } from '@/features/projects/ProjectOverview';
 import { chooseSession, sessionsOf } from '@/features/projects/projectStatus';
 import { useProjectGroups } from '@/features/projects/useProjectGroups';
@@ -78,6 +82,7 @@ import type { ArtifactShowEvent } from '@/lib/bindings/ArtifactShowEvent';
 import type { BackgroundItem } from '@/lib/bindings/BackgroundItem';
 import type { Endpoint } from '@/lib/bindings/Endpoint';
 import type { ChangesReach } from '@/lib/bindings/ChangesReach';
+import type { GitSessionStatus } from '@/lib/bindings/GitSessionStatus';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { Sprint } from '@/lib/bindings/Sprint';
 import type { SprintCreated } from '@/lib/bindings/SprintCreated';
@@ -85,6 +90,7 @@ import type { ProjectCreated } from '@/lib/bindings/ProjectCreated';
 import type { ProjectGroup } from '@/lib/bindings/ProjectGroup';
 import type { ProjectRestored } from '@/lib/bindings/ProjectRestored';
 import type { ProjectSummary } from '@/lib/bindings/ProjectSummary';
+import type { SessionChanges } from '@/lib/bindings/SessionChanges';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { TerminalInfo } from '@/lib/bindings/TerminalInfo';
 import type { TerminalPlacement } from '@/lib/bindings/TerminalPlacement';
@@ -100,6 +106,8 @@ import {
   useActivityPlacement,
 } from '@/lib/activityArea';
 import type { ReaderPlacement } from '@/lib/bindings/ReaderPlacement';
+import { useFilesStore } from '@/stores/files';
+import type { PendingLink } from '@/stores/files';
 import { useImplementationStore } from '@/stores/implementation';
 import { useReviewStore } from '@/stores/review';
 import {
@@ -367,9 +375,14 @@ export function App(): ReactElement {
   const chosenSession: SessionSummary | undefined = chooseSession(sessions, activeSessionId);
   const isImplementation: boolean = isOverview && shownImplementation !== undefined;
   const hasProjectRepositories: boolean = (overviewProject?.repositoryNames.length ?? 0) > 0;
-  const currentSession: SessionSummary | undefined = isOverview
-    ? overviewSessions[overviewSessions.length - 1]
-    : chosenSession;
+  // Die Sprint-Ansicht hat keine Session (ADR 085): Dock, Bereich Aktivität und Artefakte hängen an dieser
+  // Größe und zeigten sonst die der zuletzt gewählten Session.
+  const currentSession: SessionSummary | undefined =
+    shownSprint !== undefined
+      ? undefined
+      : isOverview
+        ? overviewSessions[overviewSessions.length - 1]
+        : chosenSession;
   // Der Rückfall (`chooseSession`: die erste Session mit eigener Zeile) gilt einmal und bleibt dann stehen: Sie wechselt
   // mit jeder Aktivität, die Ansicht spränge sonst ohne Zutun in eine andere Session.
   const chosenSessionId: string | null = chosenSession?.id ?? null;
@@ -390,13 +403,41 @@ export function App(): ReactElement {
     stationId: shownStationId,
   });
 
-  // Der gewählte Reiter bleibt beim Session-Wechsel stehen; ohne Repository gibt es keine Changes.
-  const isChangesView: boolean = isOverview
-    ? (isImplementation ? implementationView : projectView) === 'changes' && hasProjectRepositories
-    : !isMainReplaced &&
-      activeView === 'changes' &&
+  // Ohne Repository zeigt „Dateien“ nur die Session-Dateien; ob es welche gibt, wird dafür eigens gezählt. Die
+  // Umsetzung bleibt bei den Repositories.
+  const fileCountSessionId: string | null =
+    !isMainReplaced &&
+    currentSession !== undefined &&
+    !isImplementation &&
+    (isOverview ? !hasProjectRepositories : currentSession.repositoryCount === 0)
+      ? currentSession.id
+      : null;
+  // Ein Dateilink mitten im Zug kann auf die erste Session-Datei zeigen: er muss neu zählen lassen, sonst öffnet
+  // sich der Reiter erst beim nächsten Statuswechsel.
+  const waitingSessionFile: string = useFilesStore((state) => {
+    const link: PendingLink | null | undefined =
+      state.selections[filesViewKeyOfSession(fileCountSessionId ?? '')]?.pendingLink;
+    return link?.kind === 'session' ? link.path : '';
+  });
+  const sessionFileCount: number | null = useSessionFileCount(
+    fileCountSessionId,
+    `${currentSession?.status ?? ''}|${waitingSessionFile}`,
+  );
+  const hasSessionFiles: boolean = (sessionFileCount ?? 0) > 0;
+  // Der gewählte Reiter bleibt beim Session-Wechsel stehen; ohne Repository gibt es „Dateien“ nur mit
+  // Session-Dateien.
+  let isFilesView: boolean;
+  if (!isOverview) {
+    isFilesView =
+      !isMainReplaced &&
+      activeView === 'files' &&
       currentSession !== undefined &&
-      currentSession.repositoryCount > 0;
+      (currentSession.repositoryCount > 0 || hasSessionFiles);
+  } else if (isImplementation) {
+    isFilesView = implementationView === 'files' && hasProjectRepositories;
+  } else {
+    isFilesView = projectView === 'files' && (hasProjectRepositories || hasSessionFiles);
+  }
   // Die Artefakte gehören dem Vorhaben; in der Übersicht fragt die neueste Session ab (wie bei den Changes).
   const { list: artifacts }: { list: ArtifactList | null } = useProjectArtifacts(
     isMainReplaced ? null : (currentSession?.id ?? null),
@@ -449,17 +490,64 @@ export function App(): ReactElement {
   } = useSessionChanges(
     isMainReplaced ? null : isImplementation ? anchorSession : (currentSession ?? null),
     changesReach,
-    isChangesView || isOverview,
+    isFilesView || isOverview,
   );
+
+  const filesViewKey: string = isImplementation
+    ? `implementation:${shownImplementation?.id ?? ''}`
+    : isOverview
+      ? `project:${overviewProjectId ?? ''}`
+      : `session:${currentSession?.id ?? ''}`;
+
+  // Strg P: aus jeder Ansicht des Vorhabens in „Dateien“ und mit dem Fokus ins Suchfeld. Ohne Repository gibt
+  // es nichts zu suchen, dann bleibt das Kürzel unberührt.
+  const canSearchFiles: boolean = isOverview
+    ? hasProjectRepositories
+    : !isMainReplaced && currentSession !== undefined && currentSession.repositoryCount > 0;
+  useEffect(() => {
+    if (!canSearchFiles) {
+      return undefined;
+    }
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (!event.ctrlKey || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p') {
+        return;
+      }
+      event.preventDefault();
+      if (isImplementation) {
+        showImplementationView('files');
+      } else if (isOverview) {
+        showProjectView('files');
+      } else {
+        showView('files');
+      }
+      const files = useFilesStore.getState();
+      files.update(filesViewKey, {
+        focusSearch: (files.selections[filesViewKey]?.focusSearch ?? 0) + 1,
+      });
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return (): void => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [
+    canSearchFiles,
+    isImplementation,
+    isOverview,
+    filesViewKey,
+    showImplementationView,
+    showProjectView,
+    showView,
+  ]);
 
   // Kopfzeile (Zähler), Verlauf (Zeilen) und Panel brauchen dieselben Daten — einmal laden, nicht je Verbraucher.
   // Die Übersicht hat keinen Knopf für das Panel und zeigt deshalb keins.
   const visibleSession: SessionSummary | null =
     isMainReplaced || isOverview ? null : (currentSession ?? null);
   useViewedSession(visibleSession === null ? null : visibleSession.id);
-  // Git-Zustand für Branch-Pille (Kopfzeile) und Git-Leisten (Changes): einmal je sichtbarer Session, nur in der
+  // Git-Zustand für Branch-Pille (Kopfzeile) und Git-Seite („Dateien“): einmal je sichtbarer Session, nur in der
   // Reichweite Session — die Übersicht des Vorhabens bedient kein Git.
-  const { status: gitStatus, reload: reloadGit } = useGitStatus(visibleSession, isChangesView);
+  const { status: gitStatus, reload: reloadGit } = useGitStatus(visibleSession, isFilesView);
+  // Baum und Verlauf des Reiters laden von selbst neu, sobald sich die Changes des Vorhabens ändern.
   const reloadAfterGitAction = useCallback((): void => {
     reloadGit();
     reloadChanges();
@@ -473,6 +561,11 @@ export function App(): ReactElement {
   );
   const backgroundByToolUseId: ReadonlyMap<string, BackgroundItem> = useMemo(
     () => indexByToolUseId(backgroundItems),
+    [backgroundItems],
+  );
+  // Die Dauer beendeter Befehle für die Zeilen der Werkzeuge im Verlauf.
+  const durationByToolUseId: ReadonlyMap<string, number> = useMemo(
+    () => commandDurations(backgroundItems),
     [backgroundItems],
   );
 
@@ -542,7 +635,7 @@ export function App(): ReactElement {
   // Strg+; öffnet die Nebenfrage der Session, deren Chat gerade vor der Eingabeleiste steht. Auf deutscher
   // Tastatur liegt das Semikolon auf Umschalt+Komma: `shiftKey` darf die Abfrage nicht ausschließen.
   const chatSessionId: string | null =
-    visibleSession !== null && !isChangesView && !isArtifactsView && !isNoteTab
+    visibleSession !== null && !isFilesView && !isArtifactsView && !isNoteTab
       ? visibleSession.id
       : null;
   // Die Nebenfrage fragt den Anbieter der Session ab: mit Endpunkt der Endpunkt, sonst die Betriebsart, in
@@ -627,6 +720,38 @@ export function App(): ReactElement {
 
   const startInquiry = useInquiry(handleSessionCreated);
 
+  // „Dateien“ liest ohne Wahl in der Reichweite des Ortes (wie „Changes“); `changes` sind deren Daten.
+  function renderFiles(
+    place: FilesPlace,
+    base: SessionSummary,
+    viewKey: string,
+    implementationId: string | null,
+    git: GitSessionStatus | null,
+  ): ReactElement {
+    const homeId: string = homeIdOf(base);
+    // Die Git-Seite braucht die Changes der Session (Reichweite Session); in den Übersichten gibt es sie nicht.
+    const sessionChanges: SessionChanges | null = place === 'session' ? changes : null;
+    return (
+      <FilesView
+        key={viewKey}
+        viewKey={viewKey}
+        place={place}
+        base={base}
+        implementationId={implementationId}
+        sessions={sessionsOf(homeId, sessions)}
+        implementations={implementations.filter(
+          (candidate: ImplementationView) => (candidate.projectId ?? candidate.sprintId) === homeId,
+        )}
+        defaultChanges={changes}
+        defaultError={changesError}
+        git={git}
+        sessionChanges={sessionChanges}
+        onChanged={reloadAfterGitAction}
+        hasRepositories={place === 'session' ? base.repositoryCount > 0 : hasProjectRepositories}
+      />
+    );
+  }
+
   function renderOverview(project: ProjectSummary, latestSession: SessionSummary): ReactElement {
     // Ein Schlüssel für die ganze Ansicht, nicht je Kind: gleiche Schlüssel an Geschwistern lassen React beim
     // Wechsel Kopfzeilen duplizieren statt ersetzen.
@@ -639,6 +764,7 @@ export function App(): ReactElement {
           activeView={projectViewShown()}
           changesCount={changes === null ? null : countChangedFiles(changes)}
           artifactCount={artifactCount}
+          hasSessionFiles={hasSessionFiles}
           onShowView={showProjectView}
           onProjectChanged={upsertProject}
           terminalCount={runningTerminalCount}
@@ -677,17 +803,13 @@ export function App(): ReactElement {
           }
           sessions={sessions}
           implementations={implementations}
-          changes={
-            <ChangesView
-              key={(anchorSession ?? latestSession).id}
-              session={anchorSession ?? latestSession}
-              changes={changes}
-              error={changesError}
-              reach="implementation"
-              git={null}
-              onChanged={reloadChanges}
-            />
-          }
+          files={renderFiles(
+            'implementation',
+            anchorSession ?? latestSession,
+            `implementation:${implementation.id}`,
+            implementation.id,
+            null,
+          )}
           onNewInquiry={startInquiry}
           terminalCount={runningTerminalCount}
           isTerminalOpen={isTerminalOpen}
@@ -730,11 +852,10 @@ export function App(): ReactElement {
           artifacts={null}
           sessions={sessions}
           implementations={implementations}
-          changes={null}
+          files={null}
           onNewInquiry={startInquiry}
           terminalCount={runningTerminalCount}
-          isTerminalOpen={isTerminalOpen}
-          onToggleTerminal={handleToggleTerminal}
+          isTerminalOpen={false}
           onShowView={showImplementationView}
           onOpenProject={(): void => {
             // Der Sprint hat keine Übersicht; sein Master ist die Session, die ihn leitet.
@@ -754,7 +875,10 @@ export function App(): ReactElement {
     if (isArtifactsView) {
       return 'artifacts';
     }
-    return isChangesView ? 'changes' : 'overview';
+    if (isFilesView) {
+      return 'files';
+    }
+    return 'overview';
   }
 
   function renderOverviewBody(
@@ -774,18 +898,8 @@ export function App(): ReactElement {
         />
       );
     }
-    if (isChangesView) {
-      return (
-        <ChangesView
-          key={latestSession.id}
-          session={latestSession}
-          changes={changes}
-          error={changesError}
-          reach="project"
-          git={null}
-          onChanged={reloadChanges}
-        />
-      );
+    if (isFilesView) {
+      return renderFiles('overview', latestSession, `project:${project.id}`, null, null);
     }
     return (
       <ProjectOverview
@@ -808,7 +922,10 @@ export function App(): ReactElement {
     if (isArtifactsView) {
       return 'artifacts';
     }
-    return isChangesView ? 'changes' : 'chat';
+    if (isFilesView) {
+      return 'files';
+    }
+    return 'chat';
   }
 
   function renderSessionBody(session: SessionSummary): ReactElement {
@@ -825,17 +942,8 @@ export function App(): ReactElement {
         />
       );
     }
-    if (isChangesView) {
-      return (
-        <ChangesView
-          session={session}
-          changes={changes}
-          error={changesError}
-          reach="session"
-          git={gitStatus}
-          onChanged={reloadAfterGitAction}
-        />
-      );
+    if (isFilesView) {
+      return renderFiles('session', session, `session:${session.id}`, null, gitStatus);
     }
     return (
       <ChatView
@@ -843,6 +951,7 @@ export function App(): ReactElement {
         session={session}
         projectName={projectNameOf(session)}
         backgroundByToolUseId={backgroundByToolUseId}
+        durationByToolUseId={durationByToolUseId}
         artifacts={artifacts}
         onSessionCreated={handleSessionCreated}
         selfRelease={
@@ -932,6 +1041,7 @@ export function App(): ReactElement {
             changes={changes}
             gitStatus={gitStatus}
             artifactCount={artifactCount}
+            hasSessionFiles={hasSessionFiles}
             runningActivityCount={countRunning(backgroundItems)}
             isActivityOpen={isActivityOpen}
             onToggleActivity={toggleActivityOpen}

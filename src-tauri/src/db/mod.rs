@@ -5,6 +5,7 @@
 //! darf deshalb kein Code eine Session sperren.
 pub mod agent_types;
 pub mod background;
+pub mod behavior;
 pub mod chat_entries;
 pub mod dashboard;
 pub mod endpoints;
@@ -18,7 +19,9 @@ pub mod repositories;
 pub mod runs;
 pub mod session_commits;
 pub mod session_files;
+pub mod session_folders;
 pub mod session_inbox;
+pub mod session_links;
 pub mod session_messages;
 pub mod session_repositories;
 pub mod session_ticket_worktrees;
@@ -30,6 +33,7 @@ pub mod sprints;
 pub mod tldr;
 pub mod token_usage;
 pub mod tool_details;
+pub mod worktrees;
 
 use std::fs;
 use std::path::Path;

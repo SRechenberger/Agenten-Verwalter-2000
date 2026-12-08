@@ -8,6 +8,7 @@ import {
   periodText,
   progressLong,
   progressShort,
+  isSprintExpanded,
   projectsUnderSprints,
   sprintButtons,
   sprintPhase,
@@ -369,6 +370,48 @@ const cases: [string, unknown, unknown][] = [
       ) ?? []),
     ],
     ['sp1', 'p1', 'p2'],
+  ],
+  ['Leiste: ein laufender Sprint steht offen', isSprintExpanded(sprint(), undefined, false), true],
+  [
+    'Leiste: ein pausierter und ein geplanter Sprint stehen offen',
+    [
+      isSprintExpanded(sprint({ paused: true }), undefined, false),
+      isSprintExpanded(sprint({ started: false }), undefined, false),
+    ],
+    [true, true],
+  ],
+  [
+    'Leiste: ein abgeschlossener Sprint steht eingeklappt',
+    isSprintExpanded(sprint({ finishedAt: 'x' }), undefined, false),
+    false,
+  ],
+  [
+    'Leiste: ein abgebrochener Sprint steht eingeklappt',
+    isSprintExpanded(sprint({ cancelledAt: 'x' }), undefined, false),
+    false,
+  ],
+  [
+    'Leiste: der Chevron klappt den Master eines abgeschlossenen Sprints auf und wieder zu',
+    [
+      isSprintExpanded(sprint({ finishedAt: 'x' }), true, false),
+      isSprintExpanded(sprint({ finishedAt: 'x' }), false, true),
+    ],
+    [true, false],
+  ],
+  [
+    'Leiste: die offene Session unter einem abgeschlossenen Sprint hält ihn ohne Wahl aufgeklappt',
+    isSprintExpanded(sprint({ cancelledAt: 'x' }), undefined, true),
+    true,
+  ],
+  [
+    'Leiste: ein offener Sprint lässt sich nicht einklappen',
+    isSprintExpanded(sprint(), false, false),
+    true,
+  ],
+  [
+    'Zeile des Masters: „asking“ heißt „Master fragt dich“',
+    masterStateText('asking'),
+    'Master fragt dich',
   ],
 ];
 

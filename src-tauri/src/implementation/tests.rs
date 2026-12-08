@@ -82,6 +82,10 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         step: None,
         message: None,
         project: None,
+        worktree: None,
+        worktree_path: None,
+        folders: None,
+        waits_for: None,
     }
 }
 
@@ -314,6 +318,7 @@ fn agent_type(name: &str, stages: &[&str], pair: Option<(ModelId, Effort)>) -> A
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     }
 }
 
@@ -690,6 +695,9 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         command: None,
         message: None,
         project: None,
+        worktree: None,
+        worktree_id: None,
+        folders: None,
     }
 }
 
@@ -954,6 +962,7 @@ fn renaming_a_type_renames_the_agent_of_unstarted_stations_only() {
         prompt: String::new(),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     };
     database
         .with(|connection| {
@@ -9872,6 +9881,7 @@ fn add_long_type(database: &Database, prompt_units: usize) -> AgentTypeInput {
         prompt: "x".repeat(prompt_units),
         files: Vec::new(),
         skills: Vec::new(),
+        behavior: None,
     };
     database
         .with(|connection| agent_type_rows::insert(connection, "type", &input))
@@ -10261,4 +10271,51 @@ fn a_done_sprint_station_lasts_as_long_as_its_project_not_its_child_master_sessi
     assert!((agent.phases[0].stations[0].running_ms - 5_000.0).abs() < f64::EPSILON);
     let unfinished = live_view(row(model::StationKind::Project), None, None);
     assert!(unfinished.phases[0].stations[0].running_ms.abs() < f64::EPSILON);
+}
+
+#[test]
+fn a_successful_plan_tool_call_settles_the_guard_and_every_open_missing_plan_notice() {
+    use crate::agents::event::ChatEntry;
+    use crate::notices::model::Notice;
+
+    let missing = |seq: u32, task: &str, settled: bool| ChatEntry::Notice {
+        seq,
+        notice: Notice::PlanMissing {
+            task: task.to_owned(),
+            settled,
+        },
+        at: Some(7.0),
+    };
+    let entries = [
+        ChatEntry::Notice {
+            seq: 0,
+            notice: Notice::PlanMissing {
+                task: "Fremd".to_owned(),
+                settled: true,
+            },
+            at: None,
+        },
+        missing(1, "Baue etwas.", false),
+        missing(2, "Baue mehr.", false),
+    ];
+    let mut guard = plan::PlanGuard::new("Baue etwas.");
+    let settled = plan::settle_after_plan_tool(Some(&mut guard), &entries);
+    assert!(guard.called, "der Wächter gilt als erfüllt");
+    let seqs: Vec<u32> = settled.iter().map(ChatEntry::seq).collect();
+    assert_eq!(seqs, [1, 2], "nur die offenen Hinweise, an ihrer seq");
+    assert!(settled.iter().all(|entry| matches!(
+        entry,
+        ChatEntry::Notice {
+            notice: Notice::PlanMissing { settled: true, .. },
+            ..
+        }
+    )));
+    assert!(
+        matches!(&settled[0], ChatEntry::Notice { notice: Notice::PlanMissing { task, .. }, .. } if task == "Baue etwas."),
+        "der Auftrag für „Erneut“ bleibt"
+    );
+    assert!(
+        plan::settle_after_plan_tool(None, &entries[..1]).is_empty(),
+        "ohne offenen Hinweis und ohne Wächter geschieht nichts"
+    );
 }
