@@ -1,6 +1,6 @@
 # 092 — Anleitung für Agenten
 
-**Status:** in Arbeit (Taiga 384, Tasks 390 bis 393, Version 0.83.0) · **Datum:** 2026-12-04 · Migration 051 (Station Regeln), `PROTOCOL` unverändert
+**Status:** angenommen (Taiga 384, Tasks 390 bis 393, Version 0.83.0) · **Datum:** 2026-12-04 · Migration 051 (Station Regeln), `PROTOCOL` unverändert
 
 Plan: Vorhaben „0.83.0 · Anleitung“. Dieses Dokument füllt jede Station in ihren Abschnitten; die Station Texte schrieb „Kontext“ bis „Neues Werkzeug beschreiben“.
 

@@ -1,6 +1,6 @@
 # 093 — Worktrees je Vorhaben
 
-**Status:** in Umsetzung (Taiga 385, Version 0.83.0; Migration 052) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
+**Status:** angenommen (Taiga 385, Version 0.83.0; Migration 052) · **Datum:** 2026-12-04 · ersetzt [ADR 010](010-worktrees-durch-den-agenten.md)
 
 Der Kern (Task 394, Lane `kern`) und die Agenten (Task 395, Lane `agenten`: Rechte, Werkzeuge, Feld im Plan, Grenzen)
 stehen. „Überwachung und Karten“ ergänzt Lane `karten`, „Oberfläche“ Lane `ui`.
