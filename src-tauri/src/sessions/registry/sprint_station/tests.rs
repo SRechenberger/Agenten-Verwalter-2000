@@ -993,3 +993,42 @@ fn a_waiting_child_master_shows_asking_only_when_its_question_lies_with_the_user
         "hochgereicht bis zum Nutzer"
     );
 }
+
+#[test]
+fn a_child_master_reports_the_sprint_implementation_with_its_fresh_master_state() {
+    use crate::agents::event::{Question, QuestionKind};
+
+    let scratch = Scratch::new("kind-master-meldet");
+    let registry = registry_with(None);
+    let (sprint, sprint_master, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    let reported = |session: &Session| {
+        registry.child_master_view(&session.id).map(|shown| {
+            first_station(&shown)
+                .project
+                .as_ref()
+                .and_then(|project| project.master_state.clone())
+        })
+    };
+    assert_eq!(reported(&child_master), Some(Some("paused".to_owned())));
+    assert_eq!(reported(&sprint_master), None, "nur der Kind-Master meldet");
+
+    child_master.lock().ask(
+        &mut Outbox::default(),
+        "ask-1".to_owned(),
+        QuestionKind::AskUser,
+        vec![Question {
+            question: "Soll es auch /api/v0/models geben?".to_owned(),
+            header: String::new(),
+            options: Vec::new(),
+            multi_select: false,
+        }],
+        serde_json::Value::Null,
+        None,
+    );
+    assert_eq!(
+        reported(&child_master),
+        Some(Some("asking".to_owned())),
+        "die gemeldete Umsetzung trägt den neuen Zustand"
+    );
+}
