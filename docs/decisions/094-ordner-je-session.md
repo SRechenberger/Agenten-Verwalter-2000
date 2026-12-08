@@ -60,6 +60,8 @@ zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
   Stationsstart). Sie ist atomar: Scheitert ein Eintrag, ändert sich nichts, und der Fehler nennt den ersten. Der Befehl
   `session_folders_change` ist Klasse `HostWrite`, `session_folders` und `session_folders_start` Klasse `HostRead`; das Ereignis
   `session-folders://changed` mit `{ sessionId }` geht an Gäste der Session.
+- **Kurznamen und Links:** Der Ort gilt in eingetragener oder kanonischer Form eines Repositorys; ein Link aus dem Vorhaben
+  heraus fällt in `check` weiter durch. Die Basis eines Worktrees ordnet `worktrees::same_dir` zu (Kurzname, Link).
 
 ## Grenzen
 

@@ -185,7 +185,12 @@ fn a_planned_folder_inside_the_project_is_accepted_even_if_it_does_not_exist_yet
 #[test]
 fn a_planned_folder_outside_the_project_is_refused_with_field_and_path() {
     let world = world();
-    let outside = "/anderswo/ordner".to_owned();
+    let outside = world
+        .repo
+        .with_file_name("anderswo")
+        .join("ordner")
+        .to_string_lossy()
+        .into_owned();
     let station = planned(std::slice::from_ref(&outside));
     let error = world
         .registry
@@ -207,7 +212,7 @@ fn a_planned_folder_outside_the_project_is_refused_with_field_and_path() {
         .check_station_folders(Home::Project("p"), &[], &[patch])
         .expect_err("außen in der Änderung");
     assert!(
-        error.starts_with("change[0].folders: Abgelehnt: /anderswo/ordner"),
+        error.starts_with(&format!("change[0].folders: Abgelehnt: {outside}")),
         "{error}"
     );
     let relative = planned(&["relativ/pfad".to_owned()]);

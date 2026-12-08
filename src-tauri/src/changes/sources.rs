@@ -1,7 +1,7 @@
 //! Die Einträge der Ansicht „Dateien“ einer Reichweite — die eine Stelle, die Schlüssel baut und
 //! auflöst (ADR 020).
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::changes::ChangesInput;
 use crate::error::CommandError;
@@ -203,11 +203,10 @@ fn inner_sources(
 
 /// Der Branch, von dem der Ticket-Worktree abgezweigt wurde, wenn die App ihn kennt (`worktrees.base`).
 fn base_branch_of(input: &ChangesInput, worktree: &TicketWorktree) -> Option<String> {
-    let key = worktrees::normalized_dir(&worktree.path);
     input
         .worktree_bases
         .iter()
-        .find(|(path, _): &&(String, String)| *path == key)
+        .find(|(path, _): &&(String, String)| worktrees::same_dir(Path::new(path), &worktree.path))
         .map(|(_, branch): &(String, String)| branch.clone())
 }
 

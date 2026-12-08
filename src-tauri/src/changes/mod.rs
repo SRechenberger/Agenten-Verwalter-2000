@@ -57,7 +57,7 @@ pub struct ChangesInput {
     /// Beginn der Reichweite in ms; Basis der inneren Repositories.
     pub since_ms: f64,
     /// Der Branch, von dem ein Ticket-Worktree abgezweigt wurde (`worktrees.base`), je Ordner des Worktrees
-    /// als `worktrees::normalized_dir`. Ohne Eintrag gilt der ausgecheckte Branch des Haupt-Checkouts (O1).
+    /// (roh; die Zuordnung macht `worktrees::same_dir`). Ohne Eintrag gilt der ausgecheckte Branch des Haupt-Checkouts (O1).
     pub worktree_bases: Vec<(String, String)>,
     pub own: Ownership,
 }

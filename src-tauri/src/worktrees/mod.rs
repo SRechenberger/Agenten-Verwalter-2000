@@ -834,7 +834,7 @@ pub fn ticket_base_from(
 /// Git nennt unter Windows `C:/Users/...`, die Session kennt `C:\Users\...`. Stimmen die Schreibweisen
 /// nicht überein, entscheidet das Dateisystem: ein Kurzname (`RUNNER~1`) oder ein Link meint denselben Ordner
 /// wie der Pfad, den Git schreibt.
-fn same_dir(first: &Path, second: &Path) -> bool {
+pub(crate) fn same_dir(first: &Path, second: &Path) -> bool {
     normalized_dir(first) == normalized_dir(second)
         || matches!(
             (fs::canonicalize(first), fs::canonicalize(second)),

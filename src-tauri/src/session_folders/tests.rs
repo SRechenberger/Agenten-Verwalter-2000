@@ -161,6 +161,23 @@ fn a_folder_without_git_is_allowed() {
 
 #[cfg(unix)]
 #[test]
+fn a_repository_entered_through_a_link_takes_the_canonical_subfolder() {
+    let layout = layout();
+    let linked = layout.repo.with_file_name("linked");
+    std::os::unix::fs::symlink(&layout.repo, &linked).expect("Link");
+    let repositories = [repository(&linked)];
+    let canonical = text(&fs::canonicalize(layout.repo.join("src")).expect("kanonisch"));
+    assert!(check_planned(&canonical, &repositories).is_ok());
+    assert!(check(&canonical, &repositories).is_ok());
+    assert!(check(&text(&linked.join("src")), &repositories).is_ok());
+    let out = linked.join("hinaus");
+    std::os::unix::fs::symlink(&layout.other, &out).expect("Link");
+    let error = check(&text(&out), &repositories).expect_err("Link nach außen");
+    assert!(error.contains("liegt nicht im Vorhaben"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_link_from_the_repository_to_the_outside_is_refused() {
     let layout = layout();
     let link = layout.repo.join("hinaus");

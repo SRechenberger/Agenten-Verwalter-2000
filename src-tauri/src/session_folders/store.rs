@@ -194,14 +194,15 @@ fn derived(
     Ok(folders)
 }
 
-/// Der Branch, von dem jeder aktive Worktree abgezweigt wurde, je Ordner als `worktrees::normalized_dir`
-/// (`worktrees.base`, O1); Zeilen ohne `base` fehlen.
+/// Der Branch, von dem jeder aktive Worktree abgezweigt wurde, je Ordner
+/// (`worktrees.base`, O1); Zeilen ohne `base` fehlen. Der Ordner steht roh da: `worktrees::same_dir` ordnet
+/// ihn zu, auch über Kurzname oder Link, und dafür muss das Dateisystem ihn noch auflösen können.
 pub fn worktree_bases(connection: &Connection) -> Result<Vec<(String, String)>, CommandError> {
     Ok(worktree_rows::all_active(connection)?
         .into_iter()
         .filter_map(|row: worktree_rows::WorktreeRow| {
             let base = row.base?;
-            Some((worktrees::normalized_dir(Path::new(&row.path)), base))
+            Some((row.path, base))
         })
         .collect())
 }

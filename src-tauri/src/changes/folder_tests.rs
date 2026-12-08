@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use super::attribution::{Ownership, normalize_path};
 use super::model::{RepositoryChanges, SessionChanges};
 use super::{ChangesInput, load};
+use crate::filesystem::canonical_path;
 use crate::session_folders::store::folder_worktrees;
 use crate::worktrees::test_support::{Fixture, commit_file, fixture, git};
 use crate::worktrees::{self, RepositoryCheckout, SessionRepository};
@@ -50,13 +51,14 @@ impl Case {
             own.touched
                 .insert(normalize_path(&file.to_string_lossy()), WRITTEN_AT);
         }
-        own.folders = folders
-            .iter()
-            .map(|folder: &&Path| normalize_path(&folder.to_string_lossy()))
-            .collect();
+        // Das Produkt speichert die Ordner kanonisch.
         let owned: Vec<String> = folders
             .iter()
-            .map(|folder: &&Path| folder.to_string_lossy().into_owned())
+            .map(|folder: &&Path| canonical_path(folder).to_string_lossy().into_owned())
+            .collect();
+        own.folders = owned
+            .iter()
+            .map(|folder: &String| normalize_path(folder))
             .collect();
         ChangesInput {
             workspace: self.fixture.base.path().join("workspace"),
@@ -243,7 +245,7 @@ fn a_ticket_worktree_uses_the_branch_it_was_created_from_when_the_app_knows_it()
     let worktree = case.ticket_worktree("x");
     commit_file(&worktree, "ticket.txt", "t\n");
     let mut input = case.input(&[&worktree], &[], &["repo-wt-x"]);
-    input.worktree_bases = vec![(worktrees::normalized_dir(&worktree), "other".to_owned())];
+    input.worktree_bases = vec![(worktree.to_string_lossy().into_owned(), "other".to_owned())];
     let changes = load(&input);
     let ticket = entry(&changes, "0/repo-wt-x");
     assert_eq!(ticket.base_ref, "other");
@@ -251,6 +253,25 @@ fn a_ticket_worktree_uses_the_branch_it_was_created_from_when_the_app_knows_it()
         ticket.commit_count, 2,
         "die Abzweigung von origin/other liegt vor dem Commit von dev"
     );
+}
+
+/// Die Basis steht unter dem Pfad über den Link; der Worktree wird über seinen kanonischen Ordner gefunden.
+#[cfg(unix)]
+#[test]
+fn a_worktree_found_by_its_canonical_folder_keeps_its_remembered_base() {
+    let case = case();
+    git(case.repo(), &["branch", "-q", "other", "HEAD"]);
+    git(case.repo(), &["push", "-q", "origin", "other"]);
+    commit_file(case.repo(), "dev-only.txt", "d\n");
+    git(case.repo(), &["push", "-q", "origin", "dev"]);
+    let worktree = case.ticket_worktree("x");
+    commit_file(&worktree, "ticket.txt", "t\n");
+    let linked = case.fixture.base.path().join("linked");
+    std::os::unix::fs::symlink(&worktree, &linked).expect("Link");
+    let mut input = case.input(&[&worktree], &[], &["repo-wt-x"]);
+    input.worktree_bases = vec![(linked.to_string_lossy().into_owned(), "other".to_owned())];
+    let changes = load(&input);
+    assert_eq!(entry(&changes, "0/repo-wt-x").base_ref, "other");
 }
 
 #[test]
@@ -326,7 +347,7 @@ fn an_inner_repository_with_a_folder_in_it_is_read_though_the_session_wrote_noth
         own: Ownership {
             folders: folders
                 .iter()
-                .map(|folder: &PathBuf| normalize_path(&folder.to_string_lossy()))
+                .map(|folder: &PathBuf| normalize_path(&canonical_path(folder).to_string_lossy()))
                 .collect(),
             ..Ownership::default()
         },

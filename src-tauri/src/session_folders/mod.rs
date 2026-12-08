@@ -43,7 +43,9 @@ pub fn check(path: &str, repositories: &[SessionRepository]) -> Result<PathBuf, 
 }
 
 /// Für `implementation_create`, `implementation_edit` und `implementation_set_phases`: nur Form und Ort,
-/// ohne das Dateisystem zu fragen.
+/// ohne das Dateisystem zu fragen. Der Ort gilt in der eingetragenen oder in der kanonischen Form eines
+/// Repositorys: Ein Repository unter einem Link oder Kurznamen (`RUNNER~1`) nimmt auch den kanonischen
+/// Pfad an, den `check` zurückgibt.
 pub fn check_planned(path: &str, repositories: &[SessionRepository]) -> Result<PathBuf, String> {
     let planned = PathBuf::from(path);
     let has_parent_part = planned
@@ -52,7 +54,9 @@ pub fn check_planned(path: &str, repositories: &[SessionRepository]) -> Result<P
     if !planned.is_absolute() || has_parent_part {
         return Err(not_absolute(path));
     }
-    if !is_allowed(path, &roots(repositories, false)) {
+    if !is_allowed(path, &roots(repositories, false))
+        && !is_allowed(path, &roots(repositories, true))
+    {
         return Err(outside(path));
     }
     Ok(planned)
