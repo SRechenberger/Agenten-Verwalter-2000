@@ -85,6 +85,7 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         worktree: None,
         worktree_path: None,
         folders: None,
+        discarded_at: None,
         waits_for: None,
     }
 }
@@ -698,6 +699,7 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         worktree: None,
         worktree_id: None,
         folders: None,
+        discarded_at: None,
     }
 }
 
@@ -3664,7 +3666,7 @@ fn edit_never_touches_a_begun_or_finished_station() {
     assert_eq!(
         edited_with(rows.clone(), json!({ "remove": ["a"] })).map(|_| ()),
         Err(
-            "remove[0]: Station „a“ hat schon begonnen; sie und ihre Kanten bleiben, wie sie sind."
+            "remove[0]: Station „a“ ist fertig und lässt sich nicht verwerfen; verwerfen lassen sich nur gescheiterte Stationen."
                 .to_owned()
         )
     );
@@ -10121,6 +10123,7 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
     );
 }
 
+mod discarded;
 mod message_station;
 mod paused;
 mod provider;

@@ -337,6 +337,8 @@ export function stateText(station: StationView, now: number): string {
       return `fertig · ${durationText(station.runningMs)}`;
     case 'error':
       return 'Fehler';
+    case 'discarded':
+      return 'verworfen';
     case 'countdown':
       return countdownText(station, now);
     case 'ready':
@@ -372,6 +374,8 @@ export function stationMeta(station: StationView, now: number): string {
       return 'gemeldet';
     case 'error':
       return 'Fehler';
+    case 'discarded':
+      return 'verworfen';
     case 'countdown':
       return countdownText(station, now);
     case 'ready':
@@ -506,6 +510,8 @@ export function rowStateText(station: StationView, now: number, isQuotaHeld = fa
         return 'Fehler · wartet · Vorhaben pausiert';
       }
       return isQuotaHeld ? `Fehler · ${QUOTA_WAIT_TEXT}` : 'Fehler · startet neu';
+    case 'discarded':
+      return 'verworfen';
     case 'countdown':
       return countdownText(station, now);
     case 'ready':

@@ -55,6 +55,7 @@ use verwalter_lib::error::CommandError;
 use verwalter_lib::file_links::LinkRoots;
 use verwalter_lib::implementation::edit::edited_plan;
 use verwalter_lib::implementation::master::{self, Decider};
+use verwalter_lib::implementation::message;
 use verwalter_lib::implementation::model::{
     BriefChange, BriefChangeKind, Handoff, ImplementationView, OnError, PhaseView, PlanEdit,
     PredecessorsMay, StationOptions, StationSettings, StationState, StationView, StoredReport,
@@ -1354,6 +1355,7 @@ fn selftest(path: &Path) -> Result<bool, String> {
     all &= handoffs(&database)?;
     all &= wakes(&database)?;
     all &= command_station(&database)?;
+    all &= discard_station(&database)?;
     Ok(all)
 }
 
@@ -2444,6 +2446,235 @@ fn command_station(database: &Database) -> Result<bool, String> {
                     && station.step.is_none()
             })
             && due(&after) == ["1-2"],
+    );
+    Ok(all)
+}
+
+/// Führt die Befehls-Station aus wie die App: Schritte vorbereiten, Lauf beginnen, ausführen und je nach Ende
+/// annehmen (ohne Meldung) oder den Fehler schreiben. Gibt das Ende zurück.
+fn run_command_station(
+    database: &Database,
+    implementation_id: &str,
+    plan_id: &str,
+) -> Result<command::Ended, String> {
+    let view = plan_view(database, implementation_id)?;
+    let rows = rows_of(database, implementation_id)?;
+    let row = rows
+        .iter()
+        .find(|row: &&StationRow| row.plan_id == plan_id)
+        .ok_or_else(|| format!("Station {plan_id} fehlt"))?;
+    let folder = env::temp_dir();
+    let env_lookup = |name: &str| env::var(name).ok();
+    let (steps, cwd) = command::prepare(row, &rows, &["git".to_owned()], &folder, &env_lookup)?;
+    let began = database
+        .with(|connection| implementations::begin_command_run(connection, &row.id, now_ms()))
+        .map_err(|error| error.to_string())?;
+    if !began {
+        return Err(format!("Lauf von {plan_id} nicht begonnen"));
+    }
+    let ended = command::run(
+        &steps,
+        &cwd,
+        command::TIME_LIMIT,
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut |_step: usize, _tail: &[String]| {},
+    );
+    match &ended {
+        command::Ended::Success { result } => {
+            let (followups, _) = plan_completion(&view, &row.id, false)?;
+            database
+                .with(|connection| {
+                    implementations::accept_station_with_followups(
+                        connection,
+                        &row.id,
+                        now_ms(),
+                        result,
+                        &followups,
+                        false,
+                    )
+                })
+                .map_err(|error| error.to_string())?;
+        }
+        command::Ended::Failed { reason } => {
+            database
+                .with(|connection| {
+                    implementations::fail_command_run(connection, &row.id, reason, "")
+                })
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(ended)
+}
+
+/// Eine Station „Nachricht“ ohne App: Der Text entsteht durch dieselbe Funktion wie in der App
+/// (`message::compose`); statt ihn einer Session zuzustellen, hält die Probe ihn fest und nimmt die
+/// Station an, wie die App es nach dem Zustellen tut (`set_message_sent`, Annahme ohne Meldung).
+fn close_message_station(
+    database: &Database,
+    implementation_id: &str,
+    plan_id: &str,
+) -> Result<String, String> {
+    let view = plan_view(database, implementation_id)?;
+    let rows = rows_of(database, implementation_id)?;
+    let id = id_of(&view, plan_id);
+    let (text, _) = message::compose(&view, &rows, &id, Some("Session 1 „Master“"))?;
+    let (followups, _) = plan_completion(&view, &id, false)?;
+    database
+        .with(|connection| {
+            implementations::begin_message_run(connection, &id, now_ms())?;
+            implementations::set_message_sent(connection, &id, &text)?;
+            implementations::accept_station_with_followups(
+                connection,
+                &id,
+                now_ms(),
+                "Nachricht an Master zugestellt.",
+                &followups,
+                false,
+            )
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(text)
+}
+
+/// Verwerfen (Taiga 426): PR → Push → Merge (Fehler) → Meldung. Der Master verwirft den Merge, legt Rebase
+/// nach Push und Merge 2 nach Rebase an und hängt die Meldung an Merge 2. Danach ist die Umsetzung fertig.
+/// Dieselben Bausteine wie die App (`command::run`, `edited_plan`, `apply_plan_edit`, die Annahme), nur ohne
+/// Fenster und ohne Registry; ein zweiter Fall zeigt, dass das Verwerfen der letzten offenen Station fertig
+/// macht und den Master mit „Fertig“ weckt.
+fn discard_station(database: &Database) -> Result<bool, String> {
+    let mut all = true;
+    let id = create_in(
+        database,
+        &phases_of(
+            serde_json::json!([{ "key": "1", "title": "Verwerfen", "stations": [
+                { "stage": "PR", "id": "pr", "by": "command", "command": ["git --version"] },
+                { "stage": "Push", "id": "push", "by": "command", "command": ["git --version"], "after": ["pr"] },
+                { "stage": "Merge", "id": "merge", "by": "command",
+                  "command": ["git config --get verwerfen.gibt-es-nicht"], "after": ["push"] },
+                { "stage": "Meldung", "id": "report", "by": "message", "to": "master",
+                  "text": "Der Merge in {{umsetzung}} ist gescheitert; {{station}} meldet.", "after": ["merge"] },
+            ]}]),
+        )?,
+    )?;
+    for plan_id in ["1-1", "1-2"] {
+        let ended = run_command_station(database, &id, plan_id)?;
+        all &= check(
+            &format!("Verwerfen: {plan_id} (git --version) endet mit Erfolg"),
+            matches!(ended, command::Ended::Success { .. }),
+        );
+    }
+    let ended = run_command_station(database, &id, "1-3")?;
+    let failed = plan_view(database, &id)?;
+    all &= check(
+        "Verwerfen: der Merge scheitert mit Exit 1, die Meldung wartet",
+        matches!(&ended, command::Ended::Failed { reason } if reason.contains("Exit 1"))
+            && station(&failed, "1-3").is_some_and(|station: &StationView| {
+                station.state == StationState::Error && !station.restarting
+            })
+            && station(&failed, "1-4")
+                .is_some_and(|station: &StationView| station.state == StationState::Pending),
+    );
+    let reason =
+        station(&failed, "1-3").and_then(|station: &StationView| station.start_error.clone());
+    let applied = edit_in(
+        database,
+        &id,
+        serde_json::json!({
+            "remove": ["1-3"],
+            "add": [
+                { "lane": "1", "stage": "Rebase", "id": "rebase", "by": "command",
+                  "command": ["git --version"], "after": ["1-2"] },
+                { "lane": "1", "stage": "Merge 2", "id": "merge2", "by": "command",
+                  "command": ["git --version"], "after": ["rebase"] },
+            ],
+            "change": [{ "id": "1-4", "after": ["merge2"] }],
+        }),
+        &[],
+    )?;
+    let edited = plan_view(database, &id)?;
+    all &= check(
+        "Verwerfen: die Änderung verwirft den Merge und legt Rebase und Merge 2 an",
+        applied.is_ok()
+            && station(&edited, "1-3").is_some_and(|station: &StationView| {
+                station.state == StationState::Discarded
+                    && station.discarded_at.is_some()
+                    && station.start_error == reason
+            })
+            && after_of(&edited, "1-5") == ["1-2"]
+            && after_of(&edited, "1-6") == ["1-5"]
+            && after_of(&edited, "1-4") == ["1-6"],
+    );
+    all &= check(
+        "Verwerfen: der Merge zählt nicht mehr (2 von 5), ist kein Fehler und startet nicht",
+        (edited.stations_done, edited.stations_total) == (2, 5)
+            && edited.urgency != StationState::Error
+            && !due(&edited).iter().any(|plan_id: &String| plan_id == "1-3")
+            && station(&edited, "1-5")
+                .is_some_and(|station: &StationView| station.state == StationState::Ready),
+    );
+    let refused = edit_in(database, &id, serde_json::json!({ "remove": ["1-3"] }), &[])?;
+    all &= check(
+        "Verwerfen: ein zweites remove der verworfenen Station lehnt ab",
+        refused == Err("remove[0]: Station „1-3“ ist schon verworfen.".to_owned()),
+    );
+    for plan_id in ["1-5", "1-6"] {
+        let ended = run_command_station(database, &id, plan_id)?;
+        all &= check(
+            &format!("Verwerfen: {plan_id} (git --version) endet mit Erfolg"),
+            matches!(ended, command::Ended::Success { .. }),
+        );
+    }
+    let text = close_message_station(database, &id, "1-4")?;
+    let done = plan_view(database, &id)?;
+    let is_done = done.stations_done == done.stations_total;
+    let report_id = id_of(&done, "1-4");
+    all &= check(
+        "Verwerfen: nach Merge 2 und der Meldung ist die Umsetzung fertig, der Merge bleibt verworfen",
+        !text.is_empty()
+            && (done.stations_done, done.stations_total) == (5, 5)
+            && done.urgency == StationState::Done
+            && station(&done, "1-3")
+                .is_some_and(|station: &StationView| station.state == StationState::Discarded),
+    );
+    // Die Meldung nimmt der Verwalter selbst an: Außerhalb eines Sprints bekommt der Master „Fertig“.
+    all &= check(
+        "Verwerfen: nach der Meldung weckt die selbsttätige Annahme den Master mit „Fertig“, im Sprint nicht",
+        wake::events_after_own_finish(&report_id, is_done, false)
+            == [wake::WakeEvent::Finished {
+                station_id: report_id.clone(),
+            }]
+            && wake::events_after_own_finish(&report_id, is_done, true).is_empty(),
+    );
+
+    // Verwirft der Master die letzte offene Station, macht das die Umsetzung fertig, und er bekommt „Fertig“.
+    let last = create_in(
+        database,
+        &phases_of(
+            serde_json::json!([{ "key": "1", "title": "Letzte", "stations": [
+                { "stage": "Merge", "id": "merge", "by": "command",
+                  "command": ["git config --get verwerfen.gibt-es-nicht"] },
+            ]}]),
+        )?,
+    )?;
+    run_command_station(database, &last, "1-1")?;
+    let applied = edit_in(
+        database,
+        &last,
+        serde_json::json!({ "remove": ["1-1"] }),
+        &[],
+    )?;
+    let finished = plan_view(database, &last)?;
+    let is_finished = finished.stations_done == finished.stations_total;
+    let merge_id = id_of(&finished, "1-1");
+    all &= check(
+        "Verwerfen: die letzte offene Station verworfen macht die Umsetzung fertig, der Master bekommt „Fertig“",
+        applied.is_ok()
+            && is_finished
+            && wake::events_after_own_finish(&merge_id, is_finished, false)
+                == [wake::WakeEvent::Finished {
+                    station_id: merge_id.clone(),
+                }]
+            && wake::events_after_own_finish(&merge_id, is_finished, true).is_empty(),
     );
     Ok(all)
 }

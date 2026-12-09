@@ -1,7 +1,8 @@
 //! Plan-Änderung als Delta (ADR 061, Werkzeuge): `implementation_edit` legt sie als Vorschlag ab
 //! (Karte „Plan ändern?“), der Befehl `implementation_edit_plan` wendet sie für den Benutzer direkt an.
 //! Beide gehen durch `edited_plan`: Delta → neuer Plan, geprüft. Gestartete und fertige Stationen und
-//! ihre Kanten ändern sich nie.
+//! ihre Kanten ändern sich nie; `remove` löscht eine nicht begonnene Station und verwirft eine gescheiterte
+//! (Taiga 426).
 use std::collections::HashSet;
 
 use tauri::{AppHandle, Manager};
@@ -32,7 +33,9 @@ pub const BEGUN_MEANWHILE: &str =
 /// Was ein Delta an den gespeicherten Zeilen ändert. `phases` sind die neuen Lanes (Positionen ab 0,
 /// der Speicher setzt sie hinter die bestehenden), `inserted` alle neuen Stationen, `updated` die
 /// geänderten als ganze Zeile, `removed` und `removed_phases` die `id` der entfernten Stationen und der
-/// Lanes, die danach leer sind. `named` nennt die neuen Stationen für den Planer (`assigned_text`).
+/// Lanes, die danach leer sind. `discarded` sind die `id` der verworfenen Stationen: Ihre Zeilen bleiben, der
+/// Speicher setzt `discarded_at` auf `discarded_at` (in `plan` steht es schon). `named` nennt die neuen
+/// Stationen für den Planer (`assigned_text`).
 #[derive(Debug, Clone)]
 pub struct EditedPlan {
     pub phases: Vec<PhaseRow>,
@@ -40,6 +43,8 @@ pub struct EditedPlan {
     pub named: String,
     pub updated: Vec<StationRow>,
     pub removed: Vec<String>,
+    pub discarded: Vec<String>,
+    pub discarded_at: f64,
     pub removed_phases: Vec<String>,
     pub summary: ChangeSummary,
     /// Alle Stationen danach, für Prüfungen über den ganzen Plan (ein Schreiber je Worktree, ADR 093).
@@ -83,8 +88,30 @@ pub fn edited_plan_after(
     let mut summary = ChangeSummary::default();
     let mut touched: HashSet<String> = HashSet::new();
     let mut removed: Vec<String> = Vec::new();
+    let mut discarded: Vec<String> = Vec::new();
+    let mut discarded_now: Vec<(usize, String)> = Vec::new();
+    let discarded_at = now_ms();
     for (index, plan_id) in edit.remove.iter().enumerate() {
-        let position = waiting_station(&plan, &format!("remove[{index}]"), plan_id.trim())?;
+        let field = format!("remove[{index}]");
+        let plan_id = plan_id.trim();
+        let position = position_of(&plan, &field, plan_id)?;
+        if is_begun(&plan[position]) {
+            // Eine begonnene Station verwirft der Master nur, wenn sie gescheitert ist.
+            let station = phases
+                .iter()
+                .flat_map(|phase: &PhaseView| phase.stations.iter())
+                .find(|station: &&StationView| station.plan_id == plan_id);
+            refuse_undiscardable(&field, plan_id, station)?;
+            let reason = station.and_then(|station: &StationView| station.start_error.as_deref());
+            summary.discarded.push(match reason {
+                Some(reason) => format!("{plan_id} (Fehler: {reason})"),
+                None => format!("{plan_id} (Fehler)"),
+            });
+            plan[position].discarded_at = Some(discarded_at);
+            discarded.push(plan[position].id.clone());
+            discarded_now.push((index, plan_id.to_owned()));
+            continue;
+        }
         let gone = plan.remove(position);
         // Die Nachfolger erben die Vorgänger: Die Kette bleibt geschlossen.
         for row in plan
@@ -154,6 +181,8 @@ pub fn edited_plan_after(
         .map(|row: &StationRow| (row.plan_id.as_str(), row.after.as_slice()))
         .collect();
     schedule::check_plan(&edges)?;
+    // Vor der Nummerierung: Eine neue Station heißt in den Sätzen so, wie der Aufruf sie nennt.
+    refuse_waiting_on_discarded(&plan, &discarded_now)?;
     let lanes = lane_keys(
         phases
             .iter()
@@ -202,6 +231,8 @@ pub fn edited_plan_after(
         named,
         updated,
         removed,
+        discarded,
+        discarded_at,
         removed_phases,
         summary,
         plan,
@@ -212,20 +243,111 @@ fn is_begun(row: &StationRow) -> bool {
     row.session_id.is_some() || row.started_at.is_some() || row.completed_at.is_some()
 }
 
+/// Index der Station mit dieser Plan-Kennung.
+fn position_of(plan: &[StationRow], field: &str, plan_id: &str) -> Result<usize, String> {
+    plan.iter()
+        .position(|row: &StationRow| row.plan_id == plan_id)
+        .ok_or_else(|| format!("{field}: Unbekannte Kennung „{plan_id}“."))
+}
+
 /// Index der Station mit dieser Plan-Kennung, solange sie weder eine Session hat noch fertig ist.
 fn waiting_station(plan: &[StationRow], field: &str, plan_id: &str) -> Result<usize, String> {
-    let Some(position) = plan
-        .iter()
-        .position(|row: &StationRow| row.plan_id == plan_id)
-    else {
-        return Err(format!("{field}: Unbekannte Kennung „{plan_id}“."));
-    };
+    let position = position_of(plan, field, plan_id)?;
     if is_begun(&plan[position]) {
         return Err(format!(
             "{field}: Station „{plan_id}“ hat schon begonnen; sie und ihre Kanten bleiben, wie sie sind."
         ));
     }
     Ok(position)
+}
+
+/// Lehnt eine begonnene Station ab, die nicht gescheitert ist (Fehler ohne anstehenden Neustart): Verwerfen
+/// geht nur bei ihr. Der Satz nennt, in welchem Zustand sie steht.
+fn refuse_undiscardable(
+    field: &str,
+    plan_id: &str,
+    station: Option<&StationView>,
+) -> Result<(), String> {
+    let reason = match station {
+        Some(station) if station.state == StationState::Discarded => {
+            return Err(format!("{field}: Station „{plan_id}“ ist schon verworfen."));
+        }
+        Some(station) if station.state == StationState::Done => "ist fertig",
+        Some(station) if station.state == StationState::Reported || station.report.is_some() => {
+            "ist gemeldet"
+        }
+        Some(station) if station.state == StationState::Error && station.restarting => {
+            "wartet auf ihren Neustart „Bei Fehler“"
+        }
+        Some(station) if station.state == StationState::Error => return Ok(()),
+        _ => "läuft",
+    };
+    Err(format!(
+        "{field}: Station „{plan_id}“ {reason} und lässt sich nicht verwerfen; verwerfen lassen sich nur gescheiterte Stationen."
+    ))
+}
+
+/// Nach dem ganzen Delta darf keine nicht begonnene Station auf eine verworfene warten, ob sie in diesem
+/// Aufruf (`now`: Index in `remove` und Kennung) oder früher verworfen wurde: Ihr Nachfolger würde nie fällig.
+fn refuse_waiting_on_discarded(plan: &[StationRow], now: &[(usize, String)]) -> Result<(), String> {
+    let waiting_on = |discarded: &str| -> Vec<&str> {
+        plan.iter()
+            .filter(|row: &&StationRow| {
+                !is_begun(row) && row.after.iter().any(|before: &String| before == discarded)
+            })
+            .map(|row: &StationRow| row.plan_id.as_str())
+            .collect()
+    };
+    for (index, discarded) in now {
+        match waiting_on(discarded).as_slice() {
+            [] => {}
+            [only] => {
+                return Err(format!(
+                    "remove[{index}]: {discarded} wird verworfen, aber {only} wartet noch auf sie; hänge {only} mit change.after um oder entferne sie."
+                ));
+            }
+            several => {
+                return Err(format!(
+                    "remove[{index}]: {discarded} wird verworfen, aber {} warten noch auf sie; hänge sie mit change.after um oder entferne sie.",
+                    several.join(", ")
+                ));
+            }
+        }
+    }
+    for row in plan.iter().filter(|row: &&StationRow| {
+        row.discarded_at.is_some()
+            && !now
+                .iter()
+                .any(|(_, plan_id): &(usize, String)| *plan_id == row.plan_id)
+    }) {
+        if let Some(waiting) = waiting_on(&row.plan_id).first() {
+            return Err(format!(
+                "{waiting} wartet auf {}, die verworfen ist; hänge {waiting} mit change.after um oder entferne sie.",
+                row.plan_id
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Der Satz je Station, die nach der Änderung noch im Fehler steht (gescheitert, nicht verworfen), in der
+/// Reihenfolge des Plans; er hängt an die Antwort von `implementation_edit`.
+pub(super) fn still_failed(view: &ImplementationView, discarded: &[String]) -> String {
+    view.phases
+        .iter()
+        .flat_map(|phase: &PhaseView| phase.stations.iter())
+        .filter(|station: &&StationView| {
+            station.state == StationState::Error
+                && !station.restarting
+                && !discarded.contains(&station.id)
+        })
+        .map(|station: &StationView| {
+            format!(
+                " {} steht noch im Fehler: verwirf sie mit remove, oder der Nutzer wiederholt sie mit ▶.",
+                station.plan_id
+            )
+        })
+        .collect()
 }
 
 /// `after` ohne `gone`, dafür mit dessen Vorgängern; ohne Doppel, in der Reihenfolge des Auftretens.
@@ -455,8 +577,9 @@ pub fn propose(app: &AppHandle, session_id: &str, edit: &PlanEdit) -> Result<Str
         )
     };
     Ok(format!(
-        "Vorgeschlagen: {}; wartet auf Übernehmen.{named}",
-        describe(&edited.summary)
+        "Vorgeschlagen: {}; wartet auf Übernehmen.{named}{}",
+        describe(&edited.summary),
+        still_failed(&view, &edited.discarded)
     ))
 }
 
@@ -470,13 +593,19 @@ pub fn apply_at_once(
 ) -> Result<String, String> {
     let (summary, named) = apply_marked(app, implementation_id, edit, Some(session_id), true)
         .map_err(|error: CommandError| error.to_string())?;
+    // Nach der Änderung: Eine verworfene Station steht dort nicht mehr im Fehler.
+    let failed = app
+        .state::<SessionRegistry>()
+        .implementation_view(implementation_id)
+        .map(|view: ImplementationView| still_failed(&view, &[]))
+        .map_err(|error: CommandError| error.to_string())?;
     let named = if named.is_empty() {
         String::new()
     } else {
         format!(" Neue Stationen: {named}.")
     };
     Ok(format!(
-        "Übernommen: {}; im laufenden Sprint wirkt deine Änderung sofort.{named}",
+        "Übernommen: {}; im laufenden Sprint wirkt deine Änderung sofort.{named}{failed}",
         describe(&summary)
     ))
 }
@@ -526,6 +655,10 @@ fn apply_marked(
     }
     let fresh = registry.implementation_view(&view.id)?;
     announce(app, &fresh);
+    // Macht erst das Verwerfen die Umsetzung fertig, endet sie hier wie nach der letzten Annahme.
+    if super::finish_after_discarding(app, &view, &edited.discarded)? {
+        return Ok((edited.summary, edited.named));
+    }
     if replans_after_plan_change(&fresh) {
         start::schedule_ready(app, &view.id)?;
     } else {
@@ -536,7 +669,11 @@ fn apply_marked(
 }
 
 /// Die Marke steht nach der letzten fertigen Station zum Zeitpunkt der Übernahme.
-fn change_row(view: &ImplementationView, edited: &EditedPlan, session_id: &str) -> ChangeRow {
+pub(super) fn change_row(
+    view: &ImplementationView,
+    edited: &EditedPlan,
+    session_id: &str,
+) -> ChangeRow {
     let after_station_id: Option<String> = view
         .phases
         .iter()
@@ -553,6 +690,7 @@ fn change_row(view: &ImplementationView, edited: &EditedPlan, session_id: &str) 
         after_station_id,
         stations_before: view.stations_total,
         stations_after: (view.stations_total + count(edited.inserted.len()))
-            .saturating_sub(count(edited.removed.len())),
+            .saturating_sub(count(edited.removed.len()))
+            .saturating_sub(count(edited.discarded.len())),
     }
 }

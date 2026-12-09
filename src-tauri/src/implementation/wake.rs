@@ -36,7 +36,8 @@ pub fn sender() -> SessionRef {
 /// Bei einer gemeldeten Sprint-Station ist `turn` die Zeit der Meldung (`project_station::wake_marker`, ADR 084).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WakeEvent {
-    /// Der Benutzer hat die letzte Station angenommen: Die Umsetzung ist abgeschlossen.
+    /// Die Umsetzung ist abgeschlossen: Der Benutzer hat die letzte Station angenommen, der Verwalter hat sie
+    /// selbst angenommen (Befehl, Nachricht) oder der Master hat die letzte offene verworfen.
     Finished { station_id: String },
     /// Der Benutzer hat eine Station im Fehler oder in einer Pause von Hand als fertig markiert.
     MarkedDone { station_id: String },
@@ -245,6 +246,24 @@ pub fn events_after_acceptance(
     }
 }
 
+/// Die Ereignisse, wenn eine Umsetzung fertig wird, ohne dass der Master über das Werkzeug entscheidet
+/// (Taiga 426): beim Verwerfen der letzten offenen Station und bei der selbsttätigen Annahme einer Befehls-
+/// oder Nachricht-Station. Die Antwort eines Werkzeugs nennt das Ende dann nicht, also bekommt der Master
+/// „Fertig“. Im Sprint (`in_sprint`) weckt allein „Sprint fertig“ (ADR 084, F6).
+pub fn events_after_own_finish(
+    station_id: &str,
+    is_finished: bool,
+    in_sprint: bool,
+) -> Vec<WakeEvent> {
+    if is_finished && !in_sprint {
+        vec![WakeEvent::Finished {
+            station_id: station_id.to_owned(),
+        }]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Die Ereignisse eines Abschlusses: von Hand (`by_hand`) „Von Hand fertig“, sonst die der Annahme.
 pub fn events_after_finish(
     station_id: &str,
@@ -358,9 +377,8 @@ fn message(event: &WakeEvent, facts: &WakeFacts) -> String {
     let id = event.station_id();
     match event {
         WakeEvent::Finished { .. } => format!(
-            "{SOURCE}: Die Umsetzung „{implementation}“, die du leitest, ist fertig; der Benutzer \
-             hat die letzte Station angenommen. Letzte Station: {label}. \
-             Ergebnis: {text}"
+            "{SOURCE}: Die Umsetzung „{implementation}“, die du leitest, ist fertig. \
+             Letzte Station: {label}. Ergebnis: {text}"
         ),
         WakeEvent::MarkedDone { .. } => format!(
             "{SOURCE}: In der Umsetzung „{implementation}“, die du leitest, hat der Benutzer \

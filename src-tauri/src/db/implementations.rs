@@ -128,6 +128,8 @@ pub struct StationRow {
     pub worktree_id: Option<i64>,
     /// Die Ordner aus dem Plan (ADR 094); in der Datenbank als JSON-Liste, `None` ohne Feld.
     pub folders: Option<Vec<String>>,
+    /// Wann der Master die gescheiterte Station verworfen hat (Taiga 426), ms seit 1970; `None` = nicht verworfen.
+    pub discarded_at: Option<f64>,
 }
 
 /// Modell oder Endpunkt-Modell, wie der Plan sie nannte, bevor „Anbieter umstellen“ sie ersetzte.
@@ -213,7 +215,7 @@ const STATION_COLUMNS: &str = "s.id, s.phase_id, s.position, s.stage, s.model, s
      s.command_error, s.message_to, s.message_text, s.message_sent, s.message_error, \
      s.project_name, s.project_repositories, s.project_group, s.project_priority, \
      s.child_project_id, s.child_master_session_id, s.endpoint_id, s.endpoint_model, s.planned_provider, \
-     s.worktree, s.worktree_id, s.folders";
+     s.worktree, s.worktree_id, s.folders, s.discarded_at";
 
 /// Legt die Umsetzung mit ihren Phasen und Stationen in einem Zug an.
 pub fn insert(
@@ -284,10 +286,10 @@ fn insert_phases(
                  message_to, message_text, message_sent, message_error, project_name, \
                  project_repositories, project_group, project_priority, child_project_id, \
                  child_master_session_id, endpoint_id, endpoint_model, planned_provider, worktree, \
-                 worktree_id, folders) \
+                 worktree_id, folders, discarded_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, \
                  ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, \
-                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53)",
+                 ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54)",
             params![
                 station.id,
                 station.phase_id,
@@ -342,6 +344,7 @@ fn insert_phases(
                 worktree_json(station.worktree.as_ref())?,
                 station.worktree_id,
                 folders_json(station.folders.as_deref())?,
+                station.discarded_at,
             ],
         )?;
     }
@@ -667,6 +670,7 @@ impl StoredStation {
                 worktree: None,
                 worktree_id: row.get(51)?,
                 folders: None,
+                discarded_at: row.get(53)?,
             },
             kind: row.get(5)?,
             command: row.get(31)?,
@@ -917,7 +921,7 @@ pub fn reset_station_for_retry(
         "UPDATE implementation_stations \
          SET session_id = NULL, started_at = NULL, start_error = NULL, endpoint_id = NULL, \
              endpoint_model = NULL, edited = 1 \
-         WHERE id = ?1 AND completed_at IS NULL AND report IS NULL \
+         WHERE id = ?1 AND completed_at IS NULL AND report IS NULL AND discarded_at IS NULL \
              AND (session_id = ?2 \
                   OR (?2 IS NULL AND session_id IS NULL AND start_error IS NOT NULL))",
         params![station_id, seen_session],
@@ -973,7 +977,7 @@ pub fn count_restart(
 ) -> Result<bool, CommandError> {
     let changed = connection.execute(
         "UPDATE implementation_stations SET restarts = restarts + 1 \
-         WHERE id = ?1 AND restarts = ?2 AND completed_at IS NULL",
+         WHERE id = ?1 AND restarts = ?2 AND completed_at IS NULL AND discarded_at IS NULL",
         params![station_id, seen],
     )?;
     Ok(changed == 1)
@@ -1247,7 +1251,8 @@ pub fn begin_command_run(
     let changed = connection.execute(
         "UPDATE implementation_stations \
          SET started_at = ?2, step = 1, output = NULL, command_error = NULL, start_error = NULL \
-         WHERE id = ?1 AND kind = 'command' AND completed_at IS NULL AND step IS NULL",
+         WHERE id = ?1 AND kind = 'command' AND completed_at IS NULL AND discarded_at IS NULL \
+           AND step IS NULL",
         params![station_id, started_at],
     )?;
     Ok(changed == 1)
@@ -1334,7 +1339,7 @@ pub fn begin_message_run(
     let changed = connection.execute(
         "UPDATE implementation_stations \
          SET started_at = ?2, message_error = NULL, start_error = NULL \
-         WHERE id = ?1 AND kind = 'message' AND completed_at IS NULL \
+         WHERE id = ?1 AND kind = 'message' AND completed_at IS NULL AND discarded_at IS NULL \
            AND (started_at IS NULL OR message_error IS NOT NULL)",
         params![station_id, started_at],
     )?;
@@ -1597,7 +1602,8 @@ pub fn replace_upcoming_phases(
 }
 
 /// Wendet eine Plan-Änderung als Delta in einem Zug an (ADR 061, Werkzeuge): entfernt und ändert nur
-/// Stationen, die weder eine Session haben noch fertig sind, löscht danach leere Lanes, legt neue Lanes
+/// Stationen, die weder eine Session haben noch fertig sind (gescheiterte verwirft sie, `edited.discarded`),
+/// löscht danach leere Lanes, legt neue Lanes
 /// hinter die bestehenden und die neuen Stationen an. Mit `change` (ein
 /// übernommener Vorschlag) hält sie die Änderung fest und verwirft den Vorschlag. `false`: Eine Station
 /// hat inzwischen begonnen; nichts ist geschrieben.
@@ -1615,6 +1621,18 @@ pub fn apply_plan_edit(
             params![station_id],
         )?;
         if removed != 1 {
+            return Ok(false);
+        }
+    }
+    // Verwerfen (Taiga 426): Die Wache lässt nur eine Station durch, die seit der Prüfung weder wieder
+    // gestartet noch gemeldet noch fertig ist; sonst rollt die ganze Änderung zurück.
+    for station_id in &edited.discarded {
+        let discarded = transaction.execute(
+            "UPDATE implementation_stations SET discarded_at = ?1 \
+             WHERE id = ?2 AND completed_at IS NULL AND discarded_at IS NULL AND reported_at IS NULL",
+            params![edited.discarded_at, station_id],
+        )?;
+        if discarded != 1 {
             return Ok(false);
         }
     }
@@ -1790,7 +1808,8 @@ pub fn working_in_worktree(
          JOIN implementation_phases p ON p.id = s.phase_id \
          JOIN implementations i ON i.id = p.implementation_id \
          WHERE s.worktree_id = ?1 AND s.started_at IS NOT NULL AND s.reported_at IS NULL \
-         AND s.completed_at IS NULL AND s.released_at IS NULL AND i.cancelled_at IS NULL",
+         AND s.completed_at IS NULL AND s.discarded_at IS NULL AND s.released_at IS NULL \
+         AND i.cancelled_at IS NULL",
     )?;
     let rows = statement
         .query_map(params![worktree_id], |row| {
@@ -1815,9 +1834,9 @@ pub struct WorktreeStationRow {
     pub plan_id: String,
     pub stage: String,
     pub spec: Option<StationWorktree>,
-    /// Gestartet, weder gemeldet noch fertig.
+    /// Gestartet, weder gemeldet noch fertig noch verworfen.
     pub running: bool,
-    /// Gemeldet oder fertig.
+    /// Gemeldet, fertig oder verworfen.
     pub done: bool,
     pub started_at: f64,
 }
@@ -1829,8 +1848,10 @@ pub fn stations_of_worktree(
 ) -> Result<Vec<WorktreeStationRow>, CommandError> {
     let mut statement = connection.prepare(
         "SELECT p.implementation_id, s.plan_id, s.stage, s.worktree, \
-         s.started_at IS NOT NULL AND s.reported_at IS NULL AND s.completed_at IS NULL, \
-         s.reported_at IS NOT NULL OR s.completed_at IS NOT NULL, COALESCE(s.started_at, 0), s.id \
+         s.started_at IS NOT NULL AND s.reported_at IS NULL AND s.completed_at IS NULL \
+             AND s.discarded_at IS NULL, \
+         s.reported_at IS NOT NULL OR s.completed_at IS NOT NULL OR s.discarded_at IS NOT NULL, \
+         COALESCE(s.started_at, 0), s.id \
          FROM implementation_stations s \
          JOIN implementation_phases p ON p.id = s.phase_id \
          JOIN implementations i ON i.id = p.implementation_id \
@@ -1881,7 +1902,7 @@ pub fn worktree_has_finished_station(
     let found: Option<i64> = connection
         .query_row(
             "SELECT 1 FROM implementation_stations WHERE worktree_id = ?1 \
-             AND (reported_at IS NOT NULL OR completed_at IS NOT NULL) LIMIT 1",
+             AND (reported_at IS NOT NULL OR completed_at IS NOT NULL OR discarded_at IS NOT NULL) LIMIT 1",
             params![worktree_id],
             |row: &Row<'_>| row.get(0),
         )
@@ -1898,7 +1919,7 @@ pub fn station_may_start(connection: &Connection, station_id: &str) -> Result<bo
              JOIN implementation_phases p ON p.id = s.phase_id \
              JOIN implementations i ON i.id = p.implementation_id \
              WHERE s.id = ?1 AND s.started_at IS NULL AND s.completed_at IS NULL \
-             AND s.released_at IS NULL AND i.cancelled_at IS NULL AND i.finished_at IS NULL",
+             AND s.discarded_at IS NULL AND s.released_at IS NULL AND i.cancelled_at IS NULL AND i.finished_at IS NULL",
             params![station_id],
             |row: &Row<'_>| row.get(0),
         )
@@ -2061,7 +2082,8 @@ pub fn project_progress(
     let (done, total): (u32, u32) = connection.query_row(
         "SELECT COUNT(s.completed_at), COUNT(*) FROM implementation_stations s \
          JOIN implementation_phases p ON p.id = s.phase_id \
-         JOIN implementations i ON i.id = p.implementation_id WHERE i.project_id = ?1",
+         JOIN implementations i ON i.id = p.implementation_id \
+         WHERE i.project_id = ?1 AND s.discarded_at IS NULL",
         params![project_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;

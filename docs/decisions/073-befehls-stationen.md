@@ -66,3 +66,9 @@ Eine dritte Art neben Agent und Befehl: Der Verwalter füllt eine Vorlage, stell
 - **N6 Grenzen:** Die Vorlage hat 1 bis 4 000 Zeichen (`MAX_MESSAGE_CHARS` = `MAX_PROMPT_CHARS`); abgelehnt wird beim Anlegen und Ändern, nicht erst beim Lauf.
 - **N7 Werkzeuge:** Schema und Beschreibung von `implementation_create`, `implementation_set_phases` und `implementation_edit` nennen `by: "message"`, `to` und `text` samt Platzhaltern; `change` nimmt `to` und `text` einer nicht gestarteten Station „Nachricht“.
 - **N8 Oberfläche:** Die Karte heißt `<Stufe> · Nachricht`, zeigt Empfänger, Vorlage und nach dem Lauf den zugestellten Text (`StationMessageSection`), die Zeitleiste den Empfänger; angelegt wird nur über die Werkzeuge. Es gibt keinen neuen Befehl, also keine neue Klasse in `remote/access.rs`: ▶ läuft über `implementation_start_station`.
+
+### Nachtrag 2026-12-09: Eine gescheiterte Befehls-Station verwirft der Master (Taiga 426)
+
+Eine gescheiterte Befehls-Station (etwa ein Merge mit Exit 1) wiederholt nicht mehr nur ▶ des Nutzers: Der Master nimmt sie mit `remove` in `implementation_edit` aus dem Ablauf, legt den Ersatz an und hängt die Nachfolger um ([ADR 061](061-constraint-ablaeufe.md), Nachtrag 2026-12-09). Sie bleibt mit Grund und Ausgabe im Plan, zählt nicht mehr und startet nie wieder (▶ lehnt ab). Die Kartei zeigt sie ohne ▶.
+
+Macht die selbsttätige Annahme einer Befehls- oder Nachricht-Station (`Decider::Master`, kein Werkzeug antwortet) die Umsetzung fertig, bekommt der Master außerhalb eines Sprints „Fertig“ (`wake::events_after_own_finish`, `wake_master_after_own_acceptance`); im Sprint weckt allein „Sprint fertig“ (ADR 084, F6). Die Annahme durch den Master über `implementation_review_station` ändert sich nicht. Der Text der Weck-Nachricht „Fertig“ ist neutral („… ist fertig. Letzte Station: …“), weil die Umsetzung auf drei Wegen fertig wird: Annahme durch den Benutzer, selbsttätige Annahme, Verwerfen der letzten offenen Station.

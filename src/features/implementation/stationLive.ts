@@ -112,6 +112,8 @@ export const ICON: Record<StationState, DisplayStatus> = {
   reported: 'running',
   done: 'completed',
   error: 'error',
+  // Nur die Lücke der Typen (Taiga 426); die Darstellung baut die Lane ui.
+  discarded: 'completed',
 };
 
 /** Symbol einer Station mit der Farbe, die vom Symbol abweicht: ein Haken in der Farbe der Session bei einer

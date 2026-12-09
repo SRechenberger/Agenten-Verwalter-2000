@@ -18,6 +18,7 @@ const LABEL: Record<StationState, string> = {
   reported: 'gemeldet',
   done: 'fertig',
   error: 'Fehler',
+  discarded: 'verworfen',
 };
 
 /** Farbfamilie eines Zustands für Punkt, Linie und Kartenrand. */
@@ -38,6 +39,7 @@ const TONE: Record<StationState, StationTone> = {
   reported: 'reported',
   done: 'done',
   error: 'error',
+  discarded: 'todo',
 };
 
 /** Rang für die Fokus-Automatik; kleiner = dringender (wie `urgency` im Core). */
@@ -54,6 +56,7 @@ const URGENCY_RANK: Record<StationState, number> = {
   ready: 5,
   pending: 6,
   done: 7,
+  discarded: 8,
 };
 
 export function stateTone(state: StationState): StationTone {

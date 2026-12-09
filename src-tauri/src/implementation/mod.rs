@@ -381,7 +381,7 @@ pub fn may_be_marked_done(view: &ImplementationView, station: &StationView) -> b
     if view.cancelled_at.is_some()
         || station.by_user
         || station.completed_at.is_some()
-        || station.state == StationState::Done
+        || matches!(station.state, StationState::Done | StationState::Discarded)
     {
         return false;
     }
@@ -980,6 +980,77 @@ fn after_completion(
     Ok(outcome)
 }
 
+/// Verwerfen (Taiga 426): Macht es die Umsetzung fertig, weil keine nicht verworfene Station mehr offen ist,
+/// läuft `after_completion` wie nach der letzten Annahme, und der Master bekommt „Fertig“; im Sprint weckt
+/// allein „Sprint fertig“. `view` ist die Ansicht vor der Änderung, `discarded` die `id` der verworfenen
+/// Stationen. `true`: Die Umsetzung ist fertig.
+fn finish_after_discarding(
+    app: &AppHandle,
+    view: &ImplementationView,
+    discarded: &[String],
+) -> Result<bool, CommandError> {
+    let registry = app.state::<SessionRegistry>();
+    let fresh = registry.implementation_view(&view.id)?;
+    if discarded.is_empty() || fresh.stations_done != fresh.stations_total {
+        return Ok(false);
+    }
+    let outcome = after_completion(app, &registry, &view.id)?;
+    let last = discarded
+        .last()
+        .and_then(|station_id: &String| find_station(view, station_id));
+    if let Some((_, station)) = last {
+        let text = station.start_error.clone().unwrap_or_default();
+        wake_master_finished(app, view, station, text, outcome.is_finished);
+    }
+    Ok(outcome.is_finished)
+}
+
+/// „Fertig“ an den Master, wenn die Umsetzung ohne seine Entscheidung über das Werkzeug fertig wurde
+/// (`wake::events_after_own_finish`); `text` ist das Ergebnis der letzten Station.
+fn wake_master_finished(
+    app: &AppHandle,
+    view: &ImplementationView,
+    station: &StationView,
+    text: String,
+    is_finished: bool,
+) {
+    let events = wake::events_after_own_finish(&station.id, is_finished, view.sprint_id.is_some());
+    if events.is_empty() {
+        return;
+    }
+    let facts = wake::WakeFacts {
+        implementation: view.name.clone(),
+        lane: station.plan_id.clone(),
+        stage: station.stage.clone(),
+        text,
+        note: String::new(),
+    };
+    spawn_wake(app, &view.id, events, facts);
+}
+
+/// Die selbsttätige Annahme einer Befehls- oder Nachricht-Station (`Decider::Master`, kein Werkzeug antwortet)
+/// hat die Umsetzung fertig gemacht: Der Master bekommt „Fertig“, außerhalb eines Sprints.
+pub(super) fn wake_master_after_own_acceptance(
+    app: &AppHandle,
+    implementation_id: &str,
+    station_id: &str,
+    outcome: &CompleteOutcome,
+) {
+    if !outcome.is_finished {
+        return;
+    }
+    let Ok(view) = app
+        .state::<SessionRegistry>()
+        .implementation_view(implementation_id)
+    else {
+        return;
+    };
+    if let Some((_, station)) = find_station(&view, station_id) {
+        let text = station.result.clone().unwrap_or_default();
+        wake_master_finished(app, &view, station, text, true);
+    }
+}
+
 /// Master wecken (ADR 070), Ende der Umsetzung: Hat der Benutzer die letzte Station angenommen, geht eine
 /// Nachricht an den Master. Im eigenen Thread, denn die Zustellung kann einen Agenten starten. `view` ist
 /// die Ansicht vor der Annahme, daher findet sich die Station noch.
@@ -1334,7 +1405,9 @@ pub fn set_auto_resume(
         .phases
         .iter()
         .flat_map(|phase: &PhaseView| phase.stations.iter())
-        .filter(|station: &&StationView| station.completed_at.is_none())
+        .filter(|station: &&StationView| {
+            station.completed_at.is_none() && station.state != StationState::Discarded
+        })
     {
         switch_timer(
             app,
@@ -2019,6 +2092,7 @@ fn fix_stations(
         worktree: carried.worktree,
         worktree_id: None,
         folders: carried.folders,
+        discarded_at: None,
     };
     vec![
         row(FIX_STAGE.to_owned(), FIX_BRIEF.to_owned(), fix_carried),
@@ -2056,6 +2130,7 @@ pub struct SessionLive {
 /// Dringendster Zustand über die Stationen (`StationState::urgency_rank`); ohne Station `Done`.
 pub fn urgency_of<'a>(stations: impl Iterator<Item = &'a StationView>) -> StationState {
     stations
+        .filter(|station: &&StationView| station.state != StationState::Discarded)
         .flat_map(|station: &StationView| [Some(station.state), station.live])
         .flatten()
         .max_by_key(|state: &StationState| state.urgency_rank())
@@ -2102,8 +2177,14 @@ pub fn build_view(
         .iter()
         .flat_map(|phase: &PhaseView| phase.stations.iter())
         .collect();
+    // Eine verworfene Station zählt nirgends mit (Taiga 426).
+    let counted: Vec<&StationView> = all_stations
+        .iter()
+        .copied()
+        .filter(|station: &&StationView| station.state != StationState::Discarded)
+        .collect();
     let stations_done = count(
-        all_stations
+        counted
             .iter()
             .copied()
             .filter(|station: &&StationView| is_done(station))
@@ -2111,7 +2192,12 @@ pub fn build_view(
     );
     let current_phase = phases
         .iter()
-        .position(|phase: &PhaseView| !phase.stations.iter().all(is_done))
+        .position(|phase: &PhaseView| {
+            !phase
+                .stations
+                .iter()
+                .all(|station: &StationView| is_settled(station))
+        })
         .unwrap_or(phases.len().saturating_sub(1));
     let urgency = urgency_of(all_stations.iter().copied());
     let mut last_activity_at = row.created_at;
@@ -2139,7 +2225,7 @@ pub fn build_view(
         finished_at: row.finished_at,
         auto_start: row.auto_start,
         stop_after_current: row.stop_after_current,
-        stations_total: count(all_stations.len()),
+        stations_total: count(counted.len()),
         stations_done,
         current_phase: count(current_phase + 1),
         urgency,
@@ -2268,7 +2354,10 @@ fn station_view(
     let returns_left = master::returns_left(station.returns);
     // Gemeldet (ADR 070) wartet auf den Master; sind seine Rückgaben verbraucht, auf den Benutzer. Eine
     // Rückfrage geht vor: Der Benutzer muss sie beantworten.
-    let state = if station.completed_at.is_some() {
+    let state = if station.discarded_at.is_some() {
+        // Verworfen (Taiga 426) gilt vor jeder anderen Regel; Fehler, Ausgabe und Session bleiben in der Ansicht.
+        StationState::Discarded
+    } else if station.completed_at.is_some() {
         StationState::Done
     } else if let Some(run) = &station.command {
         // Befehls-Station (ADR 073): ohne Session; der Zustand folgt aus dem gespeicherten Lauf.
@@ -2302,12 +2391,14 @@ fn station_view(
     } else {
         session_state
     };
-    let live = live_state(station, state, report.is_some(), session);
+    let live = live_state(station, state, report.is_some(), session)
+        .filter(|_| state != StationState::Discarded);
     let pause = session.and_then(|session: &SessionLive| pause_of(session, station, live));
     // Kein Neustart nach Halt oder Ende (auch Abbruch), während eine Anfrage zum Abbrechen liegt
     // (ADR 066), keiner für einen Fehler von vor dem App-Neustart und keiner für eine fertige Station:
     // Ihr Fehler nach der Annahme wird eine Karte `error` (ADR 071).
     let restarting = station.completed_at.is_none()
+        && station.discarded_at.is_none()
         && session_state == StationState::Error
         && session.is_some_and(|session: &SessionLive| session.is_fresh_error)
         && station.restarts < station.on_error.max_restarts()
@@ -2443,6 +2534,7 @@ fn station_view(
         worktree_path: None,
         folders: station.folders.clone(),
         waits_for: None,
+        discarded_at: station.discarded_at,
     }
 }
 
@@ -2559,6 +2651,11 @@ fn change_view(change: &ChangeRow, numbers: &HashMap<String, u32>) -> ChangeView
 
 pub fn is_done(station: &StationView) -> bool {
     station.state == StationState::Done
+}
+
+/// Erledigt für den Plan: fertig oder verworfen.
+pub fn is_settled(station: &StationView) -> bool {
+    matches!(station.state, StationState::Done | StationState::Discarded)
 }
 
 fn count(value: usize) -> u32 {
@@ -2893,5 +2990,6 @@ pub fn station_row(
         worktree: station.worktree_spec(),
         worktree_id: None,
         folders: station.folders_spec(),
+        discarded_at: None,
     }
 }

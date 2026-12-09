@@ -343,3 +343,7 @@ und `StationView.worktreePath` (Lane `agenten`). Die Worktrees eines Vorhabens s
 - Verlassene Worktrees tauchen als Bestand oder verwaist auf, statt still Platz zu belegen.
 - Ein Agent schreibt nur noch in Worktrees seines Vorhabens; der Haupt-Checkout ist für ihn nur lesbar (Critical Rule 5).
 - Offen für die folgende Lane: die Oberfläche (Karten im Postfach, Dialoge, Einstellungen).
+
+### Nachtrag 2026-12-09: Eine verworfene Station ist kein Schreiber (Taiga 426)
+
+Eine verworfene Station ([ADR 061](061-constraint-ablaeufe.md), Nachtrag 2026-12-09) zählt für den Worktree wie eine fertige: Sie ist kein Schreiber mehr. Das gilt für `worktree::check_single_writers` (Schreiber ist, wer weder fertig noch verworfen ist), für `working_in_worktree` und `working_station` (`discarded_at IS NULL`), für `stations_of_worktree` (zählt als „fertig“), `worktree_has_finished_station` und `station_may_start`. Eine neue Station mit `write` im selben Worktree besteht die Prüfung, ohne dass sie hinter die verworfene geordnet sein muss.
