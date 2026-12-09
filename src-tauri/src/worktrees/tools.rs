@@ -26,8 +26,9 @@ impl ToolSet for WorktreeTools {
         vec![
             ToolSpec {
                 name: REQUEST,
-                description: "Legt einen Worktree des Vorhabens an: Ordner <Repository>-wt-<Branch> neben \
-                              dem Repository. Ein neuer Branch geht ohne Upstream von origin/<base> aus (ohne \
+                description: "Legt einen Worktree des Vorhabens an: Ordner \
+                              <Repository>/.worktrees/<Branch> im Repository (Standard) oder \
+                              <Repository>-wt-<Branch> neben ihm (Einstellung „Ablage der Worktrees“). Ein neuer Branch geht ohne Upstream von origin/<base> aus (ohne \
                               base vom Branch des Haupt-Checkouts), ein vorhandener wird ausgecheckt, ein \
                               schon angelegter Worktree kommt unverändert zurück. Der Haupt-Checkout ist nur \
                               lesbar, und `git worktree add` ist gesperrt. Reicht der Platz nicht, lehnt der \

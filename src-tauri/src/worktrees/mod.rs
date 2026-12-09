@@ -25,6 +25,9 @@ pub mod watch;
 /// Namensregel eines Ticket-Worktrees: Nachbarordner `<Ordner des Repositorys>-wt-<Name>`.
 pub const TICKET_WORKTREE_INFIX: &str = "-wt-";
 
+/// Ordner im Repository, in dem die Worktrees des Vorhabens liegen: `<Repository>/.worktrees/<Name>`.
+pub const IN_REPOSITORY_DIR: &str = ".worktrees";
+
 /// Beginn der Zeile in der `.git`-Datei eines verknüpften Arbeitsbaums.
 const GITDIR_PREFIX: &str = "gitdir:";
 /// Im `gitdir` eines verknüpften Arbeitsbaums zwischen Haupt-Repository und Arbeitsbaum-Name.
@@ -60,7 +63,7 @@ pub struct TicketWorktree {
 pub struct TicketRoot {
     /// Position des Repositorys in der Session.
     pub position: u32,
-    /// `<Ordner>-wt-` in ASCII-Kleinbuchstaben.
+    /// `<Ordner>-wt-` oder `<Ordner>/.worktrees/` in ASCII-Kleinbuchstaben.
     pub prefix: String,
     /// `None`: Ticket-Worktrees des angehängten Repositorys, neben ihm. `Some(<Ordnername>)`:
     /// Ticket-Worktrees dieses inneren Repositorys, im angehängten Ordner.
@@ -524,20 +527,24 @@ pub fn ticket_roots(repositories: &[SessionRepository]) -> Vec<TicketRoot> {
                 let Some(folder_name) = repository.repository_path.file_name() else {
                     continue;
                 };
-                roots.push(TicketRoot {
-                    position,
-                    prefix: ticket_prefix(&folder_name.to_string_lossy()),
-                    inner: None,
-                });
+                for prefix in ticket_prefixes(&folder_name.to_string_lossy()) {
+                    roots.push(TicketRoot {
+                        position,
+                        prefix,
+                        inner: None,
+                    });
+                }
             }
             RepositoryCheckout::Folder => {}
         }
         for name in inner_repositories(&repository.repository_path) {
-            roots.push(TicketRoot {
-                position,
-                prefix: ticket_prefix(&name),
-                inner: Some(name),
-            });
+            for prefix in ticket_prefixes(&name) {
+                roots.push(TicketRoot {
+                    position,
+                    prefix,
+                    inner: Some(name.clone()),
+                });
+            }
         }
     }
     roots
@@ -557,16 +564,66 @@ pub fn ticket_root_of<'a>(
         .max_by_key(|root: &&TicketRoot| root.prefix.len())
 }
 
-fn ticket_prefix(folder_name: &str) -> String {
-    format!("{folder_name}{TICKET_WORKTREE_INFIX}").to_ascii_lowercase()
+/// Die Präfixe, an denen ein Worktree des Repositorys im Pfad zu erkennen ist, in ASCII-Kleinbuchstaben
+/// und mit `/` als Trenner: daneben `<Ordner>-wt-`, darin `<Ordner>/.worktrees/`.
+fn ticket_prefixes(folder_name: &str) -> [String; 2] {
+    [
+        format!("{folder_name}{TICKET_WORKTREE_INFIX}").to_ascii_lowercase(),
+        format!("{folder_name}/{IN_REPOSITORY_DIR}/").to_ascii_lowercase(),
+    ]
+}
+
+/// Der Name des Worktrees, wenn `folder` ein Worktree von `repository` ist: daneben
+/// `<Elternordner von repository>/<Ordnername von repository>-wt-<Name>`, darin
+/// `<repository>/.worktrees/<Name>`. `<Name>` ist nicht leer und besteht nur aus Ordnerzeichen; Groß und
+/// Klein gelten nicht als verschieden. Rein lexikalisch, der Ordner muss nicht da sein.
+pub fn worktree_name_of(repository: &Path, folder: &Path) -> Option<String> {
+    let name = folder.file_name()?.to_string_lossy().into_owned();
+    let parent = folder.parent()?;
+    let is_name = |name: &str| !name.is_empty() && name.chars().all(is_folder_character);
+    if same_dir(parent, &repository.join(IN_REPOSITORY_DIR)) {
+        return is_name(&name).then_some(name);
+    }
+    let (repository_parent, repository_name) = (repository.parent()?, repository.file_name()?);
+    if !same_dir(parent, repository_parent) {
+        return None;
+    }
+    let prefix = format!(
+        "{}{TICKET_WORKTREE_INFIX}",
+        repository_name.to_string_lossy()
+    );
+    // `to_ascii_lowercase` ändert keine Byte-Länge, der Schnitt liegt auf einer Zeichengrenze.
+    if !name
+        .to_ascii_lowercase()
+        .starts_with(&prefix.to_ascii_lowercase())
+    {
+        return None;
+    }
+    let rest = &name[prefix.len()..];
+    is_name(rest).then(|| rest.to_owned())
+}
+
+/// Der Schlüssel eines Worktrees `path` des Repositorys `repository_path`, wie `mentioned_ticket_worktrees`
+/// ihn liefert: der Ordnername, im Repository `<Ordnername des Repositorys>/.worktrees/<Name>`.
+fn ticket_folder_key(repository_path: &Path, path: &Path) -> Option<String> {
+    let folder = path.file_name()?.to_string_lossy().into_owned();
+    let is_inside = same_dir(path.parent()?, &repository_path.join(IN_REPOSITORY_DIR));
+    match (is_inside, repository_path.file_name()) {
+        (true, Some(name)) => Some(format!(
+            "{}/{IN_REPOSITORY_DIR}/{folder}",
+            name.to_string_lossy()
+        )),
+        _ => Some(folder),
+    }
 }
 
 /// Die Ticket-Worktrees, die `text` nennt — als absoluten Pfad, `../<Ordner>` oder nackten
 /// Ordnernamen —, als `(Position, Ordnername)` in der Schreibweise aus `text`, ohne Doppelte.
 /// Liest nur Text, kein Dateisystem, kein Git: ob der Ordner ein Worktree ist, prüft der Aufrufer.
 pub fn mentioned_ticket_worktrees(roots: &[TicketRoot], text: &str) -> Vec<(u32, String)> {
-    // Nur ASCII-Kleinschreibung: sie ändert keine Byte-Länge, jede Position in `lower` gilt auch in `text`.
-    let lower = text.to_ascii_lowercase();
+    // Nur ASCII-Kleinschreibung und `\` → `/`: beides ändert keine Byte-Länge, jede Position in `lower`
+    // gilt auch in `text`.
+    let lower = text.to_ascii_lowercase().replace('\\', "/");
     let mut found: Vec<(u32, String)> = Vec::new();
     for root in roots {
         for (start, _) in lower.match_indices(root.prefix.as_str()) {
@@ -589,12 +646,12 @@ pub fn mentioned_ticket_worktrees(roots: &[TicketRoot], text: &str) -> Vec<(u32,
             if name.is_empty() {
                 continue;
             }
-            let folder = &text[start..name_start + name.len()];
+            let folder = text[start..name_start + name.len()].replace('\\', "/");
             let is_known = found.iter().any(|(position, known): &(u32, String)| {
-                *position == root.position && known.eq_ignore_ascii_case(folder)
+                *position == root.position && known.eq_ignore_ascii_case(&folder)
             });
             if !is_known {
-                found.push((root.position, folder.to_owned()));
+                found.push((root.position, folder));
             }
         }
     }
@@ -640,7 +697,7 @@ pub fn ticket_worktrees_at(
     let candidates: Vec<(String, PathBuf)> = paths
         .iter()
         .filter_map(|path: &PathBuf| {
-            let folder = path.file_name()?.to_string_lossy().into_owned();
+            let folder = ticket_folder_key(&repository.repository_path, path)?;
             Some((folder, path.clone()))
         })
         .collect();

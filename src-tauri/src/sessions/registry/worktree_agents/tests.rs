@@ -14,8 +14,9 @@ use crate::implementation::model::{PhaseInput, PlanEdit, StationAddition, Statio
 use crate::implementation::schedule;
 use crate::remote::RemoteControl;
 use crate::sessions::model::SessionStatus;
+use crate::settings::model::WorktreeLocation;
 use crate::worktrees::space::GB;
-use crate::worktrees::test_support::{Fixture, fixture, git, plenty};
+use crate::worktrees::test_support::{Fixture, fixture, git, plenty, set_location};
 use crate::worktrees::{WORKTREE_DENIED_TOOLS, tool_denials, write_denials};
 
 fn repository(fixture: &Fixture) -> SessionRepository {
@@ -41,6 +42,15 @@ fn registry_for(fixture: &Fixture) -> SessionRegistry {
         .expect("Schlüssel");
     registry.add_session_for_test("m", "p", SessionStatus::Completed);
     set_repositories(&registry, "m", fixture);
+    // Die Erwartungen dieser Tests nennen `<Repository>-wt-<Branch>`; die Ablage im Repository belegen die Tests
+    // mit `registry_in_repository`.
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    registry
+}
+
+fn registry_in_repository(fixture: &Fixture) -> SessionRegistry {
+    let registry = registry_for(fixture);
+    set_location(&registry.database, WorktreeLocation::InRepository);
     registry
 }
 
@@ -281,6 +291,70 @@ fn git_worktree_add_and_remove_are_denied_for_every_session() {
             "{args:?}"
         );
     }
+}
+
+#[test]
+fn the_planned_folder_of_a_station_is_the_created_one_in_the_repository() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    plan_with(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/plan","base":"dev"}"#,
+    );
+    let (view, station) = station_view(&registry, "s");
+    let folder = fixture.repo.join(".worktrees").join("feat-plan");
+    assert_eq!(
+        station.worktree_path.as_deref(),
+        Some(folder.to_string_lossy().as_ref()),
+        "geplant vor dem Start: die Ablage aus der Einstellung"
+    );
+    let (started, _) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert_eq!(
+        started.expect("Start"),
+        WorktreeStart::Ready { created: true }
+    );
+    let active = registry.active_worktrees("p").expect("aktive");
+    assert_eq!(active.len(), 1);
+    assert_eq!(
+        Path::new(&active[0].path),
+        folder,
+        "angelegt, wo es geplant war"
+    );
+    assert!(folder.is_dir());
+    assert_eq!(git(&fixture.repo, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_planned_worktree_of_a_station_follows_the_setting_when_it_changes() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    plan_with(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/plan","base":"dev"}"#,
+    );
+    let planned = |registry: &SessionRegistry| station_view(registry, "s").1.worktree_path;
+    assert_eq!(
+        planned(&registry).as_deref(),
+        Some(
+            fixture
+                .repo
+                .join(".worktrees")
+                .join("feat-plan")
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    assert_eq!(
+        planned(&registry).as_deref(),
+        Some(
+            fixture
+                .repo
+                .with_file_name("repo-wt-feat-plan")
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
 }
 
 #[test]

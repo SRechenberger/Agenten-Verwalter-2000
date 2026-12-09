@@ -8,6 +8,7 @@ export default tseslint.config(
   {
     ignores: [
       'dist',
+      '.worktrees',
       'src-tauri',
       'src/lib/bindings',
       'docs/planning/2026-10-21_mitgelieferte-befehle/artifacts/codex-probe.cjs',

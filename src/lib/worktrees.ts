@@ -50,7 +50,7 @@ export function releaseWorktree(
   return invoke<ReleaseOutcome>('worktree_release', { projectId, worktreeId, force });
 }
 
-/** Übernimmt Bestand (`-wt-`-Ordner, die Git kennt) in die Buchführung des Vorhabens.
+/** Übernimmt Bestand (Worktrees unter `.worktrees/` oder `-wt-`, die Git kennt) in die Buchführung des Vorhabens.
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree` (kein Bestand dieses Vorhabens) */
 export function adoptWorktrees(projectId: string, paths: string[]): Promise<ProjectWorktrees> {
   return invoke<ProjectWorktrees>('worktree_adopt', { projectId, paths });

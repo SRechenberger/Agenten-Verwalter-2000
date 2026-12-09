@@ -14,10 +14,18 @@ export function sizeText(bytes: number | undefined): string {
   return bytes === undefined ? '—' : gbText(bytes);
 }
 
-/** Der Teil des Ordnernamens bis `-wt-` wird zu „…“: `Repo-wt-feat-x` → `…-wt-feat-x`; liegt ein Unterordner darin
- *  (`…/src-tauri/target`), bleibt er dahinter stehen. Ohne `-wt-` gilt der letzte Ordnername. */
+/** Ordner im Repository, in dem seine Worktrees liegen (Gegenstück zu `IN_REPOSITORY_DIR` im Core). */
+const IN_REPOSITORY_DIR = '.worktrees';
+
+/** Der Teil des Ordnernamens bis `-wt-` wird zu „…“: `Repo-wt-feat-x` → `…-wt-feat-x`; ein Worktree im Repository
+ *  bleibt mit dem Repository davor stehen: `Repo/.worktrees/feat-x`. Liegt ein Unterordner darin
+ *  (`…/src-tauri/target`), bleibt er dahinter stehen. Ohne beides gilt der letzte Ordnername. */
 export function shortFolder(path: string): string {
   const parts: string[] = path.split(/[\\/]/).filter((part: string) => part !== '');
+  const inside: number = parts.indexOf(IN_REPOSITORY_DIR);
+  if (inside > 0 && parts[inside + 1] !== undefined) {
+    return parts.slice(inside - 1).join('/');
+  }
   const at: number = parts.findIndex((part: string) => part.includes('-wt-'));
   const first: string | undefined = parts[at];
   if (first === undefined) {

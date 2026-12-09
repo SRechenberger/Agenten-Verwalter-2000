@@ -23,6 +23,7 @@ use crate::implementation::model::{
     station_label,
 };
 use crate::implementation::worktree::check_single_writers;
+use crate::settings::model::WorktreeLocation;
 use crate::worktrees::managed::{self, BranchSource, Setup};
 use crate::worktrees::model::{
     ProjectWorktrees, ReleaseOutcome, WorktreeAccess, WorktreeError, WorktreeOrigin, WorktreeView,
@@ -102,7 +103,7 @@ fn path_text(path: &Path) -> String {
 }
 
 /// Die Worktrees des Vorhabens der Session für ihre Regeln (`worktrees::session_rules`): die aktiven, der
-/// Bestand (`-wt-`-Ordner, die Git kennt und kein aktiver Worktree dieses Vorhabens ist) und ob die Session
+/// Bestand (Worktree-Ordner, die Git kennt und kein aktiver Worktree dieses Vorhabens ist) und ob die Session
 /// eine Station ist. Liest Datenbank und `git worktree list`. Ohne Vorhaben oder bei einem Lesefehler leer:
 /// Dann darf die Session keinen Worktree schreiben.
 pub(super) fn project_worktree_dirs(
@@ -278,6 +279,15 @@ fn gb_bytes(bytes: f64) -> String {
     format!("{:.1}", bytes / 1e9)
 }
 
+/// `folder` liegt in `<repository>/.worktrees/`, dem eigenen Ablageordner des Repositorys (`folder` ist
+/// `normalized_dir`): Das ist kein Haupt-Checkout des Repositorys, sondern sein Worktree.
+fn is_own_worktrees_folder(repository: &Path, folder: &str) -> bool {
+    let own = worktrees::normalized_dir(&repository.join(worktrees::IN_REPOSITORY_DIR));
+    folder
+        .strip_prefix(&format!("{own}\\"))
+        .is_some_and(|name: &str| !name.is_empty() && !name.contains('\\'))
+}
+
 /// Der Ablehnungssatz, wenn `folder` in einem Haupt-Checkout läge (Worktree eines inneren Repositorys): Dort
 /// darf kein Agent schreiben (ADR 093, „Grenzen“). Der Haupt-Checkout ist das äußerste Repository mit Git, das
 /// den Ordner enthält.
@@ -292,6 +302,7 @@ fn inside_main_checkout(
         .filter(|candidate: &&WorktreeRepository| {
             candidate.has_git
                 && folder.starts_with(&format!("{}\\", worktrees::normalized_dir(&candidate.path)))
+                && !is_own_worktrees_folder(&candidate.path, &folder)
         })
         .min_by_key(|candidate: &&WorktreeRepository| candidate.path.components().count())
         .map(|main: &WorktreeRepository| {
@@ -334,7 +345,7 @@ impl SessionRegistry {
     ) -> (Result<String, String>, bool) {
         let repositories = self.worktree_repositories(project_id);
         if let Ok(target) = find_repository(&repositories, repository)
-            && let Ok(folder) = managed::folder_for(&target.path, branch)
+            && let Ok(folder) = managed::folder_for(&target.path, branch, self.worktree_location())
             && let Some(refusal) = inside_main_checkout(&repositories, &target.name, &folder)
         {
             return (Err(refusal), false);
@@ -486,7 +497,7 @@ impl SessionRegistry {
                         target.name
                     ));
                 }
-                let folder = managed::folder_for(&target.path, branch)
+                let folder = managed::folder_for(&target.path, branch, self.worktree_location())
                     .map_err(|error| format!("{field}.worktree.branch: {error}"))?;
                 if let Some(refusal) = inside_main_checkout(&repositories, &target.name, &folder) {
                     return Err(format!("{field}.worktree.repository: {refusal}"));
@@ -520,7 +531,15 @@ impl SessionRegistry {
                 .with(|connection| worktree_rows::active_of_project(connection, project_id))
                 .unwrap_or_default(),
             repositories: self.worktree_repositories(project_id),
+            location: self.worktree_location(),
         }
+    }
+
+    /// Die Ablage neuer Worktrees aus der Einstellung; unlesbar gilt der Standard.
+    fn worktree_location(&self) -> WorktreeLocation {
+        crate::settings::load(&self.database)
+            .map(|settings| settings.worktree_location)
+            .unwrap_or_default()
     }
 
     /// Ordner und Warten jeder Station mit Worktree in der Ansicht (`StationView.worktreePath`, `waitsFor`).
@@ -728,7 +747,7 @@ impl SessionRegistry {
                 (None, Some(repository), Some(branch)) => {
                     let target = find_repository(&lookup.repositories, repository)
                         .map_err(|error: CommandError| error.to_string())?;
-                    let folder = managed::folder_for(&target.path, branch)
+                    let folder = managed::folder_for(&target.path, branch, lookup.location)
                         .map_err(|error: CommandError| error.to_string())?;
                     let row = lookup.active.iter().find(|row: &&WorktreeRow| {
                         worktrees::same_repository(Path::new(&row.path), &folder)
@@ -892,6 +911,8 @@ impl SessionRegistry {
 struct FolderLookup {
     active: Vec<WorktreeRow>,
     repositories: Vec<WorktreeRepository>,
+    /// Die Ablage aus der Einstellung: danach richtet sich der geplante Ordner einer Station.
+    location: WorktreeLocation,
 }
 
 impl FolderLookup {
@@ -910,7 +931,7 @@ impl FolderLookup {
             return Some(PathBuf::from(path));
         }
         let target = find_repository(&self.repositories, spec.repository.as_deref()?).ok()?;
-        managed::folder_for(&target.path, spec.branch.as_deref()?).ok()
+        managed::folder_for(&target.path, spec.branch.as_deref()?, self.location).ok()
     }
 }
 

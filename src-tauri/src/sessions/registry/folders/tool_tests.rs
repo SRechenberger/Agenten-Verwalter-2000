@@ -134,7 +134,7 @@ fn the_tool_refuses_a_folder_outside_the_project_with_the_path_in_the_message() 
     assert_eq!(
         message,
         format!(
-            "Abgelehnt: {outside} liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees <Repository>-wt-*."
+            "Abgelehnt: {outside} liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees (.worktrees/<Name> im Repository oder <Repository>-wt-* daneben)."
         )
     );
 }

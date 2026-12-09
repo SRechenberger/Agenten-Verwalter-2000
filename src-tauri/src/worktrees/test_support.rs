@@ -4,7 +4,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::space::GB;
+use crate::db::Database;
 use crate::processes;
+use crate::settings::{self, model::SettingsChange, model::WorktreeLocation};
 
 /// Ein Ordner im Temp-Verzeichnis, den `Drop` wieder löscht.
 pub struct TempDir(pub PathBuf);
@@ -99,4 +101,13 @@ pub fn commit_file(dir: &Path, file: &str, text: &str) {
     fs::write(dir.join(file), text).expect("Datei");
     git(dir, &["add", "."]);
     git(dir, &["commit", "-q", "-m", file]);
+}
+
+/// Stellt die Ablage der Worktrees in der Datenbank des Tests ein (Standard ist `InRepository`).
+pub fn set_location(database: &Database, location: WorktreeLocation) {
+    settings::update(
+        database,
+        SettingsChange::WorktreeLocation { value: location },
+    )
+    .expect("Ablage eingestellt");
 }

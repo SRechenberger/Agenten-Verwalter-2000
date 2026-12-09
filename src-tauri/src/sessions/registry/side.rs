@@ -304,8 +304,9 @@ mod tests {
     use crate::db::Database;
     use crate::remote::RemoteControl;
     use crate::sessions::model::SessionStatus;
+    use crate::settings::model::WorktreeLocation;
     use crate::worktrees::model::WorktreeOrigin;
-    use crate::worktrees::test_support::{fixture, git, plenty};
+    use crate::worktrees::test_support::{fixture, git, plenty, set_location};
     use crate::worktrees::{RepositoryCheckout, SessionRepository, WORKTREE_DENIED_TOOLS};
 
     #[test]
@@ -321,6 +322,7 @@ mod tests {
             })
             .expect("Schlüssel");
         registry.add_session_for_test("m", "p", SessionStatus::Completed);
+        set_location(&registry.database, WorktreeLocation::BesideRepository);
         let session = registry.get("m").expect("Session");
         *session.repositories.write().expect("Sperre") = vec![SessionRepository {
             name: "repo".to_owned(),

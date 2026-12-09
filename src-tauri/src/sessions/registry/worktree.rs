@@ -380,7 +380,8 @@ impl SessionRegistry {
             ))
             .into());
         }
-        let path = managed::folder_for(&target.path, branch)?;
+        let settings = settings::load(&self.database)?;
+        let path = managed::folder_for(&target.path, branch, settings.worktree_location)?;
         if let Some(row) = self
             .database
             .with(|connection| worktree_rows::active_at_path(connection, &path_text(&path)))?
@@ -406,7 +407,6 @@ impl SessionRegistry {
             })
             .into());
         }
-        let settings = settings::load(&self.database)?;
         let need_bytes = self.need_bytes(target, &settings)?;
         let setup = settings
             .worktree_setup
@@ -420,6 +420,7 @@ impl SessionRegistry {
             base,
             need_bytes,
             setup: None,
+            location: settings.worktree_location,
         };
         let created = match managed::create(&spec, free_space) {
             Ok(created) => created,
@@ -864,8 +865,11 @@ mod tests {
     use super::*;
     use crate::remote::RemoteControl;
     use crate::sessions::model::SessionStatus;
+    use crate::settings::model::WorktreeLocation;
     use crate::worktrees::SessionRepository;
-    use crate::worktrees::test_support::{Fixture, commit_file, fixture, git, plenty};
+    use crate::worktrees::test_support::{
+        Fixture, commit_file, fixture, git, plenty, set_location,
+    };
 
     fn registry_for(fixture: &Fixture) -> SessionRegistry {
         let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
@@ -1235,9 +1239,45 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_made_worktree_in_the_repository_is_unmanaged_and_adoptable() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let old = fixture.repo.join(".worktrees").join("alt");
+        git(
+            &fixture.repo,
+            &["worktree", "add", "-q", "-b", "alt", &old.to_string_lossy()],
+        );
+        let listed = registry.worktree_list("p").expect("Liste");
+        assert_eq!(listed.unmanaged.len(), 1);
+        assert_eq!(listed.unmanaged[0].branch.as_deref(), Some("alt"));
+        let adopted = registry
+            .worktree_adopt("p", &[old.to_string_lossy().into_owned()])
+            .expect("übernommen");
+        assert!(adopted.unmanaged.is_empty());
+        assert_eq!(adopted.worktrees.len(), 1);
+        assert_eq!(adopted.worktrees[0].origin, WorktreeOrigin::Adopted);
+    }
+
+    #[test]
+    fn an_unmanaged_folder_in_the_repository_blocks_a_new_worktree_with_a_hint_to_adopt_it() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let old = fixture.repo.join(".worktrees").join("alt");
+        git(
+            &fixture.repo,
+            &["worktree", "add", "-q", "-b", "alt", &old.to_string_lossy()],
+        );
+        let error = registry
+            .create_worktree("p", "repo", "alt", None, WorktreeOrigin::Tool, None)
+            .expect_err("Bestand");
+        assert!(error.message().contains("Bestand"), "{}", error.message());
+    }
+
+    #[test]
     fn an_unmanaged_folder_blocks_a_new_worktree_with_a_hint_to_adopt_it() {
         let fixture = fixture();
         let registry = registry_for(&fixture);
+        set_location(&registry.database, WorktreeLocation::BesideRepository);
         let old = fixture.base.path().join("work").join("repo-wt-alt");
         git(
             &fixture.repo,

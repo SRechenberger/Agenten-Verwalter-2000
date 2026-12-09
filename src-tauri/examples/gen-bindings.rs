@@ -97,6 +97,7 @@ use verwalter_lib::{
     settings::model::{
         BuiltinSound, ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, Settings,
         SettingsChange, SettingsOverview, SoundKindOverride, SoundSettings, TerminalPlacement,
+        WorktreeLocation,
     },
     side::model::{SideChangedEvent, SideQuestion, SideState, SideUsage},
     skills::model::{SkillInfo, SkillKind, SkillOrigin, SkillRef, SkillUse},
@@ -322,6 +323,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     SoundSource::export_all(&cfg)?;
     OperatingMode::export_all(&cfg)?;
     TerminalPlacement::export_all(&cfg)?;
+    WorktreeLocation::export_all(&cfg)?;
     NotePlacement::export_all(&cfg)?;
     NoteText::export_all(&cfg)?;
     NoteSaved::export_all(&cfg)?;

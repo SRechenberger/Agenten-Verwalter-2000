@@ -379,6 +379,12 @@ const ENTRY_DATA = {
     label: 'Ordner für Artefakte',
     info: 'Aus diesen Ordnern, etwa dem Vault, darf ein Agent mit artifact_show eine Datei zeigen, wenn er ihren absoluten Pfad nennt. Sie erscheint im Reiter Artefakte in der Gruppe „Extern“, nur lesend und kommentierbar. Ein Pfad außerhalb, auch über „..“ oder einen Symlink, wird abgelehnt; wer einen Ordner austrägt, nimmt damit auch dessen gezeigte Dateien zurück. Eingetragen wird der kanonische Pfad eines vorhandenen Ordners; fehlt er später, bleibt er in der Liste, bis du ihn entfernst. Gäste der Fernsteuerung sehen und kommentieren diese Dateien wie der Host, tragen aber selbst keine Ordner ein. Gilt für die ganze App.',
   },
+  worktreeLocation: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Ablage der Worktrees',
+    info: 'Wo ein neuer Worktree des Vorhabens liegt: im Repository unter .worktrees/<Branch> (Standard; der Haupt-Checkout bleibt sauber, weil .worktrees/ in .git/info/exclude steht, nicht in der .gitignore) oder neben dem Repository als <Repository>-wt-<Branch>. Die Wahl gilt nur für neue Worktrees: Bestehende bleiben, wo sie sind, und beide Formen werden erkannt.',
+  },
   worktreeSetup: {
     category: 'app',
     section: 'Worktrees',

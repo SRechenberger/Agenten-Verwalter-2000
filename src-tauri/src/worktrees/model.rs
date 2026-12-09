@@ -116,7 +116,8 @@ pub struct WorktreeView {
     pub release_requested: Option<ReleaseRequest>,
 }
 
-// Ein `-wt-`-Ordner der Repositories des Vorhabens, den Git kennt und der Verwalter nicht führt.
+// Ein Worktree-Ordner (`.worktrees/` oder `-wt-`) der Repositories des Vorhabens, den Git kennt und der
+// Verwalter nicht führt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UnmanagedWorktree {

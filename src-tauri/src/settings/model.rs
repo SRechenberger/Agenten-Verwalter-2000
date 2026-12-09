@@ -26,6 +26,16 @@ pub enum TerminalPlacement {
     Right,
 }
 
+/// Wo ein neuer Worktree des Vorhabens liegt (ADR 093): unter `<Repository>/.worktrees/<Branch>` oder
+/// neben dem Repository als `<Repository>-wt-<Branch>`. Bestehende Worktrees bleiben, wo sie sind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeLocation {
+    #[default]
+    InRepository,
+    BesideRepository,
+}
+
 /// Wo die Notiz des Vorhabens erscheint (ADR 087): im Terminal-Dock oder als Reiter oben.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +215,8 @@ pub struct Settings {
     pub worktree_warn_below_gb: u32,
     // „Prüftakt“ des freien Platzes in Minuten (ADR 093): 1 bis 60, Standard 5.
     pub worktree_check_minutes: u32,
+    // „Ablage der Worktrees“ (ADR 093): wo ein neuer Worktree liegt; Standard im Repository.
+    pub worktree_location: WorktreeLocation,
     // Freigabeliste der Befehls-Stationen (ADR 073): nur diese Programme führt der Verwalter aus, als
     // bloße Namen ohne Pfad; Standard `gh` und `glab`.
     pub command_programs: Vec<String>,
@@ -325,6 +337,9 @@ pub enum SettingsChange {
     // 1 bis 60 (ADR 093).
     WorktreeCheckMinutes {
         value: u32,
+    },
+    WorktreeLocation {
+        value: WorktreeLocation,
     },
     // `None` = unbegrenzt (ADR 068).
     MaxAgents {
