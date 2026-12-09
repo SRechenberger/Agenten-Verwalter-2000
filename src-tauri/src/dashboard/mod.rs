@@ -497,6 +497,10 @@ fn station_card_of(
         .session_id
         .as_deref()
         .and_then(|id: &str| context.sessions.get(id).copied());
+    // Eine verworfene Station hat keine Karte, auch wenn ihre Session im Fehler endete (Taiga 426).
+    if station.state == StationState::Discarded {
+        return None;
+    }
     let waits_for_you = station.state == StationState::WaitsForYou;
     // Eine fertige oder gemeldete Station, deren Session pausiert (ohne scharfen Zeitgeber) oder mit
     // Fehler endete, gibt dieselbe Karte wie eine laufende.

@@ -1,3 +1,4 @@
+import { isSettled } from '@/features/implementation/stationLive';
 import { stationUrgencyRank } from '@/features/implementation/stationState';
 import type { ChangeView } from '@/lib/bindings/ChangeView';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
@@ -101,7 +102,7 @@ export function openingLevel(implementation: ImplementationView): number | null 
   const refs: StationRef[] = flatStations(implementation);
   const target: StationRef | undefined =
     refs.find((ref: StationRef) => LIVE_STATES.includes(ref.station.state)) ??
-    refs.find((ref: StationRef) => ref.station.state !== 'done');
+    refs.find((ref: StationRef) => !isSettled(ref.station.state));
   return target === undefined ? null : target.station.level;
 }
 
@@ -121,7 +122,7 @@ function currentStationId(implementation: ImplementationView): string | null {
   if (best === undefined) {
     return null;
   }
-  if (best.station.state === 'done') {
+  if (isSettled(best.station.state)) {
     return refs[refs.length - 1]?.station.id ?? null;
   }
   return best.station.id;
