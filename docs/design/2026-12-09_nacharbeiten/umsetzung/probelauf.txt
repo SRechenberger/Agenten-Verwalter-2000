@@ -1,0 +1,170 @@
+Probelauf Nacharbeiten 0.83.0 (Taiga 434), Station ab-2, Linux, 2026-12-09 15:39 bis 16:01 UTC
+==============================================================================================
+
+Stand: Branch der Umsetzung nach „Zusammenführen“ (alle drei Lanes gemergt, Review-Kleinigkeiten, ADR-Abgleich),
+Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :61 (1600x1000) mit twm, Vite 1461 mit --strictPort, nie :0. Vor dem ersten Klick: `xdpyinfo -display :61`
+  antwortet; die X-Fensterliste von :61 enthält „Agenten Verwalter 2000“. Klick- und Tastenhelfer haben
+  DISPLAY_NAME ':61' fest und brechen bei jedem anderen Display ab.
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station: Die App legte die Datenbank selbst an. CARGO_HOME und
+  RUSTUP_HOME zeigen auf die echten Ordner, GTK_THEME=Adwaita:light.
+- Daten (unten <daten>): Bare-Repository origin.git mit main und dev, Klon probe-repo auf dev als Haupt-Checkout
+  unter einem langen Elternordner ohne Leerzeichen (<eltern> = <daten>/elternordner-mit-einem-ausgesprochen-langen-
+  namen-ohne-leerzeichen-damit-die-pfadzeile-umbrechen-muss), Ordner „ordner“ ohne Git.
+- Vorhaben „Probe“ mit probe-repo und ordner, Pushen aus (project_set_behavior push false). Sessions #1 „Probe:
+  bitte warten“, #2 „Probelauf K1“ (echt, nur K1), #3 „K6 attrappe:git“, #4 aus dem MasterPicker. Vorhaben
+  „Einzeln“ mit einer Session (K9). Angelegt über die Befehle der App.
+- Agenten: Attrappe der Claude-Kommandozeile im PATH (VERWALTER_CLAUDE_PATH); Werkzeuge der Sessions per
+  `examples/mcp-probe.rs` mit dem Schlüssel der Session. Nur Session #2 lief mit der echten Kommandozeile
+  (claude 2.1.296, Haiku 5.5), siehe K1.
+- Hell und dunkel: Farbschema per settings_update samt applyColorScheme, Klasse am <html> geprüft.
+
+K1 (43) Schreibrecht sofort — belegt
+- 15:42:17 an #2 (Nicht-Station, Modus „Automatisch bearbeiten“, Haiku): worktree_request, dann Write in den neuen
+  Worktree, Write in den Haupt-Checkout, Write <wt>/.envrc, alles in einem Zug.
+- Antwort worktree_request: „Pfad: <eltern>/probe-repo-wt-feat-k1 · Branch: neu von origin/dev · Platz: 118,2 GB
+  frei, Bedarf ≈ 10,0 GB · Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug …“
+- Write <wt>/k1.txt → „File created successfully“, ohne Rechte-Abfrage; die Datei existiert (2 Byte).
+- Gegenprobe Haupt-Checkout: Write <eltern>/probe-repo/k1-haupt.txt → „File is in a directory that is denied by
+  your permission settings.“, keine Datei.
+- Zweite Gegenprobe: Write <wt>/.envrc → Rechte-Abfrage (Postfach „Hält einen Agenten an: 1“, genau diese eine);
+  15:43:44 „Ablehnen“ geklickt → „Der Benutzer hat abgelehnt.“, keine .envrc im Worktree.
+- Kosten laut Session ≈ 0,01 $ Rechenwert (Kontext 43 160 Token). Danach real-sids geleert, Link auf die
+  Anmeldedatei entfernt; #2 bekam keine weitere Nachricht.
+- Bilder: probelauf-k1-01-nur-envrc-wird-erfragt-hell.png, probelauf-k1-02-session-nach-dem-zug-hell.png
+
+K2 (41, 25, 42) Freigabe mit 1 Commit — belegt
+- 15:44:42 #1 worktree_request feat/k2, ein Commit „k2: eine Datei“ von Hand, 15:44:46 worktree_release →
+  „Nicht gelöscht: 1 Commit nicht gepusht. Der Nutzer entscheidet im Postfach; du bekommst seine Antwort als
+  Nachricht.“
+- Karte „Worktree freigeben?“: „Nicht sicher: 1 Commit nicht gepusht.“, Liste „Nicht gepusht f5d0f68 k2: eine
+  Datei“, Hinweis „… schickt der Session: committe, pushe, wenn du darfst, und gib erneut frei. Ohne Push kommt die
+  Karte wieder.“
+- Klick „Zurück an #1 Probe: bitte warten“ → #1 bekommt (Absender Verwalter): „Der Nutzer bittet: committe in
+  <eltern>/probe-repo-wt-feat-k2; darfst du pushen, pushe. Gib ihn dann erneut frei (worktree_release): gepusht
+  geht es ohne Rückfrage, sonst entscheidet der Nutzer im Postfach (Behalten oder Löschen).“
+- 15:45:13 worktree_list: „0 Dateien geändert, 1 Commit nicht gepusht“, „1 Datei geändert, 0 Commits nicht
+  gepusht“, „Platz probe-repo: 118,2 GB frei …, Bedarf ≈ 10,0 GB“. Größen überall mit Komma.
+- Kein Text rät zum Pushen ohne Bedingung: Beschreibungen von worktree_request („pushe nur, wenn du pushen
+  darfst“), worktree_release („pushe nur, wenn du pushen darfst“), Thema worktrees.md (Zeile 5), Karte und
+  Nachricht (je „wenn du darfst“).
+- Bilder: probelauf-k2-01-karte-worktree-freigeben-hell.png, probelauf-k2-02-zurueck-an-zitiert-hell.png
+
+K3 (24) Sofortige Prüfung — belegt, mit Abweichung im Weg
+- 15:45:35 Mindestbedarf 1000 GB (frei 118 GB): 60 s keine Karte. So gebaut: Die Karte gilt nur bei freiem Platz
+  unter der Warnschwelle, einer Ablehnung oder einer wartenden Station (worktrees/watch.rs:61); der Mindestbedarf
+  allein ruft sie nicht hervor.
+- 15:47:01 Warnschwelle 200 GB: Karte „Plattenplatz knapp“ nach 627 ms; zurück auf 30 GB: Karte weg nach 612 ms.
+- 15:47:09 Mit Mindestbedarf 1000 GB: #1 worktree_request feat/k3 → „Abgelehnt: Platz reicht nicht. Frei 118,2 GB
+  auf <eltern>, Bedarf ≈ 1000,0 GB …“; Karte mit Abschnitt „Abgelehnt“ nach 7,8 s (nächster Takt der Messung).
+- 15:49:31 Mindestbedarf zurück auf 10 GB: Karte weg nach 746 ms; #1 bekam sofort „Platz ist frei (118,2 GB).
+  Fordere den Worktree erneut an.“ Vor der Änderung hätte das bis zur nächsten Messung (Takt 5 min) gedauert.
+
+K4 (44, 19, 20) — belegt
+- Langer Elternpfad bricht um (overflow-wrap: anywhere), Dokument ohne waagerechten Überlauf
+  (scrollWidth = clientWidth), kein Element mit verborgenem Überlauf am Pfad:
+  Karte „Plattenplatz knapp“ (5 Zeilen), Karte „Worktrees“ der Übersicht (3 Zeilen), Übersicht mit Dock rechts
+  (3 Zeilen, Lesespalte 301–928 px).
+- Schloss: Chip „probe-repo 🔒“ mit Titel „Edit und Write gesperrt, git worktree add/remove gesperrt …“; Chip
+  „ordner“ ohne Schloss und ohne Titel.
+- Erklärung zu „Mindestbedarf je Worktree“ beginnt: „Untergrenze des Platzbedarfs je neuem Worktree, in GB
+  (Standard 10). …“
+- Bilder hell und dunkel: probelauf-k4-01-karte-platz-langer-pfad-*, probelauf-k4-02-uebersicht-worktrees-schloss-*,
+  probelauf-k4-03-uebersicht-mit-dock-*, probelauf-k4-04-erklaerung-mindestbedarf-*
+
+K5 (2, 35, 3) — belegt
+- Zähler je Pfad: #1 bekam Haupt-Checkout und Worktree feat/k1 als Ordner zugewiesen; a.txt in beiden von Hand
+  geändert. changes_load: Gruppe 0 mit probe-repo [a.txt], …-wt-feat-k1 [a.txt, k1.txt], …-wt-feat-k2 [k2.txt].
+  15:51:44 Reiter „Dateien 3“, „3 Dateien geändert“, a.txt einmal in der Liste (zweifach gezählt wären es 4).
+- Hand-Commit: 15:52:15 Commit „k5: Hand-Commit im zugewiesenen Ordner“ in feat/k1 (Ordner, vom Nutzer
+  zugewiesen) → Eintrag feat/k1 commitCount 1, Übersicht „Commits“ 1 → 2, Zeile „Codebasis“ „3 Dateien · 2
+  Commits“; der Verlauf bleibt bei „Keine Commits“ (O3). Den ersten Commit (feat/k2, Herkunft projectWorktree)
+  zählte die Übersicht schon vorher als 1.
+- Lose Commits: Übersicht „2 · 1 lose“ (Lage siehe K6); 15:54:46 Blickwinkel „Uncommitted“: „0 Commits“ ohne
+  „lose“.
+- Bilder: probelauf-k5-01-zaehler-je-pfad-hell.png, probelauf-k5-02-hand-commit-zaehlt-hell.png,
+  probelauf-k5-03-nicht-committet-ohne-lose-hell.png
+
+K6 (1) Verworfener Commit — belegt
+- Die Attrappe von #3 hält einen Bash-Aufruf „git commit“ offen; der Verwalter ordnet Commits in diesem Fenster der
+  Session zu (GitCommandEnded). 15:53:39 Fenster 1: Commit 2383e2a auf dev, danach Branch k5-lose darauf und dev
+  zurück (lose, nur von k5-lose erreicht). 15:54:04 Fenster 2: Commit 93e9d04 auf dev; 15:54:17
+  `git reset --hard HEAD~1`, `git for-each-ref --contains 93e9d04` leer. session_commits: beide.
+- Verlauf: nur 2383e2a („… · nicht auf einem ausgecheckten Branch“), darunter „1 verworfener Commit ausgeblendet“.
+  Der Betreff von 2383e2a lautet „k6: wird verworfen“, weil er im ersten Fenster so angelegt wurde; verworfen
+  ist 93e9d04.
+- Bilder: probelauf-k6-01-verlauf-verworfen-ausgeblendet-hell.png, …-dunkel.png
+
+K7 (6) Größe — belegt
+- gross.txt mit 1 048 550 Byte (stat) im Worktree feat/k1: Betrachter „1,0 MB“ (b.file-viewer__size).
+- Bild: probelauf-k7-01-groesse-1-0-mb-hell.png
+
+K8 (8, 4, 5) — belegt
+- Wegwerf-Endpunkt „GPU-Probe“ (127.0.0.1:18461, nichts lauscht), damit Anbieter-Marken erscheinen.
+- Eingabefeld (Session #1): Marke mit Titel „Claude: Haiku 5.5“ (vorher „Claude: Claude · Haiku 5.5“).
+  Modellmenü im Dialog „Neues Vorhaben“: Gruppe „Claude“ mit Titel „Claude“, Endpunkt „Endpunkt: GPU-Probe /
+  vLLM · http://127.0.0.1:18461“, Marke „Claude: Sonnet 5.5“. Kein Titel „Claude: Claude“.
+- Stationskarte 1-1 in „Plan K8“ (Ordner feat/k1): „Dateien · 3 geändert“.
+- Tooltip zu 4 hergestellt: Station e-1 in „Plan K8b“ auf dem toten Endpunkt startet nicht; Knopf „Mit Claude
+  wiederholen“, Titel „… ihre Änderungen (Commits und Dateien) und ihre Kurzfassung …“.
+- Bilder: probelauf-k8-01-modellmenue-tooltip-claude-hell.png, probelauf-k8-02-eingabefeld-tooltip-hell.png,
+  probelauf-k8-03-stationskarte-dateien-hell.png, …-dunkel.png, probelauf-k8-04-tooltip-wiederholen-hell.png
+
+K9 (32) Klick auf das Vorhaben — belegt
+- Vorhaben „Einzeln“ mit einer Session, Reiter „Dateien“ der Session offen; 15:57:19 Klick auf „Einzeln“ in der
+  Leiste → Übersicht des Vorhabens (Reiter „Übersicht“ aktiv).
+- Bilder: probelauf-k9-01-session-dateien-offen-hell.png, probelauf-k9-02-klick-oeffnet-uebersicht-hell.png
+
+K10 (39) Kontrast „−n“ — belegt
+- Hell: --color-red-700 #be332c, --color-diff-del-fg #be332c, getComputedStyle der Marke „−0“
+  (span.change-marks__deleted) rgb(190, 51, 44).
+- Kontrast: #f8f8f8 5,35:1, Weiß 5,68:1, Hover #f0f0f0 4,98:1, Auswahl #e4e6f1 4,57:1, del-bg #fdeceb 4,97:1.
+- Dunkel unverändert: #f47067 auf rgb(31, 31, 31) 5,78:1.
+
+K11 (40) 900 px — belegt
+- Fenster 900x900: innerWidth 900, scrollWidth 900. Spalten: Ordner 256–361, Liste 361–681 (min 320), Lesespalte
+  681–900, ganz sichtbar.
+- Bilder: probelauf-k11-01-dashboard-900px-hell.png, …-dunkel.png
+
+K12 (14, 28) — belegt
+- 15:41:34 project_create per Skript (Vorhaben „Probe“): Eintrag „Probe 1 Session“ in der Leiste nach 161 ms, ohne
+  Neuladen. Ebenso „Einzeln“ (K9).
+- 15:58:41 Kopf von „Plan K8“: „ändern“ → „+ Neue Session als Master“: „Session 4“ nach 614 ms in der Leiste,
+  Master „#4 Session 4“, Seite nicht neu geladen (performance.now 1074 s). Klick auf „Session 4“ öffnet sie.
+- Bilder: probelauf-k12-01-vorhaben-ohne-neuladen-hell.png, probelauf-k12-02-masterpicker-offen-hell.png,
+  probelauf-k12-03-neue-session-in-der-leiste-hell.png, probelauf-k12-04-neue-session-gewaehlt-hell.png
+
+K13 (9, 45, 15, 16, 17, 23, 27) — durch Test
+- `cargo test --lib` mit sieben Filtern, 7 bestanden:
+    15  sessions::registry::worktree_agents::tests::a_recheck_while_the_claim_holds_leaves_the_other_writer_waiting
+    16  sessions::registry::worktree::tests::a_user_create_reports_a_change_only_when_a_worktree_arose,
+        sessions::registry::worktree::tests::adopting_a_valid_and_an_invalid_path_adopts_nothing
+    45  sessions::registry::sprint_station::tests::
+        an_accepted_sprint_station_reports_no_child_master_view_but_the_master_stays_known
+    27  guide::tests::an_unknown_or_not_offered_topic_is_an_error_that_names_the_valid_ones,
+        guide::tests::a_topic_is_offered_when_the_caller_has_at_least_one_of_its_tools,
+        agent_types::tests::codex_gets_a_core_that_names_only_the_artifact_topic_and_the_artifact_tools_sentence
+- 9: `node src/features/sprints/projectStationCard.render.ts` → exit 0 (Fall 3).
+- 17: `cargo build --example side-probe` → exit 0; `permission_rules` kommt in src-tauri/src und examples nicht
+  mehr vor.
+- 23: kein Test (braucht AppHandle); im Code ruft disk_tick (worktree_cards.rs:197) und commands/worktrees.rs
+  (103, 120) dieselbe Methode deliver_notices (worktree_cards.rs:159).
+
+Nebenbeobachtungen (kein Kriterium)
+- Session #1 zeigte beim zweiten Start „Verlauf nicht übernommen — Diese Session lief bisher auf einem anderen
+  Anbieter“ (Folge der Attrappe ohne Transkript). Der Text enthält einen Umbruch mit 19 Leerzeichen
+  („Der Agent kennt den \n                   bisherigen …“, sessions/registry.rs:6342–6343, schon auf dev).
+- Dashboard bei 900 px: In der Ordnerspalte (105 px) haben die Namen unter „Sessions ohne Ablauf“ die Breite 0,
+  sichtbar bleibt nur „wartet auf dich“.
+- „Neue Session als Master“ sagt „Modell, Modus und Denkaufwand sind aus #3 übernommen“, zeigt aber Sonnet 5.5
+  Hoch, während #3 auf Haiku stand (Modell von #3 per session_set_model nachträglich gesetzt).
+- Session #2 (echt) meldete „MCP · 3 Probleme“: Im Wegwerf-HOME fehlen die MCP-Server des Nutzers.
+
+Aufräumen
+- Eigene Prozessgruppen beendet und geprüft: App 883611 (samt Vite, Attrappen, echter Kommandozeile und Terminal),
+  twm 883591, Xvfb 883425. Port 1461 frei, :61 frei (/tmp/.X11-unix ohne X61), kein Prozess des Laufs übrig.
+- Link ~/.claude/.credentials.json im Wegwerf-HOME nach K1 entfernt. Transkript der echten Session liegt nur im
+  Wegwerf-HOME (<scratchpad>/e2e/home/.claude/projects/…/86ea40e7-….jsonl) und geht mit dem Scratchpad.
+- Wegwerf-Daten, Wegwerf-HOME, Endpunkt „GPU-Probe“ und die Worktrees feat/k1, feat/k2 liegen nur im Scratchpad.
