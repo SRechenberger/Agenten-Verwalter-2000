@@ -10,6 +10,7 @@ use super::*;
 use crate::agents::claude::process::{SpawnOptions, common_args};
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::Database;
+use crate::endpoints::model::EndpointChoice;
 use crate::implementation::model::{PhaseInput, PlanEdit, StationAddition, StationState};
 use crate::implementation::schedule;
 use crate::remote::RemoteControl;
@@ -140,8 +141,8 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         answer.expect("angelegt"),
         format!(
             "Pfad: {}\nBranch: neu von origin/dev\nEinrichten: kein Befehl eingestellt\n\
-             Platz: 1000.0 GB frei, Bedarf ≈ 10.0 GB\n\
-             Schreibrecht: ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Platz: 1000,0 GB frei, Bedarf ≈ 10,0 GB\n\
+             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
@@ -152,10 +153,160 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         again.expect("schon angelegt"),
         format!(
             "Pfad: {}\nBranch: schon angelegt\n\
-             Schreibrecht: ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
+}
+
+fn permission_for(tool: &str, path: &Path) -> AgentEvent {
+    AgentEvent::QuestionAsked {
+        request_id: "r".to_owned(),
+        question_kind: QuestionKind::Permission,
+        questions: Vec::new(),
+        tool: tool.to_owned(),
+        reason_type: Some("workingDir".to_owned()),
+        input: serde_json::json!({ "file_path": path.to_string_lossy() }),
+    }
+}
+
+#[test]
+fn a_write_in_a_worktree_of_the_project_is_answered_at_once_only_for_a_non_station() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("p", "m", "repo", "feat/neu", None, &plenty);
+    answer.expect("angelegt");
+    let folder = fixture.repo.with_file_name("repo-wt-feat-neu");
+    let session = registry.get("m").expect("Session");
+    let mut state = session.lock();
+    let is_allowed = |state: &SessionState, tool: &str, path: &Path| {
+        matches!(
+            allow_write_now(&session, state, permission_for(tool, path)),
+            AgentEvent::SessionToolPermission { .. }
+        )
+    };
+    assert!(is_allowed(&state, "Edit", &folder.join("a.txt")));
+    assert!(is_allowed(
+        &state,
+        "Write",
+        &folder.join("neu").join("b.txt")
+    ));
+    // Der Haupt-Checkout bleibt nur lesbar, ein anderes Werkzeug fragt weiter.
+    assert!(!is_allowed(&state, "Edit", &fixture.repo.join("a.txt")));
+    assert!(!is_allowed(&state, "Bash", &folder.join("a.txt")));
+    // Eine Frage an den Nutzer („AskUser“) bleibt, was sie ist.
+    let mut ask = permission_for("Edit", &folder.join("a.txt"));
+    if let AgentEvent::QuestionAsked { question_kind, .. } = &mut ask {
+        *question_kind = QuestionKind::AskUser;
+    }
+    assert!(matches!(
+        allow_write_now(&session, &state, ask),
+        AgentEvent::QuestionAsked { .. }
+    ));
+    // Im Modus Plan fragt die Kommandozeile bewusst.
+    state.mode = Mode::Plan;
+    assert!(!is_allowed(&state, "Edit", &folder.join("a.txt")));
+    state.mode = Mode::Auto;
+    assert!(is_allowed(&state, "Edit", &folder.join("a.txt")));
+    // Eine Station schreibt nur, was ihr Plan nennt: ihre Abfrage geht an den Nutzer.
+    state.station_of = Some("i".to_owned());
+    assert!(!is_allowed(&state, "Edit", &folder.join("a.txt")));
+}
+
+/// Ein Vorhaben mit dem aktiven Worktree `repo-wt-feat-neu` und der Session `m` (Claude, keine Station).
+fn answer_of_write_now(
+    mutate: impl FnOnce(&mut SessionState),
+    event: impl FnOnce(&Path) -> AgentEvent,
+) -> bool {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("p", "m", "repo", "feat/neu", None, &plenty);
+    answer.expect("angelegt");
+    let folder = fixture.repo.with_file_name("repo-wt-feat-neu");
+    let session = registry.get("m").expect("Session");
+    let mut state = session.lock();
+    mutate(&mut state);
+    matches!(
+        allow_write_now(&session, &state, event(&folder.join("a.txt"))),
+        AgentEvent::SessionToolPermission { .. }
+    )
+}
+
+#[test]
+fn only_a_claude_session_gets_the_write_answered_at_once() {
+    let ask = |path: &Path| permission_for("Edit", path);
+    assert!(answer_of_write_now(|_| {}, ask), "Claude antwortet sofort");
+    // Codex meldet eine Dateiänderung als „Edit“ mit nur der ersten Datei; Autark und Endpunkt fragen mit
+    // eigenen Regeln: bei ihnen entscheidet weiter der Nutzer.
+    assert!(!answer_of_write_now(
+        |state| state.process_provider = Provider::Codex,
+        ask
+    ));
+    assert!(!answer_of_write_now(
+        |state| {
+            state.process_provider = Provider::Endpoint(EndpointChoice {
+                endpoint_id: "e".to_owned(),
+                model: "qwen3".to_owned(),
+            });
+        },
+        ask
+    ));
+}
+
+#[test]
+fn only_the_reason_working_dir_gets_the_write_answered_at_once() {
+    let with_reason = |reason: Option<&'static str>| {
+        answer_of_write_now(
+            |_| {},
+            |path: &Path| {
+                let mut event = permission_for("Edit", path);
+                if let AgentEvent::QuestionAsked { reason_type, .. } = &mut event {
+                    *reason_type = reason.map(str::to_owned);
+                }
+                event
+            },
+        )
+    };
+    assert!(with_reason(Some("workingDir")));
+    // Sensible Pfade (`<wt>/.envrc`, `.cargo`, `.git`) fragt die Kommandozeile auch mit der Regel des nächsten
+    // Starts; ebenso eine `ask`-Regel des Nutzers.
+    assert!(!with_reason(Some("safetyCheck")));
+    assert!(!with_reason(Some("rule")));
+    assert!(!with_reason(Some("mode")));
+    assert!(!with_reason(None), "ohne Grund fragt der Nutzer");
+}
+
+#[test]
+fn the_active_worktree_of_another_project_is_not_answered_at_once() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    registry.add_session_for_test("n", "q", SessionStatus::Completed);
+    set_repositories(&registry, "n", &fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("q", "n", "repo", "feat/fremd", None, &plenty);
+    answer.expect("im anderen Vorhaben angelegt");
+    let own = fixture.repo.with_file_name("repo-wt-feat-fremd");
+    assert!(own.exists());
+    // Dieselbe Datenbank: Für `m` (Vorhaben `p`) zählt nur, was `p` gehört.
+    let session = registry.get("m").expect("Session");
+    let state = session.lock();
+    assert!(matches!(
+        allow_write_now(&session, &state, permission_for("Edit", &own.join("a.txt"))),
+        AgentEvent::QuestionAsked { .. }
+    ));
+    // Der andere Master darf dort sofort schreiben: der Test greift also nicht nur ins Leere.
+    let other = registry.get("n").expect("Session");
+    let other_state = other.lock();
+    assert!(matches!(
+        allow_write_now(
+            &other,
+            &other_state,
+            permission_for("Edit", &own.join("a.txt"))
+        ),
+        AgentEvent::SessionToolPermission { .. }
+    ));
 }
 
 #[test]
@@ -169,7 +320,7 @@ fn a_refused_request_names_need_and_free_space() {
     assert_eq!(
         answer.expect_err("abgelehnt"),
         format!(
-            "Abgelehnt: Platz reicht nicht. Frei 1.0 GB auf {}, Bedarf ≈ 10.0 GB. Der Nutzer hat einen \
+            "Abgelehnt: Platz reicht nicht. Frei 1,0 GB auf {}, Bedarf ≈ 10,0 GB. Der Nutzer hat einen \
              Aufräumvorschlag im Postfach. Versuche es erneut, wenn er aufgeräumt hat, oder gib einen \
              eigenen Worktree frei (worktree_list).",
             parent.display()
@@ -372,7 +523,7 @@ fn a_station_waits_for_space_without_error() {
     let (view, station) = station_view(&registry, "s");
     assert_eq!(
         station.waits_for.as_deref(),
-        Some("wartet auf Platz: Bedarf ≈ 10.0 GB, frei 1.0 GB")
+        Some("wartet auf Platz: Bedarf ≈ 10,0 GB, frei 1,0 GB")
     );
     assert_eq!(station.start_error, None);
     assert_eq!(station.state, StationState::Ready);
@@ -953,6 +1104,52 @@ fn two_writers_preparing_at_once_start_one_after_the_other() {
 }
 
 #[test]
+fn a_recheck_while_the_claim_holds_leaves_the_other_writer_waiting() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    two_starting_writers(&registry);
+    let (view, first) = station_view(&registry, "s");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &first, &plenty);
+    assert_eq!(started.expect("s"), WorktreeStart::Ready { created: true });
+    let (view, second) = station_view(&registry, "t");
+    let (started, _) = registry.prepare_station_worktree_with(&view, &second, &plenty);
+    assert_eq!(started.expect("t"), WorktreeStart::Waits);
+    // `s` hält den Anspruch und hat noch kein `started_at`: Der Durchgang der Warteschlange darf `t` nicht
+    // freigeben.
+    registry.recheck_station_waits_with(&plenty);
+    let (_, second) = station_view(&registry, "t");
+    assert!(
+        second.waits_for.is_some(),
+        "der Anspruch von s hält den Ordner"
+    );
+    // Endet der Start von `s` ohne Bindung, gibt der Anspruch den Ordner frei.
+    registry.release_start("s");
+    registry.recheck_station_waits_with(&plenty);
+    let (_, second) = station_view(&registry, "t");
+    assert_eq!(second.waits_for, None, "ohne Anspruch wartet t nicht mehr");
+}
+
+#[test]
+fn the_list_counts_one_file_and_one_commit_in_the_singular() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("p", "m", "repo", "feat/eins", None, &plenty);
+    answer.expect("angelegt");
+    let folder = fixture.repo.with_file_name("repo-wt-feat-eins");
+    crate::worktrees::test_support::commit_file(&folder, "a.txt", "a");
+    fs::write(folder.join("b.txt"), "b").expect("Datei");
+    let (text, _) = registry.list_worktrees_by_tool("p").expect("Liste");
+    assert!(
+        text.contains("1 Datei geändert, 1 Commit nicht gepusht"),
+        "{text}"
+    );
+    fs::write(folder.join("c.txt"), "c").expect("Datei");
+    let (text, _) = registry.list_worktrees_by_tool("p").expect("Liste");
+    assert!(text.contains("2 Dateien geändert"), "{text}");
+}
+
+#[test]
 fn two_writers_with_slow_setup_start_one_after_the_other() {
     let fixture = fixture();
     let registry = registry_for(&fixture);
@@ -1233,7 +1430,7 @@ fn a_waiting_station_measures_its_need_again_with_the_current_settings() {
     let (_, station) = station_view(&registry, "s");
     assert_eq!(
         station.waits_for.as_deref(),
-        Some("wartet auf Platz: Bedarf ≈ 1000.0 GB, frei 5.0 GB"),
+        Some("wartet auf Platz: Bedarf ≈ 1000,0 GB, frei 5,0 GB"),
         "bei weiter 1000 GB bleibt das Warten, mit den neuen Zahlen"
     );
     set_min_need(1);

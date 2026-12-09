@@ -17,6 +17,7 @@ use verwalter_lib::agents::claude::side::{SideAnswer, SideRequest, run_side};
 use verwalter_lib::artifacts;
 use verwalter_lib::background::scratchpad;
 use verwalter_lib::db::sessions::{self, SessionRow};
+use verwalter_lib::db::worktrees::{self as worktree_rows, WorktreeRow};
 use verwalter_lib::db::{Database, session_repositories};
 use verwalter_lib::side::{TIMEOUT_CLAUDE, prompt};
 use verwalter_lib::worktrees::{self, SessionRepository};
@@ -67,6 +68,24 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         return Ok(ExitCode::from(1));
     };
     let workspace = PathBuf::from(row.workspace_dir.clone().unwrap_or_default());
+    // Die Regeln wie die App (`rules_of`, `process_rules`): die aktiven Worktrees des Vorhabens, dazu die
+    // Verbote, die jede Session bekommt.
+    let active: Vec<PathBuf> = match row.project_id.as_deref() {
+        Some(project_id) => database
+            .with(|connection| worktree_rows::active_of_project(connection, project_id))?
+            .iter()
+            .map(|worktree: &WorktreeRow| PathBuf::from(&worktree.path))
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut allowed_rules = worktrees::session_rules(
+        &repositories,
+        &worktrees::ProjectWorktreeDirs {
+            active,
+            ..worktrees::ProjectWorktreeDirs::default()
+        },
+    );
+    allowed_rules.extend(worktrees::deny_rules(&worktrees::WORKTREE_DENIED_TOOLS));
     let options = SpawnOptions {
         exe,
         leading_args: Vec::new(),
@@ -82,7 +101,7 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             .map(|repository: &SessionRepository| repository.working_dir(&workspace))
             .filter(|dir: &PathBuf| dir.is_dir())
             .collect(),
-        allowed_rules: worktrees::permission_rules(&repositories),
+        allowed_rules,
         local: None,
         scratchpad: scratchpad::prepare(&workspace, &row.id).ok(),
         artifacts: artifacts::prepare(&workspace).ok(),
