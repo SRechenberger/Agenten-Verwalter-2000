@@ -19,6 +19,7 @@ use crate::db::implementations::{
     self as implementation_rows, SessionStationWorktree, StationRow, WorkingStation,
 };
 use crate::db::worktrees::{self as worktree_rows, WorktreeRow};
+use crate::endpoints::Provider;
 use crate::error::CommandError;
 use crate::implementation::model::{
     ImplementationView, PhaseView, StationInput, StationPatch, StationView, StationWorktree,
@@ -39,8 +40,8 @@ pub const ONLY_NON_STATIONS: &str = "Worktrees fordern nur Sessions eines Vorhab
      Station sind. Eine Station bekommt ihren Worktree aus dem Feld worktree im Plan; frag deinen Master.";
 const NO_SPACE_HINT: &str = "Der Nutzer hat einen Aufräumvorschlag im Postfach. Versuche es erneut, \
      wenn er aufgeräumt hat, oder gib einen eigenen Worktree frei (worktree_list).";
-const WRITE_RIGHT: &str = "Schreibrecht: sofort, schon in diesem Zug; eine Station nur, wenn der Plan ihn im \
-     Feld worktree nennt.";
+const WRITE_RIGHT: &str = "Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine \
+     Station nur, wenn der Plan ihn im Feld worktree nennt.";
 const WAITS_FOR_USER: &str =
     "Der Nutzer entscheidet im Postfach; du bekommst seine Antwort als Nachricht.";
 const NOT_SAFE_PREFIX: &str = "Nicht sicher: ";
@@ -205,8 +206,10 @@ fn request_answer(view: &WorktreeView, details: Option<&super::CreateDetails>) -
 /// Die Rechte-Abfrage einer Nicht-Station für ein Schreibwerkzeug in einem aktiven Worktree ihres Vorhabens
 /// beantwortet der Verwalter sofort (`worktrees::may_write_now`, Schreibrecht sofort): Das Ereignis wird zu
 /// `SessionToolPermission`, das ohne Kasten mit `allow` antwortet. Alles andere bleibt, wie es ist. Die Ordner
-/// kommen frisch aus der Datenbank; ein Lesefehler lässt die Abfrage bei dem Nutzer. Eine Station und der
-/// Modus Plan fragen weiter.
+/// kommen frisch aus der Datenbank; ein Lesefehler lässt die Abfrage bei dem Nutzer. Eine Station, der
+/// Modus Plan, jeder andere Anbieter als Claude (Codex, Autark und Endpunkt fragen mit eigenen Regeln und
+/// Namen) und jeder andere Grund als `workingDir` fragen weiter: `safetyCheck` (sensibler Pfad wie `.git`,
+/// `.envrc`, `.cargo`) und `rule` (`ask`-Regel) fragt die Kommandozeile auch mit der Regel des nächsten Starts.
 pub(super) fn allow_write_now(
     session: &Session,
     state: &SessionState,
@@ -216,6 +219,7 @@ pub(super) fn allow_write_now(
         request_id,
         question_kind: QuestionKind::Permission,
         tool,
+        reason_type,
         input,
         questions,
     } = event
@@ -224,6 +228,8 @@ pub(super) fn allow_write_now(
     };
     // Im Modus Plan fragt die Kommandozeile bewusst, auch für erlaubte Pfade: Dort bleibt es dabei.
     let may_write = state.station_of.is_none()
+        && state.process_provider == Provider::Claude
+        && reason_type.as_deref() == Some("workingDir")
         && state.mode != Mode::Plan
         && session.project_id().is_some_and(|project_id: &str| {
             session
@@ -248,6 +254,7 @@ pub(super) fn allow_write_now(
             question_kind: QuestionKind::Permission,
             questions,
             tool,
+            reason_type,
             input,
         }
     }

@@ -538,9 +538,9 @@ impl SessionRegistry {
                 }
                 self.clear_release_request(project_id, worktree_id)?;
                 format!(
-                    "Der Nutzer bittet: committe in {folder}. Darfst du pushen, pushe und gib ihn dann erneut frei \
-                     (worktree_release); sonst schreib dem Nutzer, dass er im Postfach entscheidet (Behalten oder \
-                     Löschen)."
+                    "Der Nutzer bittet: committe in {folder}; darfst du pushen, pushe. Gib ihn dann erneut frei \
+                     (worktree_release): gepusht geht es ohne Rückfrage, sonst entscheidet der Nutzer im Postfach \
+                     (Behalten oder Löschen)."
                 )
             }
             ReleaseAnswer::Delete => {

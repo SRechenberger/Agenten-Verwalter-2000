@@ -592,6 +592,9 @@ pub enum AgentEvent {
         questions: Vec<Question>,
         /// Das Werkzeug der Rechte-Abfrage; bei `AskUser` der Name des Fragewerkzeugs.
         tool: String,
+        /// Warum die Kommandozeile fragt (`decision_reason_type`: `workingDir`, `safetyCheck`, `rule`, …);
+        /// `None`, wo sie keinen Grund nennt. Nur `workingDir` lässt den Core sofort antworten.
+        reason_type: Option<String>,
         input: serde_json::Value,
     },
     /// `can_use_tool`, das der Core ohne Kasten erlaubt: für ein Session-Werkzeug (kommt im Modus `plan` trotz

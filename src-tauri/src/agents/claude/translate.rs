@@ -919,6 +919,7 @@ fn handle_control_request(request: ControlRequestLine, line: &str) -> Vec<AgentE
     }
     let input = body.input.unwrap_or_else(|| Value::Object(Map::new()));
     let tool = body.tool_name.unwrap_or_default();
+    let reason_type = body.decision_reason_type;
     if tool.starts_with(AGENT_TOOL_PREFIX) {
         return vec![AgentEvent::SessionToolPermission { request_id, input }];
     }
@@ -935,6 +936,7 @@ fn handle_control_request(request: ControlRequestLine, line: &str) -> Vec<AgentE
         question_kind,
         questions,
         tool,
+        reason_type,
         input,
     }]
 }
@@ -1385,5 +1387,27 @@ mod tests {
             AgentEvent::TaskStarted { title, description: Some(text), .. }
                 if title == "npm run dev" && text == "Dev-Server starten"
         )));
+    }
+
+    #[test]
+    fn a_permission_request_carries_the_reason_the_cli_asks() {
+        let reason_of = |extra: &str| -> Option<String> {
+            let line = format!(
+                r#"{{"type":"control_request","request_id":"r","request":{{"subtype":"can_use_tool","tool_name":"Edit","input":{{"file_path":"/x/a.rs"}}{extra}}}}}"#
+            );
+            match Translator::default().handle_line(&line).as_slice() {
+                [AgentEvent::QuestionAsked { reason_type, .. }] => reason_type.clone(),
+                other => panic!("keine Rechte-Abfrage: {other:?}"),
+            }
+        };
+        assert_eq!(
+            reason_of(r#","decision_reason_type":"workingDir""#).as_deref(),
+            Some("workingDir")
+        );
+        assert_eq!(
+            reason_of(r#","decision_reason_type":"safetyCheck""#).as_deref(),
+            Some("safetyCheck")
+        );
+        assert_eq!(reason_of(""), None, "ohne Grund keiner");
     }
 }

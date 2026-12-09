@@ -250,9 +250,9 @@ fn back_tells_the_session_to_commit_and_push() {
         [SessionNotice {
             session_id: "m".to_owned(),
             text: format!(
-                "Der Nutzer bittet: committe in {}. Darfst du pushen, pushe und gib ihn dann erneut frei \
-                 (worktree_release); sonst schreib dem Nutzer, dass er im Postfach entscheidet (Behalten oder \
-                 Löschen).",
+                "Der Nutzer bittet: committe in {}; darfst du pushen, pushe. Gib ihn dann erneut frei \
+                 (worktree_release): gepusht geht es ohne Rückfrage, sonst entscheidet der Nutzer im Postfach \
+                 (Behalten oder Löschen).",
                 view.path
             ),
         }]

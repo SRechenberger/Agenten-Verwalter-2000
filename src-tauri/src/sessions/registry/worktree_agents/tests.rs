@@ -10,6 +10,7 @@ use super::*;
 use crate::agents::claude::process::{SpawnOptions, common_args};
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::Database;
+use crate::endpoints::model::EndpointChoice;
 use crate::implementation::model::{PhaseInput, PlanEdit, StationAddition, StationState};
 use crate::implementation::schedule;
 use crate::remote::RemoteControl;
@@ -141,7 +142,7 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         format!(
             "Pfad: {}\nBranch: neu von origin/dev\nEinrichten: kein Befehl eingestellt\n\
              Platz: 1000,0 GB frei, Bedarf ≈ 10,0 GB\n\
-             Schreibrecht: sofort, schon in diesem Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
@@ -152,7 +153,7 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         again.expect("schon angelegt"),
         format!(
             "Pfad: {}\nBranch: schon angelegt\n\
-             Schreibrecht: sofort, schon in diesem Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
@@ -164,6 +165,7 @@ fn permission_for(tool: &str, path: &Path) -> AgentEvent {
         question_kind: QuestionKind::Permission,
         questions: Vec::new(),
         tool: tool.to_owned(),
+        reason_type: Some("workingDir".to_owned()),
         input: serde_json::json!({ "file_path": path.to_string_lossy() }),
     }
 }
@@ -210,6 +212,101 @@ fn a_write_in_a_worktree_of_the_project_is_answered_at_once_only_for_a_non_stati
     // Eine Station schreibt nur, was ihr Plan nennt: ihre Abfrage geht an den Nutzer.
     state.station_of = Some("i".to_owned());
     assert!(!is_allowed(&state, "Edit", &folder.join("a.txt")));
+}
+
+/// Ein Vorhaben mit dem aktiven Worktree `repo-wt-feat-neu` und der Session `m` (Claude, keine Station).
+fn answer_of_write_now(
+    mutate: impl FnOnce(&mut SessionState),
+    event: impl FnOnce(&Path) -> AgentEvent,
+) -> bool {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("p", "m", "repo", "feat/neu", None, &plenty);
+    answer.expect("angelegt");
+    let folder = fixture.repo.with_file_name("repo-wt-feat-neu");
+    let session = registry.get("m").expect("Session");
+    let mut state = session.lock();
+    mutate(&mut state);
+    matches!(
+        allow_write_now(&session, &state, event(&folder.join("a.txt"))),
+        AgentEvent::SessionToolPermission { .. }
+    )
+}
+
+#[test]
+fn only_a_claude_session_gets_the_write_answered_at_once() {
+    let ask = |path: &Path| permission_for("Edit", path);
+    assert!(answer_of_write_now(|_| {}, ask), "Claude antwortet sofort");
+    // Codex meldet eine Dateiänderung als „Edit“ mit nur der ersten Datei; Autark und Endpunkt fragen mit
+    // eigenen Regeln: bei ihnen entscheidet weiter der Nutzer.
+    assert!(!answer_of_write_now(
+        |state| state.process_provider = Provider::Codex,
+        ask
+    ));
+    assert!(!answer_of_write_now(
+        |state| {
+            state.process_provider = Provider::Endpoint(EndpointChoice {
+                endpoint_id: "e".to_owned(),
+                model: "qwen3".to_owned(),
+            });
+        },
+        ask
+    ));
+}
+
+#[test]
+fn only_the_reason_working_dir_gets_the_write_answered_at_once() {
+    let with_reason = |reason: Option<&'static str>| {
+        answer_of_write_now(
+            |_| {},
+            |path: &Path| {
+                let mut event = permission_for("Edit", path);
+                if let AgentEvent::QuestionAsked { reason_type, .. } = &mut event {
+                    *reason_type = reason.map(str::to_owned);
+                }
+                event
+            },
+        )
+    };
+    assert!(with_reason(Some("workingDir")));
+    // Sensible Pfade (`<wt>/.envrc`, `.cargo`, `.git`) fragt die Kommandozeile auch mit der Regel des nächsten
+    // Starts; ebenso eine `ask`-Regel des Nutzers.
+    assert!(!with_reason(Some("safetyCheck")));
+    assert!(!with_reason(Some("rule")));
+    assert!(!with_reason(Some("mode")));
+    assert!(!with_reason(None), "ohne Grund fragt der Nutzer");
+}
+
+#[test]
+fn the_active_worktree_of_another_project_is_not_answered_at_once() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    registry.add_session_for_test("n", "q", SessionStatus::Completed);
+    set_repositories(&registry, "n", &fixture);
+    let (answer, _) =
+        registry.request_worktree_by_tool("q", "n", "repo", "feat/fremd", None, &plenty);
+    answer.expect("im anderen Vorhaben angelegt");
+    let own = fixture.repo.with_file_name("repo-wt-feat-fremd");
+    assert!(own.exists());
+    // Dieselbe Datenbank: Für `m` (Vorhaben `p`) zählt nur, was `p` gehört.
+    let session = registry.get("m").expect("Session");
+    let state = session.lock();
+    assert!(matches!(
+        allow_write_now(&session, &state, permission_for("Edit", &own.join("a.txt"))),
+        AgentEvent::QuestionAsked { .. }
+    ));
+    // Der andere Master darf dort sofort schreiben: der Test greift also nicht nur ins Leere.
+    let other = registry.get("n").expect("Session");
+    let other_state = other.lock();
+    assert!(matches!(
+        allow_write_now(
+            &other,
+            &other_state,
+            permission_for("Edit", &own.join("a.txt"))
+        ),
+        AgentEvent::SessionToolPermission { .. }
+    ));
 }
 
 #[test]

@@ -675,13 +675,15 @@ impl SessionRegistry {
             };
             found.push((repository, entry, branch));
         }
-        for (repository, entry, branch) in &found {
-            self.database.with(|connection| {
-                if worktree_rows::active_at_path(connection, &path_text(&entry.path))?.is_some() {
-                    return Ok(());
+        // Eine Transaktion: scheitert ein Eintrag, bleibt keiner stehen.
+        self.database.with(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            for (repository, entry, branch) in &found {
+                if worktree_rows::active_at_path(&transaction, &path_text(&entry.path))?.is_some() {
+                    continue;
                 }
                 worktree_rows::insert(
-                    connection,
+                    &transaction,
                     &NewWorktree {
                         project_id,
                         repository_path: &path_text(&repository.path),
@@ -693,9 +695,10 @@ impl SessionRegistry {
                         created_at: now_ms(),
                     },
                 )?;
-                Ok(())
-            })?;
-        }
+            }
+            transaction.commit()?;
+            Ok(())
+        })?;
         self.worktree_list(project_id)
     }
 
@@ -1265,6 +1268,47 @@ mod tests {
         let listed = registry.worktree_list("p").expect("Liste");
         assert!(listed.worktrees.is_empty(), "nichts übernommen");
         assert_eq!(listed.unmanaged.len(), 1, "der gültige bleibt Bestand");
+    }
+
+    #[test]
+    fn a_database_error_while_adopting_leaves_no_worktree_adopted() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let work = fixture.base.path().join("work");
+        let paths: Vec<String> = ["repo-wt-a", "repo-wt-b"]
+            .iter()
+            .map(|name| {
+                let folder = work.join(name);
+                git(
+                    &fixture.repo,
+                    &[
+                        "worktree",
+                        "add",
+                        "-q",
+                        "-b",
+                        name,
+                        &folder.to_string_lossy(),
+                    ],
+                );
+                folder.to_string_lossy().into_owned()
+            })
+            .collect();
+        // Der zweite Eintrag scheitert in der Datenbank.
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch(
+                    "CREATE TRIGGER fail_second BEFORE INSERT ON worktrees WHEN NEW.path LIKE '%repo-wt-b' \
+                     BEGIN SELECT RAISE(ABORT, 'Probe'); END",
+                )?;
+                Ok(())
+            })
+            .expect("Auslöser");
+        assert!(registry.worktree_adopt("p", &paths).is_err());
+        assert!(
+            registry.active_worktrees("p").expect("aktive").is_empty(),
+            "der erste Eintrag bleibt nicht stehen"
+        );
     }
 
     #[test]

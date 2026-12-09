@@ -370,6 +370,33 @@ fn a_relative_or_missing_path_is_not_allowed_at_once() {
     assert!(!may_write_now(&dirs, "Edit", &serde_json::Value::Null));
 }
 
+// Windows schreibt Pfade ohne Rücksicht auf Groß und Klein: derselbe Worktree in anderer Schreibweise gilt, ein
+// Nachbar mit längerem Namen in beliebiger Schreibweise nicht. Läuft nur dort (Windows-CI).
+#[cfg(windows)]
+#[test]
+fn the_case_of_a_path_does_not_matter_on_windows_but_a_longer_name_still_does() {
+    let world = world();
+    let dirs = ProjectWorktreeDirs {
+        active: vec![world.first.clone()],
+        unmanaged: Vec::new(),
+        scope: WorktreeScope::Free,
+    };
+    let shouted = world.first.to_string_lossy().to_uppercase();
+    assert!(may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&Path::new(&shouted).join("a.txt"))
+    ));
+    let longer = world.main.with_file_name("repo-wt-ab");
+    fs::create_dir_all(&longer).expect("Ordner");
+    let shouted_longer = longer.to_string_lossy().to_uppercase();
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&Path::new(&shouted_longer).join("a.txt"))
+    ));
+}
+
 #[test]
 fn a_worktree_whose_name_begins_with_the_name_of_an_active_one_is_not_allowed_at_once() {
     let world = world();
