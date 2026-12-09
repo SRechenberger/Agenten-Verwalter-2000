@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ReactElement, Ref } from 'react';
+import { sizeFromKilobytes } from '@/features/attachments/formatBytes';
 import { formatCount, statOf, statStamp } from '@/features/changes/changesScope';
 import { DiffView } from '@/features/changes/DiffView';
 import { stopStatusText } from '@/features/changes/stopNavigation';
@@ -38,7 +39,6 @@ const COPIED_TEXT = 'Pfad kopiert';
 const COPIED_DURATION_MS = 2000;
 const SHORT_ID_LENGTH = 7;
 const BYTES_PER_KB = 1024;
-const BYTES_PER_MB = 1024 * 1024;
 
 interface FileViewerProps {
   /** Session, über die der Core Schlüssel, Inhalt, Diff, Verlauf und Schritte der gewählten Reichweite liest. */
@@ -62,10 +62,7 @@ export function sizeText(bytes: number): string {
   if (bytes < BYTES_PER_KB) {
     return `${formatCount(bytes)} B`;
   }
-  if (bytes >= BYTES_PER_MB) {
-    return `${(bytes / BYTES_PER_MB).toFixed(1).replace('.', ',')} MB`;
-  }
-  return `${(bytes / BYTES_PER_KB).toFixed(1).replace('.', ',')} KB`;
+  return sizeFromKilobytes(bytes);
 }
 
 /** Zeitpunkt der letzten Änderung der Datei: Tag und Uhrzeit, der volle Zeitpunkt als Titel. */

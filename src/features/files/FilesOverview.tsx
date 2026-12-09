@@ -14,8 +14,10 @@ interface FilesOverviewProps {
   heading: string;
   /** Satz zur Reichweite (`REACH_TEXT`) und, wo die Aufzeichnung später begann, `trackedSinceText`. */
   notes: readonly string[];
-  /** Commits je Gruppe laut Verlauf; `null`, solange der Verlauf nicht gelesen ist. */
+  /** Commits je Gruppe laut Changes; `null`, solange sie nicht gelesen sind. */
   commitsByGroup: ReadonlyMap<string, number> | null;
+  /** Lose Commits des Verlaufs (ADR 090); verworfene zählen nicht. */
+  looseCount: number;
   /** Eingehende Commits je Gruppe aus dem Git-Zustand der Session; `null`: kein Git-Zustand, die Spalten „Offen“
    *  und „Abgleich“ entfallen. */
   behindByGroup: ReadonlyMap<string, number> | null;
@@ -102,6 +104,7 @@ export function FilesOverview({
   heading,
   notes,
   commitsByGroup,
+  looseCount,
   behindByGroup,
   untrackedBefore,
   plainFolders,
@@ -230,7 +233,14 @@ export function FilesOverview({
               </>
             }
           />
-          <Fact label="Commits" value={commitTotal === null ? '…' : formatCount(commitTotal)} />
+          <Fact
+            label="Commits"
+            value={
+              commitTotal === null
+                ? '…'
+                : `${formatCount(commitTotal)}${looseCount > 0 ? ` · ${formatCount(looseCount)} lose` : ''}`
+            }
+          />
         </dl>
         <h2 className="files-overview__heading">Codebasis</h2>
         <table className="files-overview__table">

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
+import { formatCount } from '@/features/changes/changesScope';
 import { AgentTypeDialog } from '@/features/agenttypes/AgentTypeDialog';
 import { useAgentTypes } from '@/features/agenttypes/useAgentTypes';
 import {
@@ -349,7 +350,7 @@ export function StationCard({
               onShowChanges(station.id);
             }}
           >
-            Dateien · {String(changesCount)} geändert
+            Dateien · {formatCount(changesCount)} geändert
           </button>
         )}
       </div>
