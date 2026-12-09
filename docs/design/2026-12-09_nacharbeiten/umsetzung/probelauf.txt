@@ -180,3 +180,17 @@ K11 (40) Dashboard bei 900 px, Fix-Runde 1 — belegt
 - 16:33 UTC, innerWidth 1280, hell: Ordnerspalte 210 px, Zustand rechts neben dem Namen, wie vorher (Block gilt nur bis 900 px).
 - Bilder: probelauf-k11-02-dashboard-900px-hell.png, probelauf-k11-02-dashboard-900px-dunkel.png, probelauf-k11-02-dashboard-1280px-hell.png
 - Aufräumen: Gruppen app 1178586, twm 1178563, xvfb 1178313 beendet und geprüft; Port 1462 und :62 frei.
+
+K11 (Nachprüfung ab-10) Dashboard bei 900 px nach Fix-Runde 1 — belegt
+- Aufbau: Xvfb :61 mit twm (xdpyinfo antwortet; Fenster „Agenten Verwalter 2000“ per XQueryTree auf :61 gefunden und auf 900x700
+  gesetzt, innerWidth danach 900), Vite 1461 --strictPort, neues Wegwerf-HOME, Vorhaben „Probe“ (probe-repo) mit einer Session ohne
+  Ablauf und langem Titel, Attrappe der Kommandozeile (keine echte Session).
+- 16:41:13 UTC, innerWidth 900, hell: Ordnerspalte 105 px; Name unter „Sessions ohne Ablauf“ 61 px breit mit Text („Probe · #1
+  Nachprüfung K11: eine Session ohne Ablauf mit einem recht…“, umbrochen); Zustand „wartet auf dich“ 76 px, ganz in der
+  Ordnerspalte und unter dem Namen; Liste 320 px (> 200); Lesespalte 681–900, scrollWidth 219 = clientWidth 219; Dokument 900 = 900.
+- 16:41:22 UTC, innerWidth 900, dunkel (rgb(31, 31, 31)): dieselben Maße.
+- 16:41:25 UTC, innerWidth 1280, hell: Ordnerspalte 210 px, Zustand rechts neben dem Namen (mittig zur Zeile), wie vor der Fix-Runde;
+  Lesespalte scrollWidth 430 = clientWidth 430.
+- Bilder: probelauf-k11-03-dashboard-900px-hell.png, probelauf-k11-03-dashboard-900px-dunkel.png, probelauf-k11-03-dashboard-1280px-hell.png
+- Nebenbeobachtung (kein Kriterium): Bei 900 px zeigt der Ordner unter „Vorhaben“ den kurzen Namen „Probe“ nur als „Pro…“.
+- Aufräumen: Gruppen app 1222190, twm 1222163, xvfb 1222100 beendet und geprüft; Port 1461 und :61 frei.
