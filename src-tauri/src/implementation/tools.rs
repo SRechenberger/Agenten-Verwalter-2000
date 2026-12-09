@@ -140,7 +140,11 @@ impl ToolSet for ImplementationTools {
                               der vollen Liste; sie wirkt erst, wenn der Benutzer sie auf der Karte \
                               „Plan ändern?“ übernimmt, und ersetzt einen offenen Vorschlag. \
                               `remove` entfernt nicht gestartete Stationen (ihre Nachfolger warten \
-                              danach auf deren Vorgänger), `change` ändert nicht gestartete Stationen \
+                              danach auf deren Vorgänger) und verwirft gescheiterte (Zustand Fehler \
+                              ohne anstehenden Neustart): Sie bleiben mit Fehler und Ausgabe sichtbar, \
+                              zählen nicht mehr, und keine Station darf danach auf sie warten. Ersetzt \
+                              du eine gescheiterte Station, verwirf sie im selben Aufruf mit `remove`. \
+                              `change` ändert nicht gestartete Stationen \
                               (nur die genannten Felder; ein neuer `brief` verwirft Ergänzungen der \
                               Vorgänger), `add` hängt Stationen an eine bestehende Lane, `lanes` \
                               legt neue Lanes an. \
@@ -198,7 +202,7 @@ impl ToolSet for ImplementationTools {
                                 "additionalProperties": false,
                             },
                         },
-                        "remove": { "type": "array", "items": { "type": "string" }, "description": "Kennungen der Stationen, etwa „C-5“" },
+                        "remove": { "type": "array", "items": { "type": "string" }, "description": "Kennungen der Stationen, etwa „C-5“: nicht gestartete entfernt der Verwalter, gescheiterte verwirft er" },
                     },
                     "additionalProperties": false,
                 }),

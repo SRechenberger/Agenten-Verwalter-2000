@@ -611,7 +611,11 @@ impl SessionRegistry {
             station.worktree_path = folders
                 .folder_of(row)
                 .map(|folder: PathBuf| path_text(&folder));
-            if station.state != crate::implementation::model::StationState::Done {
+            if !matches!(
+                station.state,
+                crate::implementation::model::StationState::Done
+                    | crate::implementation::model::StationState::Discarded
+            ) {
                 station.waits_for = waits.get(&station.id).map(StationWait::text);
             }
         }

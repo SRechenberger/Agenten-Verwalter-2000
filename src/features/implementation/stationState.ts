@@ -1,7 +1,7 @@
-import { isStartFailure } from '@/features/implementation/commandStation';
+// Nur Typimporte und relative Pfade: `stationState.selftest.ts` lädt die Datei unter Node (kein Alias `@/`).
+import { isStartFailure, START_FAILED_LABEL } from './commandStation.ts';
 import type { DisplayStatus } from '@/features/sessions/sessionStatus';
-import { START_FAILED_LABEL } from '@/features/implementation/implementationTexts';
-import { ICON, liveText, shownState } from '@/features/implementation/stationLive';
+import { ICON, liveText, shownState } from './stationLive.ts';
 import type { StationState } from '@/lib/bindings/StationState';
 import type { StationView } from '@/lib/bindings/StationView';
 
@@ -18,10 +18,11 @@ const LABEL: Record<StationState, string> = {
   reported: 'gemeldet',
   done: 'fertig',
   error: 'Fehler',
+  discarded: 'verworfen',
 };
 
 /** Farbfamilie eines Zustands für Punkt, Linie und Kartenrand. */
-export type StationTone = 'done' | 'run' | 'reported' | 'wait' | 'error' | 'todo';
+export type StationTone = 'done' | 'run' | 'reported' | 'wait' | 'error' | 'todo' | 'discarded';
 
 const TONE: Record<StationState, StationTone> = {
   pending: 'todo',
@@ -38,6 +39,7 @@ const TONE: Record<StationState, StationTone> = {
   reported: 'reported',
   done: 'done',
   error: 'error',
+  discarded: 'discarded',
 };
 
 /** Rang für die Fokus-Automatik; kleiner = dringender (wie `urgency` im Core). */
@@ -54,21 +56,46 @@ const URGENCY_RANK: Record<StationState, number> = {
   ready: 5,
   pending: 6,
   done: 7,
+  discarded: 8,
 };
 
 export function stateTone(state: StationState): StationTone {
   return TONE[state];
 }
 
-/** Ton einer Station: Ein Startfehler färbt sie wie einen Fehler, obwohl ihr Zustand „bereit“ bleibt (ADR 060). */
+/** Ton einer Station: Ein Startfehler färbt sie wie einen Fehler, obwohl ihr Zustand „bereit“ bleibt (ADR 060); eine
+ *  verworfene bleibt neutral, auch mit Fehlergrund. */
 export function stationTone(station: StationView): StationTone {
-  return station.startError === null ? TONE[shownState(station).state] : 'error';
+  return showsFailure(station) ? 'error' : TONE[shownState(station).state];
+}
+
+/** Zeigt die Station einen Startfehler? „Verworfen“ geht vor `startError`: Der Fehlergrund bleibt, färbt aber nie. */
+export function showsFailure(station: StationView): boolean {
+  return station.startError !== null && station.state !== 'discarded';
+}
+
+const GLYPH: Partial<Record<StationState, string>> = {
+  asking: '?',
+  waitsForYou: '?',
+  waitsForQuota: '↻',
+  reported: '↑',
+  error: '!',
+  discarded: '–',
+};
+
+/** Zeichen im Punkt: ein Startfehler zeigt „!“, sonst das des Zustands; keines beim Haken der fertigen Station. */
+export function stationGlyph(station: StationView): string | null {
+  if (showsFailure(station)) {
+    return GLYPH.error ?? null;
+  }
+  const { state, isChecked } = shownState(station);
+  return isChecked ? null : (GLYPH[state] ?? null);
 }
 
 /** Punkt einer Station: Farbe und ob der Haken der fertigen Station bleibt, solange ihre Session läuft. */
 export function stationDot(station: StationView): { tone: StationTone; isChecked: boolean } {
   const { state, isChecked } = shownState(station);
-  return { tone: station.startError === null ? TONE[state] : 'error', isChecked };
+  return { tone: showsFailure(station) ? 'error' : TONE[state], isChecked };
 }
 
 /** Name des Zustands für Screenreader; ein Startfehler geht vor „bereit“. */

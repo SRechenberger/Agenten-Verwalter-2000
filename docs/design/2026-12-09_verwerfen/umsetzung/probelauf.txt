@@ -1,0 +1,98 @@
+Probelauf Verwerfen gescheiterter Stationen (Taiga 426), Station ab-1, Linux, 2026-12-09 16:22 bis 16:30 UTC
+==========================================================================================================
+
+Stand: Branch der Umsetzung nach den Lanes kern und ui (mit beiden Fix-Runden), Debug-Build per `pnpm tauri dev`.
+Uhrzeiten unten in UTC; die App zeigt Ortszeit (UTC+1), etwa „17:26“ für 16:26 UTC.
+
+Aufbau (isoliert)
+- Xvfb :66 (1600x1000) mit twm (RandomPlacement), Vite 1466 mit --strictPort, nie :0. Vor dem ersten Klick lag das
+  Fenster „Agenten Verwalter 2000“ laut Fensterliste von :66 dort (Abfrage per Xlib, xdotool fehlt). Gestartet ohne
+  WAYLAND_DISPLAY und WAYLAND_SOCKET, GDK_BACKEND=x11.
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station; die App legte die Datenbank selbst an. CARGO_HOME und
+  RUSTUP_HOME zeigen auf die echten Ordner.
+- Vite lief mit einer Konfiguration im Scratchpad, die die des Worktrees lädt und einen Treiber einhängt (JS in der
+  Seite: invoke, DOM-Abfragen); sonst wie im Brief (`--port 1466 --strictPort`).
+- Daten (unten <daten>): Bare-Repository origin.git mit main und dev, Klon probe-repo auf dev als Haupt-Checkout.
+  Vorhaben „Probe Verwerfen“ mit probe-repo, Session #1 als Master; angelegt 16:23:59 über die Befehle der App
+  (repository_add, project_create). Freigabeliste der Befehls-Stationen per settings_update: gh, glab, git.
+- Agent: Attrappe der Claude-Kommandozeile im PATH (und VERWALTER_CLAUDE_PATH), kein Modell, kein Kontingent.
+  Werkzeuge des Masters per `examples/mcp-probe.rs` mit dem Schlüssel der Session #1.
+- Plan (16:24:29, implementation_create): Lane A mit A-1 PR (Befehl `git --version`), A-2 Merge (Befehl
+  `git config --get probe.fehlt`, Exit 1, nach A-1), A-3 Meldung (by message, to master, nach A-2).
+  16:24:36 implementation_start (Befehl hinter „Umsetzung starten“).
+- Klicks per XTest auf :66 (Hilfsskript mit festem DISPLAY=:66). Hell und dunkel per settings_update und
+  applyColorScheme; die Klasse am <html> war vor jedem dunklen Bild „dark“.
+
+P1 Fehler vorher — belegt
+- 16:24:36 A-1 fertig („git version 2.56.1“), A-2 Zustand error, startError „Schritt 1: Exit 1“, urgency error, 1 von 3.
+- Karte A-2: „Fehler“, Feld „Fehler. Schritt 1: Exit 1“ (rot), ▶ und „Als fertig markieren …“.
+- Leiste: „A-2 · Merge · Befehl · A · Fehler“ unter der Umsetzung „Probe Verwerfen 1/3“. Kopf: „Fehler“.
+- Postfach: Karte „Fehler · A-2 · Merge · Probe Verwerfen — Die Station ist im Fehler.“ unter „Fehler und Pausen“.
+- Weckung des Masters, chat_entries seq 2 (16:24:36): „Meldung des Verwalters: In der Umsetzung „Probe Verwerfen“, die
+  du leitest, endet der Zug von A-2 · Merge (station_id: adb9977d-…) mit einem Fehler: Schritt 1: Exit 1.“
+- Bilder: probelauf-p1-01-postfach-fehler-hell.png, probelauf-p1-02-umsetzung-fehler-hell.png
+
+P2 Antwort nennt den Fehler — belegt
+- 16:25:57 implementation_edit {add: [Merge 2, `git --version`, nach A-1]} → „Vorgeschlagen: neu A-4; wartet auf
+  Übernehmen. Die neuen Stationen bekämen nach heutigem Stand: merge2 → A-4 · Merge 2. A-2 steht noch im Fehler:
+  verwirf sie mit remove, oder der Nutzer wiederholt sie mit ▶.“
+- Karte „Plan ändern?“: Neu A-4, Verworfen nichts, Stationen 3 → 4. 16:26:08 Klick auf „Verwerfen“: Vorschlag weg,
+  Plan unverändert (3 Stationen), Master bekam „Der Benutzer hat deinen Vorschlag … verworfen; der Plan bleibt, wie er war.“
+- Bilder: probelauf-p2-01-vorschlag-nur-add-hell.png, probelauf-p2-02-nach-verwerfen-des-vorschlags-hell.png
+
+P3 Nachfolger — belegt
+- 16:26:15 implementation_edit {remove: [A-2]} → isError „remove[0]: A-2 wird verworfen, aber A-3 wartet noch auf sie;
+  hänge A-3 mit change.after um oder entferne sie.“ (dazu „Mehr dazu: verwalter_anleitung(thema: "umsetzungen")“).
+  Kein Vorschlag angelegt (pendingChange null).
+
+P4 Plan ändern — belegt
+- 16:26:19 implementation_edit {remove: [A-2], add: [Merge 2, `git --version`, nach A-1], change: [A-3 after merge2]} →
+  „Vorgeschlagen: neu A-4, geändert A-3, verwirft A-2 (Fehler: Schritt 1: Exit 1); wartet auf Übernehmen. …“
+- Karte „Plan ändern?“: Neu A-4, Geändert A-3, Vorgezogen nichts, Entfallen nichts, Verworfen „A-2 (Fehler: Schritt 1:
+  Exit 1)“, „Stationen 3 → 3“. 16:26:43 Klick auf „Übernehmen“.
+- Bilder: probelauf-p4-01-plan-aendern-hell.png, probelauf-p4-01-plan-aendern-dunkel.png,
+  probelauf-vergleich-plan-aendern-hell/-dunkel.png (links Entwurf, rechts App)
+
+P5 Verworfen — belegt (Vermerk: siehe Abweichung zum Entwurf)
+- Datenbank: A-2 discarded_at 16:26:44.002, completed_at leer; implementation_changes.summary
+  {"added":["A-4"],"changed":["A-3"],"discarded":["A-2 (Fehler: Schritt 1: Exit 1)"],…}.
+- Karte A-2 (Klasse station-card--discarded, Rand gestrichelt, linker Rand grau): „verworfen · vom Master, 17:26“,
+  „Fehler vor dem Verwerfen: Schritt 1: Exit 1“ grau auf grau (kein role=alert, 0 Treffer), Befehl und Ordner.
+  Kein ▶, kein „Als fertig markieren …“, kein „Mit Claude erneut“, kein Rot.
+- Ausgabe: A-2 gab nichts aus. Ergänzung 16:28:11 bis 16:28:36 mit einer zweiten Umsetzung „Probe Ausgabe“: B-1
+  Befehl `git diff --exit-code main dev` (Ausgabe ein Diff, Exit 1), remove [B-1] → „Vorgeschlagen: verwirft B-1
+  (Fehler: Schritt 1: Exit 1); wartet auf Übernehmen.“, Karte „Stationen 1 → 0“, Übernehmen per Klick. Die Karte von
+  B-1 zeigt „verworfen · vom Master, 17:28“, „Fehler vor dem Verwerfen: …“ und darunter die ganze Ausgabe (Diff).
+  Die Umsetzung wurde durch das Verwerfen fertig (0 von 0, finished_at 16:28:36.771), Master bekam „… ist fertig.“
+- Zeitleiste: Punkt „–“ (border 2px dashed, Farbe paused), Name gedämpft, Zustand „verworfen“; Vermerk „Plan geändert
+  · aus #1 · von dir übernommen“, ein Klick zeigt in der Kartei „Plan geändert“ mit der Zeile „Verworfen A-2 (Fehler:
+  Schritt 1: Exit 1)“. Der Wortlaut „verwirft A-2 (Fehler: Schritt 1: Exit 1)“ steht im Lagebericht (Plan-Änderungen,
+  16:27:21) und in der Meldung an den Master (16:26:44). Abweichung zum Entwurf: Dort steht der Text inline in der
+  Zeile des Vermerks; der Vertrag verlangt das nicht (Titel aus progressTexts.ts, unverändert).
+- Leiste und Kopf ohne „Fehler“: Kopf „fertig“, „3 von 3 fertig · Umsetzung fertig“, Leiste „Probe Verwerfen 3/3“ ohne
+  Station darunter. Postfach: keine Karte „Fehler“, „Fehler und Pausen“ leer, Ablauf „Probe Verwerfen“ grün.
+- Bilder: probelauf-p5-01-karte-verworfen-hell/-dunkel.png, probelauf-p5-02-punkt-verworfen-hell/-dunkel.png,
+  probelauf-p5-02-zeitleiste-fertig-hell.png, probelauf-p5-03-vermerk-hell.png, probelauf-p5-04-postfach-hell/-dunkel.png,
+  probelauf-p5-10-ausgabe-vorschlag-hell.png, probelauf-p5-11-karte-mit-ausgabe-hell/-dunkel.png,
+  probelauf-vergleich-zeitleiste-karte-hell/-dunkel.png, probelauf-vergleich-leiste-postfach-hell/-dunkel.png
+  (Vergleich: links Entwurf, rechts App; Entwurf im selben Fenster über Vite geladen)
+- Der braunrote Rahmen um die gewählte Zeile der Zeitleiste ist die Auswahl (gleich bei A-3, fertig), kein Fehlerrot.
+
+P6 Fertig — belegt
+- 16:26:44.012 A-4 Merge 2 startet von selbst, 16:26:44.039 fertig („git version 2.56.1“); 16:26:44.045 A-3 Meldung,
+  zugestellt: Master-Chat seq 8 „Probe: Merge erledigt.“, Station fertig 16:26:44.061.
+- implementations.finished_at 16:26:44.063; implementation_list: urgency done, stationsDone 3, stationsTotal 3.
+- Master-Chat seq 10 (16:26:44): „Meldung des Verwalters: Die Umsetzung „Probe Verwerfen“, die du leitest, ist fertig.
+  Letzte Station: A-3 · Meldung. Ergebnis: Nachricht an Master zugestellt.“
+- Lagebericht 16:27:21: „Stand: Lane 1 von 1 · 3 von 3 Sessions fertig“, A-2 „verworfen“.
+- Bilder: probelauf-p5-02-zeitleiste-fertig-hell.png (Kopf, Leiste, Zahl)
+
+Nebenbefunde (keine Kriterien)
+- Fertig-Meldung nach Verwerfen der letzten offenen Station nennt „Letzte Station: B-1 · Diff. Ergebnis: Schritt 1:
+  Exit 1“, also die verworfene Station mit ihrem Fehler; sie kam vor der Meldung „… übernommen: verwirft B-1 …“.
+
+Aufräumen
+- Beendet über die eigenen Prozessgruppen: app 1125488, twm 1125465, xvfb 1125294 (16:30:09 bis 16:30:11);
+  danach keine Prozesse dieser Gruppen, Port 1466 frei, Display :66 frei (kein /tmp/.X11-unix/X66).
+- Kein echtes Modell, kein Kontingent, keine Dateien unter ~/.claude oder ~/.verwalter des Nutzers. Wegwerf-HOME,
+  Daten und Attrappe liegen im Scratchpad der Station.

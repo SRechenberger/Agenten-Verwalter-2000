@@ -22,6 +22,7 @@ import {
   OPEN_CHAT_LABEL,
   OPEN_CHAT_TITLE,
   COMMAND_FAILED_LEAD,
+  DISCARDED_FAILED_LEAD,
   PURPOSE_BY_USER,
   PURPOSE_COMMAND,
   PURPOSE_COMMAND_TEXT,
@@ -32,6 +33,7 @@ import {
   PURPOSE_NO_TYPE,
   PURPOSE_NO_TYPE_TEXT,
   rowStateText,
+  stateText,
   START_FAILED_HINT,
   START_FAILED_LEAD,
   START_NOW_LABEL,
@@ -53,7 +55,7 @@ import { canMarkDone } from '@/features/implementation/markDone';
 import { StationReportSection } from '@/features/implementation/StationReportSection';
 import { StationFlowSection } from '@/features/implementation/StationFlowSection';
 import { typeNamed, typeOfStation } from '@/features/implementation/stationAgent';
-import { type WaitChip, waitChip } from '@/features/implementation/stationLive';
+import { type WaitChip, isSettled, waitChip } from '@/features/implementation/stationLive';
 import { stationTone } from '@/features/implementation/stationState';
 import { stationWorktreeText } from '@/features/worktrees/worktreeTexts';
 import type { AgentType } from '@/lib/bindings/AgentType';
@@ -157,7 +159,7 @@ export function StationCard({
   const editableType: AgentType | null =
     station.agentType === null ? null : typeNamed(types, station.agentType);
   let lockPhase: 'open' | 'started' | 'done' = 'open';
-  if (station.state === 'done') {
+  if (isSettled(station.state)) {
     lockPhase = 'done';
   } else if (isBegun(station)) {
     lockPhase = 'started';
@@ -217,6 +219,13 @@ export function StationCard({
   function renderFail(): ReactElement | null {
     if (station.startError === null) {
       return null;
+    }
+    if (station.state === 'discarded') {
+      return (
+        <p className="station-card__fail station-card__fail--discarded">
+          <b className="station-card__fail-lead">{DISCARDED_FAILED_LEAD}</b> {station.startError}
+        </p>
+      );
     }
     return (
       <p className="station-card__fail" role="alert">
@@ -309,7 +318,7 @@ export function StationCard({
             {CANCEL_COUNTDOWN_LABEL}
           </button>
         )}
-        {station.startError !== null && editableType !== null && (
+        {station.startError !== null && station.state !== 'discarded' && editableType !== null && (
           <button
             type="button"
             className="station-card__button"
@@ -376,7 +385,9 @@ export function StationCard({
       </div>
       <p className="station-card__phase">{phase.title}</p>
       <p className="station-card__state">
-        {rowStateText(station, now, quotaUntil !== null)}
+        {station.state === 'discarded'
+          ? stateText(station, now)
+          : rowStateText(station, now, quotaUntil !== null)}
         {chip !== null && (
           <span
             className={`station-card__chip${chip.isWarn ? '' : ' station-card__chip--neutral'}`}

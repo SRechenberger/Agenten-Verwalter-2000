@@ -65,6 +65,7 @@ import type { StationSettings } from '@/lib/bindings/StationSettings';
 import type { StationView } from '@/lib/bindings/StationView';
 import { setStationAgent } from '@/lib/implementation';
 import { EFFORT_OPTIONS, MODEL_OPTIONS } from '@/lib/labels';
+import { isSettled } from '@/features/implementation/stationLive';
 import { offeredEndpoints, offeredModels } from '@/lib/provider';
 import { useActionError } from '@/lib/useActionError';
 
@@ -252,7 +253,7 @@ export function StationAgentSection({
     .filter((part: string | null): part is string => part !== null)
     .join(' · ');
   let runState: 'next' | 'running' | 'done' = 'next';
-  if (station.state === 'done') {
+  if (isSettled(station.state)) {
     runState = 'done';
   } else if (!isWaiting && facts.isStarted) {
     runState = 'running';

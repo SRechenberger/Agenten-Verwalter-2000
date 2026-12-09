@@ -203,6 +203,7 @@ fn station(plan_id: &str, after: &[&str]) -> StationRow {
         worktree: None,
         worktree_id: None,
         folders: None,
+        discarded_at: None,
     }
 }
 
