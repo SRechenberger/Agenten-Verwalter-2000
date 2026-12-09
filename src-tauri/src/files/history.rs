@@ -174,14 +174,32 @@ fn read_group(
         }
     }
     let mut discarded: Vec<String> = Vec::new();
+    // Detached HEADs der Worktrees: erst beim ersten Kandidaten gelesen, höchstens einmal je Gruppe.
+    let mut detached_heads: Option<Vec<String>> = None;
     let commits = ids
         .iter()
         .filter_map(|id: &String| {
             let (head, files) = details.get(id)?;
             let entry_key = contained.get(id);
             // Scheitert Git, bleibt der Commit sichtbar.
+            // Verworfen heißt: weder ein Ref noch ein detached HEAD eines Worktrees erreicht ihn;
+            // das Reflog zählt nicht.
+            // ponytail: ein Git-Aufruf je Kandidat und detached HEAD; bei vielen davon einmal `git branch --contains` je HEAD.
             if entry_key.is_none()
                 && !git::is_reachable_from_ref(&group.read.dir, id).unwrap_or(true)
+                && !detached_heads
+                    .get_or_insert_with(|| {
+                        git::worktree_list(&group.read.dir)
+                            .map(|list| {
+                                list.into_iter()
+                                    .filter(|entry| entry.branch.is_none())
+                                    .map(|entry| entry.head)
+                                    .collect()
+                            })
+                            .unwrap_or_default()
+                    })
+                    .iter()
+                    .any(|head| git::is_ancestor(&group.read.dir, id, head).unwrap_or(true))
             {
                 discarded.push(id.clone());
                 return None;
@@ -444,6 +462,31 @@ mod tests {
         commit_file(&fixture.repo, "b.txt", "b\n");
         let kept = head(&fixture.repo);
         git(&fixture.repo, &["checkout", "-q", "dev"]);
+        let pairs = vec![("s1".to_owned(), kept.clone())];
+        let result = history(&input(&fixture), &session(), &pairs);
+        assert_eq!(result.discarded, 0);
+        let commits = &result.sessions[0].commits;
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].id, kept);
+        assert!(commits[0].loose);
+    }
+
+    #[test]
+    fn loose_commit_reached_only_by_a_detached_worktree_head_stays_visible() {
+        let fixture = fixture();
+        let detached = fixture.base.path().join("detached");
+        git(
+            &fixture.repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                detached.to_str().expect("UTF-8-Pfad"),
+            ],
+        );
+        commit_file(&detached, "c.txt", "c\n");
+        let kept = head(&detached);
         let pairs = vec![("s1".to_owned(), kept.clone())];
         let result = history(&input(&fixture), &session(), &pairs);
         assert_eq!(result.discarded, 0);

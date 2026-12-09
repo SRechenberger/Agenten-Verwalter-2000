@@ -238,7 +238,7 @@ export function FilesOverview({
             value={
               commitTotal === null
                 ? '…'
-                : `${formatCount(commitTotal)}${looseCount > 0 ? ` · ${formatCount(looseCount)} lose` : ''}`
+                : `${formatCount(commitTotal)}${looseCount > 0 && scope !== 'uncommitted' ? ` · ${formatCount(looseCount)} lose` : ''}`
             }
           />
         </dl>
