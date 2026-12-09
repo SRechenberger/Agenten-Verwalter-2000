@@ -63,7 +63,7 @@ import { RELEASED_CHIP, RELEASED_TITLE, returnsChip } from '@/features/implement
 import { DoneConfirm } from '@/features/implementation/DoneConfirm';
 import { asksBeforeDone, isDoneByYou } from '@/features/implementation/stationControls';
 import { StationDot } from '@/features/implementation/StationDot';
-import { type WaitChip, waitChip } from '@/features/implementation/stationLive';
+import { type WaitChip, isSettled, waitChip } from '@/features/implementation/stationLive';
 import { choiceLabel, stationEndpointOf } from '@/features/implementation/stationProvider';
 import {
   isQuotaHeld,
@@ -410,7 +410,7 @@ export function Timeline({
         aria-pressed={station.resumesAutomatically}
         aria-label={AUTO_RESUME_LABEL}
         title={rowResumeTitle(station)}
-        disabled={isLocked || station.state === 'done'}
+        disabled={isLocked || isSettled(station.state)}
         onClick={(): void => {
           onSetAutoResume(station.id, !station.resumesAutomatically);
         }}

@@ -33,6 +33,12 @@
     border-left-color: var(--color-status-error);
   }
 
+  &--discarded {
+    border-style: dashed;
+    border-left-style: solid;
+    border-left-color: var(--color-status-paused);
+  }
+
   &__head {
     display: flex;
     gap: var(--space-md);
@@ -118,6 +124,16 @@
   &__fail-lead {
     color: var(--color-status-error);
     font-weight: 600;
+  }
+
+  /* Verworfen: neutral, kein Alarm (Taiga 426). */
+  &__fail--discarded {
+    background: var(--color-bg-hover);
+    color: var(--color-fg-secondary);
+  }
+
+  &__fail--discarded &__fail-lead {
+    color: var(--color-fg-secondary);
   }
 
   &__actions {

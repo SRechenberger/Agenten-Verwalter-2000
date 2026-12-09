@@ -15,6 +15,7 @@ const GLYPH: Partial<Record<StationState, string>> = {
   waitsForQuota: '↻',
   reported: '↑',
   error: '!',
+  discarded: '–',
 };
 
 /** Punkt einer Station: alle gleich groß, der Zustand steckt in Füllung und Zeichen. Ein Startfehler zeigt

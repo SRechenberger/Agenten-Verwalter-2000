@@ -8,6 +8,12 @@ import type { StationView } from '../../lib/bindings/StationView.ts';
 
 type LiveFacts = Pick<StationView, 'state' | 'live' | 'pause'>;
 
+/** Abgeschlossen im Ablauf: fertig oder verworfen (Taiga 426). Wo die Oberfläche eine offene Station sucht,
+ *  zählt eine verworfene nicht mit; wo sie „fertig“ meint (Ergebnis, Haken, Sperren), bleibt es `done`. */
+export function isSettled(state: StationState): boolean {
+  return state === 'done' || state === 'discarded';
+}
+
 /** „17:04“ in Ortszeit. */
 export function clockText(at: number): string {
   return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -112,8 +118,8 @@ export const ICON: Record<StationState, DisplayStatus> = {
   reported: 'running',
   done: 'completed',
   error: 'error',
-  // Nur die Lücke der Typen (Taiga 426); die Darstellung baut die Lane ui.
-  discarded: 'completed',
+  // Neutral wie eine Pause, nie Haken oder Rot (Taiga 426).
+  discarded: 'paused',
 };
 
 /** Symbol einer Station mit der Farbe, die vom Symbol abweicht: ein Haken in der Farbe der Session bei einer

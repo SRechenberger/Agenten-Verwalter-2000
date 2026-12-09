@@ -1,7 +1,7 @@
-import { isStartFailure } from '@/features/implementation/commandStation';
+// Nur Typimporte und relative Pfade: `stationState.selftest.ts` lädt die Datei unter Node (kein Alias `@/`).
+import { isStartFailure, START_FAILED_LABEL } from './commandStation.ts';
 import type { DisplayStatus } from '@/features/sessions/sessionStatus';
-import { START_FAILED_LABEL } from '@/features/implementation/implementationTexts';
-import { ICON, liveText, shownState } from '@/features/implementation/stationLive';
+import { ICON, liveText, shownState } from './stationLive.ts';
 import type { StationState } from '@/lib/bindings/StationState';
 import type { StationView } from '@/lib/bindings/StationView';
 
@@ -22,7 +22,7 @@ const LABEL: Record<StationState, string> = {
 };
 
 /** Farbfamilie eines Zustands für Punkt, Linie und Kartenrand. */
-export type StationTone = 'done' | 'run' | 'reported' | 'wait' | 'error' | 'todo';
+export type StationTone = 'done' | 'run' | 'reported' | 'wait' | 'error' | 'todo' | 'discarded';
 
 const TONE: Record<StationState, StationTone> = {
   pending: 'todo',
@@ -39,7 +39,7 @@ const TONE: Record<StationState, StationTone> = {
   reported: 'reported',
   done: 'done',
   error: 'error',
-  discarded: 'todo',
+  discarded: 'discarded',
 };
 
 /** Rang für die Fokus-Automatik; kleiner = dringender (wie `urgency` im Core). */
@@ -63,15 +63,19 @@ export function stateTone(state: StationState): StationTone {
   return TONE[state];
 }
 
-/** Ton einer Station: Ein Startfehler färbt sie wie einen Fehler, obwohl ihr Zustand „bereit“ bleibt (ADR 060). */
+/** Ton einer Station: Ein Startfehler färbt sie wie einen Fehler, obwohl ihr Zustand „bereit“ bleibt (ADR 060); eine
+ *  verworfene bleibt neutral, auch mit Fehlergrund. */
 export function stationTone(station: StationView): StationTone {
-  return station.startError === null ? TONE[shownState(station).state] : 'error';
+  return station.startError === null || station.state === 'discarded'
+    ? TONE[shownState(station).state]
+    : 'error';
 }
 
 /** Punkt einer Station: Farbe und ob der Haken der fertigen Station bleibt, solange ihre Session läuft. */
 export function stationDot(station: StationView): { tone: StationTone; isChecked: boolean } {
   const { state, isChecked } = shownState(station);
-  return { tone: station.startError === null ? TONE[state] : 'error', isChecked };
+  const isFailed: boolean = station.startError !== null && station.state !== 'discarded';
+  return { tone: isFailed ? 'error' : TONE[state], isChecked };
 }
 
 /** Name des Zustands für Screenreader; ein Startfehler geht vor „bereit“. */

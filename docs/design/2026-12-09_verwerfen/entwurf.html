@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf Station verworfen</title>
+<style>
+:root {
+  --bg: #ffffff; --bg-side: #fafafa; --surface: #ffffff; --hover: #f2f2f2;
+  --border-subtle: #ebebeb; --border: #e0e0e0;
+  --fg: #404040; --fg2: #525252; --muted: #737373;
+  --done: #15803d; --run: #2563eb; --reported: #3d6fa8; --wait: #b45309;
+  --error: #dc2626; --error-subtle: #fef2f2; --paused: #737373;
+  --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1c1c; --bg-side: #222222; --surface: #262626; --hover: #2e2e2e;
+    --border-subtle: #333333; --border: #3d3d3d;
+    --fg: #e5e5e5; --fg2: #c7c7c7; --muted: #9a9a9a;
+    --done: #4ade80; --run: #60a5fa; --reported: #7aa7da; --wait: #f59e0b;
+    --error: #f87171; --error-subtle: #3a1f1f; --paused: #9a9a9a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1c1c; --bg-side: #222222; --surface: #262626; --hover: #2e2e2e;
+  --border-subtle: #333333; --border: #3d3d3d;
+  --fg: #e5e5e5; --fg2: #c7c7c7; --muted: #9a9a9a;
+  --done: #4ade80; --run: #60a5fa; --reported: #7aa7da; --wait: #f59e0b;
+  --error: #f87171; --error-subtle: #3a1f1f; --paused: #9a9a9a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+main { max-width: 1060px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 32px 0 10px; }
+p.lead { color: var(--fg2); margin: 0 0 8px; max-width: 72ch; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.caption { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+.note { font-size: 13px; color: var(--fg2); margin-top: 8px; }
+.note b { color: var(--fg); }
+
+/* Punkt */
+.dot { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; color: var(--bg); }
+.dot--done { background: var(--done); }
+.dot--run { background: var(--run); box-shadow: inset 0 0 0 2px var(--bg); border: 2px solid var(--run); }
+.dot--todo { background: var(--bg); border: 2px solid var(--border); }
+.dot--error { background: var(--error); }
+.dot--discarded { background: var(--bg); border: 2px dashed var(--paused); color: var(--paused); }
+
+/* Linie (Zeitleiste) */
+.line { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface); }
+.line li { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border-subtle); }
+.line li:first-child { border-top: 0; }
+.line .name { flex: 1; }
+.line .state { font-size: 12px; color: var(--muted); }
+.line .state--error { color: var(--error); font-weight: 600; }
+.line li.discarded .name { color: var(--muted); }
+.line li.mark { background: var(--bg-side); font-size: 12px; color: var(--fg2); }
+.line li.mark .pen { width: 16px; text-align: center; }
+
+/* Karte */
+.card { border: 1px solid var(--border-subtle); border-left: 3px solid var(--border); border-radius: 12px; background: var(--surface); padding: 12px 14px; }
+.card--error { border-color: var(--error); border-left-color: var(--error); }
+.card--discarded { border-style: dashed; border-left-style: solid; border-left-color: var(--paused); }
+.card__head { display: flex; gap: 8px; align-items: center; }
+.card__title { flex: 1; }
+.card--discarded .card__title { color: var(--fg2); }
+.card__number { font-size: 12px; color: var(--muted); }
+.card__state { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+.card__state--error { color: var(--error); font-weight: 600; }
+.fail { border-radius: 8px; padding: 6px 10px; margin: 6px 0; background: var(--error-subtle); color: var(--error); }
+.fail--discarded { background: var(--hover); color: var(--fg2); }
+.fail b { margin-right: 4px; }
+.steps { font-family: var(--mono); font-size: 12px; color: var(--fg2); margin: 6px 0; }
+.out { font-family: var(--mono); font-size: 12px; background: var(--bg-side); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; color: var(--fg2); margin: 6px 0; }
+.actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.btn { border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; }
+.btn--primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.actions--empty { font-size: 12px; color: var(--muted); font-style: italic; }
+
+/* Plan-Änderung */
+dl.changes { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; font-size: 13px; }
+dl.changes dt { color: var(--muted); }
+dl.changes dd { margin: 0; }
+dl.changes .new { background: var(--hover); border-radius: 4px; padding: 0 4px; }
+.badge { font-size: 11px; border: 1px solid var(--wait); color: var(--wait); border-radius: 999px; padding: 0 8px; }
+
+/* Leiste, Kopf, Postfach */
+.side { border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-side); padding: 6px; }
+.row { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; }
+.row .t { flex: 1; }
+.row .m { font-size: 12px; color: var(--muted); }
+.row .m--error { color: var(--error); font-weight: 600; }
+.bar { height: 4px; border-radius: 2px; background: var(--border); margin: 0 8px 6px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--done); }
+.sub { padding-left: 32px; font-size: 13px; }
+.head { display: flex; gap: 10px; align-items: center; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface); padding: 10px 12px; }
+.head .t { flex: 1; font-weight: 600; }
+.inbox { border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface); padding: 10px 12px; min-height: 64px; }
+.inbox .item { border-left: 3px solid var(--error); padding: 4px 8px; margin: 4px 0; }
+.inbox .item b { color: var(--error); }
+.inbox .empty { color: var(--muted); font-size: 13px; }
+table.rules { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.rules th, table.rules td { text-align: left; border-top: 1px solid var(--border-subtle); padding: 6px 8px; vertical-align: top; }
+table.rules th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>Entwurf: Station „verworfen“ (Taiga 426)</h1>
+<p class="lead">Ablauf PR → Push → Merge (Fehler) → Meldung. Der Master ersetzt den Merge im selben <code>implementation_edit</code>: <code>remove: ["abschluss-6"]</code>, dazu Rebase und Merge 2, die Meldung hängt er an Merge 2 um. Farben aus <code>theme.css</code>: „verworfen“ ist neutral (<code>--color-status-paused</code>), nie rot.</p>
+
+<h2>1 · Plan (Zeitleiste der Umsetzung)</h2>
+<div class="pair">
+  <div>
+    <div class="caption">Vorher: Merge im Fehler</div>
+    <ol class="line">
+      <li><span class="dot dot--done">✓</span><span class="name">abschluss-4 · PR · Befehl</span><span class="state">fertig</span></li>
+      <li><span class="dot dot--done">✓</span><span class="name">abschluss-5 · Push · Befehl</span><span class="state">fertig</span></li>
+      <li><span class="dot dot--error">!</span><span class="name">abschluss-6 · Merge · Befehl</span><span class="state state--error">Fehler</span></li>
+      <li><span class="dot dot--todo"></span><span class="name">abschluss-7 · Meldung · Nachricht</span><span class="state">wartet</span></li>
+    </ol>
+  </div>
+  <div>
+    <div class="caption">Nachher: verworfen, Fix-Runde läuft</div>
+    <ol class="line">
+      <li><span class="dot dot--done">✓</span><span class="name">abschluss-4 · PR · Befehl</span><span class="state">fertig</span></li>
+      <li><span class="dot dot--done">✓</span><span class="name">abschluss-5 · Push · Befehl</span><span class="state">fertig</span></li>
+      <li class="discarded"><span class="dot dot--discarded">–</span><span class="name">abschluss-6 · Merge · Befehl</span><span class="state">verworfen</span></li>
+      <li class="mark"><span class="pen">✎</span><span class="name">Plan geändert von Session 3 · neu abschluss-8/abschluss-9, geändert abschluss-7, verwirft abschluss-6 (Fehler: Schritt 4: Exit 1)</span></li>
+      <li><span class="dot dot--run"></span><span class="name">abschluss-8 · Rebase · Befehl</span><span class="state">läuft</span></li>
+      <li><span class="dot dot--todo"></span><span class="name">abschluss-9 · Merge 2 · Befehl</span><span class="state">wartet</span></li>
+      <li><span class="dot dot--todo"></span><span class="name">abschluss-7 · Meldung · Nachricht</span><span class="state">wartet</span></li>
+    </ol>
+  </div>
+</div>
+<p class="note">Punkt: hohl, gestrichelter grauer Rand, Zeichen „–“. Name gedämpft, Zustand „verworfen“. Die Station bleibt an ihrem Platz und wird nicht durchgestrichen.</p>
+
+<h2>2 · Karte der Station</h2>
+<div class="pair">
+  <div>
+    <div class="caption">Vorher: Fehler</div>
+    <article class="card card--error">
+      <div class="card__head"><b class="card__title">Merge · Befehl</b><span class="card__number">abschluss-6</span></div>
+      <p class="card__state card__state--error">Fehler</p>
+      <p class="fail"><b>Fehler.</b>Schritt 4: Exit 1</p>
+      <div class="steps">gh pr merge 212 --merge --match-head-commit 3f2a…</div>
+      <div class="out">X Pull request is not mergeable: the merge commit cannot be cleanly created.</div>
+      <div class="actions"><button class="btn btn--primary">▶</button><button class="btn">Als fertig markieren …</button></div>
+    </article>
+  </div>
+  <div>
+    <div class="caption">Nachher: verworfen</div>
+    <article class="card card--discarded">
+      <div class="card__head"><b class="card__title">Merge · Befehl</b><span class="card__number">abschluss-6</span></div>
+      <p class="card__state">verworfen · vom Master, 14:32</p>
+      <p class="fail fail--discarded"><b>Fehler vor dem Verwerfen:</b>Schritt 4: Exit 1</p>
+      <div class="steps">gh pr merge 212 --merge --match-head-commit 3f2a…</div>
+      <div class="out">X Pull request is not mergeable: the merge commit cannot be cleanly created.</div>
+      <div class="actions actions--empty">kein ▶, kein „Als fertig markieren …“, kein „Mit Claude erneut“</div>
+    </article>
+  </div>
+</div>
+<p class="note">Fehlergrund und Ausgabe bleiben, ohne <code>role="alert"</code> und ohne Rot. Eine verworfene Agenten-Station behält „Chat öffnen“, denn ihre Session bleibt.</p>
+
+<h2>3 · Karte „Plan ändern?“ und Vermerk</h2>
+<div class="pair">
+  <article class="card">
+    <div class="card__head"><b class="card__title">✎ Plan ändern?</b><span class="badge">wartet auf dich</span><span class="card__number">Session 3 · 14:31</span></div>
+    <dl class="changes">
+      <dt>Neu</dt><dd>abschluss-8, abschluss-9</dd>
+      <dt>Geändert</dt><dd>abschluss-7</dd>
+      <dt>Vorgezogen</dt><dd>–</dd>
+      <dt>Entfallen</dt><dd>–</dd>
+      <dt>Verworfen</dt><dd class="new">abschluss-6 (Fehler: Schritt 4: Exit 1)</dd>
+    </dl>
+    <p class="card__state">Stationen 7 → 8</p>
+    <div class="actions"><button class="btn btn--primary">Übernehmen</button><button class="btn">Verwerfen</button></div>
+  </article>
+  <div>
+    <p class="note"><b>Neue Zeile „Verworfen“</b> unter „Entfallen“. „Stationen 7 → 8“: 7 zählen vorher, 2 kommen dazu, die verworfene zählt nicht mehr.</p>
+    <p class="note">Der Knopf „Verwerfen“ der Karte (Vorschlag ablehnen) heißt schon so und bleibt. Die Zeile lautet deshalb „Verworfen“ mit Kennung und Fehler, nicht „Station verwerfen“.</p>
+    <p class="note">Im Sprint wirkt die Änderung eines Kind-Masters sofort (F2). Dann gibt es keine Karte, nur den Vermerk auf der Linie (Bild 1).</p>
+  </div>
+</div>
+
+<h2>4 · Leiste, Kopf, Postfach</h2>
+<div class="pair">
+  <div>
+    <div class="caption">Vorher</div>
+    <div class="side">
+      <div class="row"><span class="dot dot--error">!</span><span class="t">Umsetzung „Verwerfen“</span><span class="m m--error">Fehler</span></div>
+      <div class="bar"><span style="width:50%"></span></div>
+      <div class="row sub"><span class="dot dot--error">!</span><span class="t">abschluss-6 · Merge</span><span class="m m--error">Fehler</span></div>
+    </div>
+    <div class="head" style="margin-top:10px"><span class="dot dot--error">!</span><span class="t">0.83.1 · Verwerfen</span><span class="m m--error" style="font-size:12px;color:var(--error);font-weight:600">Fehler · 2 von 4 fertig</span></div>
+    <div class="inbox" style="margin-top:10px"><div class="item"><b>Fehler</b> · abschluss-6 Merge: Schritt 4: Exit 1</div></div>
+  </div>
+  <div>
+    <div class="caption">Nachher</div>
+    <div class="side">
+      <div class="row"><span class="dot dot--run"></span><span class="t">Umsetzung „Verwerfen“</span><span class="m">läuft</span></div>
+      <div class="bar"><span style="width:40%"></span></div>
+      <div class="row sub"><span class="dot dot--run"></span><span class="t">abschluss-8 · Rebase</span><span class="m">läuft</span></div>
+    </div>
+    <div class="head" style="margin-top:10px"><span class="dot dot--run"></span><span class="t">0.83.1 · Verwerfen</span><span class="m" style="font-size:12px;color:var(--muted)">läuft · 2 von 5 fertig</span></div>
+    <div class="inbox" style="margin-top:10px"><div class="empty">Keine Karte „Fehler“: Die verworfene Station hat keine Dringlichkeit.</div></div>
+  </div>
+</div>
+<p class="note">Die verworfene Station steht nicht unter der Umsetzung in der Leiste (keine aktive Station) und zählt weder in „fertig“ noch in der Gesamtzahl: 2 von 5 heißt PR, Push fertig; Rebase, Merge 2, Meldung offen. Sind alle übrigen fertig, ist die Umsetzung fertig, und der Master bekommt „Fertig“.</p>
+
+<h2>5 · Regeln hinter dem Bild</h2>
+<table class="rules">
+  <tr><th>Wo</th><th>verworfen</th></tr>
+  <tr><td>Zustand</td><td><code>discarded</code>, Text „verworfen“, Ton neutral; geht vor <code>startError</code> (sonst färbte der Fehlergrund die Station rot)</td></tr>
+  <tr><td>Zählung</td><td>nicht in <code>stationsDone</code>, nicht in <code>stationsTotal</code>; Lane gilt als durch, wenn alle übrigen fertig sind</td></tr>
+  <tr><td>Dringlichkeit</td><td>am geringsten (unter „fertig“); keine Karte im Postfach, kein „Fehler“ im Ablauf</td></tr>
+  <tr><td>Start</td><td>kein Weg startet sie: kein ▶, keine Automatik, „Bei Fehler“ greift nicht</td></tr>
+  <tr><td>Worktree</td><td>zählt wie eine fertige: kein Schreiber mehr</td></tr>
+</table>
+</main>
+</body>
+</html>

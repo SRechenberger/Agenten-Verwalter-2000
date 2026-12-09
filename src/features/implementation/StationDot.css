@@ -67,6 +67,12 @@
     color: var(--color-status-paused);
   }
 
+  &--discarded {
+    border: 2px dashed var(--color-status-paused);
+    background: var(--color-bg-base);
+    color: var(--color-status-paused);
+  }
+
   /* Hand statt Punkt: keine Füllung, die Farbe trägt den Zustand. */
   &--hand {
     width: 14px;
@@ -89,6 +95,10 @@
 
   &--hand-run {
     color: var(--color-status-running);
+  }
+
+  &--hand-discarded {
+    color: var(--color-status-paused);
   }
 
   &--hand-error {
