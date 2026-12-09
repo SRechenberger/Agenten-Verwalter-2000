@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use tauri::Emitter;
+
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::db::Database;
 use crate::db::projects::MoveTarget;
@@ -13,6 +15,9 @@ use crate::sessions::registry::{NewSession, SessionRegistry};
 use crate::terminal::TerminalService;
 
 // Die Commands sind `async`, damit der Prozessstart nicht auf dem Haupt-Thread läuft.
+
+const PROJECT_CHANGED_EVENT: &str = "project://changed";
+const SESSION_CHANGED_EVENT: &str = "session://changed";
 
 /// Beim Gast kommen die freigegebenen Vorhaben jedes Hosts dazu (ADR 059).
 #[tauri::command]
@@ -43,7 +48,7 @@ pub async fn project_create(
     mode: Mode,
     group_id: Option<String>,
 ) -> Result<ProjectCreated, CommandError> {
-    registry.create_project(
+    let created = registry.create_project(
         &app,
         NewSession {
             task: &task,
@@ -57,7 +62,11 @@ pub async fn project_create(
         },
         name.as_deref(),
         endpoint,
-    )
+    )?;
+    // Die Oberfläche nimmt beides auch aus den Ereignissen auf (idempotent nach Id), ohne Neuladen.
+    let _ = app.emit(PROJECT_CHANGED_EVENT, &created.project);
+    let _ = app.emit(SESSION_CHANGED_EVENT, &created.session);
+    Ok(created)
 }
 
 #[tauri::command]

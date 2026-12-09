@@ -744,4 +744,14 @@
     transform: translateX(-50%);
     white-space: nowrap;
   }
+
+  /* Schmal: Ordner, Liste und Lesespalte dürfen unter ihre Mindestbreite schrumpfen. */
+  @container main (max-width: 900px) {
+    &__folders,
+    &__listcol,
+    &__rightcol,
+    &__pane {
+      min-width: 0;
+    }
+  }
 }

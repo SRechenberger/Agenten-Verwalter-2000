@@ -254,7 +254,7 @@ export function StationAgentSection({
   let runState: 'next' | 'running' | 'done' = 'next';
   if (station.state === 'done') {
     runState = 'done';
-  } else if (!isWaiting) {
+  } else if (!isWaiting && facts.isStarted) {
     runState = 'running';
   }
   const systemPrompt: string =

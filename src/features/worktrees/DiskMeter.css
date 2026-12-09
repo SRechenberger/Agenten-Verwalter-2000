@@ -6,6 +6,8 @@
 
   &__line {
     color: var(--color-fg-secondary);
+    /* Ein langer Pfad bricht um, statt die Karte zu weiten. */
+    overflow-wrap: anywhere;
   }
 
   &__repository {
