@@ -734,28 +734,6 @@ fn return_text(decider: Decider, message: &str) -> String {
     )
 }
 
-/// Der Master gibt eine Station „durch dich“ frei (ADR 070, D5): setzt nur die Marke; die Station bleibt
-/// beim Benutzer.
-pub fn release_station(
-    app: &AppHandle,
-    implementation_id: &str,
-    station_id: &str,
-) -> Result<(), CommandError> {
-    let registry = app.state::<SessionRegistry>();
-    let view = registry.implementation_view(implementation_id)?;
-    let (_, station) = station_in(&view, station_id)?;
-    if let Some(refusal) = master::release_refusal(station.by_user, station.state) {
-        return Err(CommandError::Implementation(refusal.to_owned()));
-    }
-    if !registry.store_release(station_id)? {
-        return Err(CommandError::Implementation(
-            master::NOT_FOR_RELEASE.to_owned(),
-        ));
-    }
-    announce(app, &registry.implementation_view(implementation_id)?);
-    Ok(())
-}
-
 /// Der Benutzer bestimmt einen neuen Master (ADR 070, D11): dasselbe Vorhaben, keine Station. Der neue Master
 /// bekommt eine Nachricht mit der Umsetzung und den offenen Meldungen.
 pub fn set_master(

@@ -1153,8 +1153,8 @@ pub fn return_report(
     Ok(true)
 }
 
-/// Der Master gibt eine Station „durch dich“ frei (ADR 070): setzt nur `released_at`. `false`: Die
-/// Station ist angenommen oder gehört dem Agenten, nichts ist geschrieben.
+/// Der Master gibt eine Station „durch dich“ oder, im Sprint, eine Befehls-Station frei (ADR 070): setzt nur
+/// `released_at`. `false`: Die Station ist angenommen oder gehört dem Agenten, nichts ist geschrieben.
 pub fn release_station(
     connection: &Connection,
     station_id: &str,
@@ -1162,7 +1162,7 @@ pub fn release_station(
 ) -> Result<bool, CommandError> {
     let changed = connection.execute(
         "UPDATE implementation_stations SET released_at = ?2 \
-         WHERE id = ?1 AND completed_at IS NULL AND kind = 'user'",
+         WHERE id = ?1 AND completed_at IS NULL AND kind IN ('user', 'command')",
         params![station_id, at],
     )?;
     Ok(changed == 1)

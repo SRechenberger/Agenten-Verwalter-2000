@@ -88,6 +88,8 @@ fn station(id: &str, state: StationState) -> StationFacts {
         reported_at: None,
         returns_left: 3,
         released: false,
+        command_held: false,
+        release_relay: None,
         error: None,
     }
 }
@@ -1726,6 +1728,7 @@ fn the_sprint_master_card_reaches_the_dashboard_under_the_name_of_the_sprint() {
         starts_on: None,
         ends_on: None,
         parallel_max: None,
+        hand_stations: Default::default(),
         paused: false,
         started: false,
         workspace: String::new(),
@@ -1922,4 +1925,64 @@ fn every_task_kind_has_a_name_and_the_worktree_kind_is_among_them() {
     unique.sort_unstable();
     unique.dedup();
     assert_eq!(unique.len(), DashboardTaskKind::ALL.len());
+}
+
+#[test]
+fn a_held_command_station_is_a_ready_card_only_after_the_release_and_not_at_the_sprint_master() {
+    use crate::sessions::model::{ReleaseForwardedBy, ReleaseHolder, ReleaseRelay};
+    let held = |released: bool, relay: Option<ReleaseRelay>| StationFacts {
+        command_held: true,
+        released,
+        release_relay: relay,
+        ..station("st", StationState::Ready)
+    };
+    let cards = |station: StationFacts| view_of(vec![], vec![flow("i", vec![station])]).tasks;
+    assert!(
+        cards(held(false, None)).is_empty(),
+        "vorher keine Karte, wie heute"
+    );
+    let at_master = ReleaseRelay {
+        holder: ReleaseHolder::SprintMaster,
+        forwarded_by: None,
+        note: None,
+    };
+    assert!(
+        cards(held(true, Some(at_master))).is_empty(),
+        "beim Sprint-Master keine Karte"
+    );
+    let restarted = cards(held(true, None));
+    let [card] = &restarted[..] else {
+        panic!("Erwartet: eine Karte nach einem Neustart mit gesetztem released");
+    };
+    assert_eq!(card.kind, DashboardTaskKind::Ready);
+    assert!(card.released && card.release_relay.is_none());
+    let at_user = ReleaseRelay {
+        holder: ReleaseHolder::User,
+        forwarded_by: Some(ReleaseForwardedBy::SprintMaster),
+        note: Some("Prüfe den Merge.".to_owned()),
+    };
+    let forwarded = cards(held(true, Some(at_user.clone())));
+    assert_eq!(forwarded[0].release_relay, Some(at_user));
+    // Eine Befehls-Station ohne Halt und ohne Freigabe bleibt ohne Karte, auch mit einer Freigabe-Marke.
+    let free = StationFacts {
+        released: true,
+        ..station("st", StationState::Ready)
+    };
+    assert!(cards(free).is_empty());
+}
+
+#[test]
+fn a_task_without_a_release_relay_leaves_the_field_out_of_the_json() {
+    let older_host = serde_json::json!({
+        "id": "byYou:s", "kind": "byYou", "blocking": false, "since": 1.0, "title": "t",
+        "projectId": "p", "projectName": "P", "released": true,
+    });
+    let task: DashboardTask = serde_json::from_value(older_host).expect("Karte");
+    assert_eq!(task.release_relay, None);
+    assert!(
+        serde_json::to_value(&task)
+            .expect("json")
+            .get("releaseRelay")
+            .is_none()
+    );
 }

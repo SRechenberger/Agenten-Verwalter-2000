@@ -105,6 +105,9 @@ pub fn apply_patch(sprint: &mut Sprint, patch: SprintPatch) {
     if let Some(parallel_max) = patch.parallel_max {
         sprint.parallel_max = parallel_max;
     }
+    if let Some(hand_stations) = patch.hand_stations {
+        sprint.hand_stations = hand_stations;
+    }
 }
 
 /// Legt den Workspace des Sprints an: `<data_dir>/sprints/<8 Zeichen>` (belegt: die volle ID) mit
