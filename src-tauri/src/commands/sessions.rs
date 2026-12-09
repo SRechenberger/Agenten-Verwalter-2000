@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use tauri::Emitter;
+
 use crate::agents::event::{Effort, Mode, ModelId};
 use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
@@ -9,6 +11,8 @@ use crate::sessions::model::{SessionOverlap, SessionSummary};
 use crate::sessions::registry::SessionRegistry;
 
 // Die Commands sind `async`, damit der Prozessstart nicht auf dem Haupt-Thread läuft.
+
+const SESSION_CHANGED_EVENT: &str = "session://changed";
 
 /// Beim Gast kommen die Überschneidungen in Vorhaben dazu, die er an einem Host hält (ADR 059).
 #[tauri::command]
@@ -34,10 +38,14 @@ pub async fn session_list(
 
 #[tauri::command]
 pub async fn session_create_in_project(
+    app: tauri::AppHandle,
     registry: tauri::State<'_, SessionRegistry>,
     project_id: String,
 ) -> Result<SessionSummary, CommandError> {
-    registry.create_in_project(&project_id)
+    let summary = registry.create_in_project(&project_id)?;
+    // Die Oberfläche nimmt die Session auch aus dem Ereignis auf (idempotent nach Id).
+    let _ = app.emit(SESSION_CHANGED_EVENT, &summary);
+    Ok(summary)
 }
 
 /// „Plane Vorhaben“ (ADR 062): sendet den festen Planungs-Prompt mit dem Auftrag des Benutzers und

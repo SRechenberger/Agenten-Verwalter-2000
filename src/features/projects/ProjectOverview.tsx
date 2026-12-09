@@ -73,10 +73,9 @@ export function ProjectOverview({
   const isLocked: boolean = useProjectLocked(project.id);
   const { repositories: known } = useKnownRepositories();
   // Ein Ordner ohne Git bleibt schreibbar; ein unbekannter Name (Vorhaben eines Hosts) gilt als Git.
-  const hasGitRepository: boolean = project.repositoryNames.some(
-    (name: string) =>
-      known.find((candidate: KnownRepository) => candidate.name === name)?.kind !== 'folder',
-  );
+  function isGitRepository(name: string): boolean {
+    return known.find((candidate: KnownRepository) => candidate.name === name)?.kind !== 'folder';
+  }
   const showsShareBlock: boolean = useShowsShareBlock(project.access);
   const sharedGroupIds: string[] = useRemoteStore((state) => state.sharedGroupIds);
   const viaGroup: ProjectGroup | null =
@@ -153,14 +152,14 @@ export function ProjectOverview({
         {project.repositoryNames.map((name: string) => (
           <span key={name} className="project-overview__chip">
             {name}
+            {isGitRepository(name) && (
+              <span title={READ_ONLY_TITLE} aria-label="lesen nur">
+                {' 🔒'}
+              </span>
+            )}
           </span>
         ))}
         {addMenu}
-        {hasGitRepository && (
-          <span className="project-overview__chip" title={READ_ONLY_TITLE}>
-            🔒 Haupt-Checkouts: Agenten lesen nur
-          </span>
-        )}
         {renderChangesSummary()}
       </div>
     );
