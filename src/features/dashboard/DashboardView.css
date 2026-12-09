@@ -745,11 +745,10 @@
     white-space: nowrap;
   }
 
-  /* Schmal: Ordner, Liste und Lesespalte dürfen unter ihre Mindestbreite schrumpfen. */
+  /* Schmal: Ordner und Lesespalte (feste Inline-Breite) dürfen unter ihre Mindestbreite
+     schrumpfen. Die Liste nicht: Ihre Basis ist 0, sie bekäme nur den Rest. */
   @container main (max-width: 900px) {
     &__folders,
-    &__listcol,
-    &__rightcol,
     &__pane {
       min-width: 0;
     }
