@@ -1,22 +1,16 @@
 import type { ReactElement } from 'react';
-import { shownState } from '@/features/implementation/stationLive';
-import { stationDot, stationLabel, stationTone } from '@/features/implementation/stationState';
-import type { StationState } from '@/lib/bindings/StationState';
+import {
+  stationDot,
+  stationGlyph,
+  stationLabel,
+  stationTone,
+} from '@/features/implementation/stationState';
 import type { StationView } from '@/lib/bindings/StationView';
 import './StationDot.css';
 
 interface StationDotProps {
   station: StationView;
 }
-
-const GLYPH: Partial<Record<StationState, string>> = {
-  asking: '?',
-  waitsForYou: '?',
-  waitsForQuota: '↻',
-  reported: '↑',
-  error: '!',
-  discarded: '–',
-};
 
 /** Punkt einer Station: alle gleich groß, der Zustand steckt in Füllung und Zeichen. Ein Startfehler zeigt
  *  das Ausrufezeichen des Fehlers. Eine Station durch den Benutzer trägt statt des Punkts eine Hand in der
@@ -46,8 +40,7 @@ export function StationDot({ station }: StationDotProps): ReactElement {
       role="img"
       aria-label={stationLabel(station)}
     >
-      {station.startError === null && !isChecked ? GLYPH[shownState(station).state] : null}
-      {station.startError !== null && GLYPH.error}
+      {stationGlyph(station)}
     </span>
   );
 }

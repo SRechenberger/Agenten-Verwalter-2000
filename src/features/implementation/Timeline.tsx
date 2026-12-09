@@ -63,6 +63,7 @@ import { RELEASED_CHIP, RELEASED_TITLE, returnsChip } from '@/features/implement
 import { DoneConfirm } from '@/features/implementation/DoneConfirm';
 import { asksBeforeDone, isDoneByYou } from '@/features/implementation/stationControls';
 import { StationDot } from '@/features/implementation/StationDot';
+import { showsFailure } from '@/features/implementation/stationState';
 import { type WaitChip, isSettled, waitChip } from '@/features/implementation/stationLive';
 import { choiceLabel, stationEndpointOf } from '@/features/implementation/stationProvider';
 import {
@@ -424,13 +425,16 @@ export function Timeline({
     const { station, phase } = ref;
     const isFocused: boolean = station.id === focusedId;
     // Hat die Zeile `live`, steht der Text neutral; die Farbe der Session trägt der Punkt.
-    const tone: string =
-      station.startError !== null ? 'failed' : station.live === null ? station.state : 'live';
+    const tone: string = showsFailure(station)
+      ? 'failed'
+      : station.live === null
+        ? station.state
+        : 'live';
     return (
       <div
         key={station.id}
         role="listitem"
-        className={`timeline__row${isFocused ? ' timeline__row--focused' : ''}`}
+        className={`timeline__row${isFocused ? ' timeline__row--focused' : ''}${station.state === 'discarded' ? ' timeline__row--discarded' : ''}`}
         data-focus-id={station.id}
       >
         <StationDot station={station} />

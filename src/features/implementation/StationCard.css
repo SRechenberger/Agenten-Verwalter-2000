@@ -39,6 +39,10 @@
     border-left-color: var(--color-status-paused);
   }
 
+  &--discarded &__title {
+    color: var(--color-fg-secondary);
+  }
+
   &__head {
     display: flex;
     gap: var(--space-md);

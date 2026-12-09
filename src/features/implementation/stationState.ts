@@ -66,16 +66,36 @@ export function stateTone(state: StationState): StationTone {
 /** Ton einer Station: Ein Startfehler färbt sie wie einen Fehler, obwohl ihr Zustand „bereit“ bleibt (ADR 060); eine
  *  verworfene bleibt neutral, auch mit Fehlergrund. */
 export function stationTone(station: StationView): StationTone {
-  return station.startError === null || station.state === 'discarded'
-    ? TONE[shownState(station).state]
-    : 'error';
+  return showsFailure(station) ? 'error' : TONE[shownState(station).state];
+}
+
+/** Zeigt die Station einen Startfehler? „Verworfen“ geht vor `startError`: Der Fehlergrund bleibt, färbt aber nie. */
+export function showsFailure(station: StationView): boolean {
+  return station.startError !== null && station.state !== 'discarded';
+}
+
+const GLYPH: Partial<Record<StationState, string>> = {
+  asking: '?',
+  waitsForYou: '?',
+  waitsForQuota: '↻',
+  reported: '↑',
+  error: '!',
+  discarded: '–',
+};
+
+/** Zeichen im Punkt: ein Startfehler zeigt „!“, sonst das des Zustands; keines beim Haken der fertigen Station. */
+export function stationGlyph(station: StationView): string | null {
+  if (showsFailure(station)) {
+    return GLYPH.error ?? null;
+  }
+  const { state, isChecked } = shownState(station);
+  return isChecked ? null : (GLYPH[state] ?? null);
 }
 
 /** Punkt einer Station: Farbe und ob der Haken der fertigen Station bleibt, solange ihre Session läuft. */
 export function stationDot(station: StationView): { tone: StationTone; isChecked: boolean } {
   const { state, isChecked } = shownState(station);
-  const isFailed: boolean = station.startError !== null && station.state !== 'discarded';
-  return { tone: isFailed ? 'error' : TONE[state], isChecked };
+  return { tone: showsFailure(station) ? 'error' : TONE[state], isChecked };
 }
 
 /** Name des Zustands für Screenreader; ein Startfehler geht vor „bereit“. */

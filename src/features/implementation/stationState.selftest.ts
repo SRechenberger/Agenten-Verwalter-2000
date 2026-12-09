@@ -5,8 +5,10 @@ import { isStartFailure } from './commandStation.ts';
 import { isSettled } from './stationLive.ts';
 import {
   stateIcon,
+  showsFailure,
   stateLabel,
   stationDot,
+  stationGlyph,
   stationLabel,
   stationTone,
   stationUrgencyRank,
@@ -38,6 +40,16 @@ const cases: [string, unknown, unknown][] = [
       isStartFailure(station('discarded', failed)),
     ],
     ['discarded', { tone: 'discarded', isChecked: false }, 'verworfen', false],
+  ],
+  [
+    'verworfen geht vor dem Fehlergrund: kein Fehler, Zeichen „–“; im Zustand Fehler „!“ (Gegenprobe)',
+    [
+      showsFailure(station('discarded', 'Schritt 4: Exit 1')),
+      stationGlyph(station('discarded', 'Schritt 4: Exit 1')),
+      showsFailure(station('error', 'Schritt 4: Exit 1')),
+      stationGlyph(station('error', 'Schritt 4: Exit 1')),
+    ],
+    [false, '–', true, '!'],
   ],
   [
     'eine Station im Fehler bleibt rot (Gegenprobe)',

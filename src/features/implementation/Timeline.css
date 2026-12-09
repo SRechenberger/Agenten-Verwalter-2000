@@ -75,6 +75,10 @@
     white-space: nowrap;
   }
 
+  &__row--discarded &__name {
+    color: var(--color-fg-muted);
+  }
+
   &__row--focused &__name {
     font-weight: 600;
   }
