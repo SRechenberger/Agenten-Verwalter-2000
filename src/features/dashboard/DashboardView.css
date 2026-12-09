@@ -744,4 +744,25 @@
     transform: translateX(-50%);
     white-space: nowrap;
   }
+
+  /* Schmal: Ordner und Lesespalte (feste Inline-Breite) dürfen unter ihre Mindestbreite
+     schrumpfen. Die Liste nicht: Ihre Basis ist 0, sie bekäme nur den Rest. In der schmalen
+     Ordnerspalte steht der Zustand einer Session unter dem Namen (eingerückt unter den Namen),
+     sonst bliebe dem Namen mit Basis 0 keine Breite. */
+  @container main (max-width: 900px) {
+    &__folders,
+    &__pane {
+      min-width: 0;
+    }
+
+    &__session {
+      flex-wrap: wrap;
+    }
+
+    &__session-state {
+      flex-basis: 100%;
+      padding-left: calc(7px + var(--space-md));
+      white-space: normal;
+    }
+  }
 }

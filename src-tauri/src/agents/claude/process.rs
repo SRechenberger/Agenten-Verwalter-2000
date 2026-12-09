@@ -35,7 +35,7 @@ pub struct SpawnOptions {
     /// Ordner der Session-Repositories (Haupt-Checkout oder App-Worktree): ohne `--add-dir` findet
     /// Claude ihre Skills nicht.
     pub add_dirs: Vec<PathBuf>,
-    /// Freigaben für Ticket-Worktrees neben den Haupt-Checkouts (`worktrees::permission_rules`).
+    /// Regeln der Session für `--allowedTools` (`worktrees::session_rules`).
     pub allowed_rules: Vec<String>,
     /// `Some` in der Betriebsart Claude Code + LM Studio.
     pub local: Option<LocalBackend>,

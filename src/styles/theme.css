@@ -51,6 +51,7 @@
   --color-red-50: #fdeceb;
   --color-red-400: #f47067;
   --color-red-600: #d23b33;
+  --color-red-700: #be332c;
 
   /* Syntaxfarben nach VS Code Dark+ / Light+ */
   --color-syntax-blue-400: #569cd6;
@@ -155,7 +156,7 @@
   --color-diff-add-bg: var(--color-green-50);
   --color-diff-del-bg: var(--color-red-50);
   --color-diff-add-fg: var(--color-green-700);
-  --color-diff-del-fg: var(--color-red-600);
+  --color-diff-del-fg: var(--color-red-700);
   --color-diff-hunk-bg: var(--color-slate-50);
   --color-code-keyword: var(--color-syntax-blue-700);
   --color-code-string: var(--color-syntax-red-800);

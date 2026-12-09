@@ -12,11 +12,14 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 use super::worktree::{WorktreeRepository, emit_worktrees_changed, find_repository};
+use super::worktree_cards::as_u64;
 use super::{Home, Outbox, Session, SessionRegistry, SessionState, retire_idle_process, update};
+use crate::agents::event::{AgentEvent, Mode, QuestionKind};
 use crate::db::implementations::{
     self as implementation_rows, SessionStationWorktree, StationRow, WorkingStation,
 };
 use crate::db::worktrees::{self as worktree_rows, WorktreeRow};
+use crate::endpoints::Provider;
 use crate::error::CommandError;
 use crate::implementation::model::{
     ImplementationView, PhaseView, StationInput, StationPatch, StationView, StationWorktree,
@@ -37,8 +40,8 @@ pub const ONLY_NON_STATIONS: &str = "Worktrees fordern nur Sessions eines Vorhab
      Station sind. Eine Station bekommt ihren Worktree aus dem Feld worktree im Plan; frag deinen Master.";
 const NO_SPACE_HINT: &str = "Der Nutzer hat einen Aufräumvorschlag im Postfach. Versuche es erneut, \
      wenn er aufgeräumt hat, oder gib einen eigenen Worktree frei (worktree_list).";
-const WRITE_RIGHT: &str = "Schreibrecht: ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im \
-     Feld worktree nennt.";
+const WRITE_RIGHT: &str = "Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine \
+     Station nur, wenn der Plan ihn im Feld worktree nennt.";
 const WAITS_FOR_USER: &str =
     "Der Nutzer entscheidet im Postfach; du bekommst seine Antwort als Nachricht.";
 const NOT_SAFE_PREFIX: &str = "Nicht sicher: ";
@@ -200,6 +203,63 @@ fn request_answer(view: &WorktreeView, details: Option<&super::CreateDetails>) -
     lines.join("\n")
 }
 
+/// Die Rechte-Abfrage einer Nicht-Station für ein Schreibwerkzeug in einem aktiven Worktree ihres Vorhabens
+/// beantwortet der Verwalter sofort (`worktrees::may_write_now`, Schreibrecht sofort): Das Ereignis wird zu
+/// `SessionToolPermission`, das ohne Kasten mit `allow` antwortet. Alles andere bleibt, wie es ist. Die Ordner
+/// kommen frisch aus der Datenbank; ein Lesefehler lässt die Abfrage bei dem Nutzer. Eine Station, der
+/// Modus Plan, jeder andere Anbieter als Claude (Codex, Autark und Endpunkt fragen mit eigenen Regeln und
+/// Namen) und jeder andere Grund als `workingDir` fragen weiter: `safetyCheck` (sensibler Pfad wie `.git`,
+/// `.envrc`, `.cargo`) und `rule` (`ask`-Regel) fragt die Kommandozeile auch mit der Regel des nächsten Starts.
+pub(super) fn allow_write_now(
+    session: &Session,
+    state: &SessionState,
+    event: AgentEvent,
+) -> AgentEvent {
+    let AgentEvent::QuestionAsked {
+        request_id,
+        question_kind: QuestionKind::Permission,
+        tool,
+        reason_type,
+        input,
+        questions,
+    } = event
+    else {
+        return event;
+    };
+    // Im Modus Plan fragt die Kommandozeile bewusst, auch für erlaubte Pfade: Dort bleibt es dabei.
+    let may_write = state.station_of.is_none()
+        && state.process_provider == Provider::Claude
+        && reason_type.as_deref() == Some("workingDir")
+        && state.mode != Mode::Plan
+        && session.project_id().is_some_and(|project_id: &str| {
+            session
+                .database
+                .with(|connection| worktree_rows::active_of_project(connection, project_id))
+                .is_ok_and(|rows: Vec<WorktreeRow>| {
+                    let dirs = ProjectWorktreeDirs {
+                        active: rows
+                            .iter()
+                            .map(|row: &WorktreeRow| PathBuf::from(&row.path))
+                            .collect(),
+                        ..ProjectWorktreeDirs::default()
+                    };
+                    worktrees::may_write_now(&dirs, &tool, &input)
+                })
+        });
+    if may_write {
+        AgentEvent::SessionToolPermission { request_id, input }
+    } else {
+        AgentEvent::QuestionAsked {
+            request_id,
+            question_kind: QuestionKind::Permission,
+            questions,
+            tool,
+            reason_type,
+            input,
+        }
+    }
+}
+
 /// Die Antwort von `worktree_release` nach dem Vertrag.
 fn release_answer(path: &str, branch: &str, outcome: &ReleaseOutcome) -> String {
     match outcome {
@@ -235,8 +295,14 @@ fn list_answer(list: &ProjectWorktrees) -> String {
         if state.missing {
             parts.push("Ordner fehlt".to_owned());
         } else {
-            parts.push(format!("{} Dateien geändert", state.dirty_files));
-            parts.push(format!("{} Commits nicht gepusht", state.unpushed_commits));
+            parts.push(format!(
+                "{} geändert",
+                worktrees::counted(state.dirty_files, "Datei", "Dateien")
+            ));
+            parts.push(format!(
+                "{} nicht gepusht",
+                worktrees::counted(state.unpushed_commits, "Commit", "Commits")
+            ));
             if state.merged {
                 parts.push("gemergt".to_owned());
             } else if state.pushed {
@@ -266,16 +332,12 @@ fn list_answer(list: &ProjectWorktrees) -> String {
         lines.push(format!(
             "Platz {}: {} GB frei auf {}, Bedarf ≈ {} GB",
             disk.repository,
-            gb_bytes(disk.free_bytes),
+            gb_text(as_u64(disk.free_bytes)),
             disk.parent,
-            gb_bytes(disk.need_bytes)
+            gb_text(as_u64(disk.need_bytes))
         ));
     }
     lines.join("\n")
-}
-
-fn gb_bytes(bytes: f64) -> String {
-    format!("{:.1}", bytes / 1e9)
 }
 
 /// Der Ablehnungssatz, wenn `folder` in einem Haupt-Checkout läge (Worktree eines inneren Repositorys): Dort
@@ -394,8 +456,9 @@ impl SessionRegistry {
         Ok((list_answer(&list), structured))
     }
 
-    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen bekommen ihn ab ihrem nächsten Zug. Ruhende
-    /// Prozesse enden gleich wie bei `add_repository`, ein laufender am Ende seines Zugs (`stale_rules`).
+    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen schreiben ihn mit Claude sofort (`allow_write_now`),
+    /// sonst ab ihrem nächsten Zug. Ruhende Prozesse enden gleich wie bei `add_repository`, ein laufender am Ende seines
+    /// Zugs (`stale_rules`).
     pub fn refresh_worktree_rules(&self, app: &AppHandle, project_id: &str) {
         for session in self.project_members(project_id) {
             // Ein Fehler betrifft nur diese Session: Ihr nächster Start bekommt die Regeln trotzdem.

@@ -72,7 +72,7 @@ fn as_f64(bytes: u64) -> f64 {
     clippy::cast_sign_loss,
     reason = "Aus einer Größe in Byte, die als u64 begann"
 )]
-fn as_u64(bytes: f64) -> u64 {
+pub(super) fn as_u64(bytes: f64) -> u64 {
     bytes as u64
 }
 
@@ -154,6 +154,26 @@ impl SessionRegistry {
             .is_ok()
     }
 
+    /// Stellt die Nachrichten des Verwalters zu; eine Session, die es nicht mehr gibt, ändert nichts an der
+    /// Antwort des Nutzers.
+    pub fn deliver_notices(&self, app: &AppHandle, notices: Vec<SessionNotice>) {
+        for notice in notices {
+            if let Err(reason) = self.send_station_message(app, &notice.session_id, &notice.text) {
+                eprintln!(
+                    "Nachricht an die Session {} nicht zugestellt: {reason}",
+                    notice.session_id
+                );
+            }
+        }
+    }
+
+    /// Prüft den Platz sofort statt erst im nächsten Takt: Der Zeitpunkt der letzten Messung gilt als
+    /// verstrichen, dann läuft `disk_tick`. Nach einer Änderung von Mindestbedarf, Warngrenze oder Takt.
+    pub fn check_disks_now(&self, app: &AppHandle) {
+        self.lock_disk_watch().last_check = None;
+        self.disk_tick(app);
+    }
+
     /// Vom Reaper bei jedem Tick (alle 15 s): Ist die nächste Messung fällig (alle `worktree_check_minutes`
     /// oder sofort, wenn eine Anforderung abgelehnt wurde oder eine Station wartet), misst ein eigener Thread
     /// den freien Platz je Dateisystem und die Größe der aktiven Worktrees und meldet danach
@@ -174,16 +194,7 @@ impl SessionRegistry {
                 let _guard = MeasuringGuard(&registry.worktree_disk_measuring);
                 let (projects, notices) =
                     registry.check_disks_noticing(None, true, &space::free_space);
-                for notice in notices {
-                    if let Err(reason) =
-                        registry.send_station_message(&thread_app, &notice.session_id, &notice.text)
-                    {
-                        eprintln!(
-                            "Nachricht an die Session {} nicht zugestellt: {reason}",
-                            notice.session_id
-                        );
-                    }
-                }
+                registry.deliver_notices(&thread_app, notices);
                 for project_id in projects {
                     emit_worktrees_changed(&thread_app, &project_id);
                 }
@@ -527,7 +538,9 @@ impl SessionRegistry {
                 }
                 self.clear_release_request(project_id, worktree_id)?;
                 format!(
-                    "Der Nutzer bittet: committe und pushe in {folder}, dann gib ihn erneut frei (worktree_release)."
+                    "Der Nutzer bittet: committe in {folder}; darfst du pushen, pushe. Gib ihn dann erneut frei \
+                     (worktree_release): gepusht geht es ohne Rückfrage, sonst entscheidet der Nutzer im Postfach \
+                     (Behalten oder Löschen)."
                 )
             }
             ReleaseAnswer::Delete => {

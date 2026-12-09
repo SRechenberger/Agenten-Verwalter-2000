@@ -64,7 +64,7 @@ zusätzlich zu ihren eigenen alles in einem zugewiesenen Ordner zeigt.
 
 ## Grenzen
 
-- `files_history` zeigt weiter nur die Commits der Sessions; ein Ordner ändert den Verlauf nicht (O3).
+- `files_history` zeigt weiter nur die Commits der Sessions; ein Ordner ändert den Verlauf nicht (O3). „Commits“ in der Übersicht zählt dagegen die Changes, nicht den Verlauf (siehe Nachtrag 0.83.1).
 - Ein Ticket-Worktree ohne `origin/<B>` misst wie bisher ab dem Standard-Branch.
 - Die Suche nach eigenen Commits (`changes/scan.rs`, `registry/commit_scan.rs`) misst Ticket-Worktrees weiter ab
   `worktrees::ticket_base`, ohne O1. Ihr Suchbereich ist dadurch größer als der der Changes; das Zeitfenster filtert
@@ -129,3 +129,10 @@ Der Mock liegt unter `docs/design/2026-12-06_ordner/` (O8: Der Baum bleibt ein K
   die `origin/<Basis>` schon enthält, fallen aus seinen Einträgen.
 - Die Migration (54, nach 053 `session_links` von Session-Dateien) legt `session_folders` an und die Spalte `implementation_stations.folders` für Lane
   `agenten`; der Abgleich mit `dev` hat sie von 053 auf 54 verschoben.
+
+## Nachtrag 0.83.1 (Taiga 434)
+
+Die Nacharbeiten zu 0.83.0 bestätigen oder ergänzen diese Punkte.
+
+- **Verlauf und „Commits“.** Der Verlauf bleibt je Session (O3). „Commits“ in der Übersicht und in der Zeile „Codebasis“ zählen die Changes, auch die Commits der zugewiesenen Ordner ([ADR 090](090-dateien-ansicht.md), Nachtrag 0.83.1).
+- **Reichweite „Umsetzung“ ohne den Master.** Sie besteht aus den Stationen und Rückfragen der Umsetzung, der Master gehört nicht dazu. Das bleibt so gewollt (ADR 090, „Reichweiten“): Die Ordner des Masters, abgeleitet aus allen Stationen, machten die Reichweite fast zum ganzen Vorhaben. Wer die Ordner des Masters sehen will, wählt seine Session oder das Vorhaben.

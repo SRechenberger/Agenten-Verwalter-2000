@@ -1183,7 +1183,11 @@ fn codex_gets_a_core_that_names_only_the_artifact_topic_and_the_artifact_tools_s
     });
     let appended = appended_text(&options);
     assert!(appended.contains("- artefakte — "), "{appended}");
-    for other in ["umsetzungen", "nachrichten", "vorlagen"] {
+    for other in crate::guide::TOPICS
+        .iter()
+        .map(|topic| topic.id)
+        .filter(|id| *id != "artefakte")
+    {
         assert!(!appended.contains(&format!("- {other} — ")), "{other}");
     }
     assert!(

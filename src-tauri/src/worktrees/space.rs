@@ -13,14 +13,14 @@ pub const RECENT_SIZES: usize = 5;
 /// Was die Platzmessung eines Ordners ergibt: `(frei, gesamt, Kennung des Dateisystems)`.
 pub type SpaceReading = (u64, u64, String);
 
-/// Bytes als GB mit einer Nachkommastelle, wie in den Meldungen.
+/// Bytes als GB mit einer Nachkommastelle und Dezimalkomma, wie die Oberfläche (`gbText` in `worktreeTexts.ts`).
 pub fn gb_text(bytes: u64) -> String {
     #[allow(
         clippy::cast_precision_loss,
         reason = "Eine Nachkommastelle in GB braucht keine 64 Bit"
     )]
     let gigabytes = bytes as f64 / GB as f64;
-    format!("{gigabytes:.1}")
+    format!("{gigabytes:.1}").replace('.', ",")
 }
 
 /// `(frei, gesamt, Kennung des Dateisystems)` für den Ordner `path` oder, wenn es ihn nicht gibt, den
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn gb_text_has_one_decimal() {
-        assert_eq!(gb_text(12_340_000_000), "12.3");
-        assert_eq!(gb_text(0), "0.0");
+        assert_eq!(gb_text(12_340_000_000), "12,3");
+        assert_eq!(gb_text(0), "0,0");
     }
 }

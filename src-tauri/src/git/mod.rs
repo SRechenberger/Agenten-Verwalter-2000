@@ -467,6 +467,22 @@ pub fn existing_commits(dir: &Path, ids: &[String]) -> Result<HashSet<String>, C
         .collect())
 }
 
+/// Ob ein Branch, Tag oder Remote-Zweig `id` erreicht; das Reflog zählt nicht.
+// ponytail: ein Git-Aufruf je losem Commit; bei sehr vielen losen Commits einmal `git branch --contains` je Ref.
+pub fn is_reachable_from_ref(dir: &Path, id: &str) -> Result<bool, CommandError> {
+    let output = run(
+        dir,
+        &args(&[
+            "for-each-ref",
+            "--contains",
+            id,
+            "--count=1",
+            "--format=%(refname)",
+        ]),
+    )?;
+    Ok(!output.trim().is_empty())
+}
+
 /// Kopf je Commit in der Reihenfolge von `ids`: `<ID>\t<Eltern>\t<Committer-Zeit>\t<Betreff>`. Alle
 /// IDs müssen im Objektspeicher liegen (`existing_commits`).
 pub fn commit_heads(dir: &Path, ids: &[String]) -> Result<String, CommandError> {
