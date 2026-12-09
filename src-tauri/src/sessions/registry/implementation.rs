@@ -1687,15 +1687,18 @@ impl SessionRegistry {
     /// B3 (Taiga 366/6): Die Umsetzung des Sprints, deren Sprint-Station die Session als Kind-Master führt, mit
     /// frisch gerechnetem `masterState`; `None` für jede andere Session. `masterState` rechnet erst das Lesen
     /// (`apply_project_stations`), kein Ereignis trägt es: Ohne diese Ansicht bliebe die Karte bis zum
-    /// Neuladen bei „Master ruht“. Eine angenommene Sprint-Station meldet nichts mehr; die gemeinsame Abfrage
+    /// Neuladen bei „Master ruht“. Eine angenommene oder verworfene Sprint-Station meldet nichts mehr; die gemeinsame Abfrage
     /// filtert nicht darauf, weil `implementation_complete_station` den fertigen Kind-Master weiter erkennt.
     pub(super) fn child_master_view(&self, session_id: &str) -> Option<ImplementationView> {
         let (implementation_id, station_id) = self.project_station_of_master(session_id).ok()??;
-        let is_accepted = self
-            .station_rows(&implementation_id)
-            .ok()?
-            .iter()
-            .any(|row: &StationRow| row.id == station_id && row.completed_at.is_some());
+        let is_accepted =
+            self.station_rows(&implementation_id)
+                .ok()?
+                .iter()
+                .any(|row: &StationRow| {
+                    row.id == station_id
+                        && (row.completed_at.is_some() || row.discarded_at.is_some())
+                });
         if is_accepted {
             return None;
         }
