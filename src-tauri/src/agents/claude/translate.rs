@@ -934,6 +934,7 @@ fn handle_control_request(request: ControlRequestLine, line: &str) -> Vec<AgentE
         request_id,
         question_kind,
         questions,
+        tool,
         input,
     }]
 }

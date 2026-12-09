@@ -80,7 +80,7 @@ function ReleaseBody({
             <button
               type="button"
               className="popup-button"
-              title="Bittet die Session, zu committen und zu pushen und den Worktree dann erneut freizugeben"
+              title="Bittet die Session, zu committen; darf sie pushen, pusht sie und gibt den Worktree erneut frei, sonst entscheidest du hier"
               aria-label={`${back} …`}
               disabled={isLocked}
               onClick={(): void => {
@@ -127,7 +127,8 @@ function ReleaseBody({
       )}
       {requestedBySessionId !== undefined && (
         <p className="worktree-bodies__muted">
-          „{back}“ schickt der Session: committe und pushe, dann gib erneut frei.
+          „{back}“ schickt der Session: committe; darfst du pushen, pushe und gib erneut frei, sonst
+          schreib dem Nutzer.
         </p>
       )}
       {isConfirming && (

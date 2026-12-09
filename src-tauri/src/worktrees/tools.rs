@@ -31,10 +31,11 @@ impl ToolSet for WorktreeTools {
                               base vom Branch des Haupt-Checkouts), ein vorhandener wird ausgecheckt, ein \
                               schon angelegter Worktree kommt unverändert zurück. Der Haupt-Checkout ist nur \
                               lesbar, und `git worktree add` ist gesperrt. Reicht der Platz nicht, lehnt der \
-                              Verwalter ab und nennt Bedarf und freien Platz. Nächster Schritt: Ab deinem \
-                              nächsten Zug schreibst du im genannten Pfad; arbeite dort, committe und pushe, \
-                              dann gib ihn mit worktree_release frei. Soll eine Station darin arbeiten, nenne \
-                              ihn im Plan im Feld worktree.",
+                              Verwalter ab und nennt Bedarf und freien Platz. Nächster Schritt: Du schreibst \
+                              sofort im genannten Pfad, schon in diesem Zug; arbeite dort, committe, pushe nur, \
+                              wenn du pushen darfst, und gib ihn dann mit worktree_release frei; ohne Push \
+                              entscheidet der Nutzer im Postfach (Behalten oder Löschen). Soll eine Station \
+                              darin arbeiten, nenne ihn im Plan im Feld worktree.",
                 input_schema: json!({
                     "type": "object",
                     "properties": {
@@ -62,8 +63,10 @@ impl ToolSet for WorktreeTools {
                 description: "Gibt einen Worktree des Vorhabens frei. Ist er sicher (sauber, alles gepusht \
                               oder gemergt), löscht der Verwalter ihn, den Branch nur, wenn er gemergt ist. \
                               Sonst löscht er nichts und fragt den Nutzer im Postfach; du bekommst seine \
-                              Antwort als Nachricht. Nächster Schritt: Committe und pushe vorher, dann geht \
-                              es ohne Rückfrage; danach worktree_list, um zu sehen, was bleibt.",
+                              Antwort als Nachricht. Nächster Schritt: Committe vorher und pushe nur, wenn du \
+                              pushen darfst; ein gepushter oder gemergter Worktree geht ohne Rückfrage, ohne \
+                              Push entscheidet der Nutzer im Postfach (Behalten oder Löschen); danach \
+                              worktree_list, um zu sehen, was bleibt.",
                 input_schema: json!({
                     "type": "object",
                     "properties": {
