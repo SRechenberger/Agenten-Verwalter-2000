@@ -95,6 +95,55 @@ fn a_failed_command_station_is_discarded_by_remove_and_keeps_error_and_output() 
 }
 
 #[test]
+fn remove_discards_a_failed_station_only_once_and_refuses_it_again_in_the_same_change() {
+    let rows = vec![failed_command("c", &[])];
+    assert_eq!(
+        edited_with(rows, json!({ "remove": ["c", "c"] })).map(|_| ()),
+        Err("remove[1]: Station „c“ ist schon verworfen.".to_owned())
+    );
+}
+
+#[test]
+fn the_database_never_starts_a_discarded_station() {
+    let mut command = failed_command("c", &[]);
+    let mut message = node("m", &[]);
+    message.kind = model::StationKind::Message;
+    message.started_at = Some(1.0);
+    message.message = Some(crate::db::implementations::MessageRow {
+        to: "master".to_owned(),
+        text: "x".to_owned(),
+        sent: None,
+        error: Some("keine Session".to_owned()),
+    });
+    // Nicht begonnen und verworfen: nur die Sperre selbst hält `station_may_start` falsch.
+    let mut waiting = node("w", &[]);
+    for row in [&mut command, &mut message, &mut waiting] {
+        row.discarded_at = Some(5.0);
+    }
+    let database = database_with(&[command, message, waiting]);
+    let ((command_started, message_started), may_start) = database
+        .with(|connection| {
+            Ok((
+                (
+                    implementation_rows::begin_command_run(connection, "c", 9.0)?,
+                    implementation_rows::begin_message_run(connection, "m", 9.0)?,
+                ),
+                implementation_rows::station_may_start(connection, "w")?,
+            ))
+        })
+        .expect("lesbar");
+    assert!(!command_started, "begin_command_run startet sie nicht");
+    assert!(!message_started, "begin_message_run startet sie nicht");
+    assert!(!may_start, "station_may_start sagt nein");
+    assert!(
+        stored_stations(&database)
+            .iter()
+            .all(|row: &StationRow| row.started_at != Some(9.0)),
+        "nichts wurde geschrieben"
+    );
+}
+
+#[test]
 fn a_discarded_station_without_a_reason_is_named_with_error_only() {
     let mut row = agent_with_session("a", &[]);
     row.start_error = None;

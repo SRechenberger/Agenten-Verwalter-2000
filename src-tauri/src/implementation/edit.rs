@@ -96,6 +96,10 @@ pub fn edited_plan_after(
         let plan_id = plan_id.trim();
         let position = position_of(&plan, &field, plan_id)?;
         if is_begun(&plan[position]) {
+            // Ein früherer Eintrag derselben Änderung hat sie schon verworfen; die Ansicht kennt den Stand davor.
+            if plan[position].discarded_at.is_some() {
+                return Err(format!("{field}: Station „{plan_id}“ ist schon verworfen."));
+            }
             // Eine begonnene Station verwirft der Master nur, wenn sie gescheitert ist.
             let station = phases
                 .iter()
