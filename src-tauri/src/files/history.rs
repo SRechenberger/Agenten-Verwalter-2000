@@ -175,7 +175,8 @@ fn read_group(
     }
     let mut discarded: Vec<String> = Vec::new();
     // Detached HEADs der Worktrees: erst beim ersten Kandidaten gelesen, höchstens einmal je Gruppe.
-    let mut detached_heads: Option<Vec<String>> = None;
+    // Innen `None`, wenn `worktree_list` scheitert: unbekannt, der Commit gilt als erreicht.
+    let mut detached_heads: Option<Option<Vec<String>>> = None;
     let commits = ids
         .iter()
         .filter_map(|id: &String| {
@@ -187,19 +188,21 @@ fn read_group(
             // ponytail: ein Git-Aufruf je Kandidat und detached HEAD; bei vielen davon einmal `git branch --contains` je HEAD.
             if entry_key.is_none()
                 && !git::is_reachable_from_ref(&group.read.dir, id).unwrap_or(true)
-                && !detached_heads
+                && detached_heads
                     .get_or_insert_with(|| {
-                        git::worktree_list(&group.read.dir)
-                            .map(|list| {
-                                list.into_iter()
-                                    .filter(|entry| entry.branch.is_none())
-                                    .map(|entry| entry.head)
-                                    .collect()
-                            })
-                            .unwrap_or_default()
+                        git::worktree_list(&group.read.dir).ok().map(|list| {
+                            list.into_iter()
+                                .filter(|entry| entry.branch.is_none())
+                                .map(|entry| entry.head)
+                                .collect()
+                        })
                     })
-                    .iter()
-                    .any(|head| git::is_ancestor(&group.read.dir, id, head).unwrap_or(true))
+                    .as_ref()
+                    .is_some_and(|heads| {
+                        !heads
+                            .iter()
+                            .any(|head| git::is_ancestor(&group.read.dir, id, head).unwrap_or(true))
+                    })
             {
                 discarded.push(id.clone());
                 return None;
