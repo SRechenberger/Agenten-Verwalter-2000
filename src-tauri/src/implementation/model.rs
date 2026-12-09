@@ -81,6 +81,9 @@ pub enum StationState {
     Reported,
     Done,
     Error,
+    // Der Master hat die gescheiterte Station verworfen (Taiga 426): Sie bleibt mit Fehler und Ausgabe im Plan,
+    // zählt aber nicht mehr und startet nie wieder.
+    Discarded,
 }
 
 impl StationState {
@@ -98,7 +101,7 @@ impl StationState {
             | StationState::Starting => 3,
             StationState::Ready => 2,
             StationState::Pending => 1,
-            StationState::Done => 0,
+            StationState::Done | StationState::Discarded => 0,
         }
     }
 }
@@ -255,6 +258,10 @@ pub struct StationView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub waits_for: Option<String>,
+    // Taiga 426: wann der Master die Station verworfen hat (`state` ist dann `Discarded`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub discarded_at: Option<f64>,
 }
 
 /// Das Vorhaben einer Sprint-Station (ADR 084). `child_*` sind gesetzt, sobald die Station es angelegt hat.
@@ -531,6 +538,9 @@ pub struct ChangeSummary {
     // `added` und `removed` nennen dort neue Lanes und Plan-Kennungen.
     #[serde(default)]
     pub changed: Vec<String>,
+    // Taiga 426: die Stationen, die `remove` verworfen hat, je als `<Kennung> (Fehler: <Grund>)`.
+    #[serde(default)]
+    pub discarded: Vec<String>,
     // ADR 061, Nachtrag 2026-11-23: Plan-Kennungen der Stationen, die eine übernommene
     // `implementation_set_phases` ersetzt hat, ohne die mit ihrer Kennung genannten; nur für `used_ids`.
     #[serde(default)]

@@ -105,7 +105,8 @@ export function canRetryWithClaude(station: RetryableStation, onEndpoint: boolea
     station.kind !== 'agent' ||
     station.byUser ||
     station.completedAt !== null ||
-    station.report !== null
+    station.report !== null ||
+    station.state === 'discarded'
   ) {
     return false;
   }

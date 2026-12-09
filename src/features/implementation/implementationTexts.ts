@@ -1,4 +1,8 @@
-import { isStartFailure, stationDisplay } from '@/features/implementation/commandStation';
+import {
+  isStartFailure,
+  START_FAILED_LABEL,
+  stationDisplay,
+} from '@/features/implementation/commandStation';
 import type { StationRef } from '@/features/implementation/implementationOrder';
 import { clockText, liveText } from '@/features/implementation/stationLive';
 import { stationLabel as stateNameOf } from '@/features/implementation/stationState';
@@ -98,7 +102,11 @@ export const BACK_TO_CURRENT_LABEL = 'Zur aktuellen';
 export const BACK_TO_CURRENT_TITLE = 'Springt zurück zur Station, die gerade läuft oder fragt';
 export const OPEN_CHAT_LABEL = 'Chat öffnen';
 export const OPEN_CHAT_TITLE = 'Öffnet die Session dieser Station; Fragen beantwortest du dort';
+/** Zeile der Karte „Plan ändern?“ für verworfene Stationen; „Verwerfen“ allein ist der Knopf des Vorschlags. */
+export const DISCARDED_LABEL = 'Verworfen';
 export const COMMAND_FAILED_LEAD = 'Fehler.';
+/** Vorspann des Fehlergrunds einer verworfenen Station (neutral, kein Alarm). */
+export const DISCARDED_FAILED_LEAD = 'Fehler vor dem Verwerfen:';
 export const PURPOSE_COMMAND = 'Befehl des Verwalters';
 export const PURPOSE_COMMAND_TEXT =
   '– führt die Schritte nacheinander aus, ohne Agent und ohne Modell.';
@@ -189,7 +197,6 @@ export const PHASE_MARK_TITLE: Record<PhaseMark, string> = {
 // ---- Typ, Modell, Denkaufwand und Startfehler der Karte (ADR 060) ----
 
 /** Meta der Zeitleiste und Name des Punkts, wenn der Start der Station scheiterte. */
-export const START_FAILED_LABEL = 'startet nicht';
 export const START_FAILED_LEAD = 'Startet nicht.';
 export const START_FAILED_HINT =
   'Es ist keine Session entstanden. Behebe die Ursache; danach startet ▶ die Station.';
@@ -316,7 +323,7 @@ export function trailTargetTitle(
 
 /** Zustand der Station als Satz für die große Karte („läuft seit 12 min“, „fertig · 24 min“). */
 export function stateText(station: StationView, now: number): string {
-  if (station.startError !== null) {
+  if (station.startError !== null && station.state !== 'discarded') {
     return 'bereit';
   }
   switch (station.state) {
@@ -337,6 +344,10 @@ export function stateText(station: StationView, now: number): string {
       return `fertig · ${durationText(station.runningMs)}`;
     case 'error':
       return 'Fehler';
+    case 'discarded':
+      return station.discardedAt === undefined
+        ? 'verworfen'
+        : `verworfen · vom Master, ${clockText(station.discardedAt)}`;
     case 'countdown':
       return countdownText(station, now);
     case 'ready':
@@ -372,6 +383,8 @@ export function stationMeta(station: StationView, now: number): string {
       return 'gemeldet';
     case 'error':
       return 'Fehler';
+    case 'discarded':
+      return 'verworfen';
     case 'countdown':
       return countdownText(station, now);
     case 'ready':
@@ -465,8 +478,8 @@ export const NEXT_LEAD = 'danach →';
 
 /** Tooltip des ↻ in der Zeile. */
 export function rowResumeTitle(station: StationView): string {
-  if (station.state === 'done') {
-    return 'Fertig: nur Ansicht.';
+  if (station.state === 'done' || station.state === 'discarded') {
+    return station.state === 'done' ? 'Fertig: nur Ansicht.' : 'Verworfen: nur Ansicht.';
   }
   const source: string = station.autoResume === null ? 'wie die Umsetzung' : 'nur diese Station';
   return `${AUTO_RESUME_LABEL}: ${station.resumesAutomatically ? 'an' : 'aus'} (${source}). Ein Klick schaltet nur diese Station.`;
@@ -506,6 +519,8 @@ export function rowStateText(station: StationView, now: number, isQuotaHeld = fa
         return 'Fehler · wartet · Vorhaben pausiert';
       }
       return isQuotaHeld ? `Fehler · ${QUOTA_WAIT_TEXT}` : 'Fehler · startet neu';
+    case 'discarded':
+      return 'verworfen';
     case 'countdown':
       return countdownText(station, now);
     case 'ready':
