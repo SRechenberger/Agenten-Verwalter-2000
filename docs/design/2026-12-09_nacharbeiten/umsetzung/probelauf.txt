@@ -168,3 +168,15 @@ Aufräumen
 - Link ~/.claude/.credentials.json im Wegwerf-HOME nach K1 entfernt. Transkript der echten Session liegt nur im
   Wegwerf-HOME (<scratchpad>/e2e/home/.claude/projects/…/86ea40e7-….jsonl) und geht mit dem Scratchpad.
 - Wegwerf-Daten, Wegwerf-HOME, Endpunkt „GPU-Probe“ und die Worktrees feat/k1, feat/k2 liegen nur im Scratchpad.
+
+K11 (40) Dashboard bei 900 px, Fix-Runde 1 — belegt
+- Aufbau: Xvfb :62 mit twm, Vite 1462 --strictPort, neues Wegwerf-HOME, Vorhaben „Probe“ (probe-repo) mit zwei Sessions, Attrappe der
+  Kommandozeile. Fenster per xt.py auf 900x700 bzw. 1280x800.
+- Fix: Im Block `@container main (max-width: 900px)` bekommt `&__session` `flex-wrap: wrap`, `&__session-state` `flex-basis: 100%`,
+  ein Einrücken um Punkt und Abstand und `white-space: normal` (sonst wurde „wartet auf dich“ rechts abgeschnitten).
+- 16:33 UTC, innerWidth 900, hell und dunkel: Name unter „Sessions ohne Ablauf“ 61 px breit mit Text („Probe · #1 Probe:
+  Ordnerspalte bei 900 px“, vorher 0 px); Zustand „wartet auf dich“ sichtbar, in die Ordnerspalte (105 px) eingepasst und
+  unter dem Namen; Liste 320 px (> 200); Lesespalte scrollWidth 193 = clientWidth 193.
+- 16:33 UTC, innerWidth 1280, hell: Ordnerspalte 210 px, Zustand rechts neben dem Namen, wie vorher (Block gilt nur bis 900 px).
+- Bilder: probelauf-k11-02-dashboard-900px-hell.png, probelauf-k11-02-dashboard-900px-dunkel.png, probelauf-k11-02-dashboard-1280px-hell.png
+- Aufräumen: Gruppen app 1178586, twm 1178563, xvfb 1178313 beendet und geprüft; Port 1462 und :62 frei.
