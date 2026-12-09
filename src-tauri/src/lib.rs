@@ -55,6 +55,7 @@ pub mod tldr;
 pub mod usage;
 pub mod viewer;
 pub mod voice;
+pub mod webkit_renderer;
 pub mod worktrees;
 
 use std::sync::Arc;
