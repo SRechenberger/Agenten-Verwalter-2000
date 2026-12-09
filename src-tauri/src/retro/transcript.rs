@@ -56,9 +56,14 @@ fn retro_block(entry: &ChatEntry, traces: &RuleTraces) -> Option<Block> {
         ToolState::Interrupted => "Werkzeug abgebrochen",
         ToolState::Running | ToolState::Done => return None,
     };
+    // Bei einem Shell-Aufruf steht hinter dem Ziel sein letzter Befehl: er setzt den Exit-Code.
+    let end = match traces.tool_last_lines.get(tool_use_id) {
+        Some(last_line) => format!(" … {last_line}"),
+        None => String::new(),
+    };
     let text = match traces.tool_errors.get(tool_use_id) {
-        Some(error) => format!("{label}: {tool} {target} — {error}"),
-        None => format!("{label}: {tool} {target}"),
+        Some(error) => format!("{label}: {tool} {target}{end} — {error}"),
+        None => format!("{label}: {tool} {target}{end}"),
     };
     Some(Block {
         text,
@@ -124,4 +129,71 @@ pub fn session_file(
         skills_line(traces),
         if is_truncated { "ja" } else { "nein" },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::retro_transcript;
+    use crate::agents::event::{ChatEntry, ToolState};
+    use crate::retro::traces::RuleTraces;
+
+    fn failed(tool: &str, target: &str) -> ChatEntry {
+        ChatEntry::Tool {
+            seq: 1,
+            tool_use_id: "t1".to_owned(),
+            tool: tool.to_owned(),
+            target: target.to_owned(),
+            state: ToolState::Failed,
+            at: None,
+            description: None,
+        }
+    }
+
+    fn traces(error: Option<&str>, last_line: Option<&str>) -> RuleTraces {
+        let pick = |text: Option<&str>| -> BTreeMap<String, String> {
+            text.map(|text: &str| ("t1".to_owned(), text.to_owned()))
+                .into_iter()
+                .collect()
+        };
+        RuleTraces {
+            skills: BTreeMap::new(),
+            hook_blocks: Vec::new(),
+            tool_errors: pick(error),
+            tool_last_lines: pick(last_line),
+        }
+    }
+
+    #[test]
+    fn failed_shell_call_shows_its_last_line() {
+        let entries = [failed("Bash", "mb=$! …")];
+        let (text, _) =
+            retro_transcript(&entries, &traces(Some("Exit code 143"), Some("wait $mb")));
+        assert_eq!(
+            text,
+            "Werkzeug fehlgeschlagen: Bash mb=$! … … wait $mb — Exit code 143"
+        );
+    }
+
+    #[test]
+    fn failed_shell_call_without_error_text_ends_after_its_last_line() {
+        let entries = [failed("Bash", "mb=$! …")];
+        let (text, _) = retro_transcript(&entries, &traces(None, Some("wait $mb")));
+        assert_eq!(text, "Werkzeug fehlgeschlagen: Bash mb=$! … … wait $mb");
+    }
+
+    #[test]
+    fn failed_call_without_stored_last_line_stays_as_before() {
+        let entries = [failed("Bash", "ls x")];
+        let (text, _) = retro_transcript(&entries, &traces(Some("Exit code 2"), None));
+        assert_eq!(text, "Werkzeug fehlgeschlagen: Bash ls x — Exit code 2");
+    }
+
+    #[test]
+    fn failed_non_shell_call_stays_as_before() {
+        let entries = [failed("Read", "a.rs")];
+        let (text, _) = retro_transcript(&entries, &traces(Some("Datei fehlt"), None));
+        assert_eq!(text, "Werkzeug fehlgeschlagen: Read a.rs — Datei fehlt");
+    }
 }

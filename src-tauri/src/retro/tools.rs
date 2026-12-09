@@ -37,8 +37,8 @@ pub const TOOLS_FILE: &str = "werkzeuge.md";
 /// Unterordner des Retro-Ordners für die erkannten Inline-Skripte.
 pub const SCRIPTS_DIR: &str = "skripte";
 
-const BASH_TOOL: &str = "Bash";
-const POWERSHELL_TOOL: &str = "PowerShell";
+pub(super) const BASH_TOOL: &str = "Bash";
+pub(super) const POWERSHELL_TOOL: &str = "PowerShell";
 const WRITE_TOOL: &str = "Write";
 const SKILL_TOOL: &str = "Skill";
 const AGENT_TOOL: &str = "Agent";
@@ -961,6 +961,7 @@ mod tests {
             skills: BTreeMap::new(),
             hook_blocks: Vec::new(),
             tool_errors: BTreeMap::new(),
+            tool_last_lines: BTreeMap::new(),
         };
         let identity = SessionIdentity {
             number: 1,
