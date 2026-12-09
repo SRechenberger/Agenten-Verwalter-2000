@@ -1,4 +1,4 @@
-/* Wie `QueuedHint`, in der Farbe des Masters (Taiga-Story 215). */
+/* Leiste über dem Eingabefeld in der Farbe des Masters (Taiga-Story 215). */
 .compact-hint {
   display: flex;
   flex-direction: column;

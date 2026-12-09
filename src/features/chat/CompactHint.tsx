@@ -23,8 +23,8 @@ interface CompactHintProps {
 }
 
 /** Leiste über dem Eingabefeld, solange der Master sich auf einen Compact vorbereitet und alle Nachrichten warten
- *  (ADR 070, Nachtrag; Taiga-Story 215): „Jetzt zusammenfassen“ und „Compact abbrechen“. Ersetzt `QueuedHint`:
- *  „Jetzt senden“ gibt es in diesem Zustand nicht. */
+ *  (ADR 070, Nachtrag; Taiga-Story 215): „Jetzt zusammenfassen“ und „Compact abbrechen“. Statt „Jetzt senden“
+ *  der Warteleiste (Taiga-Story 458), die in diesem Zustand keinen Knopf hat. */
 export function CompactHint({ session }: CompactHintProps): ReactElement | null {
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);

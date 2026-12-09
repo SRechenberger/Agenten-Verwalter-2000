@@ -2,6 +2,7 @@
 // (`QueueEntry.position`); hier steht nur, wie sie aussieht. Importiert nur Typen: `pnpm selftest` fährt
 // `queueTexts.selftest.ts` direkt mit Node.
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
+import type { ChatEntry } from '@/lib/bindings/ChatEntry';
 import type { ProjectPriority } from '@/lib/bindings/ProjectPriority';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
 import type { WaitsFor } from '@/lib/bindings/WaitsFor';
@@ -459,4 +460,25 @@ export function inboxRouteText(message: WaitingMessage): string {
     ? 'Du'
     : `Session ${String(message.senderNumber)} „${message.senderTitle}“`;
   return `${from} → Session ${String(message.recipientNumber)} „${message.recipientTitle}“`;
+}
+
+// Warteleiste (Taiga-Story 458, ADR 068, Nachtrag 2026-12-09).
+
+export const RAIL_LABEL = 'Warteleiste';
+export const RAIL_HEAD = 'Wartet';
+export const RAIL_OWN_GROUP = 'Deine Nachrichten';
+export const RAIL_FOREIGN_GROUP = 'Andere Sessions';
+export const RAIL_CLOSE_LABEL = 'Warteleiste einklappen';
+
+/** Eine eigene Nachricht, die noch auf einen Platz wartet: sie steht in der Warteleiste, nicht im Verlauf. */
+export type QueuedEntry = Extract<ChatEntry, { kind: 'user' }> & { queued: true };
+
+export function isQueuedEntry(entry: ChatEntry): entry is QueuedEntry {
+  return entry.kind === 'user' && entry.queued;
+}
+
+/** Beschriftung der Marke im schmalen Fenster: „5 Nachrichten warten · Warteleiste öffnen“. */
+export function railMarkLabel(count: number): string {
+  const what: string = count === 1 ? '1 Nachricht wartet' : `${String(count)} Nachrichten warten`;
+  return `${what} · ${RAIL_LABEL} öffnen`;
 }

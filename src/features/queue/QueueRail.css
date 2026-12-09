@@ -1,0 +1,189 @@
+/* Warteleiste (Taiga-Story 458): rechte Spalte der Chat-Ansicht, etwa 280 px, scrollt für sich. Im schmalen Fenster
+   (Container `main`, wie der Kopf der Session) wird sie zur Überlagerung mit einer Marke am rechten Rand. */
+.queue-rail {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 280px;
+  min-height: 0;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+
+  &__mark {
+    display: none;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--color-status-waiting);
+    border-right: 0;
+    border-radius: var(--radius-flat) 0 0 var(--radius-flat);
+    background: var(--color-status-waiting-subtle);
+    color: var(--color-status-waiting);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    padding: var(--space-lg) var(--space-xl);
+    border-bottom: 1px solid var(--color-border-subtle);
+    color: var(--color-fg-primary);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+  }
+
+  &__count {
+    margin-left: auto;
+    color: var(--color-status-waiting);
+  }
+
+  &__close {
+    display: none;
+    padding: 0 var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-flat);
+    background: transparent;
+    color: var(--color-fg-secondary);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-bg-hover);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    gap: var(--space-xl);
+    min-height: 0;
+    padding: var(--space-lg) var(--space-xl);
+    overflow-y: auto;
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+  }
+
+  &__group-head {
+    margin: 0;
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-2xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  &__notice {
+    margin: 0;
+    color: var(--color-fg-secondary);
+    font-size: var(--font-size-xs);
+  }
+
+  &__hint {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    border: 1px solid var(--color-status-waiting);
+    border-radius: var(--radius-flat);
+    background: var(--color-status-waiting-subtle);
+    color: var(--color-fg-secondary);
+    font-size: var(--font-size-xs);
+  }
+
+  &__hint-text {
+    margin: 0;
+
+    & strong {
+      color: var(--color-fg-primary);
+      font-weight: 600;
+    }
+  }
+
+  &__send {
+    padding: var(--space-xs) var(--space-lg);
+    border: 1px solid var(--color-status-waiting);
+    border-radius: var(--radius-flat);
+    background: transparent;
+    color: var(--color-status-waiting);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--color-status-waiting-subtle);
+    }
+
+    &:disabled {
+      border-color: var(--color-border);
+      color: var(--color-fg-muted);
+      cursor: default;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  &__error {
+    margin: 0;
+    color: var(--color-status-error);
+  }
+
+  /* Die Nachrichten sind dieselben Bausteine wie im Verlauf, in der schmalen Spalte kleiner gesetzt. */
+  & .user-message__text {
+    font-size: var(--font-size-sm);
+  }
+
+  @container main (max-width: 900px) {
+    position: absolute;
+    top: var(--rail-top);
+    right: 0;
+    bottom: var(--rail-bottom);
+    z-index: var(--z-overlay);
+    display: none;
+    border-radius: var(--radius-flat) 0 0 var(--radius-flat);
+    box-shadow: var(--shadow-popover);
+
+    &--open {
+      display: flex;
+    }
+
+    &__mark {
+      position: absolute;
+      top: calc(var(--rail-top) + var(--space-md));
+      right: 0;
+      z-index: var(--z-overlay);
+      display: flex;
+
+      /* Aufgeklappt sitzt die Marke an der linken Kante der Überlagerung und klappt sie wieder ein. */
+      &--open {
+        right: 280px;
+      }
+    }
+
+    &__close {
+      display: block;
+    }
+  }
+}
