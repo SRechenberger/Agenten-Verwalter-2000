@@ -12,4 +12,8 @@ sessions: Array<HistorySession>,
 /**
  * Commits, die kein Repository des Vorhabens mehr kennt.
  */
-missing: number, };
+missing: number, 
+/**
+ * Lose Commits, die kein Ref mehr erreicht (Reset, Amend, Rebase): nicht in `sessions`.
+ */
+discarded: number, };

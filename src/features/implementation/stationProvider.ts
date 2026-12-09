@@ -137,7 +137,7 @@ export function retryButtonText(mode: OperatingMode): string {
 
 export function retryTitle(mode: OperatingMode): string {
   const name: string = mode === 'codex' ? 'Codex' : 'Claude';
-  return `Startet die Station neu als ${name}-Session mit demselben Auftrag. Die erste Nachricht nennt Endpunkt, Modell, Nummer und Ausgang der alten Session, ihre Changes und ihre Kurzfassung; die alte Session bleibt zum Nachlesen. Ohne alte Session (Startfehler) gibt es keine Übergabe.`;
+  return `Startet die Station neu als ${name}-Session mit demselben Auftrag. Die erste Nachricht nennt Endpunkt, Modell, Nummer und Ausgang der alten Session, ihre Änderungen (Commits und Dateien) und ihre Kurzfassung; die alte Session bleibt zum Nachlesen. Ohne alte Session (Startfehler) gibt es keine Übergabe.`;
 }
 
 export interface StationMark {

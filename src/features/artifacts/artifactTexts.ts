@@ -1,4 +1,5 @@
 import { formatClock } from '@/features/context/formatTokens';
+import { sizeFromKilobytes } from '@/features/attachments/formatBytes';
 import { displayFile } from '@/features/artifacts/groupArtifacts';
 import type { Artifact } from '@/lib/bindings/Artifact';
 import type { ArtifactKind } from '@/lib/bindings/ArtifactKind';
@@ -55,9 +56,7 @@ export function clockLabel(modifiedAt: number): string {
 
 export function sizeLabel(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
-  const kilobytes: number = bytes / 1024;
-  if (kilobytes < 1024) return `${kilobytes.toFixed(1).replace('.', ',')} KB`;
-  return `${(kilobytes / 1024).toFixed(1).replace('.', ',')} MB`;
+  return sizeFromKilobytes(bytes);
 }
 
 /** Dateiname (bei Ordnern die Zahl der Dateien) · Uhrzeit · ggf. die Session, die zuletzt schrieb. */
