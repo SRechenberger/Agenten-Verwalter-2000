@@ -999,7 +999,7 @@ fn finish_after_discarding(
         .last()
         .and_then(|station_id: &String| find_station(view, station_id));
     if let Some((_, station)) = last {
-        let text = station.start_error.clone().unwrap_or_default();
+        let text = wake::discarded_result(station.start_error.as_deref());
         wake_master_finished(app, view, station, text, outcome.is_finished);
     }
     Ok(outcome.is_finished)

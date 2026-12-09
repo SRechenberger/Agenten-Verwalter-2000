@@ -541,3 +541,13 @@ fn a_finish_without_the_masters_decision_wakes_him_with_finished_outside_a_sprin
         "die Annahme durch den Master selbst bleibt, wie sie war"
     );
 }
+
+#[test]
+fn the_finished_wake_names_the_last_station_as_discarded_with_or_without_a_reason() {
+    assert_eq!(
+        wake::discarded_result(Some("Schritt 1: Exit 1")),
+        "verworfen (Fehler: Schritt 1: Exit 1)"
+    );
+    assert_eq!(wake::discarded_result(None), "verworfen");
+    assert_eq!(wake::discarded_result(Some("")), "verworfen");
+}

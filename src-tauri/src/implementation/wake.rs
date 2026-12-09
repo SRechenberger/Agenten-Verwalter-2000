@@ -344,6 +344,15 @@ pub fn plan_change_discarded(implementation: &str) -> String {
     )
 }
 
+/// Das Ergebnis, das „Fertig“ nennt, wenn die letzte offene Station verworfen wurde (Taiga 426): „verworfen
+/// (Fehler: <Grund>)“, ohne Grund nur „verworfen“.
+pub fn discarded_result(reason: Option<&str>) -> String {
+    match reason.filter(|reason| !reason.is_empty()) {
+        Some(reason) => format!("verworfen (Fehler: {reason})"),
+        None => "verworfen".to_owned(),
+    }
+}
+
 /// Der Betreff der Zeile, die die Notiz trägt: das Ergebnis der Station in einer Zeile.
 pub fn subject_of(result: &str) -> String {
     let subject = shorten_to(result, crate::session_tools::tools::MAX_SUBJECT_CHARS);
