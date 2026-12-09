@@ -12,7 +12,7 @@ Der Reiter „Changes“ zeigt je Checkout einen eigenen Block (Haupt-Checkout, 
 - **Ein Knoten je Repository.** `Source` und `RepositoryChanges` tragen `group`, `group_name` und `is_main`; die Oberfläche legt Einträge gleicher Gruppe zusammen. Worktree-Ordnernamen erscheinen nur noch auf der Git-Seite, wo Git-Befehle je Checkout wirken. Der **Anker** einer Gruppe ist der Eintrag mit der jüngsten Änderung, ohne Änderungen der Haupt-Checkout; sein Ordner liefert den Baum „Alle Dateien“ und den Inhalt unveränderter Dateien.
 - **Baum „Alle Dateien“** (`files_tree`) aus `git ls-files` (versioniert und neu) plus ignorierte Einträge aus `git status --ignored`; ein ignorierter Ordner mit eigenem `.git` entfällt. Ein ignorierter Ordner wird erst beim Aufklappen gelesen (`files_ignored_children`).
 - **Dateiinhalt** (`files_read`) als Text, Bild, binär, zu groß oder fehlend. Jeder Pfad aus der Oberfläche wird nach dem Auflösen symbolischer Links gegen den Ordner des Eintrags geprüft (`files::checked_path`). Der Fork ergänzt Größe und Zeit: `FileContent::Text` trägt `bytes`, jede Variante außer `Missing` trägt `modifiedAt` (ms seit 1970, fehlt, wenn das Dateisystem sie nicht nennt); damit zeigt der Kopf der Datei beides auch für Repository-Dateien.
-- **Verlauf aus `session_commits`** (`files_history`): je Session ihre Commits mit Betreff, Zeit und Dateien. Ein Commit, der in keinem Eintrag zwischen Basis und `HEAD` liegt, steht nur im Verlauf (mit Diff, `files_commit_diff`), nicht im Baum; ein nicht mehr vorhandener wird gezählt.
+- **Verlauf aus `session_commits`** (`files_history`): je Session ihre Commits mit Betreff, Zeit und Dateien. Ein Commit, der in keinem Eintrag zwischen Basis und `HEAD` liegt, steht nur im Verlauf (mit Diff, `files_commit_diff`), nicht im Baum; ein nicht mehr vorhandener wird gezählt. (geändert, siehe Nachtrag 0.83.1)
 - **VS Code** öffnet `files_open_in_editor` (mit Zeile) über `vs_code_command`: `code` bzw. unter Windows `code.cmd` direkt, nie über `cmd /C` und nie über `Command::new` (`clippy.toml`).
 - **Dateilinks im Chat** ([ADR 023](023-dateiverweise-im-chat.md)): `file_link_resolve` sagt, wohin ein Link führt (`view` mit Schlüssel, Pfad und optionaler Zeile, `external`, `name`), und öffnet nichts. HTML und PDF gehen weiter ins Standardprogramm; die Sicherheitsgrenze von ADR 023 bleibt.
 - Die Leiste „Dateibaum“ heißt `PanelId::FilesTree`; die Speicherschlüssel `panel_width.changes_tree` und `panel_collapsed.changes_tree` bleiben ([ADR 056](056-verschiebbare-leisten.md), Nachtrag).
@@ -88,3 +88,14 @@ Entwurf: `docs/design/2026-12-04_dateien/` (zeigt, was der Fork anders macht; de
 ## Löst ab
 
 In [ADR 015](015-changes-review.md) „Kommentieren nur in der Changes-Ansicht einer Session“ (jetzt: in der Ansicht „Dateien“, in jeder Reichweite); in [ADR 023](023-dateiverweise-im-chat.md) „Ein Klick … öffnet die Datei mit dem Standardprogramm“ für alles außer HTML und PDF; in [ADR 056](056-verschiebbare-leisten.md) die Leiste „Dateibaum der Changes“.
+
+## Nachtrag 0.83.1 (Taiga 434)
+
+Die Nacharbeiten zu 0.83.0 ändern diese Punkte; was hier nicht steht, gilt wie oben.
+
+- **Verworfene Commits.** Ein Commit aus `session_commits`, den kein Ref erreicht (nach Reset, Amend oder Rebase), ist verworfen („Verworfener Commit“ im Glossar). Er fällt aus dem Verlauf, auch aus den Schritten und den Zählungen, und wird gezählt: Unter dem Verlauf steht „n verworfene Commits ausgeblendet“, wie bei den nicht mehr vorhandenen. Lose Commits auf einem anderen Branch bleiben sichtbar.
+- **Zähler.** Der Zähler der Dateien zählt jeden Pfad je Repository einmal, auch wenn mehrere Einträge ihn ändern.
+- **Lose Commits.** Die Übersicht nennt die Zahl der losen Commits, wie „Folgen“ es verspricht. Im Baum und in den Kennzahlen fehlen sie weiter.
+- **Commits in der Übersicht.** „Commits“ in der Übersicht und in der Zeile „Codebasis“ kommen aus den Changes (`commitCount` je Eintrag), nicht aus dem Verlauf.
+- **Farbe.** Es gibt das Token `--color-red-700` (#be332c). Im hellen Schema zeigt `--color-diff-del-fg` darauf und erreicht auf jedem Zeilenzustand 4,5:1; der Spiegel in `shell.html` zieht mit. Das dunkle Schema bleibt. Offen: „+n“ (`--color-green-700`) liegt auf Hover und Auswahl unter 4,5:1.
+- **Bleibt, wie oben festgelegt.** Die Suche findet nur Namen und Pfade, auch nicht den Inhalt (Punkt „Dateisuche“ und „Folgen“). Jedes Repository hat einen Knoten im Baum, die Zweige stehen im Kopf (siehe auch O8 in [ADR 094](094-ordner-je-session.md)).
