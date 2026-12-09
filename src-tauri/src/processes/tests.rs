@@ -247,6 +247,35 @@ fn entry_equal_to_the_bundle_folder_is_removed() {
 }
 
 #[test]
+fn gstreamer_hook_of_the_bundled_media_framework_is_removed_except_the_flag() {
+    // Der Hook von `linuxdeploy-plugin-gstreamer` (`bundleMediaFramework`) setzt drei Pfade ins
+    // Bündel und `GST_REGISTRY_REUSE_PLUGIN_SCANNER=no`, einen Wert ohne Pfad.
+    let vars = vec![
+        var("GST_REGISTRY_REUSE_PLUGIN_SCANNER", ["no"]),
+        var(
+            "GST_PLUGIN_PATH_1_0",
+            ["/tmp/.mount_test/usr/lib/gstreamer-1.0"],
+        ),
+        var(
+            "GST_PLUGIN_SCANNER_1_0",
+            ["/tmp/.mount_test/usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"],
+        ),
+        var(
+            "GST_PTP_HELPER_1_0",
+            ["/tmp/.mount_test/usr/lib/gstreamer1.0/gstreamer-1.0/gst-ptp-helper"],
+        ),
+    ];
+    assert_eq!(
+        changes(vars),
+        [
+            remove("GST_PLUGIN_PATH_1_0"),
+            remove("GST_PLUGIN_SCANNER_1_0"),
+            remove("GST_PTP_HELPER_1_0"),
+        ]
+    );
+}
+
+#[test]
 fn folder_that_only_shares_the_name_prefix_stays() {
     // `/tmp/.mount_ab` ist ein Namensvorsatz von `/tmp/.mount_abc`, aber kein Vorfahr.
     let vars = vec![
