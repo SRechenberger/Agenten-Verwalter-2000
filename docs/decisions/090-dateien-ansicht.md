@@ -93,7 +93,7 @@ In [ADR 015](015-changes-review.md) „Kommentieren nur in der Changes-Ansicht e
 
 Die Nacharbeiten zu 0.83.0 ändern diese Punkte; was hier nicht steht, gilt wie oben.
 
-- **Verworfene Commits.** Ein Commit aus `session_commits`, den kein Ref erreicht (nach Reset, Amend oder Rebase), ist verworfen („Verworfener Commit“ im Glossar). Er fällt aus dem Verlauf, auch aus den Schritten und den Zählungen, und wird gezählt: Unter dem Verlauf steht „n verworfene Commits ausgeblendet“, wie bei den nicht mehr vorhandenen. Lose Commits auf einem anderen Branch bleiben sichtbar.
+- **Verworfene Commits.** Ein Commit aus `session_commits`, den kein Ref erreicht (nach Reset, Amend oder Rebase), ist verworfen („Verworfener Commit“ im Glossar). Er fällt aus dem Verlauf, auch aus den Schritten und den Zählungen, und wird gezählt: Unter dem Verlauf steht „1 verworfener Commit ausgeblendet“ oder „n verworfene Commits ausgeblendet“, wie bei den nicht mehr vorhandenen. Lose Commits auf einem anderen Branch bleiben sichtbar.
 - **Zähler.** Der Zähler der Dateien zählt jeden Pfad je Repository einmal, auch wenn mehrere Einträge ihn ändern.
 - **Lose Commits.** Die Übersicht nennt die Zahl der losen Commits, wie „Folgen“ es verspricht. Im Baum und in den Kennzahlen fehlen sie weiter.
 - **Commits in der Übersicht.** „Commits“ in der Übersicht und in der Zeile „Codebasis“ kommen aus den Changes (`commitCount` je Eintrag), nicht aus dem Verlauf.

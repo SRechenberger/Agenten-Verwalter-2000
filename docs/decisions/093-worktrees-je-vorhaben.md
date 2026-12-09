@@ -360,16 +360,25 @@ von `worktrees` mit seiner `project_id` und `released_at IS NULL`.
 
 Die Nacharbeiten zu 0.83.0 ändern diese Punkte.
 
-- **Schreibrecht sofort.** Fragt die Kommandozeile einer Nicht-Station, ob sie mit Edit, Write, MultiEdit oder
-  NotebookEdit in einem aktiven Worktree des eigenen Vorhabens schreiben darf, antwortet der Verwalter ohne Rückfrage
-  mit „erlauben“. Der Pfad wird vorher wie die Regeln normalisiert. Antwort, Beschreibung des Werkzeugs und Thema sagen
-  „sofort“. Das ändert „Neuer Worktree während einer Session (D10)“ und „Neue Regeln erst ab dem nächsten Zug“: Das
-  Schreibrecht im neuen Worktree gilt noch im selben Zug, ein Prozess mit Sperre für den Pfad bleibt bis zum nächsten
-  Zug bei seiner Sperre.
+- **Schreibrecht sofort (nur mit Claude).** Eine Rechte-Abfrage einer Nicht-Station in einer Claude-Session (nicht
+  Codex, Autark, „Claude Code + LM Studio“) für Edit, Write, MultiEdit oder NotebookEdit beantwortet der Verwalter
+  sofort mit „erlauben“, ohne Karte, wenn die Kommandozeile sie mit dem Grund `workingDir` stellt (`QuestionAsked.tool`
+  und `reason_type`, gelesen aus `decision_reason_type`) und der Pfad absolut ist, kein `..` enthält und nach dem
+  Auflösen der Links in einem aktiven Worktree des eigenen Vorhabens liegt (`worktrees::may_write_now`,
+  `allow_write_now`). Er erlaubt nie mehr als die Regeln beim nächsten Start: Sensible Pfade (`.git`, `.envrc`,
+  `.cargo` …, Grund `safetyCheck`), `ask`-Regeln (Grund `rule`), Haupt-Checkout, Bestand, Worktrees anderer Vorhaben,
+  Stationen, andere Werkzeuge, der Modus Plan und jede Anfrage ohne Grund fragen weiter wie bisher; Codex, Autark und
+  der Endpunkt bekommen den Worktree wie bisher beim nächsten Start. Die Ordner liest der Verwalter bei jeder Abfrage
+  frisch aus der Datenbank; ein Link, den der Agent zwischen Prüfung und Schreiben setzt, ist wie bei den Regeln der
+  Kommandozeile nicht abgedeckt. Antwort, Beschreibung des Werkzeugs und Thema sagen „mit Claude sofort, sonst ab dem
+  nächsten Zug“. Das ändert „Neuer Worktree während einer Session (D10)“ und „Neue Regeln erst ab dem nächsten Zug“ für
+  Claude: Das Schreibrecht im neuen Worktree gilt noch im selben Zug, ein Prozess mit Sperre für den Pfad bleibt bis
+  zum nächsten Zug bei seiner Sperre. Das Windows-Verhalten (`#[cfg(windows)]`-Test) belegt erst die Windows-CI.
 - **Neutrale Texte.** Die Texte zum Pushen sind neutral: Der Agent committet und pusht nur, wenn es erlaubt ist. Ohne
   Push entscheidet der Nutzer im Postfach. Das betrifft das Thema der Anleitung ([ADR
   092](092-anleitung-fuer-agenten.md)), die Beschreibungen von `worktree_request` und `worktree_release`, den Text
-  „Zurück an …“ und die Karte.
+  „Zurück an …“ und die Karte. „Zurück an …“ bittet die Session, zu committen, zu pushen, wenn sie darf, und den
+  Worktree erneut freizugeben; ist er dann nicht gepusht, kommt die Karte wieder.
 - **Sofortige Prüfung.** Wer `worktree_min_need_gb`, `worktree_warn_below_gb` oder `worktree_check_minutes` ändert, löst
   einen Durchlauf und eine sofortige Platzprüfung aus; der Takt wartet nicht mehr auf den nächsten Ablauf.
 - **Dezimalkomma.** Auch die Texte für die Agenten schreiben Größen mit Komma („12,3 GB“), wie die Oberfläche. Es gibt
