@@ -31,7 +31,7 @@ function entry(fields: Partial<QueueEntry>): QueueEntry {
 }
 
 function queue(limit: number | null, used: number, waiting = 0): AgentQueue {
-  return { limit, used, entries: Array.from({ length: waiting }, () => entry({})) };
+  return { limit, used, masters: 0, entries: Array.from({ length: waiting }, () => entry({})) };
 }
 
 const HOSTS = [
@@ -106,11 +106,13 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
           {
             limit: 4,
             used: 4,
+            masters: 0,
             entries: [entry({ position: 1, kind: 'message', sessionId: 'own' })],
           },
           {
             limit: 2,
             used: 2,
+            masters: 0,
             entries: [entry({ position: 3, kind: 'message', sessionId: 'remote' })],
           },
         ],

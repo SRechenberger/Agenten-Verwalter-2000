@@ -37,6 +37,7 @@ pub async fn settings_update(
             | SettingsChange::MaxAgentsClaude { .. }
             | SettingsChange::MaxAgentsCodex { .. }
             | SettingsChange::QuotaHoldPercent { .. }
+            | SettingsChange::MasterQueue { .. }
             | SettingsChange::OperatingMode { .. }
     );
     let updated = settings::update(&database, change)?;

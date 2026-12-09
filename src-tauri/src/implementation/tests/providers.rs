@@ -19,6 +19,7 @@ fn gate(limits: &[(&str, u32)], providers: &[(&str, &str)]) -> ProviderGate {
             .map(|(key, provider): &(&str, &str)| ((*key).to_owned(), (*provider).to_owned()))
             .collect(),
         scarce: Some(CLAUDE.to_owned()),
+        ..ProviderGate::default()
     }
 }
 
