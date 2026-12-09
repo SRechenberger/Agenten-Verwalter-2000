@@ -456,8 +456,9 @@ impl SessionRegistry {
         Ok((list_answer(&list), structured))
     }
 
-    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen dürfen ihn sofort schreiben (`may_write_now`). Ruhende
-    /// Prozesse enden gleich wie bei `add_repository`, ein laufender am Ende seines Zugs (`stale_rules`).
+    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen schreiben ihn mit Claude sofort (`allow_write_now`),
+    /// sonst ab ihrem nächsten Zug. Ruhende Prozesse enden gleich wie bei `add_repository`, ein laufender am Ende seines
+    /// Zugs (`stale_rules`).
     pub fn refresh_worktree_rules(&self, app: &AppHandle, project_id: &str) {
         for session in self.project_members(project_id) {
             // Ein Fehler betrifft nur diese Session: Ihr nächster Start bekommt die Regeln trotzdem.

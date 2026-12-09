@@ -261,7 +261,13 @@ fn only_the_reason_working_dir_gets_the_write_answered_at_once() {
         answer_of_write_now(
             |_| {},
             |path: &Path| {
-                let mut event = permission_for("Edit", path);
+                // `safetyCheck` gilt für sensible Pfade: derselbe Worktree, aber `<wt>/.envrc`.
+                let path = if reason == Some("safetyCheck") {
+                    path.with_file_name(".envrc")
+                } else {
+                    path.to_path_buf()
+                };
+                let mut event = permission_for("Edit", &path);
                 if let AgentEvent::QuestionAsked { reason_type, .. } = &mut event {
                     *reason_type = reason.map(str::to_owned);
                 }

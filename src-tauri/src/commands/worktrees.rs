@@ -39,8 +39,8 @@ pub async fn worktree_create(
     let (created, changed) =
         registry.worktree_create(&project_id, &repository, &branch, base.as_deref());
     emit_worktrees_changed(&app, &project_id);
-    // D10: Die Nicht-Stationen schreiben ihn sofort. Neu gelesen wird nur nach einer Änderung, auch wenn
-    // nur das Einrichten scheiterte.
+    // D10: Die Nicht-Stationen schreiben ihn mit Claude sofort (`allow_write_now`), sonst ab ihrem nächsten Zug.
+    // Neu gelesen wird nur nach einer Änderung, auch wenn nur das Einrichten scheiterte.
     if changed {
         registry.refresh_worktree_rules(&app, &project_id);
     }
