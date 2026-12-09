@@ -9,13 +9,20 @@ fn main() {
     if args.get(1).map(String::as_str) == Some(verwalter_lib::codex::SUBCOMMAND) {
         std::process::exit(verwalter_lib::codex::run(args[2..].to_vec()));
     }
-    // WebKitGTK legt mit NVIDIA-Treibern keine GBM-Puffer an ("Failed to create GBM buffer"),
-    // das Fenster bleibt dann leer. Ein selbst gesetzter Wert hat Vorrang.
-    // ponytail: gilt für jede GPU unter Linux; auf NVIDIA beschränken, falls das Rendern auf AMD/Intel spürbar leidet.
+    // Unter X11 legt WebKitGTK mit NVIDIA-Treibern keine GBM-Puffer an ("Failed to create GBM
+    // buffer"), das Fenster bleibt leer; FORCE_SHM reicht die Bilder über Shared Memory und
+    // rendert weiter mit der GPU. WEBKIT_DISABLE_DMABUF_RENDERER=1 nähme die GPU ganz weg und
+    // machte die Oberfläche träge (#414). Unter Wayland setzen wir nichts; ein selbst gesetzter
+    // Wert gilt (Regeln in `webkit_renderer`).
+    // ponytail: FORCE_SHM gilt unter X11 für jede GPU; mit Mesa (AMD/Intel) ginge DMA-BUF auch
+    // ohne, die Übergabe über Shared Memory kostet dort eine Kopie; auf NVIDIA beschränken,
+    // falls das spürbar wird.
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+    if let Some((name, value)) =
+        verwalter_lib::webkit_renderer::renderer_override(|name| std::env::var_os(name))
+    {
         // SAFETY: Hier läuft noch kein zweiter Thread; Tauri startet erst danach.
-        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+        unsafe { std::env::set_var(name, value) };
     }
     verwalter_lib::run()
 }
