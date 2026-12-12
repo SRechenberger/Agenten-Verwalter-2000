@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { ClockIcon } from '@/components/ClockIcon';
 import { SessionRefsContext } from '@/components/SessionRefsContext';
@@ -54,6 +54,9 @@ export function QueueRail({
   bottomInset,
 }: QueueRailProps): ReactElement | null {
   const [isOpen, setIsOpen] = useState<boolean>(false);
+  const markRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef<boolean>(false);
   const refs = useSessionRefs(session, sessions);
   const total: number = own.length + foreign.length;
   const isCompacting: boolean = compactPhaseOf(session) !== null;
@@ -62,6 +65,17 @@ export function QueueRail({
   if (total === 0 && isOpen) {
     setIsOpen(false);
   }
+
+  // Aufgeklappt liegt der Fokus auf ×, nach dem Einklappen wieder auf der Marke (fehlt sie, weil nichts mehr wartet,
+  // bleibt er, wo er ist). `focusVisible`, weil WebKitGTK nach einem Mausklick sonst keinen Fokusring zeigt.
+  useEffect(() => {
+    if (isOpen) {
+      closeRef.current?.focus({ focusVisible: true });
+    } else if (wasOpenRef.current) {
+      markRef.current?.focus({ focusVisible: true });
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
 
   // Capture, damit Esc die Leiste einklappt, bevor die Ansicht die Session pausiert.
   useEffect(() => {
@@ -91,6 +105,7 @@ export function QueueRail({
   return (
     <>
       <button
+        ref={markRef}
         type="button"
         className={`queue-rail__mark${isOpen ? ' queue-rail__mark--open' : ''}`}
         style={insets}
@@ -114,6 +129,7 @@ export function QueueRail({
           <span>{RAIL_HEAD}</span>
           <span className="queue-rail__count">{total}</span>
           <button
+            ref={closeRef}
             type="button"
             className="queue-rail__close"
             title={RAIL_CLOSE_LABEL}

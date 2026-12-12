@@ -157,7 +157,7 @@
 
   @container main (max-width: 900px) {
     position: absolute;
-    top: var(--rail-top);
+    top: 0;
     right: 0;
     bottom: var(--rail-bottom);
     z-index: var(--z-overlay);
@@ -176,9 +176,9 @@
       z-index: var(--z-overlay);
       display: flex;
 
-      /* Aufgeklappt sitzt die Marke an der linken Kante der Überlagerung und klappt sie wieder ein. */
+      /* Aufgeklappt tritt der Kopf der Überlagerung an die Stelle der Marke. */
       &--open {
-        right: 280px;
+        display: none;
       }
     }
 
