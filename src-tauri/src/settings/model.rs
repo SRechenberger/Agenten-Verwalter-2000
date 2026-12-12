@@ -26,9 +26,9 @@ pub enum TerminalPlacement {
     Right,
 }
 
-/// Wie ein Master (einer laufenden Umsetzung oder eines laufenden Sprints) zur globalen Warteschlange
-/// steht (ADR 068, Nachtrag „Master-Sessions“): `First` = er bekommt den nächsten freien Platz vor allen
-/// anderen, `Outside` = er braucht keinen Platz und belegt keinen.
+// Wie ein Master (einer laufenden Umsetzung oder eines laufenden Sprints) zur globalen Warteschlange
+// steht (ADR 068, Nachtrag „Master-Sessions“): `First` = er bekommt den nächsten freien Platz vor allen
+// anderen, `Outside` = er braucht keinen Platz und belegt keinen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum MasterQueue {

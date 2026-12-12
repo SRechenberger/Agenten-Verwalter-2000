@@ -28,7 +28,7 @@ interface MasterQueueSegmentProps {
 }
 
 /** „Master-Sessions“ (ADR 068, Nachtrag): Auswahl mit dem Erklärsatz des gewählten Werts darunter. Stile stehen in
- *  `SettingsView.css` unter `settings-view__segment` und `settings-view__note`. */
+ *  `SettingsView.css` unter `settings-view__segment` und `settings-view__choice-note`. */
 export function MasterQueueSegment({ value, onChange }: MasterQueueSegmentProps): ReactElement {
   const chosen: MasterQueueOption | undefined = MASTER_QUEUE_OPTIONS.find(
     (option: MasterQueueOption) => option.id === value,
