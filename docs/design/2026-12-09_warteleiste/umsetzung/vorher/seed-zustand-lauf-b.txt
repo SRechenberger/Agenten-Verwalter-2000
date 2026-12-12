@@ -1,0 +1,26 @@
+user_version | 54
+setting | max_agents | 1
+setting | max_agents_claude | 1
+setting | terminal_placement | right
+projekt | Warteleiste-Probe | normal
+projekt | Andere Arbeit | high
+session | Warteleiste-Probe | 1 | Ziel | completed | 0c4247a8-5325-5641-8158-1109a67e7b8b
+session | Warteleiste-Probe | 2 | Planer | completed | 7781049a-0581-5fa8-8e98-e959da81db98
+session | Warteleiste-Probe | 3 | Review Oberfläche | completed | 573f2e12-a779-560a-ab4d-509a7b41904d
+session | Warteleiste-Probe | 4 | Probelauf Linux | completed | 15a97add-a79b-530b-a554-8f1826fbcc44
+session | Andere Arbeit | 1 | Belegt | new | 6728477c-9d6e-5d20-9936-e7be0e57914a
+eintrag | Ziel | 0 | user | 0 | - | 157
+eintrag | Ziel | 1 | text | - | - | 125
+eintrag | Ziel | 2 | tool | - | - | 0
+eintrag | Ziel | 3 | tool | - | - | 0
+eintrag | Ziel | 4 | tool | - | - | 0
+eintrag | Ziel | 5 | text | - | - | 257
+eintrag | Ziel | 6 | question | - | OFFEN | 0
+eintrag | Ziel | 7 | user | 1 | - | 387
+eintrag | Ziel | 8 | user | 1 | - | 335
+wartet | Ziel | user | 0 |  | - | 7 | 4
+wartet | Ziel | user | 0 |  | - | 8 | 4
+wartet | Ziel | 7781049a-0581-5fa8-8e98-e959da81db98 | 2 | Planer | Plan 0.83.1: Reihenfolge der Lanes geändert | - | 5
+wartet | Ziel | 573f2e12-a779-560a-ab4d-509a7b41904d | 3 | Review Oberfläche | Review: QueuedHint überdeckt die letzte Zeile | - | 4
+wartet | Ziel | 15a97add-a79b-530b-a554-8f1826fbcc44 | 4 | Probelauf Linux | Probelauf vorher: Bilder liegen im Scratchpad | - | 5
+wartet | Belegt | probe-absender | 9 | Auftraggeber | Platz belegen | - | 1

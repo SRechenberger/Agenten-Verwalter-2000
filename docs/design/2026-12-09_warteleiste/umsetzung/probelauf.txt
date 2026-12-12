@@ -1,0 +1,126 @@
+Probelauf nachher – Warteleiste am rechten Rand der Chat-Ansicht (Taiga #458, Task #470, Station ui-3)
+=====================================================================================================
+Stand:      Worktree der Umsetzung, drei Commits (Warteleiste, Rückgabe 1, Fix-Runde 1) über dem Stand von vorher,
+            Arbeitsbaum vor dem Lauf sauber
+Port:       1504 (Vite --strictPort; vorher mit ss -ltn frei)      Display: Xvfb :104, 1280x800x24, twm (vorher frei)
+Seed:       seed.sh aus dem Scratchpad-Ordner warteleiste/ unverändert, neues Wegwerf-HOME, 54 Migrationen,
+            user_version 54; Stub claude, kein Modell, kein Kontingent
+Start:      Laufhelfer warteleiste/lauf/ unverändert (go.sh xvfb|twm|app) mit W=<Worktree> PORT=1504 E2E_DISPLAY=:104
+            RUN=<eigener Laufordner>
+Eingaben:   Klicks und Tasten echt per XTest auf :104 (isTrusted = true), nicht als synthetische DOM-Ereignisse;
+            Auswahl der Session, Dunkel (applyColorScheme), Dock (terminal.toggle/close) über den Treiber im Fenster
+Messung:    DOM-Abfrage im Fenster (getBoundingClientRect): Frage .question-block, Eingabe .composer,
+            Unterteil .chat-view__bottom, Überlagerung oben .chat-view__top, angeheftete Nachricht
+            .pinned-user-message__box, Leiste .queue-rail, Marke .queue-rail__mark
+Lauf:       2026-12-12 13:45–13:53 UTC
+
+Zustand nach dem Start (13:46Z): „Ziel“ completed, Frage seq 6 OFFEN, Einträge 7 und 8 queued = 1, 5 Zeilen in
+session_inbox an „Ziel“ (2 eigene mit entry_seq 7 und 8, 3 fremde), „Belegt“ running. Nichts zugestellt.
+
+N1 (AK1, AK2, AK3) – n1-breit-ende-hell.png, n1-breit-ende-dunkel.png, n1-breit-leiste-fremde-hell.png
+  Zeit:      13:46Z hell, 13:47Z dunkel; Fenster 1280 × 800, kein Dock
+  Weg:       „Ziel“ gewählt, nicht gescrollt; für das dritte Bild nur die Leiste nach unten gescrollt
+  Erwartet:  Frage ohne Scrollen direkt über der Eingabe; rechts 2 eigene (Platz, „Jetzt senden“, „Verwerfen“) und
+             3 fremde (Absender, Grund, ohne „Verwerfen“)
+  Tatsächlich: Chat am Ende (scrollTop 175 von 927 − 752). Frage top 323, bottom 656, ganz sichtbar (333 von 333 px);
+             Eingabe ab 682 → Abstand Frage–Eingabe 26 px, 0 Einträge zwischen Frage und Eingabe.
+             Vorher (V1): Unterkante der Frage 412 px über dem oberen Rand des Chats, 3 Einträge dazwischen.
+             Leiste x 1000–1280 (280 px), volle Höhe 48–800; Kopf „Wartet 5“; „Deine Nachrichten“ mit „Deine 2
+             Nachrichten warten auf einen freien Platz (Platz 1). Jetzt senden“, 2 eigene mit „wartet · Platz 1“ und
+             „Verwerfen“; „Andere Sessions“ mit „3 Nachrichten anderer Sessions warten auf diese Session“, je
+             „Von Session 2 „Planer““, 3 „Review Oberfläche“, 4 „Probelauf Linux“ als Link, Betreff, Marke „Platz 1“,
+             kein „Verwerfen“. Im Verlauf keine wartende Nachricht (.user-message__queued im Verlauf: 0).
+             Gegen den Entwurf: Aufbau gleich (Kopf mit Uhr und Anzahl, Gruppen, Hinweis mit „Jetzt senden“, gestrichelte
+             Einträge). Abweichend: „Verwerfen“ steht unter dem Text statt in der Markenzeile (wie bisher an UserMessage).
+  Überdeckung (Master, 2026-12-12): angeheftete Nachricht 138–203, Frage 323–656 → keine Überdeckung (0 px);
+             TL;DR-Überlagerung endet bei 130, Frage 0 px darunter; 7 von 7 Bedienelementen der Frage frei.
+  Urteil:    belegt (hell und dunkel gleich gemessen)
+
+N2 (AK1) – n2-verworfen-hell.png
+  Zeit:      13:49Z, Fenster 1280 × 800
+  Weg:       echter Klick auf „Verwerfen“ an der ersten eigenen Nachricht in der Leiste
+  Erwartet:  verschwindet aus der Leiste, im Chat „verworfen“ wie bisher, Anzahl sinkt
+  Tatsächlich: Kopf „Wartet 4“, Hinweis „Deine Nachricht wartet auf einen freien Platz (Platz 1). Jetzt senden“,
+             1 eigene in der Leiste. Im Verlauf neuer Eintrag mit Marke „verworfen“, durchgestrichen, „Text übernehmen“.
+             Datenbank vorher: inbox 1 (user, entry_seq 7), 2 (user, 8), 3–5 fremd; Eintrag 7 queued 1 discarded 0.
+             Nachher: inbox ohne Zeile 1; Eintrag 7 queued 0 discarded 1; Eintrag 8 unverändert queued 1.
+  Urteil:    belegt
+
+N3 (AK1, AK4) – n3-nach-jetzt-senden-hell.png
+  Zeit:      13:50Z, Fenster 1280 × 800
+  Weg:       echter Klick auf „Jetzt senden“ in der Leiste
+  Erwartet:  eigene Nachrichten verlassen die Leiste und stehen im Chat (Stub genügt); Datenbank vorher und nachher
+  Tatsächlich: vorher Ziel completed, inbox 2 (user, 8) und 3–5, Eintrag 8 queued 1. Nachher Ziel running (Stub
+             gestartet, Agent-Prozess mit --input-format), inbox nur 3–5, Eintrag 8 queued 0. Leiste „Wartet 3“ nur
+             mit „Andere Sessions“ (Hinweis und „Jetzt senden“ weg), Marken der fremden jetzt „bis der Zug endet“; im
+             Verlauf die Nachricht als normale Nutzerblase, darunter „Claude arbeitet …“. Keine Fehlerzeile.
+  Urteil:    belegt
+
+N4 (AK2) – n4-vor-sprung-dunkel.png, n4-nach-sprung-planer-dunkel.png
+  Zeit:      13:48Z, Fenster 1280 × 800
+  Weg:       echter Klick auf „Von Session 2 „Planer““ in der Leiste
+  Erwartet:  springt zu dessen Session
+  Tatsächlich: activeSessionId vorher „Ziel“, nachher 7781049a-… („Planer“), Kopf „Warteleiste-Probe #2 Planer“
+  Urteil:    belegt
+
+N5 (AK5) – n5-ohne-wartende-planer-hell.png, n5-mit-wartenden-ziel-hell.png
+  Zeit:      13:51Z, Fenster 1280 × 800 vorher und nachher
+  Weg:       Session ohne Wartende („Planer“) gegen „Ziel“ mit 3 Wartenden, gleiche Fenstergröße
+  Erwartet:  wartet nichts, keine Leiste und kein Rand; Fensterbreite gleich
+  Tatsächlich: „Planer“: kein .queue-rail und keine Marke im DOM, .chat-view__main 1024 px = .chat-view 1024 px,
+             Eingabe 1024 px, kein Rand (border-right 0px). „Ziel“: .chat-view__main 744 px, Leiste 280 px.
+             Fenster beide Male 1280 × 800.
+  Abweichung: Den Übergang an derselben Session (alles zugestellt) stellt der Stub nicht her: Escape und Pause
+             erreichen ihn nicht, nach Ende seines Prozesses steht „Ziel“ auf error und die 3 fremden warten weiter.
+             Ein Seed ohne Wartende hätte eine Änderung am Seed verlangt.
+  Urteil:    belegt (an einer Session ohne Wartende)
+
+N6 (AK5) – n6-schmal-dock-eingeklappt-hell.png, n6-schmal-dock-eingeklappt-dunkel.png
+  Zeit:      13:48Z, Fenster 900 × 700 (Bild beschnitten), Terminal-Dock rechts offen
+  Erwartet:  eingeklappt, Marke mit Anzahl 5
+  Tatsächlich: Container main 360 px; Leiste display none; Marke „5“ (Uhr und Zahl) x 518–560, y 297–328,
+             aria-label „5 Nachrichten warten · Warteleiste öffnen“, aria-expanded false. Frage 26 px über der Eingabe.
+  Urteil:    belegt
+  Überdeckung (Messwert): Frage 81–488 (407 px hoch), sichtbarer Chat unter der TL;DR-Überlagerung ab 289;
+             angeheftete Nachricht 297–384 liegt voll über der Frage: Überdeckung 87 px Höhe × 296 px Breite (ganze
+             Breite der Frage). Davon unabhängig liegen 208 px der Frage unter der TL;DR-Überlagerung. Sichtbar bleiben
+             105 von 407 px; 6 von 7 Bedienelementen der Frage sind verdeckt (Titel und Optionen 1–2 nicht zu sehen).
+             Die Marke ragt 10 px über den rechten Rand der angehefteten Nachricht.
+             Urteil: offen – Entscheidung des Masters (nur im schmalen Fenster; bei 1280 × 800 keine Überdeckung, N1).
+             Vorher (V3) lag die Frage 1522 px über dem Rand.
+
+N7 (AK5) – n7-schmal-dock-aufgeklappt-dunkel.png, n7-nach-escape-eingeklappt-dunkel.png
+  Zeit:      13:48Z, Fenster 900 × 700, Dock rechts
+  Weg:       echter Klick auf die Marke, dann echte Taste Escape
+  Erwartet:  klappt per Klick auf, Escape klappt ein
+  Tatsächlich: aufgeklappt aria-expanded true, Überlagerung x 280–560, y 181–514 (vom oberen Rand der Chat-Ansicht bis
+             zur Eingabe, 333 px), Kopf „Wartet 5 ×“, Marke nicht gerendert, Fokus auf ×. Escape: defaultPrevented true
+             (von der Leiste abgefangen), isTrusted true; danach aria-expanded false, Überlagerung zu, Fokus auf der Marke.
+  Urteil:    belegt
+
+N8 (Fix-Runde 1) – n8-breit-nach-escape-dunkel.png, n8-umschlag-eingeklappt-dunkel.png
+  Zeit:      13:49Z, Fenster 1280 × 700, Dock rechts
+  Weg:       echter Klick auf die Marke → Dock schließen → echte Taste Escape → Dock öffnen
+  Erwartet:  Escape breit nicht defaultPrevented; nach erneutem Öffnen des Docks Leiste eingeklappt
+  Tatsächlich: aufgeklappt (main 564 px, aria-expanded true, Fokus auf ×). Dock zu: main 744 px, × nicht gerendert,
+             aria-expanded schon false (ResizeObserver), Leiste breit 280 px. Escape: defaultPrevented false, isTrusted
+             true. Dock auf: main 564 px, aria-expanded false, Leiste display none, Marke gerendert „5“.
+             Im Bild n8-umschlag deckt die angeheftete Nachricht auch hier Titel und erste Option der Frage ab
+             (Container main 564 px, also schmal; siehe N6).
+  Urteil:    belegt
+
+Skript für den Nutzer
+  warteleiste/ansehen.sh [light|dark] | stop im Verwalter-Scratchpad: seedet ein neues Wegwerf-HOME, startet die App
+  dieses Worktrees auf 1505 (pnpm dev --port 1505 --strictPort) auf dem Display des Aufrufers, schreibt die
+  Prozessgruppe nach ansehen/app.pgid, gibt den Befehl zum Beenden aus. Geprüft nur mit DISPLAY=:104 (ohne
+  WAYLAND_DISPLAY, GDK_BACKEND=x11): Port 1505 belegt, Fenster da, 5 Zeilen in session_inbox; „stop“ → exit 0,
+  Prozessgruppe und beide Stubs weg, Port 1505 frei, Ordner ansehen/ gelöscht.
+
+Aufräumliste
+  Prozessgruppen beendet: App 1399156, twm 1398513, Xvfb 1398258, ansehen.sh 1433677; Stubs 1411574, 1412034,
+  1426349 (vom Probelauf über seine selbst geschriebene PID beendet, siehe N5), 1434480, 1436838, 1437181 weg
+  (kill -0); keine bash des Docks übrig. Port 1504 und 1505 frei (ss -ltn), :104 frei (xdpyinfo exit 1, kein
+  Socket). Laufordner samt Wegwerf-HOME gelöscht. src-tauri/target und node_modules bleiben stehen.
+
+Belege vorher
+  vorher/ ist eine unveränderte Kopie der Belege des Probelaufs vorher (V1 hell und dunkel, V2, V3, Messungen).
