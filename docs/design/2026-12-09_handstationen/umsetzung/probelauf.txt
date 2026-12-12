@@ -1,0 +1,139 @@
+Probelauf Handstationen im Sprint (Taiga 436), Station abschluss-1, Linux, 2026-12-12 14:25 bis 14:36 UTC
+=====================================================================================================
+
+Stand: Branch der Umsetzung nach der Fix-Runde der Lane ui, Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :76 (1600x900) mit twm, Vite 1476 mit --strictPort, nie :0. Das Display steht fest in den Skripten
+  (Start, Bild, XTest), das XTest-Skript lehnt :0 ab.
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station, VERWALTER_DATA_DIR darin; die App legte die Datenbank
+  selbst an (user_version 55, alle Migrationen samt sprint_hand_stations). CARGO_HOME und RUSTUP_HOME zeigen
+  auf die echten Ordner.
+- Daten (unten <daten>): Wegwerf-Repositories repo-weiter, repo-auto, repo-frei (je Bare-Repository und Klon),
+  über repository_add eingetragen. Freigabeliste der Befehle: gh, glab (Standard).
+- Agent: Attrappe der Claude-Kommandozeile (VERWALTER_CLAUDE_PATH und PATH). Sie legt den MCP-Schlüssel der
+  Session ab (0600, nie gedruckt) und beendet jeden Zug mit „Antwort der Attrappe.“. Kein Kontingent.
+- Werkzeuge der Sessions per `examples/mcp-probe.rs` mit dem Schlüssel der jeweiligen Session: Sprint-Master
+  S-weiter (SW), Sprint-Master S-auto (SA), Kind-Master V-weiter (KW), Kind-Master V-auto (KA), Master V-frei.
+- Klicks und Tasten per XTest; ein Treiber in der Seite liefert nur Rechtecke, Texte und den Dashboard-Store.
+  Farbschema hell/dunkel per settings_update samt applyColorScheme (Klasse am <html> geprüft).
+- Befehls-Stationen: `gh --version` (ohne Netz).
+- Abweichung im Weg: Der Brief nennt je Kind-Master zwei Startstationen. implementation_create legt die
+  Stationen einer Lane nacheinander an; die Kind-Master haben sie danach mit implementation_edit
+  (`after: []`) zu Startstationen gemacht (14:29:43, 14:29:47).
+
+P1 Dialog — belegt
+- Weg: Klick „Neuer Sprint“, Name, Ziel und Auftrag getippt, „Sprint planen“. S-weiter mit der Vorwahl,
+  S-auto per Tab auf das Feld und Pfeil nach unten.
+- Feld „Handstationen“ steht im Block von Beginn, Ende und „Parallel max.“ direkt hinter „Parallel max.“
+  (DOM-Reihenfolge); bei 1600 px bricht der Block um, das Feld steht dann in der Zeile darunter. Optionen
+  „an den Nutzer weitergeben“ (forward, vorgewählt) und „automatisch bestätigen“ (confirm). Hinweis darunter:
+  „Handstationen: Bei „automatisch bestätigen“ bestätigt der Sprint-Master freigegebene Handstationen, auch
+  Push und Merge, und gibt weiter, was eine Handlung des Nutzers verlangt.“
+- Fokus: Klick in „Parallel max.“, Tab → die Auswahl hat den Fokus (:focus-visible), Rand in Akzentfarbe.
+- Kontrast gegen den Hintergrund (WCAG, gemessen im Fenster):
+    hell  (Hintergrund rgb 255,255,255): Text der Auswahl 11.03, Fokusrand 5.9, Beschriftung 5.1, Hinweis 5.1
+    dunkel (Hintergrund rgb 31,31,31):    Text der Auswahl 11.12, Fokusrand 5.9, Beschriftung 5.1, Hinweis 5.1
+- Angaben des Sprints: „Parallel max. unbegrenzt  Handstationen: an den Nutzer weitergeben“ (S-weiter) und
+  „… Handstationen: automatisch bestätigen“ (S-auto).
+- SELECT title, hand_stations FROM sprints:
+    S-weiter|forward
+    S-auto|confirm
+- Bilder: probelauf-p1-01-dialog-hell/-dunkel.png, probelauf-p1-02-fokus-hell/-dunkel.png,
+  probelauf-p1-04-auto-gewaehlt-hell.png, probelauf-p1-05-angaben-weiter-hell/-dunkel.png,
+  probelauf-p1-06-angaben-auto-hell/-dunkel.png
+
+Sprint-Stationen und Start
+- 14:28 SW und SA legen je eine Sprint-Station an (kind project, Vorhaben V-weiter mit repo-weiter, V-auto mit
+  repo-auto). Klick „▶ Sprint starten“ in beiden Sprint-Ansichten → Vorhaben und Kind-Master angelegt.
+- 14:29:31 KW: Plan weiter mit h-1 „durch dich“ und h-2 Befehl `gh --version`; 14:29:32 KA: Plan auto mit h-1
+  „durch dich“, h-2 Befehl, h-3 „durch dich“ (Auftrag: in der App testen). Antwort: „Im laufenden Sprint
+  startet deine Umsetzung sofort, ohne ▶ des Nutzers …“. Die Befehls-Stationen starten nicht (started_at leer).
+
+P2 weitergeben (S-weiter) — belegt
+- 14:30:03 KW implementation_review_station {station_id: h-1, answer: release} →
+    „Freigegeben: h-1 · Pruefen. Die Station liegt beim Nutzer: So ist die Einstellung „Handstationen“ des
+    Sprints; er erledigt oder startet sie.“  Ebenso h-2.
+- Nachricht im Verlauf von SW (chat_entries seq 7 und 9), z. B.:
+    „Meldung des Verwalters: Freigabe im Sprint „S-weiter“. Master „V-weiter“ hat die Station h-1 · Pruefen der
+    Umsetzung „Plan weiter“ im Vorhaben „V-weiter“ freigegeben. Freigabe-ID: 7e4d228f-8ddc-4e9a-9b99-397c23cf8155
+    Art: Station „durch dich“, eine Aufgabe für den Nutzer. Auftrag: Lies die README und hake ab
+    Einstellung „Handstationen“ des Sprints: an den Nutzer weitergeben.
+    Die Station liegt beim Nutzer; du musst nichts tun.“
+  Für h-2: „Art: Befehls-Station. Befehl: gh --version“, Freigabe-ID 79a73dab-11d1-4c05-b813-05dc2141bb27.
+- Ordner „S-weiter“ im Dashboard: Karte „Durch dich ✓ freigegeben h-1 · Pruefen“ und unter „Bereit zum Start“
+  „Bereit ✓ freigegeben h-2 · Version“. Lesebereich je Karte: „✓ vom Master freigegeben“ und
+  „an dich weitergegeben: Einstellung des Sprints“.
+- 14:30:48 Klick „▶ Jetzt starten“ an h-2 → läuft und endet (Ausgabe „gh version 2.104.0 …“).
+  14:30:58 Klick „Erledigt“ an h-1 → result „vom Benutzer erledigt“.
+- Bilder: probelauf-p2-01-ordner-weiter-hell.png, probelauf-p2-02-karte-durch-dich-hell/-dunkel.png,
+  probelauf-p2-03-karte-befehl-hell/-dunkel.png
+
+P3 bestätigen (S-auto) — belegt
+- 14:31:08 KA gibt h-1 und h-2 frei → „Freigegeben: h-1 · Pruefen. Die Station liegt beim Sprint-Master: Er
+  bestätigt sie oder gibt sie an den Nutzer weiter.“ (ebenso h-2).
+- Nachricht an SA (seq 7, 9) mit Freigabe-ID und der Anweisung: „Bestätige die Freigabe mit
+  mcp__verwalter__sprint_confirm_station (releaseId: …, answer: confirm): Der Verwalter erledigt dann die
+  Station oder startet ihren Befehl, führe ihn nicht selbst aus. Das gilt ausdrücklich auch für Push und Merge.
+  Bestätige nur, was du selbst prüfen kannst; verlangt die Station eine Handlung des Nutzers, etwa einen Test
+  in der App, gib sie mit answer: forward und einer note an den Nutzer weiter.“
+- Ordner „S-auto“: Karte h-1 mit „✓ vom Master freigegeben“ und „liegt beim Sprint-Master“; für h-2 keine Karte
+  (Store: keine Aufgabe für h-2).
+- 14:31:41 SA sprint_confirm_station {releaseId: <h-1>, answer: confirm} → „Bestätigt: h-1 · Pruefen ist
+  erledigt.“ (result „vom Sprint-Master bestätigt“); {releaseId: <h-2>, answer: confirm} → „Bestätigt: Der
+  Befehl von h-2 · Version läuft jetzt.“; h-2 started und completed 14:31:41, Ausgabe „gh version 2.104.0 …“.
+  Kein Klick. Ein zweites confirm auf h-2 → „Keine offene Freigabe …“ (isError).
+- Bilder: probelauf-p3-01-karte-beim-sprint-master-hell/-dunkel.png
+
+P4 weitergeben aus „automatisch“ — belegt
+- 14:31:49 KA gibt h-3 (Apptest) frei → liegt beim Sprint-Master. SA sprint_confirm_station {releaseId: <h-3>,
+  answer: forward, note: „Bitte in der App pruefen, ob die Karte erscheint.“} → „Weitergegeben an den Nutzer:
+  Die Station liegt bei ihm, mit deiner Notiz.“
+- Karte h-3: „✓ vom Master freigegeben“ und „an dich weitergegeben vom Sprint-Master: Bitte in der App
+  pruefen, ob die Karte erscheint.“ Store: releaseRelay {holder: user, forwardedBy: sprintMaster, note: …}.
+- Bilder: probelauf-p4-01-weitergegeben-vom-sprint-master-hell/-dunkel.png
+
+P5 Ablehnungen mit Satz — belegt (alle isError, keine Station verändert)
+- confirm ohne Freigabe (SA, erfundene ID 00000000-…) → „Keine offene Freigabe 00000000-0000-0000-0000-000000000000,
+  die bei dir liegt: Sie ist schon erledigt oder gestartet, liegt beim Nutzer oder gehört zu einem anderen
+  Sprint.“
+- confirm in S-weiter: SW ergänzt im Sprint-Plan s-2 „durch dich“ (Vorschlag, vom Nutzer per „Übernehmen“
+  übernommen) und gibt sie selbst frei → „… liegt beim Nutzer: So ist die Einstellung …“. SW confirm auf s-2 →
+  „Dieser Sprint gibt Handstationen an den Nutzer weiter (Einstellung „Handstationen“); bestätige nichts,
+  sondern gib die Station mit answer: forward an ihn weiter.“
+- SW mit der Freigabe-ID von h-1 aus S-auto (confirm und forward) → „Keine offene Freigabe 9a0e3ec1-…, die bei dir
+  liegt: …“.
+- Kind-Master KA: sprint_confirm_station fehlt in tools/list (0 Treffer); der Aufruf → „sprint_confirm_station
+  ruft nur der Master eines Sprints auf; du bist es nicht.“
+- Dazu: confirm einer an den Nutzer weitergegebenen Freigabe (h-3) → „Keine offene Freigabe …“.
+
+P6 außerhalb eines Sprints — belegt
+- Vorhaben V-frei (repo-frei, ohne Sprint), Plan frei: f-1 Befehl, f-2 „durch dich“ nach f-1, f-3 Befehl nach
+  f-2. Klick „▶ Umsetzung starten“: f-1 startet von selbst (14:33:41), ohne Freigabe.
+- release f-3 (wartet), f-1 (gelaufen) und, mit „Automatisch starten“ aus, f-3 im Zustand bereit (14:34:18) →
+  jeweils „Freigeben lässt sich nur eine Station „durch dich“, die an der Reihe ist.“ (NOT_FOR_RELEASE).
+  release f-2 („durch dich“, an der Reihe) wie bisher → „Freigegeben: f-2 · Pruefen erledigt der Benutzer; die
+  Freigabe steht an der Station.“ Automatik wieder an → f-3 startet von selbst (14:34:20).
+- Bilder: probelauf-p6-01-befehl-startet-von-selbst-hell.png, probelauf-p6-02-befehl-bereit-automatik-aus-hell.png
+
+P7 Neustart — belegt
+- 14:34:38 KA ergänzt h-4 Befehl `gh --version` (Startstation), 14:34:39 Freigabe → liegt beim Sprint-Master;
+  keine Aufgabe für h-4 im Store. App beendet (Prozessgruppe), 14:35:32 mit demselben HOME neu gestartet.
+- Danach: Ordner „S-auto“ zeigt unter „Bereit zum Start“ „Bereit ✓ freigegeben h-4 · Version2“, Lesebereich
+  „✓ vom Master freigegeben“ und „▶ Jetzt starten“. Store: {kind: ready, station: h-4 · Version2, released: true}
+  ohne releaseRelay (die Freigabe lebt nur im Speicher, wie im Vertrag); ebenso s-2 und h-3 ohne Zeile.
+- Bilder: probelauf-p7-01-nach-neustart-karte-befehl-hell/-dunkel.png
+
+Befunde (kein Kriterium verfehlt)
+1. P5: Die Ablehnung von confirm in einem Sprint mit „an den Nutzer weitergeben“ rät „gib die Station mit
+   answer: forward an ihn weiter“; forward auf dieselbe Freigabe lehnt dann ab („Keine offene Freigabe …, die bei
+   dir liegt“), weil sie dort schon beim Nutzer liegt. Der Satz könnte sagen, dass die Station beim Nutzer liegt.
+2. P1: Bei 1600 px Breite steht „Handstationen“ in der Zeile unter „Parallel max.“ (Umbruch des Blocks), nicht
+   daneben.
+3. Weg: Die Kind-Master brauchten implementation_edit, um zwei Startstationen in einer Lane zu haben; das ist
+   das bekannte Verhalten der Lanes, kein Fehler dieser Story.
+
+Nicht gelaufen
+- unreachable (Sprint-Master nimmt keine Nachricht an): nicht Teil der Kriterien.
+- Nach dem Neustart ein confirm des Sprint-Masters auf h-4: Der Schlüssel der ruhenden Attrappe galt nicht mehr,
+  der Aufruf kam nicht an.
