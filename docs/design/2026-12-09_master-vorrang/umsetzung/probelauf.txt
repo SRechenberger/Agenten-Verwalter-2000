@@ -1,0 +1,61 @@
+Probelauf Master-Sessions (Taiga 424, ADR 068 Nachtrag), Station kern-3, Linux, 2026-12-12 13:27 bis 13:32 UTC
+=================================================================================================================
+
+Stand: Branch der Umsetzung nach Fix-Runde 1, Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :71 (1600x900) mit twm, Vite 1471 mit --strictPort, nie :0. Vor dem ersten Klick lag das Fenster
+  „Agenten Verwalter 2000“ laut Fensterliste von :71 dort (Abfrage per Xlib). Gestartet ohne WAYLAND_DISPLAY und
+  WAYLAND_SOCKET, GDK_BACKEND=x11.
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station: Die App legte die Datenbank selbst an. CARGO_HOME und
+  RUSTUP_HOME zeigen auf die echten Ordner.
+- Vite lief mit einer Konfiguration im Scratchpad, die die des Worktrees lädt und einen Treiber einhängt (JS in der
+  Seite: invoke und Rechtecke); sonst wie im Brief (`--port 1471 --strictPort`).
+- Agent: Attrappe der Claude-Kommandozeile im PATH (und VERWALTER_CLAUDE_PATH), kein Kontingent. Eine Nachricht mit
+  „attrappe:halt“ lässt den Zug offen. Werkzeuge der Session per `examples/mcp-probe.rs` mit dem Schlüssel der Session.
+- Klicks per XTest auf :71 (Hilfsskript mit festem DISPLAY=:71). Hell und dunkel per settings_update.
+- Ein Neustart (13:29:12, gleiches Wegwerf-HOME) für P2.
+
+P1 Einstellung — belegt
+- 13:28 Frisches HOME, Klick „Einstellungen“, Klick „Agent“. Die Zeile „Master-Sessions“ steht direkt unter
+  „Gleichzeitige Agenten max.“ (Vorgängerzeile im DOM), danach „Gleichzeitige Agenten max. (Claude)“.
+- Gewählt: „Vorrang vor allen“ (aria-pressed true), „Außerhalb der Warteschlange“ (false). Erklärsatz darunter:
+  „Master bekommen den nächsten freien Platz vor allen anderen.“
+- 13:28:54 `SELECT key,value FROM settings WHERE key='master_queue'` → keine Zeile (Standard `First`).
+- Bilder: probelauf-p1-01-einstellung-dunkel.png, probelauf-p1-02-einstellung-hell.png
+
+P2 Neustart — belegt
+- 13:29:04 Klick auf „Außerhalb der Warteschlange“: gedrückt, Erklärsatz „Master brauchen keinen Platz. Es laufen bis
+  zu Grenze plus Zahl der Master Agenten.“; `SELECT value FROM settings WHERE key='master_queue'` → outside.
+- App über ihre Prozessgruppe beendet (keine Prozesse übrig, 1471 frei), 13:29:12 mit demselben Wegwerf-HOME neu
+  gestartet, 13:29:27 bereit.
+- 13:29:38 Einstellungen › Agent: „Außerhalb der Warteschlange“ gedrückt, Erklärsatz zu outside; SELECT → outside.
+- 13:29:46 Klick auf „Vorrang vor allen“: gedrückt, Erklärsatz zu first; SELECT → first.
+- Bilder: probelauf-p2-01-outside-vor-neustart-hell.png, probelauf-p2-02-outside-nach-neustart-hell.png,
+  probelauf-p2-03-zurueck-first-hell.png
+
+P3 „+ n Master“ (B) — belegt
+- 13:29:59 settings_update maxAgents 1, masterQueue outside.
+- 13:30:08 Vorhaben „Probe Master“ (repository_add, project_create) mit Session #1 (8684ac1c…); ihr erster Zug lief
+  mit der Attrappe und endete.
+- 13:30:29 #1 per mcp-probe implementation_create „Probe P3“ (eine Station „durch dich“, nie gestartet):
+  isError false, masterSessionId = #1, finished_at leer. #1 ist damit Master.
+- 13:30:36 Session #2 (ed95419d…, session_create_in_project), chat_send „… attrappe:halt“ → sent;
+  agent_queue {limit 1, used 1, masters 0}.
+- 13:30:43 chat_send an #1 „… attrappe:halt“ → sent, die Attrappe bekam die Nachricht im selben Moment (kein Warten
+  bei vollem Tor); agent_queue {limit 1, used 1, masters 1}; Leiste „1/1 + 1 Master“, aria-label „Plätze 1 von 1
+  + 1 Master (App) · nichts wartet“. Beide Sessions „läuft“.
+- 13:31:22 Liste „Plätze“: „Plätze 1 von 1 + 1 Master (App)“, „Nichts wartet.“
+- Gegenprobe 13:31:32 masterQueue first bei denselben zwei laufenden Zügen: agent_queue {limit 1, used 2, masters 0},
+  Leiste „2/1“, „Plätze 2 von 1 (App) · über der Grenze“, kein Zusatz „+ n Master“.
+- Bilder: probelauf-p3-01-leiste-hell.png, probelauf-p3-02-leiste-plaetze-dunkel.png,
+  probelauf-p3-03-leiste-plaetze-hell.png, probelauf-p3-04-gegenprobe-first-hell.png
+
+Nebenbefund (kein Kriterium)
+- Ein per Befehl angelegtes Vorhaben erscheint in der Seitenleiste erst nach Neuladen der Oberfläche; das liegt am
+  Weg des Probelaufs (invoke am Store vorbei), nicht an der Änderung.
+
+Aufräumen
+- Eigene Prozessgruppen beendet und geprüft: App 1298555 (erster Lauf), App 1308721 (Neustart), twm 1298542,
+  Xvfb 1298483; je 0 Prozesse übrig, keine Prozesse mit dem Scratchpad-Pfad. Ports 1471–1475 frei, :71 frei.
+- Wegwerf-Daten und Wegwerf-HOME nur im Scratchpad der Station. Kein Kontingent verbraucht.
