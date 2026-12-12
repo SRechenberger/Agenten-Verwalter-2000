@@ -140,3 +140,35 @@ Aufräumen
   Port 1496 und :96 frei.
 - Link ~/.claude/.credentials.json im Wegwerf-HOME entfernt. Transkripte der echten Session liegen nur im
   Wegwerf-HOME (home/.claude/projects) im Scratchpad der Station, ebenso Wegwerf-Daten und Datenbank.
+
+Fix-Runde 1, B1 (Nachprüfung), 2026-12-12 15:52 bis 15:53 UTC
+===========================================================
+
+Stand: Branch der Umsetzung mit dem Fix der Antwort von worktree_request, Debug-Build per `pnpm tauri dev`.
+Aufbau wie oben, aber Xvfb :97 mit twm, Vite 1497 mit --strictPort, neues leeres Wegwerf-HOME, neue Wegwerf-Daten
+(origin.git mit main und dev, Klon probe-repo auf dev, .gitignore nur `target/`). Fenster vor dem ersten Aufruf auf
+:97 geprüft (Bild des Displays zeigt die App, Treiber meldet http://localhost:1497/, 1440 x 900). Nur Attrappe, keine
+echte Claude-Session, kein Kontingent. Vorhaben „Probe A“ mit #1 (Nicht-Station); Werkzeuge per `examples/mcp-probe.rs`
+mit dem Schlüssel der Session. Einstellung zu Beginn: Ablage der Worktrees = in_repository (Standard).
+
+- 15:53:17 worktree_request {repository: probe-repo, branch: feat/b1}, Ablage in_repository:
+    Pfad: <daten>/probe-repo/.worktrees/feat-b1
+    Branch: neu von origin/dev
+    Einrichten: kein Befehl eingestellt
+    Platz: 71,4 GB frei, Bedarf ≈ 10,0 GB
+    Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+- 15:53:17 derselbe Aufruf noch einmal (schon angelegt):
+    Pfad: <daten>/probe-repo/.worktrees/feat-b1
+    Branch: schon angelegt
+    Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+- 15:53:18 Ablage per settings_update auf beside_repository, worktree_request {branch: feat/b1-daneben}:
+    Pfad: <daten>/probe-repo-wt-feat-b1-daneben
+    Branch: neu von origin/dev
+    Einrichten: kein Befehl eingestellt
+    Platz: 71,4 GB frei, Bedarf ≈ 10,0 GB
+    Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+- Danach Ablage zurück auf in_repository. `git worktree list` nennt probe-repo [dev], probe-repo-wt-feat-b1-daneben
+  und probe-repo/.worktrees/feat-b1; `git -C <repo> status --porcelain` leer, exit 0.
+- Urteil B1: behoben. Unter .worktrees/ nennt die Antwort E3, neben dem Repository bleibt sie wie bisher.
+- Aufräumen: App, twm und Xvfb über ihre PGIDs (1981785, 1981696, 1981675) beendet und geprüft; kein Prozess mit dem
+  Scratchpad-Pfad übrig, Port 1497 und :97 frei. Wegwerf-HOME und Daten liegen nur im Scratchpad der Fix-Runde.
