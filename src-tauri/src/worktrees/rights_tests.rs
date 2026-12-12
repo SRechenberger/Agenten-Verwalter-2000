@@ -763,9 +763,14 @@ fn denials_over_the_budget_fail_with_the_reason_instead_of_falling_back() {
     let error = write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET)).expect_err("zu lang");
     // Die Meldung nennt Zahl der Verbote, Einheiten und Budget, und es bleibt nichts von einem Rückfall.
     for part in [
+        "Claude-Start abgebrochen".to_owned(),
         format!("{} Verbote", full.len()),
-        format!("{} Einheiten", cost(&full)),
-        format!("erlaubt sind {WINDOWS_DENIAL_BUDGET}"),
+        format!(
+            "({} Einheiten, Budget {WINDOWS_DENIAL_BUDGET};",
+            cost(&full)
+        ),
+        // Der Ordner mit den meisten Einheiten: der mit dem längeren Namen.
+        format!("die meisten für {SECOND_REPO}:"),
         "Befehlszeile".to_owned(),
     ] {
         assert!(error.contains(&part), "{part:?} fehlt in {error:?}");
@@ -801,11 +806,8 @@ fn the_budget_counts_each_rule_with_its_separators() {
     // Kosten gleich Budget geht, eine Einheit weniger scheitert.
     assert_eq!(write_denials_within(&rules, Some(exact)), Ok(full));
     let error = write_denials_within(&rules, Some(exact - 1)).expect_err("eine Einheit zu wenig");
-    assert!(error.contains(&format!("{exact} Einheiten")), "{error}");
-    assert!(
-        error.contains(&format!("erlaubt sind {}", exact - 1)),
-        "{error}"
-    );
+    assert!(error.contains(&format!("({exact} Einheiten")), "{error}");
+    assert!(error.contains(&format!("Budget {};", exact - 1)), "{error}");
 }
 
 #[test]

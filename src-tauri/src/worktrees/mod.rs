@@ -541,7 +541,7 @@ pub fn write_denials(allowed_rules: &[String]) -> Result<Vec<String>, String> {
 /// übrigen Argumente. Unter Unix gibt es keine solche Grenze.
 // ponytail: ein fester Anteil statt der Länge der ganzen Befehlszeile; über dem Budget scheitert der Start der
 // Session mit einer Meldung, die den Grund nennt. Ausweg: die Verbote über `--settings` aus einer Datei
-// übergeben, eigene Story.
+// übergeben, Story Taiga 496 (0.84.0).
 const DENIAL_BUDGET: Option<usize> = if cfg!(windows) {
     Some(WINDOWS_DENIAL_BUDGET)
 } else {
@@ -578,12 +578,15 @@ fn write_denials_within(
         .filter(|dir: &&str| !dir.contains(['*', '?', '[', '{']))
         .collect();
     let mut denials: Vec<String> = Vec::new();
+    // Der Ordner mit den meisten Einheiten, für die Meldung.
+    let mut biggest: (String, usize) = (String::new(), 0);
     for pattern in allowed_rules
         .iter()
         .filter_map(|rule: &String| inner("Read(", rule))
         .filter(|pattern: &String| !written.contains(pattern))
     {
         let folder = pattern.trim_end_matches("/**");
+        let first = denials.len();
         if folder.contains('*') {
             // Der Lese-Glob `<Eltern>/<Name>-wt-*/**`; jeder andere Glob gibt nur zum Lesen frei.
             if let Some(prefix) = folder.strip_suffix('*')
@@ -591,6 +594,7 @@ fn write_denials_within(
                 && !prefix.contains('*')
             {
                 denials.extend(wt_complement(prefix, &written_dirs)?);
+                note_biggest(&mut biggest, folder, &denials[first..]);
             }
             continue;
         }
@@ -602,17 +606,28 @@ fn write_denials_within(
             }
             None => denials.extend([format!("Edit({pattern})"), format!("Write({pattern})")]),
         }
+        note_biggest(&mut biggest, folder, &denials[first..]);
     }
     let cost = denial_cost(&denials);
     match budget {
         Some(budget) if cost > budget => Err(format!(
-            "Die Schreibverbote für Claude passen nicht in die Befehlszeile: {} Verbote mit {cost} Einheiten, \
-             erlaubt sind {budget} (UTF-16-Einheiten samt Trennern; Windows begrenzt die Befehlszeile auf \
-             32 767 Einheiten, die Hälfte bleibt für die übrigen Argumente). Weniger Repositorys oder kürzere \
+            "Claude-Start abgebrochen: Die Schreibverbote wären unter Windows zu lang ({cost} Einheiten, Budget \
+             {budget}; {} Verbote, die meisten für {}: {} Einheiten). Die Befehlszeile ist auf 32767 Einheiten \
+             begrenzt, die Hälfte bleibt für die übrigen Argumente. Weniger Repositorys oder kürzere \
              Worktree-Namen im Vorhaben lassen sie passen.",
-            denials.len()
+            denials.len(),
+            biggest.0,
+            biggest.1
         )),
         _ => Ok(denials),
+    }
+}
+
+/// Merkt sich den Ordner, dessen `denials` die meisten Einheiten kosten.
+fn note_biggest(biggest: &mut (String, usize), folder: &str, denials: &[String]) {
+    let cost = denial_cost(denials);
+    if cost > biggest.1 {
+        *biggest = (folder.to_owned(), cost);
     }
 }
 

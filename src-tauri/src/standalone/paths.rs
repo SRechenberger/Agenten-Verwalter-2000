@@ -182,8 +182,15 @@ pub fn is_within(path: &Path, root: &Path) -> bool {
     path == root || path.starts_with(&format!("{root}/"))
 }
 
+/// Der Pfad mit `/` als Trenner. Unter Unix ist `\` ein Zeichen im Namen: `<Wurzel>\x` liegt dort nicht in
+/// `<Wurzel>`, für jede Wurzel; nur unter Windows ist `\` ein Trenner.
 fn slashed(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
 }
 
 fn ticket_patterns(allowed_rules: &[String]) -> GlobSet {
@@ -339,6 +346,32 @@ mod tests {
             &rules,
             &workspace.join(".scratchpad"),
         )
+    }
+
+    #[test]
+    fn a_backslash_is_a_name_character_below_unix_and_a_separator_on_windows() {
+        use super::is_within;
+
+        // Für jede Wurzel, nicht nur für `.worktrees/`.
+        for root in ["/work/repo", "/work/repo/.worktrees/own", "/home/x"] {
+            let sibling = format!("{root}\\x");
+            let below = format!("{root}\\x\\y");
+            assert_eq!(
+                is_within(std::path::Path::new(&sibling), std::path::Path::new(root)),
+                cfg!(windows),
+                "{sibling}"
+            );
+            assert_eq!(
+                is_within(std::path::Path::new(&below), std::path::Path::new(root)),
+                cfg!(windows),
+                "{below}"
+            );
+            // Mit `/` als Trenner liegt der Pfad darin, auf jeder Plattform.
+            assert!(is_within(
+                std::path::Path::new(&format!("{root}/x")),
+                std::path::Path::new(root)
+            ));
+        }
     }
 
     #[test]
