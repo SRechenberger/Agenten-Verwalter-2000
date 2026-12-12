@@ -472,8 +472,8 @@ impl SessionRegistry {
 
     /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen schreiben ihn mit Claude neben dem Repository sofort
     /// (`allow_write_now`), sonst ab ihrem nächsten Zug. Für einen Worktree unter `.worktrees/` gilt das nicht: Das
-    /// Komplement der Verbote sperrt ihn, bis die Regeln im nächsten Zug neu gebildet sind. Ruhende Prozesse enden gleich wie bei `add_repository`, ein laufender am Ende seines
-    /// Zugs (`stale_rules`).
+    /// Komplement der Verbote sperrt ihn, bis die Regeln im nächsten Zug neu gebildet sind. Ruhende Prozesse enden
+    /// gleich wie bei `add_repository`, ein laufender am Ende seines Zugs (`stale_rules`).
     pub fn refresh_worktree_rules(&self, app: &AppHandle, project_id: &str) {
         for session in self.project_members(project_id) {
             // Ein Fehler betrifft nur diese Session: Ihr nächster Start bekommt die Regeln trotzdem.
