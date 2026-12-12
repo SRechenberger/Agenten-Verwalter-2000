@@ -310,7 +310,7 @@ mod tests {
 
     use super::{Access, Roots, resolve, strictly_within};
     use crate::worktrees::model::WorktreeAccess;
-    use crate::worktrees::test_support::{InRepository, in_repository};
+    use crate::worktrees::test_support::{InRepository, in_repository, same_folder_rules};
     use crate::worktrees::{
         ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope, session_rules,
     };
@@ -448,9 +448,28 @@ mod tests {
     #[test]
     fn an_edit_folder_equal_to_the_read_only_folder_frees_nothing() {
         let world = in_repository();
-        // Derselbe Ordner in anderer Schreibweise: Er liegt nicht echt in sich selbst.
+        // Unter Unix ist die großgeschriebene Schreibweise ein anderer Ordner: Der Test zeigt, dass sie nichts
+        // freigibt, erreicht aber die Wache „nicht gleich“ nicht (dafür `a_strictly_equal_edit_folder_frees_nothing`).
         let same = format!("Edit(/{}/**)", world.repo.to_string_lossy().to_uppercase());
         let checked = roots(&world, &[same]);
         assert_eq!(checked.access(&world.repo.join("a.txt")), Access::ReadOnly);
+    }
+
+    #[test]
+    fn a_strictly_equal_edit_folder_frees_nothing() {
+        let world = in_repository();
+        for same in same_folder_rules(&world.repo) {
+            let checked = roots(&world, std::slice::from_ref(&same));
+            assert_eq!(
+                checked.access(&world.repo.join("a.txt")),
+                Access::ReadOnly,
+                "{same}"
+            );
+            assert_eq!(
+                checked.access(&world.own.join("f.txt")),
+                Access::Write,
+                "{same}"
+            );
+        }
     }
 }

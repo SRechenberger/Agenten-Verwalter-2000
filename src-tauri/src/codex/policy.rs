@@ -120,7 +120,7 @@ mod tests {
 
     use super::writable_roots;
     use crate::worktrees::model::WorktreeAccess;
-    use crate::worktrees::test_support::{InRepository, in_repository};
+    use crate::worktrees::test_support::{InRepository, in_repository, same_folder_rules};
     use crate::worktrees::{
         ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope, session_rules,
     };
@@ -187,6 +187,28 @@ mod tests {
                 .filter(|root| root.starts_with(&world.repo))
                 .collect();
             assert_eq!(inside, allowed, "{roots:?}");
+        }
+    }
+
+    #[test]
+    fn a_strictly_equal_edit_folder_frees_nothing_for_codex() {
+        let world = in_repository();
+        let workspace = world.base.path().join("workspace");
+        std::fs::create_dir_all(&workspace).expect("Workspace");
+        for same in same_folder_rules(&world.repo) {
+            let mut allowed = rules(&world, writing_station(&world));
+            allowed.push(same.clone());
+            let roots: Vec<PathBuf> = writable_roots(
+                &workspace,
+                std::slice::from_ref(&world.repo),
+                Path::new(""),
+                &allowed,
+            )
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+            assert!(!roots.contains(&world.repo), "{same}: {roots:?}");
+            assert!(roots.contains(&world.own), "{same}: {roots:?}");
         }
     }
 }

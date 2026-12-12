@@ -524,6 +524,8 @@ pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
 /// Höchstlänge der Verbote in UTF-16-Einheiten, je Regel 3 mehr für Trenner und Anführungszeichen. Unter
 /// Windows begrenzt `CreateProcessW` die ganze Befehlszeile auf 32 767 Einheiten; die Hälfte bleibt für die
 /// übrigen Argumente. Unter Unix gibt es keine solche Grenze.
+// ponytail: ein fester Anteil statt der Länge der ganzen Befehlszeile; über dem Budget verliert Claude den
+// eigenen Worktree (nur lesbar). Ausweg: die Verbote über `--settings` aus einer Datei übergeben, eigene Story.
 const DENIAL_BUDGET: Option<usize> = if cfg!(windows) {
     Some(WINDOWS_DENIAL_BUDGET)
 } else {

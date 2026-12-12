@@ -523,6 +523,23 @@ fn the_denials_stay_within_the_budget_and_fall_back_to_the_whole_folder() {
 }
 
 #[test]
+fn write_denials_applies_the_budget_of_the_platform() {
+    // Unter Linux gleichwertig; in der Windows-CI fängt der Test eine `write_denials` ohne Budget.
+    let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
+    rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
+    assert_ne!(
+        write_denials_within(&rules, None),
+        write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET))
+    );
+    let budget = if cfg!(windows) {
+        Some(WINDOWS_DENIAL_BUDGET)
+    } else {
+        None
+    };
+    assert_eq!(write_denials(&rules), write_denials_within(&rules, budget));
+}
+
+#[test]
 fn the_budget_counts_each_rule_with_its_separators() {
     let rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES[..1]);
     let full = write_denials_within(&rules, None);

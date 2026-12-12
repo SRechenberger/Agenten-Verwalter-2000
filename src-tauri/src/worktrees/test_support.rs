@@ -146,3 +146,9 @@ pub fn in_repository() -> InRepository {
     }
     world
 }
+
+/// `Edit`-Regeln, die `folder` in anderer Schreibweise nennen und doch streng derselbe Ordner sind (`/./`, `//`).
+pub fn same_folder_rules(folder: &Path) -> [String; 2] {
+    let path = super::rule_path(folder);
+    [format!("Edit({path}/./**)"), format!("Edit({path}//**)")]
+}
