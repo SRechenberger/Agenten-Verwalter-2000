@@ -33,8 +33,9 @@ impl ToolSet for WorktreeTools {
                               schon angelegter Worktree kommt unverändert zurück. Der Haupt-Checkout ist nur \
                               lesbar, und `git worktree add` ist gesperrt. Reicht der Platz nicht, lehnt der \
                               Verwalter ab und nennt Bedarf und freien Platz. Nächster Schritt: Mit Claude \
-                              schreibst du sofort im genannten Pfad, schon in diesem Zug (sensible Pfade wie .git, \
-                              .envrc oder .cargo fragen weiter), sonst ab deinem nächsten Zug; arbeite dort, committe, pushe nur, \
+                              schreibst du neben dem Repository sofort im genannten Pfad, schon in diesem Zug, \
+                              unter .worktrees/ und sonst ab deinem nächsten Zug (sensible Pfade wie .git, \
+                              .envrc oder .cargo fragen weiter); arbeite dort, committe, pushe nur, \
                               wenn du pushen darfst, und gib ihn dann mit worktree_release frei; ohne Push \
                               entscheidet der Nutzer im Postfach (Behalten oder Löschen). Soll eine Station \
                               darin arbeiten, nenne ihn im Plan im Feld worktree.",

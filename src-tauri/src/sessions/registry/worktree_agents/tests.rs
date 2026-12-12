@@ -1605,3 +1605,71 @@ fn a_waiting_station_measures_its_need_again_with_the_current_settings() {
     );
     assert!(registry.stations_waiting_for_space("p").is_empty());
 }
+
+#[test]
+fn a_worktree_of_an_inner_repository_is_created_in_its_worktrees_folder() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    let inner = with_inner_repository(&fixture);
+    let origin = fixture.base.path().join("inner-origin.git");
+    git(
+        fixture.base.path(),
+        &["init", "-q", "--bare", "-b", "dev", "inner-origin.git"],
+    );
+    crate::worktrees::test_support::commit_file(&inner, "a.txt", "a\n");
+    git(
+        &inner,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+    );
+    git(&inner, &["push", "-q", "origin", "dev"]);
+    let planned = managed::folder_for(&inner, "feat/i", WorktreeLocation::InRepository)
+        .expect("geplanter Ordner");
+    assert_eq!(planned, inner.join(".worktrees").join("feat-i"));
+    let (answer, changed) =
+        registry.request_worktree_by_tool("p", "m", "repo/inner", "feat/i", None, &plenty);
+    answer.expect("im Ordner des inneren Repositorys angelegt");
+    assert!(changed);
+    assert!(planned.exists(), "der geplante Ordner ist der angelegte");
+    // Die Form neben dem inneren Repository läge im Haupt-Checkout des äußeren und bleibt abgelehnt.
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    let (answer, changed) =
+        registry.request_worktree_by_tool("p", "m", "repo/inner", "feat/j", None, &plenty);
+    assert!(!changed);
+    assert!(answer.expect_err("abgelehnt").contains("Haupt-Checkout"));
+}
+
+#[test]
+fn write_now_holds_in_a_worktree_in_the_repository_with_its_limits() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    registry.add_session_for_test("n", "q", SessionStatus::Completed);
+    set_repositories(&registry, "n", &fixture);
+    for (project, session, branch) in [("p", "m", "feat/neu"), ("q", "n", "feat/fremd")] {
+        let (answer, _) =
+            registry.request_worktree_by_tool(project, session, "repo", branch, None, &plenty);
+        answer.expect("angelegt");
+    }
+    let own = fixture.repo.join(".worktrees").join("feat-neu");
+    let foreign = fixture.repo.join(".worktrees").join("feat-fremd");
+    let session = registry.get("m").expect("Session");
+    let state = session.lock();
+    let answered = |event: AgentEvent| {
+        matches!(
+            allow_write_now(&session, &state, event),
+            AgentEvent::SessionToolPermission { .. }
+        )
+    };
+    assert!(answered(permission_for("Write", &own.join("a.txt"))));
+    // Die Regel für sensible Pfade gilt im Worktree im Repository wie im Worktree daneben.
+    let mut envrc = permission_for("Write", &own.join(".envrc"));
+    if let AgentEvent::QuestionAsked { reason_type, .. } = &mut envrc {
+        *reason_type = Some("safetyCheck".to_owned());
+    }
+    assert!(!answered(envrc));
+    // Ein Worktree eines anderen Vorhabens im selben Repository und der Haupt-Checkout fragen weiter.
+    assert!(!answered(permission_for("Write", &foreign.join("a.txt"))));
+    assert!(!answered(permission_for(
+        "Write",
+        &fixture.repo.join("a.txt")
+    )));
+}

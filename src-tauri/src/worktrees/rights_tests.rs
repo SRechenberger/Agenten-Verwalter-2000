@@ -10,8 +10,8 @@ use super::model::WorktreeAccess;
 use super::test_support::{InRepository, TempDir, in_repository};
 use super::{
     ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WINDOWS_DENIAL_BUDGET,
-    WorktreeScope, class_without, is_folder_character, rule_path, session_rules, write_denials,
-    write_denials_within,
+    WorktreeScope, class_without, is_folder_character, may_write_now, rule_path, session_rules,
+    write_denials, write_denials_within,
 };
 
 // --- Nachbildung des Matchers ------------------------------------------------------------------------------
@@ -620,4 +620,142 @@ fn print_the_rules_for_the_measurement() {
     let denials = write_denials(&rules);
     let json = serde_json::json!({ "allowed": rules, "denied": denials });
     fs::write(out, json.to_string()).expect("Ausgabe");
+}
+
+// --- Über beide Lanes: Anlegen im Repository und Rechte ---------------------------------------------------------
+
+#[test]
+fn a_created_worktree_in_the_repository_is_writable_for_its_station() {
+    use std::path::PathBuf;
+
+    use super::managed::{CreateSpec, create};
+    use super::model::WorktreeAccess;
+    use super::test_support::{fixture, plenty};
+    use crate::agents::event::Mode;
+    use crate::settings::model::WorktreeLocation;
+    use crate::standalone::paths::{Access, Roots};
+
+    let fixture = fixture();
+    let made = create(
+        &CreateSpec {
+            repository: &fixture.repo,
+            branch: "feat/x",
+            base: None,
+            need_bytes: 0,
+            setup: None,
+            location: WorktreeLocation::default(),
+        },
+        &plenty,
+    )
+    .expect("angelegt");
+    let worktree = fixture.repo.join(super::IN_REPOSITORY_DIR).join("feat-x");
+    assert_eq!(
+        made.path, worktree,
+        "der Standard legt ihn im Repository an"
+    );
+    let rules = rules_of(
+        &fixture.repo,
+        &[&worktree],
+        WorktreeScope::Station(Some((worktree.clone(), WorktreeAccess::Write))),
+    );
+    // Claude: Der Haupt-Checkout ist gesperrt, der Worktree darin nicht.
+    let denials = compiled(&write_denials(&rules));
+    assert!(!is_denied(&denials, &at(&worktree, "f.txt")));
+    assert!(!is_denied(&denials, &at(&worktree, "src/f.txt")));
+    assert!(is_denied(&denials, &at(&fixture.repo, "start.txt")));
+    assert!(is_denied(&denials, &at(&fixture.repo, "neu.txt")));
+    // Codex: Der Worktree steht unter `writableRoots`, der Haupt-Checkout nicht.
+    let workspace = fixture.base.path().join("workspace");
+    fs::create_dir_all(&workspace).expect("Workspace");
+    let add_dirs = vec![fixture.repo.clone()];
+    let policy =
+        crate::codex::policy::turn_policy(Mode::Auto, &workspace, &add_dirs, Path::new(""), &rules);
+    let writable: Vec<PathBuf> = policy["sandboxPolicy"]["writableRoots"]
+        .as_array()
+        .expect("Liste")
+        .iter()
+        .map(|root| PathBuf::from(root.as_str().expect("Text")))
+        .collect();
+    assert!(writable.contains(&worktree), "{writable:?}");
+    assert!(!writable.contains(&fixture.repo), "{writable:?}");
+    // Eigener Agent: `Roots::access`.
+    let roots = Roots::from_args(
+        &workspace,
+        &add_dirs,
+        &rules,
+        &workspace.join(".scratchpad"),
+    );
+    assert_eq!(roots.access(&worktree.join("a.rs")), Access::Write);
+    assert_eq!(
+        roots.access(&fixture.repo.join("start.txt")),
+        Access::ReadOnly
+    );
+}
+
+fn write_input(path: &Path) -> serde_json::Value {
+    serde_json::json!({ "file_path": path.to_string_lossy() })
+}
+
+#[test]
+fn write_now_sees_a_worktree_in_the_repository_like_one_beside_it() {
+    let world = in_repository();
+    let beside = world.repo.with_file_name("repo-wt-b");
+    fs::create_dir_all(&beside).expect("Ordner");
+    let dirs = |active: &[&PathBuf]| ProjectWorktreeDirs {
+        active: active.iter().map(|dir| (*dir).clone()).collect(),
+        unmanaged: Vec::new(),
+        scope: WorktreeScope::Free,
+    };
+    for worktree in [&world.own, &beside] {
+        let dirs = dirs(&[worktree]);
+        assert!(
+            may_write_now(&dirs, "Write", &write_input(&worktree.join("neu.txt"))),
+            "{worktree:?}"
+        );
+        assert!(
+            !may_write_now(&dirs, "Write", &write_input(&world.repo.join("a.txt"))),
+            "der Haupt-Checkout bleibt nur lesbar"
+        );
+    }
+    // Ein Worktree im Repository, der nicht aktiv im Vorhaben ist (anderes Vorhaben, anderes Repository).
+    let foreign = world
+        .base
+        .path()
+        .join("work")
+        .join("fremd")
+        .join(".worktrees")
+        .join("x");
+    fs::create_dir_all(&foreign).expect("Ordner");
+    let own_only = dirs(&[&world.own]);
+    assert!(!may_write_now(
+        &own_only,
+        "Write",
+        &write_input(&world.other.join("f.txt"))
+    ));
+    assert!(!may_write_now(
+        &own_only,
+        "Write",
+        &write_input(&foreign.join("f.txt"))
+    ));
+}
+
+#[test]
+fn a_new_worktree_in_the_repository_is_denied_until_it_is_active_and_free_after() {
+    let world = in_repository();
+    let before = compiled(&write_denials(&rules_of(
+        &world.repo,
+        &[],
+        WorktreeScope::Free,
+    )));
+    // Vor dem Anlegen (und bis die Regeln neu gebildet sind) sperrt das Verbot `.worktrees/<b>/f`.
+    assert!(is_denied(&before, &at(&world.own, "f.txt")));
+    assert!(is_denied(&before, &at(&world.repo, ".worktrees/neu/f.txt")));
+    // Nach dem Neubilden mit dem aktiven Worktree ist er frei, ein anderer bleibt gesperrt.
+    let after = compiled(&write_denials(&rules_of(
+        &world.repo,
+        &[&world.own],
+        WorktreeScope::Free,
+    )));
+    assert!(!is_denied(&after, &at(&world.own, "f.txt")));
+    assert!(is_denied(&after, &at(&world.repo, ".worktrees/neu/f.txt")));
 }
