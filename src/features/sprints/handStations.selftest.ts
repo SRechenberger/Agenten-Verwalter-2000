@@ -1,5 +1,5 @@
 // Selbsttest der Handstationen (Taiga 436): `node src/features/sprints/handStations.selftest.ts` (`pnpm selftest`).
-import { releaseRelayLine } from '../implementation/masterTexts.ts';
+import { RELEASED_TITLE, releaseRelayLine } from '../implementation/masterTexts.ts';
 import { DEFAULT_HAND_STATIONS, handStationsText } from './sprintTexts.ts';
 
 let failed = 0;
@@ -46,6 +46,15 @@ check(
   'Sprint-Master nicht erreichbar',
   releaseRelayLine({ holder: 'user', forwardedBy: 'unreachable' }),
   'Sprint-Master nicht erreichbar, an dich weitergegeben',
+);
+check(
+  'der Tooltip der Freigabe-Marke passt auch zur Befehls-Karte: „Erledigt“ oder ▶, kein „durch dich“',
+  [
+    RELEASED_TITLE.includes('„Erledigt“'),
+    RELEASED_TITLE.includes('▶'),
+    RELEASED_TITLE.includes('durch dich'),
+  ],
+  [true, true, false],
 );
 
 if (failed > 0) {

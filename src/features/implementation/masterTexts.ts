@@ -25,7 +25,7 @@ export function returnsChip(returns: number): string {
 export const RELEASED_CHIP = '✓ freigegeben';
 export const RELEASED_MARK = '✓ vom Master freigegeben';
 export const RELEASED_TITLE =
-  'Der Master hat diese Station „durch dich“ freigegeben; „Erledigt“ bleibt bei dir.';
+  'Der Master hat diese Station freigegeben; „Erledigt“ oder ▶ bleibt bei dir.';
 
 /** Die Zeile unter der Marke, wo die Freigabe einer Handstation im Sprint liegt und wer sie weitergegeben hat. */
 export function releaseRelayLine(relay: ReleaseRelay): string {
