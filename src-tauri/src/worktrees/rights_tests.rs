@@ -9,8 +9,9 @@ use std::sync::OnceLock;
 use super::model::WorktreeAccess;
 use super::test_support::{InRepository, TempDir, in_repository};
 use super::{
-    CLASS_FIRST, CLASS_LAST, ProjectWorktreeDirs, RepositoryCheckout, SessionRepository,
+    ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WINDOWS_DENIAL_BUDGET,
     WorktreeScope, class_without, is_folder_character, rule_path, session_rules, write_denials,
+    write_denials_within,
 };
 
 // --- Nachbildung des Matchers ------------------------------------------------------------------------------
@@ -128,7 +129,8 @@ fn matches(tokens: &[Token], path: &[u16]) -> bool {
     }
 }
 
-/// Die Muster der Verbote, kompiliert. Jedes `Edit`-Verbot hat ein `Write`-Verbot mit demselben Muster.
+/// Die Muster der `Edit`-Verbote, kompiliert: Claude Code prüft auch Write nur gegen sie (Gegenprobe der Lane
+/// rechte, Fix-Runde 1). Ein `Write`-Verbot gibt es nur zu `<Ordner>/**`, mit `Edit`-Verbot daneben.
 fn compiled(denials: &[String]) -> Vec<Vec<Token>> {
     let patterns = |tool: &str| -> Vec<String> {
         denials
@@ -142,7 +144,12 @@ fn compiled(denials: &[String]) -> Vec<Vec<Token>> {
             .collect()
     };
     let edits = patterns("Edit(");
-    assert_eq!(edits, patterns("Write("), "Edit und Write paarweise");
+    for write in patterns("Write(") {
+        assert!(
+            write.ends_with("/**") && edits.contains(&write),
+            "Write ohne Edit: {write}"
+        );
+    }
     edits
         .iter()
         .map(|pattern: &String| compile(pattern))
@@ -244,11 +251,7 @@ fn claude_denies_the_main_checkout_but_not_the_own_worktree_inside() {
     let world = in_repository();
     let rules = writing_station(&world);
     let denials = compiled(&write_denials(&rules));
-    let below_space = CLASS_FIRST <= '\u{1}';
     for (name, relative, writable) in targets() {
-        if name == "T17" && !below_space {
-            continue;
-        }
         assert_eq!(
             !is_denied(&denials, &at(&world.repo, relative)),
             writable,
@@ -413,9 +416,138 @@ fn an_edit_folder_equal_to_the_read_only_folder_frees_nothing() {
 #[test]
 fn a_name_outside_the_folder_characters_denies_the_whole_folder() {
     let world = in_repository();
-    let odd = world.own.with_file_name("ow[n]");
-    let rules = rules_of(&world.repo, &[&odd], WorktreeScope::Free);
-    assert_eq!(write_denials(&rules), denials_before(&rules));
+    // `ow[n]` fällt schon als Platzhalter heraus, `ä` und `a b` erst an `is_plain`.
+    for name in ["ow[n]", "ä", "a b", "xä"] {
+        let odd = world.own.with_file_name(name);
+        let rules = rules_of(&world.repo, &[&odd], WorktreeScope::Free);
+        assert!(
+            rules.contains(&format!("Edit({}/**)", rule_path(&odd))),
+            "{name}: {rules:?}"
+        );
+        assert_eq!(write_denials(&rules), denials_before(&rules), "{name}");
+    }
+}
+
+#[test]
+fn the_main_checkout_matches_its_edit_folders_without_ascii_case() {
+    let world = in_repository();
+    let repo = rule_path(&world.repo);
+    let swapped: String = repo
+        .chars()
+        .map(|character: char| {
+            if character.is_ascii_lowercase() {
+                character.to_ascii_uppercase()
+            } else {
+                character.to_ascii_lowercase()
+            }
+        })
+        .collect();
+    assert_ne!(repo, swapped);
+    // Der nur lesbare Ordner in anderer ASCII-Schreibweise als die `Edit`-Ordner, wie unter Windows möglich.
+    let whole = format!("Read({repo}/**)");
+    let rules: Vec<String> = writing_station(&world)
+        .into_iter()
+        .map(|rule: String| {
+            if rule == whole {
+                format!("Read({swapped}/**)")
+            } else {
+                rule
+            }
+        })
+        .collect();
+    assert!(rules.contains(&format!("Read({swapped}/**)")));
+    let denials = write_denials(&rules);
+    assert!(!denials.contains(&format!("Edit({swapped}/**)")));
+    let denials = compiled(&denials);
+    assert!(!is_denied(&denials, &at(&world.own, "f.txt")));
+    assert!(is_denied(&denials, &at(&world.repo, "a.txt")));
+    assert!(is_denied(&denials, &at(&world.other, "f.txt")));
+}
+
+// --- Budget ---------------------------------------------------------------------------------------------------
+
+/// Die Regeln einer Nicht-Station mit `names` als aktiven Worktrees unter `<repo>/.worktrees/`, nur als Text.
+fn rules_with_worktrees(repo: &str, names: &[&str]) -> Vec<String> {
+    let mut rules = vec![format!("Read({repo}/**)")];
+    for name in names {
+        rules.push(format!("Edit({repo}/.worktrees/{name}/**)"));
+        rules.push(format!("Read({repo}/.worktrees/{name}/**)"));
+    }
+    rules
+}
+
+fn cost(denials: &[String]) -> usize {
+    denials
+        .iter()
+        .map(|denial: &String| denial.encode_utf16().count() + 3)
+        .sum()
+}
+
+const LONG_NAMES: [&str; 3] = [
+    "feat-worktrees-im-repo",
+    "feat-worktrees-im-repo-rechte",
+    "fix-nacharbeiten-434",
+];
+const FIRST_REPO: &str = "//home/srechenberger/Coding/Agenten-Verwalter-2000";
+const SECOND_REPO: &str = "//home/srechenberger/Coding/Agenten-Verwalter-2000-zwei";
+
+#[test]
+fn the_denials_stay_within_the_budget_and_fall_back_to_the_whole_folder() {
+    // Der Fall aus dem Review: zwei Repositorys mit je drei langen Worktree-Namen.
+    let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
+    rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
+    let denials = write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET));
+    assert!(
+        cost(&denials) <= WINDOWS_DENIAL_BUDGET,
+        "{}",
+        cost(&denials)
+    );
+    // Der erste passt mit Komplement, der zweite bleibt ganz gesperrt, im Zweifel zu.
+    assert!(!denials.contains(&format!("Edit({FIRST_REPO}/**)")));
+    for tool in ["Edit", "Write"] {
+        assert!(denials.contains(&format!("{tool}({SECOND_REPO}/**)")));
+    }
+    let compiled_denials = compiled(&denials);
+    for name in LONG_NAMES {
+        let first = format!("{FIRST_REPO}/.worktrees/{name}/f.txt");
+        let second = format!("{SECOND_REPO}/.worktrees/{name}/f.txt");
+        assert!(!is_denied(&compiled_denials, &first), "{first}");
+        assert!(is_denied(&compiled_denials, &second), "{second}");
+    }
+    assert!(is_denied(&compiled_denials, &format!("{FIRST_REPO}/a.txt")));
+    // Passt kein Komplement, bleibt es wörtlich wie vorher.
+    assert_eq!(
+        write_denials_within(&rules, Some(0)),
+        denials_before(&rules)
+    );
+}
+
+#[test]
+fn the_budget_counts_each_rule_with_its_separators() {
+    let rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES[..1]);
+    let full = write_denials_within(&rules, None);
+    let exact = cost(&full);
+    assert_eq!(write_denials_within(&rules, Some(exact)), full);
+    assert_eq!(
+        write_denials_within(&rules, Some(exact - 1)),
+        denials_before(&rules)
+    );
+}
+
+#[test]
+fn without_a_budget_every_complement_comes() {
+    let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
+    rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
+    let denials = write_denials_within(&rules, None);
+    assert!(cost(&denials) > WINDOWS_DENIAL_BUDGET, "{}", cost(&denials));
+    let compiled_denials = compiled(&denials);
+    for repo in [FIRST_REPO, SECOND_REPO] {
+        assert!(!denials.contains(&format!("Edit({repo}/**)")));
+        for name in LONG_NAMES {
+            let path = format!("{repo}/.worktrees/{name}/f.txt");
+            assert!(!is_denied(&compiled_denials, &path), "{path}");
+        }
+    }
 }
 
 #[test]
@@ -432,7 +564,8 @@ fn every_class_holds_each_character_but_the_excluded_ones() {
         let [Token::Class(marks)] = tokens.as_slice() else {
             panic!("keine Klasse: {class:?}");
         };
-        for unit in CLASS_FIRST as u16..=CLASS_LAST as u16 {
+        // Die Grenzen wörtlich: U+0001 (Gegenprobe der Lane rechte) bis U+FFFF (Messung).
+        for unit in 0x0001..=0xFFFF_u16 {
             let lower =
                 char::from_u32(u32::from(unit)).map(|character| character.to_ascii_lowercase());
             let expected = unit != u16::from(b'/') && !lower.is_some_and(|c| excluded.contains(&c));
@@ -442,10 +575,8 @@ fn every_class_holds_each_character_but_the_excluded_ones() {
                 "{excluded:?}: U+{unit:04X} in {class:?}"
             );
         }
-        // Unter der Untergrenze liegt nichts in der Klasse.
-        for unit in 1..CLASS_FIRST as u16 {
-            assert!(!marks[usize::from(canonical(unit))], "U+{unit:04X}");
-        }
+        // Unter der Untergrenze liegt nur NUL, und das nicht in der Klasse.
+        assert!(!marks[0], "U+0000");
         // Kein Bereich beginnt oder endet mit `]`, `/` oder `\`.
         let inner: Vec<char> = class
             .trim_start_matches('[')

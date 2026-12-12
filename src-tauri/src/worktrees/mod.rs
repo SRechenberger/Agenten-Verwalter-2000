@@ -514,8 +514,26 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 /// schlägt ein Verbot jede Freigabe, ein Verbots-Glob sperrte also auch die eigenen Worktrees.
 ///
 /// Liegen `Edit`-Ordner im nur lesbaren Ordner (eigene Worktrees unter `.worktrees/`), verbieten die Muster
-/// von `complement` alles darin außer ihnen; sonst bleibt es bei `<Ordner>/**`.
+/// von `complement` alles darin außer ihnen, nur als `Edit(…)`: Claude Code prüft auch das Werkzeug Write nur
+/// gegen `Edit`-Verbote (Gegenprobe der Lane rechte, Fix-Runde 1, Claude Code 2.1.296, 2026-12-12: neue und
+/// vorhandene Dateien per Write gesperrt, in `auto` und `acceptEdits`). Sonst bleibt es bei `<Ordner>/**`.
 pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
+    write_denials_within(allowed_rules, DENIAL_BUDGET)
+}
+
+/// Höchstlänge der Verbote in UTF-16-Einheiten, je Regel 3 mehr für Trenner und Anführungszeichen. Unter
+/// Windows begrenzt `CreateProcessW` die ganze Befehlszeile auf 32 767 Einheiten; die Hälfte bleibt für die
+/// übrigen Argumente. Unter Unix gibt es keine solche Grenze.
+const DENIAL_BUDGET: Option<usize> = if cfg!(windows) {
+    Some(WINDOWS_DENIAL_BUDGET)
+} else {
+    None
+};
+const WINDOWS_DENIAL_BUDGET: usize = 16_000;
+
+/// `write_denials` mit `budget`: Passt das Komplement eines nur lesbaren Ordners in der Reihenfolge der Regeln
+/// nicht mehr hinein, bleibt dieser Ordner bei `<Ordner>/**`, im Zweifel zu.
+fn write_denials_within(allowed_rules: &[String], budget: Option<usize>) -> Vec<String> {
     let inner = |prefix: &str, rule: &str| -> Option<String> {
         rule.strip_prefix(prefix)?
             .strip_suffix(')')
@@ -530,14 +548,48 @@ pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
         .filter_map(|pattern: &String| pattern.strip_suffix("/**"))
         .filter(|dir: &&str| !dir.contains(['*', '?', '[', '{']))
         .collect();
-    allowed_rules
+    // Je nur lesbarem Ordner die Verbote wie bisher und, falls `Edit`-Ordner darin liegen, das Komplement.
+    let folders: Vec<(String, Vec<String>, Option<Vec<String>>)> = allowed_rules
         .iter()
         .filter_map(|rule: &String| inner("Read(", rule))
         .filter(|pattern: &String| !written.contains(pattern))
         .filter(|pattern: &String| !pattern.trim_end_matches("/**").contains('*'))
-        .flat_map(|pattern: String| denied_patterns(pattern, &written_dirs))
-        .flat_map(|pattern: String| [format!("Edit({pattern})"), format!("Write({pattern})")])
-        .collect()
+        .map(|pattern: String| {
+            let complement = complement_patterns(&pattern, &written_dirs).map(|patterns| {
+                patterns
+                    .iter()
+                    .map(|pattern: &String| format!("Edit({pattern})"))
+                    .collect()
+            });
+            let whole = vec![format!("Edit({pattern})"), format!("Write({pattern})")];
+            (pattern, whole, complement)
+        })
+        .collect();
+    let cost = |rules: &[String]| -> usize {
+        rules
+            .iter()
+            .map(|rule: &String| rule.encode_utf16().count() + 3)
+            .sum()
+    };
+    let mut total: usize = folders.iter().map(|(_, whole, _)| cost(whole)).sum();
+    let mut denials: Vec<String> = Vec::new();
+    for (pattern, whole, complement) in folders {
+        let Some(complement) = complement else {
+            denials.extend(whole);
+            continue;
+        };
+        let with_complement = total - cost(&whole) + cost(&complement);
+        if budget.is_none_or(|budget: usize| with_complement <= budget) {
+            total = with_complement;
+            denials.extend(complement);
+        } else {
+            eprintln!(
+                "Schreibverbote über dem Budget: {pattern} bleibt ganz gesperrt, eigene Worktrees darin sind für Claude nur lesbar"
+            );
+            denials.extend(whole);
+        }
+    }
+    denials
 }
 
 /// Erstes und letztes Zeichen der Klassen in `complement`. Bis U+FFFF reicht die Messung (Fix-Runde 1 der Lane
@@ -547,11 +599,10 @@ const CLASS_FIRST: char = '\u{1}';
 const CLASS_LAST: char = '\u{FFFF}';
 
 /// Die Muster, die `<Ordner>/**` ohne die `Edit`-Ordner darin verbieten. Liegt keiner darin oder hat ein Name
-/// auf dem Weg zu einem ein Zeichen außer `is_folder_character`, bleibt es bei `<Ordner>/**`: im Zweifel zu.
-fn denied_patterns(pattern: String, written_dirs: &[&str]) -> Vec<String> {
-    let Some(dir) = pattern.strip_suffix("/**") else {
-        return vec![pattern];
-    };
+/// auf dem Weg zu einem ein Zeichen außer `is_folder_character`, `None`: Es bleibt bei `<Ordner>/**`, im
+/// Zweifel zu.
+fn complement_patterns(pattern: &str, written_dirs: &[&str]) -> Option<Vec<String>> {
+    let dir = pattern.strip_suffix("/**")?;
     // Claude vergleicht ohne Groß/Klein (D3 der Messung); ein `Edit`-Ordner gleich `dir` liegt nicht darin.
     let paths: Vec<Vec<&str>> = written_dirs
         .iter()
@@ -563,11 +614,11 @@ fn denied_patterns(pattern: String, written_dirs: &[&str]) -> Vec<String> {
         .collect();
     let is_plain = |name: &&str| !name.is_empty() && name.chars().all(is_folder_character);
     if paths.is_empty() || !paths.iter().flatten().all(is_plain) {
-        return vec![pattern];
+        return None;
     }
     let mut patterns: Vec<String> = Vec::new();
     complement(dir, &paths, &mut patterns);
-    patterns
+    Some(patterns)
 }
 
 /// Verbietet unter `base` jeden Namen außer den ersten Namen der `paths` und steigt in diese ab; ein leerer

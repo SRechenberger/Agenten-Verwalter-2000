@@ -240,14 +240,44 @@ pub fn edit_roots(allowed_rules: &[String]) -> Vec<PathBuf> {
 }
 
 /// Liegt `path` in einem der nur lesbaren Ordner `denied`, ohne in einem Ordner aus `edits` zu liegen, der
-/// echt darin liegt (ADR 093)? Ein `Edit`-Ordner gleich dem nur lesbaren Ordner gibt nichts frei.
+/// echt darin liegt (ADR 093)? Ein `Edit`-Ordner gleich dem nur lesbaren Ordner gibt nichts frei. Die Sperre
+/// prüft großzügig (`is_within`), die Ausnahme streng (`is_strictly_within`): Großzügig geprüft öffnete sie.
 pub fn is_read_only(path: &Path, denied: &[PathBuf], edits: &[PathBuf]) -> bool {
     denied.iter().any(|root: &PathBuf| {
         is_within(path, root)
             && !edits.iter().any(|edit: &PathBuf| {
-                is_within(path, edit) && is_within(edit, root) && !is_within(root, edit)
+                is_strictly_within(path, edit)
+                    && is_strictly_within(edit, root)
+                    && !is_strictly_within(root, edit)
             })
     })
+}
+
+fn is_strictly_within(path: &Path, root: &Path) -> bool {
+    match (path.to_str(), root.to_str()) {
+        (Some(path), Some(root)) => strictly_within(path, root, cfg!(windows)),
+        _ => false,
+    }
+}
+
+/// Liegt `path` Komponente für Komponente in `root` (oder ist es)? Unter Unix exakt, `\` ist dort ein Zeichen
+/// im Namen; unter Windows (`windows`) `\` und `/` als Trenner, ASCII ohne Groß/Klein, nie Unicode-
+/// Kleinschreibung. Ein `..` gilt als nicht darin.
+fn strictly_within(path: &str, root: &str, windows: bool) -> bool {
+    let parts = |text: &'_ str| -> Vec<String> {
+        text.split(|character: char| character == '/' || (windows && character == '\\'))
+            .filter(|part: &&str| !part.is_empty() && *part != ".")
+            .map(|part: &str| {
+                if windows {
+                    part.to_ascii_lowercase()
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect()
+    };
+    let (path, root) = (parts(path), parts(root));
+    !path.iter().chain(&root).any(|part: &String| part == "..") && path.starts_with(&root)
 }
 
 /// `Edit(//c/Users/x/repo-wt-*/**)` → `C:/Users/x/repo-wt-*/**`; andere Regeln → `None`.
@@ -278,7 +308,7 @@ fn prefixed_pattern(prefix: &str, rule: &str) -> Option<String> {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Access, Roots, resolve};
+    use super::{Access, Roots, resolve, strictly_within};
     use crate::worktrees::model::WorktreeAccess;
     use crate::worktrees::test_support::{InRepository, in_repository};
     use crate::worktrees::{
@@ -343,6 +373,75 @@ mod tests {
         for path in paths {
             assert_eq!(roots.access(&path), Access::ReadOnly, "{path:?}");
         }
+    }
+
+    /// Eingaben aus dem Review (rechte-2, Befund 2), auf dem Weg von `checked_path`: erst `resolve`, dann
+    /// `access`. Unter Unix ist `\` ein Zeichen im Namen und Groß/Klein ein anderer Ordner.
+    #[test]
+    fn the_exception_for_the_own_worktree_is_strict() {
+        let world = in_repository();
+        let roots = roots(&world, &[]);
+        let worktrees = world.own.parent().expect("Ordner").to_path_buf();
+        let on_windows = if cfg!(windows) {
+            Access::Write
+        } else {
+            Access::ReadOnly
+        };
+        for (raw, expected) in [
+            ("own\\x.txt", on_windows),
+            ("own\\..\\..\\a.txt", Access::ReadOnly),
+            ("../.wor\u{212A}trees/own/f.txt", Access::ReadOnly),
+            ("../.WORKTREES/own/f.txt", on_windows),
+            ("../.Worktrees/Own/f.txt", on_windows),
+        ] {
+            let path = resolve(&worktrees, raw);
+            assert_eq!(roots.access(&path), expected, "{raw}: {path:?}");
+        }
+    }
+
+    #[test]
+    fn strictly_within_compares_by_component() {
+        // Unix: exakt, `\` gehört zum Namen. Windows: `\` und `/` trennen, ASCII ohne Groß/Klein, kein
+        // Unicode-Kleinschreiben.
+        let own = "/r/.worktrees/own";
+        let windows_own = "c:/r/.worktrees/own";
+        for (path, root, windows, expected) in [
+            ("/r/.worktrees/own/f", own, false, true),
+            ("/r/.worktrees/own", "/r/.worktrees/own/", false, true),
+            ("/r/.worktrees/own\\x", own, false, false),
+            ("/r/.worktrees/ownx/f", own, false, false),
+            ("/r/.WORKTREES/own/f", own, false, false),
+            ("/r/.worktrees/own/../a", own, false, false),
+            ("C:\\R\\.WORKTREES\\Own\\f", windows_own, true, true),
+            (
+                "c:/r/.worktrees/own\\x",
+                "C:\\r\\.worktrees\\own",
+                true,
+                true,
+            ),
+            ("c:/r/.wor\u{212A}trees/own/f", windows_own, true, false),
+            ("c:/r/.worktrees/own\\..\\..\\a", windows_own, true, false),
+            ("c:/r/.worktrees/own2/f", windows_own, true, false),
+            ("d:/r/.worktrees/own/f", windows_own, true, false),
+        ] {
+            assert_eq!(
+                strictly_within(path, root, windows),
+                expected,
+                "{path} in {root}, windows: {windows}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_folder_above_the_read_only_folder_frees_nothing() {
+        let world = in_repository();
+        let above = world.repo.parent().expect("Ordner");
+        let rule = format!("Edit(/{}/**)", above.to_string_lossy());
+        let checked = roots(&world, &[rule]);
+        assert_eq!(checked.access(&world.repo.join("a.txt")), Access::ReadOnly);
+        assert_eq!(checked.access(&world.other.join("f.txt")), Access::ReadOnly);
+        assert_eq!(checked.access(&world.own.join("f.txt")), Access::Write);
     }
 
     #[cfg(unix)]
