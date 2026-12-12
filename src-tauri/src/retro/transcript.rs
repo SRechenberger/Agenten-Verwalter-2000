@@ -82,7 +82,7 @@ fn retro_block(entry: &ChatEntry, traces: &RuleTraces, with_ok: bool) -> Option<
     };
     // Bei einem Shell-Aufruf steht hinter dem Ziel sein letzter Befehl: er setzt den Exit-Code.
     let end = match traces.tool_last_lines.get(tool_use_id) {
-        Some(last_line) => format!(" … {last_line}"),
+        Some(last_line) => format!(" · letzte Zeile: {last_line}"),
         None => String::new(),
     };
     let text = match traces.tool_errors.get(tool_use_id) {
@@ -240,7 +240,7 @@ mod tests {
             retro_transcript(&entries, &traces(Some("Exit code 143"), Some("wait $mb")));
         assert_eq!(
             text,
-            "Werkzeug fehlgeschlagen: Bash mb=$! … … wait $mb — Exit code 143"
+            "Werkzeug fehlgeschlagen: Bash mb=$! … · letzte Zeile: wait $mb — Exit code 143"
         );
     }
 
@@ -248,7 +248,21 @@ mod tests {
     fn failed_shell_call_without_error_text_ends_after_its_last_line() {
         let entries = [failed("Bash", "mb=$! …")];
         let (text, _) = retro_transcript(&entries, &traces(None, Some("wait $mb")));
-        assert_eq!(text, "Werkzeug fehlgeschlagen: Bash mb=$! … … wait $mb");
+        assert_eq!(
+            text,
+            "Werkzeug fehlgeschlagen: Bash mb=$! … · letzte Zeile: wait $mb"
+        );
+    }
+
+    #[test]
+    fn truncated_last_line_shows_as_one_marked_line() {
+        let entries = [failed("Bash", "a …")];
+        let (text, _) = retro_transcript(&entries, &traces(None, Some("…rwalter-2000; ls x")));
+        assert_eq!(
+            text,
+            "Werkzeug fehlgeschlagen: Bash a … · letzte Zeile: …rwalter-2000; ls x"
+        );
+        assert!(!text.contains("… …"));
     }
 
     #[test]

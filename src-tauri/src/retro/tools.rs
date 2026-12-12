@@ -456,7 +456,11 @@ fn build_call(
     if matches!(status, CallStatus::Failed(_))
         && let Some(last_line) = traces.tool_last_lines.get(source.tool_use_id)
     {
-        let _ = write!(labels.display, " … {}", normalizer.full(last_line));
+        let _ = write!(
+            labels.display,
+            " · letzte Zeile: `{}`",
+            normalizer.full(last_line)
+        );
     }
     let script = source
         .summary
@@ -1099,7 +1103,7 @@ mod tests {
     fn failed_shell_call_trace_shows_its_last_line() {
         let line = failed_call_line("Bash", "a=1\nwait $mb", "Exit code 2", Some("ls x"));
         assert!(
-            line.starts_with("1. Bash `a=1` (+1 Zeilen) … ls x · FEHLER: "),
+            line.starts_with("1. Bash `a=1` (+1 Zeilen) · letzte Zeile: `ls x` · FEHLER: "),
             "{line}"
         );
     }
