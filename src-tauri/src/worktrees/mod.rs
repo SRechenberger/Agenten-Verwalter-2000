@@ -2,9 +2,12 @@
 //! App-Worktrees von Sessions vor ADR 010 und Ordner ohne Git.
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+use serde_json::Value;
+
+use crate::changes::attribution::{NORMALIZED_SEPARATOR, normalize_path};
 use crate::db::repositories::RepositoryRow;
 use crate::error::CommandError;
 use crate::filesystem::native_path;
@@ -21,6 +24,11 @@ pub(crate) mod test_support;
 mod tests;
 pub mod tools;
 pub mod watch;
+
+/// „1 Datei“, „2 Dateien“: `one` bei genau 1, sonst `many`.
+pub fn counted(count: u32, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
 
 /// Namensregel eines Ticket-Worktrees: Nachbarordner `<Ordner des Repositorys>-wt-<Name>`.
 pub const TICKET_WORKTREE_INFIX: &str = "-wt-";
@@ -307,33 +315,8 @@ pub fn remove_clean(workspace: &Path, repositories: &[SessionRepository]) {
     let _ = fs::remove_dir(workspace);
 }
 
-/// Freigaben für `--allowedTools`: je Haupt-Checkout `Edit(…)` und `Read(…)` auf alle
-/// Ticket-Worktrees `<Ordner>-wt-*` daneben. Schreibweise belegt am 2026-09-30 mit Claude Code
-/// 2.1.284: ein absoluter Pfad beginnt mit `//`, das Laufwerk klein und ohne Doppelpunkt;
-/// `Edit`-Regeln decken alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude.
-pub fn permission_rules(repositories: &[SessionRepository]) -> Vec<String> {
-    let mut rules: Vec<String> = Vec::new();
-    for repository in repositories {
-        if !matches!(repository.checkout, RepositoryCheckout::Main) {
-            continue;
-        }
-        let path = &repository.repository_path;
-        let (Some(parent), Some(folder_name)) = (path.parent(), path.file_name()) else {
-            continue;
-        };
-        let pattern = format!(
-            "{}/{}{TICKET_WORKTREE_INFIX}*/**",
-            rule_path(parent),
-            folder_name.to_string_lossy()
-        );
-        rules.push(format!("Edit({pattern})"));
-        rules.push(format!("Read({pattern})"));
-    }
-    rules
-}
-
 /// Leseregeln für Ordner, die der Agent nur lesen darf (S2, ADR 084): je Ordner `Read(<Ordner>/**)` in der
-/// Schreibweise von `permission_rules`. Ohne `Edit`-Regel mit demselben Muster gilt der Ordner überall als
+/// Schreibweise von `session_rules`. Ohne `Edit`-Regel mit demselben Muster gilt der Ordner überall als
 /// nur lesbar: `write_denials` (Claude), `Roots` (eigener Agent), nicht in `writableRoots` (Codex).
 pub fn read_only_rules(dirs: &[PathBuf]) -> Vec<String> {
     dirs.iter()
@@ -407,7 +390,9 @@ pub struct ProjectWorktreeDirs {
     pub scope: WorktreeScope,
 }
 
-/// Die Regeln einer Session in der Schreibweise von `permission_rules` (ADR 093):
+/// Die Regeln einer Session für `--allowedTools` (ADR 093). Schreibweise belegt am 2026-09-30 mit Claude Code
+/// 2.1.284: ein absoluter Pfad beginnt mit `//`, das Laufwerk klein und ohne Doppelpunkt; `Edit`-Regeln decken
+/// alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude (`rule_path`):
 /// - je aktiver Worktree des Vorhabens `Edit` und `Read`; eine Station bekommt `Edit` nur für ihren eigenen
 ///   bei `write`, die übrigen nur mit `Read`
 /// - je Haupt-Checkout und inneres Repository `Read` ohne `Edit`, daraus macht `write_denials` die Verbote,
@@ -462,6 +447,63 @@ pub fn session_rules(
     }
     rules.extend(read_only_rules(&project.unmanaged));
     rules
+}
+
+/// Die Schreibwerkzeuge, deren Rechte-Abfrage `may_write_now` beantworten darf.
+const WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+
+/// Darf der Verwalter die Rechte-Abfrage eines Schreibwerkzeugs sofort mit `allow` beantworten (Schreibrecht
+/// sofort, ADR 093)? Nur für eine Nicht-Station (`WorktreeScope::Free`), nur für `WRITE_TOOLS` und nur, wenn
+/// der Pfad nach dem Auflösen der Links in einem aktiven Worktree des Vorhabens liegt und in keinem Bestand.
+/// Das ist höchstens, was `session_rules` beim nächsten Start erlaubte. Im Zweifel `false`: Dann fragt der
+/// Verwalter wie bisher den Nutzer.
+///
+/// ponytail: Prüfen und Schreiben sind zwei Schritte; ein Link, den der Agent dazwischen setzt, fiele
+/// durch, die Regeln der Kommandozeile haben dieselbe Lücke. Ausweg: kein.
+pub fn may_write_now(dirs: &ProjectWorktreeDirs, tool: &str, input: &Value) -> bool {
+    if dirs.scope != WorktreeScope::Free || !WRITE_TOOLS.contains(&tool) {
+        return false;
+    }
+    let key = if tool == "NotebookEdit" {
+        "notebook_path"
+    } else {
+        "file_path"
+    };
+    let Some(path) = input.get(key).and_then(Value::as_str).map(Path::new) else {
+        return false;
+    };
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    let Some(target) = resolved(path) else {
+        return false;
+    };
+    let target = normalize_path(&target.to_string_lossy());
+    let is_inside = |dir: &PathBuf| -> bool {
+        resolved(dir).is_some_and(|dir: PathBuf| {
+            let dir = normalize_path(&dir.to_string_lossy());
+            target.starts_with(&format!("{dir}{NORMALIZED_SEPARATOR}"))
+        })
+    };
+    dirs.active.iter().any(is_inside) && !dirs.unmanaged.iter().any(is_inside)
+}
+
+/// Der Pfad mit aufgelösten Links, soweit er existiert: Der tiefste vorhandene Vorfahr wird aufgelöst, eine
+/// neue Datei hängt dahinter. `None` bei einem Link, der sich nicht auflösen lässt (hängend, Schleife).
+fn resolved(path: &Path) -> Option<PathBuf> {
+    let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
+    let mut current = path;
+    loop {
+        // `symlink_metadata` sieht auch einen hängenden Link: Er darf nicht als „fehlt“ gelten, sonst
+        // schriebe die Datei hinter ihm außerhalb.
+        if fs::symlink_metadata(current).is_ok() {
+            let mut base = fs::canonicalize(current).ok()?;
+            base.extend(rest.iter().rev());
+            return Some(base);
+        }
+        rest.push(current.file_name()?);
+        current = current.parent()?;
+    }
 }
 
 /// Die Schreibverbote für `--disallowedTools`: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster

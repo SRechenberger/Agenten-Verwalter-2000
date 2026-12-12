@@ -22,6 +22,7 @@ import { SegmentGroup } from '@/features/implementation/SegmentGroup';
 import type { OnError } from '@/lib/bindings/OnError';
 import type { StationOptions } from '@/lib/bindings/StationOptions';
 import type { StationView } from '@/lib/bindings/StationView';
+import { isSettled } from '@/features/implementation/stationLive';
 import { setStationAutoResume, setStationOptions } from '@/lib/implementation';
 import type { ActionError } from '@/lib/useActionError';
 
@@ -127,7 +128,7 @@ export function StationAutomationSection({
           label={AUTO_RESUME_LABEL}
           options={autoStartOptions(isImplementationResuming)}
           value={station.autoResume}
-          disabled={station.state === 'done' || isLocked}
+          disabled={isSettled(station.state) || isLocked}
           onChange={(value: boolean | null): void => {
             run(() => setStationAutoResume(implementationId, station.id, value), NOT_SAVED);
           }}
@@ -142,7 +143,7 @@ export function StationAutomationSection({
           label={ON_ERROR_LABEL}
           options={ON_ERROR_OPTIONS}
           value={station.onError}
-          disabled={station.state === 'done' || isLocked}
+          disabled={isSettled(station.state) || isLocked}
           onChange={(onError: OnError): void => {
             save({ onError });
           }}

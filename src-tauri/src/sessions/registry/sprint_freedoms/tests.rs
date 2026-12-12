@@ -1185,6 +1185,57 @@ fn h5_confirm_needs_the_setting_when_it_was_switched_after_the_release() {
     );
 }
 
+fn discard(world: &World, station_id: &str) {
+    world
+        .registry
+        .database
+        .with(|connection| {
+            connection.execute(
+                "UPDATE implementation_stations SET discarded_at = 1 WHERE id = ?1",
+                [station_id],
+            )?;
+            Ok(())
+        })
+        .expect("verworfen");
+}
+
+#[test]
+fn h5_a_station_discarded_after_the_release_is_closed_without_a_start() {
+    for by in ["you", "command"] {
+        let world = world("h5-verworfen");
+        set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+        let (_, station_id) = release(&world, by);
+        discard(&world, &station_id);
+        for answer in ["confirm", "forward"] {
+            assert_eq!(
+                world
+                    .registry
+                    .confirm_release(&world.sprint_master.id, &station_id, answer, None),
+                Err(freedoms::no_open_release(&station_id)),
+                "{by} {answer}"
+            );
+        }
+        assert!(world.registry.release_relay_of(&station_id).is_none());
+    }
+}
+
+#[test]
+fn h1_a_discarded_station_cannot_be_released() {
+    for by in ["you", "command"] {
+        let world = world("h1-verworfen");
+        let (view, station_id) = child_hand_station(&world, by);
+        discard(&world, &station_id);
+        assert!(
+            world
+                .registry
+                .begin_release(&world.child_a.id, &view.id, &station_id)
+                .is_err(),
+            "{by}"
+        );
+        assert!(world.registry.release_relay_of(&station_id).is_none());
+    }
+}
+
 #[test]
 fn h5_a_station_the_user_finished_meanwhile_has_no_open_release() {
     let world = world("h5-erledigt");

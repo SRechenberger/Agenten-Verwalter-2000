@@ -139,23 +139,31 @@ function commitStampOf(changes: SessionChanges | null): number | null {
   return count;
 }
 
-function commitsByGroupOf(
-  history: ProjectHistory | null,
-  sessionFilter: string | null,
-): ReadonlyMap<string, number> | null {
-  if (history === null) {
+/** Commits je Repository-Gruppe aus den gezeigten Changes: auch ein Commit von Hand im Ordner zählt. */
+function commitsByGroupOf(changes: SessionChanges | null): ReadonlyMap<string, number> | null {
+  if (changes === null) {
     return null;
   }
   const counts = new Map<string, number>();
-  for (const session of history.sessions) {
-    if (sessionFilter !== null && session.sessionId !== sessionFilter) {
-      continue;
-    }
-    for (const commit of session.commits) {
-      counts.set(commit.group, (counts.get(commit.group) ?? 0) + 1);
-    }
+  for (const entry of changes.repositories) {
+    counts.set(entry.group, (counts.get(entry.group) ?? 0) + entry.commitCount);
   }
   return counts;
+}
+
+/** Lose Commits des Verlaufs (in der gewählten Session); ein verworfener ist nicht darunter. */
+function looseCountOf(history: ProjectHistory | null, sessionFilter: string | null): number {
+  const loose = new Set<string>();
+  for (const session of history?.sessions ?? []) {
+    if (sessionFilter === null || session.sessionId === sessionFilter) {
+      for (const commit of session.commits) {
+        if (commit.loose) {
+          loose.add(commit.id);
+        }
+      }
+    }
+  }
+  return loose.size;
 }
 
 /** Eingehende Commits je Gruppe; die Einträge des Git-Zustands tragen die Schlüssel der Changes. */
@@ -389,7 +397,8 @@ export function FilesView({
       loadIgnored(entryKey, path);
     }
   }, [repoRows, ignoredChildren, loadIgnored]);
-  const commitsByGroup = commitsByGroupOf(history, sessionFilter);
+  const commitsByGroup = useMemo(() => commitsByGroupOf(shownChanges), [shownChanges]);
+  const looseCount: number = looseCountOf(history, sessionFilter);
   const behindByGroup = useMemo(() => behindByGroupOf(git, shownChanges), [git, shownChanges]);
 
   let fileCount = 0;
@@ -902,6 +911,7 @@ export function FilesView({
           heading={reachHeading}
           notes={reachNotes}
           commitsByGroup={commitsByGroup}
+          looseCount={looseCount}
           behindByGroup={behindByGroup}
           untrackedBefore={shownChanges?.untrackedBefore ?? null}
           plainFolders={shownChanges?.plainFolders ?? NO_FOLDERS}

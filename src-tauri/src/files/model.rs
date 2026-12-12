@@ -137,4 +137,6 @@ pub struct ProjectHistory {
     pub sessions: Vec<HistorySession>,
     /// Commits, die kein Repository des Vorhabens mehr kennt.
     pub missing: u32,
+    /// Lose Commits, die kein Ref mehr erreicht (Reset, Amend, Rebase): nicht in `sessions`.
+    pub discarded: u32,
 }

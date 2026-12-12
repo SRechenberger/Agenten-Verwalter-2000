@@ -250,7 +250,9 @@ fn back_tells_the_session_to_commit_and_push() {
         [SessionNotice {
             session_id: "m".to_owned(),
             text: format!(
-                "Der Nutzer bittet: committe und pushe in {}, dann gib ihn erneut frei (worktree_release).",
+                "Der Nutzer bittet: committe in {}; darfst du pushen, pushe. Gib ihn dann erneut frei \
+                 (worktree_release): gepusht geht es ohne Rückfrage, sonst entscheidet der Nutzer im Postfach \
+                 (Behalten oder Löschen).",
                 view.path
             ),
         }]
@@ -718,7 +720,7 @@ fn cleanup_tells_refused_sessions_that_space_is_free() {
         notices,
         [SessionNotice {
             session_id: "m".to_owned(),
-            text: "Platz ist frei (12.0 GB). Fordere den Worktree erneut an.".to_owned(),
+            text: "Platz ist frei (12,0 GB). Fordere den Worktree erneut an.".to_owned(),
         }]
     );
     assert!(registry.space_refusals("p").is_empty());
@@ -1016,7 +1018,7 @@ fn a_full_measurement_clears_a_refusal_whose_need_fits_the_current_settings() {
         notices,
         [SessionNotice {
             session_id: "m".to_owned(),
-            text: "Platz ist frei (5.0 GB). Fordere den Worktree erneut an.".to_owned(),
+            text: "Platz ist frei (5,0 GB). Fordere den Worktree erneut an.".to_owned(),
         }]
     );
     assert!(registry.space_refusals("p").is_empty());

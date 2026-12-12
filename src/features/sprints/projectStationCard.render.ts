@@ -288,14 +288,12 @@ try {
   );
   check(
     'die Karte einer Sprint-Station ohne Kind-Master zeigt weder Modell noch Denkaufwand des Sprint-Masters',
-    textOf(childless).includes(
-      'Die Session läuft mit Modell wie die Session · Denkaufwand wie die Session',
-    ) &&
+    textOf(childless).includes('Läuft mit Modell wie die Session · Denkaufwand wie die Session') &&
       !textOf(childless).includes('Opus 5') &&
       !textOf(childless).includes('Standard: Opus') &&
       !textOf(childless).includes('Standard: Max'),
     'Modell und Denkaufwand „wie die Session“, kein Opus, kein Max',
-    textOf(childless).match(/Die Session läuft mit [^.]*/)?.[0] ?? 'ohne Hinweis',
+    textOf(childless).match(/Läuft mit [^.]*/)?.[0] ?? 'ohne Hinweis',
   );
 
   // Fall 4: Der Kind-Master wartet mit einer offenen Frage beim Nutzer (Befund 6).

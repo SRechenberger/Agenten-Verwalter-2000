@@ -264,6 +264,7 @@ fn state_label(state: StationState) -> &'static str {
         StationState::Reported => "gemeldet, der Master entscheidet",
         StationState::Done => "fertig",
         StationState::Error => "Fehler",
+        StationState::Discarded => "verworfen",
     }
 }
 
@@ -387,7 +388,8 @@ fn is_numbered(key: &str) -> bool {
 }
 
 fn is_upcoming(station: &StationView) -> bool {
-    station.session_id.is_none() && station.state != StationState::Done
+    station.session_id.is_none()
+        && !matches!(station.state, StationState::Done | StationState::Discarded)
 }
 
 fn stations(view: &ImplementationView) -> impl Iterator<Item = (&PhaseView, &StationView)> {

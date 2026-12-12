@@ -1972,6 +1972,30 @@ fn a_held_command_station_is_a_ready_card_only_after_the_release_and_not_at_the_
 }
 
 #[test]
+fn a_discarded_station_has_no_card_even_with_a_release_relay() {
+    use crate::sessions::model::{ReleaseHolder, ReleaseRelay};
+    let relay = ReleaseRelay {
+        holder: ReleaseHolder::User,
+        forwarded_by: None,
+        note: None,
+    };
+    for by_user in [true, false] {
+        let discarded = StationFacts {
+            by_user,
+            command_held: !by_user,
+            released: true,
+            release_relay: Some(relay.clone()),
+            ..station("st", StationState::Discarded)
+        };
+        assert!(
+            view_of(vec![], vec![flow("i", vec![discarded])])
+                .tasks
+                .is_empty()
+        );
+    }
+}
+
+#[test]
 fn a_task_without_a_release_relay_leaves_the_field_out_of_the_json() {
     let older_host = serde_json::json!({
         "id": "byYou:s", "kind": "byYou", "blocking": false, "since": 1.0, "title": "t",

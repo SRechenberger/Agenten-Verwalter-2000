@@ -7,6 +7,7 @@ import {
   offeredModels,
   parseEndpointModelLabel,
   providerOf,
+  providerTitle,
   switchableEndpoints,
 } from './provider.ts';
 
@@ -89,6 +90,25 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
       agentNameOf('claude', { endpointId: 'fremd', model: 'qwen3' }, ENDPOINTS),
     ],
     expected: ['Claude', 'Codex', 'GPU', 'Endpunkt'],
+  },
+  {
+    name: 'title_drops_a_name_equal_to_the_provider',
+    actual: () => [
+      providerTitle('claude', 'Claude', 'Opus'),
+      providerTitle('claude', 'Claude', undefined),
+      providerTitle('codex', 'Codex', 'gpt-5', 'Zusatz'),
+    ],
+    expected: ['Claude: Opus', 'Claude', 'Codex: gpt-5\nZusatz'],
+  },
+  {
+    name: 'title_keeps_a_different_name_and_works_without_model',
+    actual: () => [
+      providerTitle('endpoint', 'GPU', 'qwen3'),
+      providerTitle('endpoint', 'GPU', undefined),
+      providerTitle('claude', undefined, 'Opus'),
+      providerTitle('claude', undefined, undefined),
+    ],
+    expected: ['Endpunkt: GPU · qwen3', 'Endpunkt: GPU', 'Claude: Opus', 'Claude'],
   },
 ];
 

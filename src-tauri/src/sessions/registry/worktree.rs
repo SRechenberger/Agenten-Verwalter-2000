@@ -546,23 +546,42 @@ impl SessionRegistry {
         })
     }
 
-    /// `worktree_create`: der Nutzer legt an, ohne Session.
+    /// `worktree_create`: der Nutzer legt an, ohne Session. Dazu, ob sich etwas änderte: ein neuer Worktree
+    /// oder ein Anlegen, bei dem nur das Einrichten scheiterte (wie bei `request_worktree_by_tool`).
     pub fn worktree_create(
         &self,
         project_id: &str,
         repository: &str,
         branch: &str,
         base: Option<&str>,
-    ) -> Result<WorktreeView, CommandError> {
-        self.create_worktree(
+    ) -> (Result<WorktreeView, CommandError>, bool) {
+        self.worktree_create_with(project_id, repository, branch, base, &space::free_space)
+    }
+
+    /// `worktree_create` mit der Platzmessung als Parameter, damit Tests den freien Platz vorgeben.
+    pub(crate) fn worktree_create_with(
+        &self,
+        project_id: &str,
+        repository: &str,
+        branch: &str,
+        base: Option<&str>,
+        free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
+    ) -> (Result<WorktreeView, CommandError>, bool) {
+        match self.create_worktree_with(
             project_id,
             repository,
             branch,
             base,
             WorktreeOrigin::User,
             None,
-        )
-        .map_err(CommandError::from)
+            free_space,
+        ) {
+            Ok(created) => (Ok(created.view), created.details.is_some()),
+            Err(error) => {
+                let changed = matches!(error, WorktreeError::SetupFailed { .. });
+                (Err(CommandError::from(error)), changed)
+            }
+        }
     }
 
     /// Gibt den aktiven Worktree des Vorhabens an `path` frei, für ein Werkzeug (`requested_by` ist die
@@ -632,6 +651,8 @@ impl SessionRegistry {
         paths: &[String],
     ) -> Result<ProjectWorktrees, CommandError> {
         let repositories = self.worktree_repositories(project_id);
+        // Ganz oder gar nicht: erst jeden Pfad prüfen, dann alle eintragen.
+        let mut found = Vec::with_capacity(paths.len());
         for path in paths {
             let owner = repositories
                 .iter()
@@ -647,17 +668,22 @@ impl SessionRegistry {
                     "{path} ist kein Bestand dieses Vorhabens."
                 )));
             };
-            let Some(branch) = entry.branch.as_deref() else {
+            let Some(branch) = entry.branch.clone() else {
                 return Err(CommandError::Worktree(format!(
                     "{path} hat einen losgelösten HEAD und lässt sich nicht übernehmen."
                 )));
             };
-            self.database.with(|connection| {
-                if worktree_rows::active_at_path(connection, &path_text(&entry.path))?.is_some() {
-                    return Ok(());
+            found.push((repository, entry, branch));
+        }
+        // Eine Transaktion: scheitert ein Eintrag, bleibt keiner stehen.
+        self.database.with(|connection| {
+            let transaction = connection.unchecked_transaction()?;
+            for (repository, entry, branch) in &found {
+                if worktree_rows::active_at_path(&transaction, &path_text(&entry.path))?.is_some() {
+                    continue;
                 }
                 worktree_rows::insert(
-                    connection,
+                    &transaction,
                     &NewWorktree {
                         project_id,
                         repository_path: &path_text(&repository.path),
@@ -669,9 +695,10 @@ impl SessionRegistry {
                         created_at: now_ms(),
                     },
                 )?;
-                Ok(())
-            })?;
-        }
+            }
+            transaction.commit()?;
+            Ok(())
+        })?;
         self.worktree_list(project_id)
     }
 
@@ -1032,11 +1059,11 @@ mod tests {
         assert!(
             error
                 .message()
-                .starts_with("Abgelehnt: Platz reicht nicht. Frei 3.0 GB auf "),
+                .starts_with("Abgelehnt: Platz reicht nicht. Frei 3,0 GB auf "),
             "{}",
             error.message()
         );
-        assert!(error.message().ends_with("Bedarf ≈ 10.0 GB."));
+        assert!(error.message().ends_with("Bedarf ≈ 10,0 GB."));
         assert!(registry.active_worktrees("p").expect("aktive").is_empty());
         let refused = registry.space_refusals("p");
         assert_eq!(refused.len(), 1);
@@ -1219,6 +1246,88 @@ mod tests {
                 .worktree_adopt("p", &["/gibt/es/nicht".to_owned()])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn adopting_a_valid_and_an_invalid_path_adopts_nothing() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let old = fixture.base.path().join("work").join("repo-wt-alt");
+        git(
+            &fixture.repo,
+            &["worktree", "add", "-q", "-b", "alt", &old.to_string_lossy()],
+        );
+        let result = registry.worktree_adopt(
+            "p",
+            &[
+                old.to_string_lossy().into_owned(),
+                "/gibt/es/nicht".to_owned(),
+            ],
+        );
+        assert!(result.is_err());
+        let listed = registry.worktree_list("p").expect("Liste");
+        assert!(listed.worktrees.is_empty(), "nichts übernommen");
+        assert_eq!(listed.unmanaged.len(), 1, "der gültige bleibt Bestand");
+    }
+
+    #[test]
+    fn a_database_error_while_adopting_leaves_no_worktree_adopted() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let work = fixture.base.path().join("work");
+        let paths: Vec<String> = ["repo-wt-a", "repo-wt-b"]
+            .iter()
+            .map(|name| {
+                let folder = work.join(name);
+                git(
+                    &fixture.repo,
+                    &[
+                        "worktree",
+                        "add",
+                        "-q",
+                        "-b",
+                        name,
+                        &folder.to_string_lossy(),
+                    ],
+                );
+                folder.to_string_lossy().into_owned()
+            })
+            .collect();
+        // Der zweite Eintrag scheitert in der Datenbank.
+        registry
+            .database
+            .with(|connection| {
+                connection.execute_batch(
+                    "CREATE TRIGGER fail_second BEFORE INSERT ON worktrees WHEN NEW.path LIKE '%repo-wt-b' \
+                     BEGIN SELECT RAISE(ABORT, 'Probe'); END",
+                )?;
+                Ok(())
+            })
+            .expect("Auslöser");
+        assert!(registry.worktree_adopt("p", &paths).is_err());
+        assert!(
+            registry.active_worktrees("p").expect("aktive").is_empty(),
+            "der erste Eintrag bleibt nicht stehen"
+        );
+    }
+
+    #[test]
+    fn a_user_create_reports_a_change_only_when_a_worktree_arose() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        let scarce = |_: &Path| Ok((GB, 9 * GB, "v".to_owned()));
+        let (created, changed) =
+            registry.worktree_create_with("p", "repo", "feat/neu", None, &scarce);
+        created.expect_err("kein Platz");
+        assert!(!changed, "kein Platz: nichts geändert");
+        let (created, changed) =
+            registry.worktree_create_with("p", "repo", "feat/neu", None, &plenty);
+        created.expect("angelegt");
+        assert!(changed);
+        let (created, changed) =
+            registry.worktree_create_with("p", "repo", "feat/neu", None, &plenty);
+        created.expect("schon angelegt");
+        assert!(!changed, "schon angelegt ändert nichts");
     }
 
     #[test]

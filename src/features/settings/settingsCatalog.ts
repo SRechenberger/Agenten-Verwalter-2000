@@ -389,7 +389,7 @@ const ENTRY_DATA = {
     category: 'app',
     section: 'Worktrees',
     label: 'Mindestbedarf je Worktree',
-    info: 'So viel Platz braucht ein neuer Worktree mindestens. Geschätzt wird je Repository aus den letzten Worktrees (Mittel der letzten 5 gemessenen Größen, freigegebene eingeschlossen), mindestens dieser Wert. Reicht der freie Platz auf dem Dateisystem des Elternordners nicht, legt der Verwalter nichts an. 1 GB sind 10⁹ Byte. Erlaubt 1 bis 1000, Standard 10.',
+    info: 'Untergrenze des Platzbedarfs je neuem Worktree, in GB (Standard 10). Geschätzt wird je Repository aus den letzten Worktrees (Mittel der letzten 5 gemessenen Größen, freigegebene eingeschlossen), mindestens dieser Wert. Reicht der freie Platz auf dem Dateisystem des Elternordners nicht, legt der Verwalter nichts an. 1 GB sind 10⁹ Byte. Erlaubt 1 bis 1000.',
   },
   worktreeWarnBelow: {
     category: 'app',

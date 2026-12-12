@@ -259,7 +259,7 @@ fn a_session_of_a_sprint_survives_saving_and_loading_and_none_without_project_an
 }
 
 #[test]
-fn migration_055_adds_hand_stations_with_forward_to_a_database_of_the_version_before() {
+fn migration_056_adds_hand_stations_with_forward_to_a_database_of_the_version_before() {
     use crate::db::sprints::{load, update_fields};
     use crate::sprints::model::HandStations;
     let mut connection = Connection::open_in_memory().expect("Datenbank");
@@ -267,8 +267,8 @@ fn migration_055_adds_hand_stations_with_forward_to_a_database_of_the_version_be
         .execute_batch("PRAGMA foreign_keys = ON")
         .expect("Fremdschlüssel");
     let before = migrations::first(usize::MAX)
-        .position(|script| script == include_str!("../migrations/055_sprint_hand_stations.sql"))
-        .expect("Migration 055 in der Liste");
+        .position(|script| script == include_str!("../migrations/056_sprint_hand_stations.sql"))
+        .expect("Migration 056 in der Liste");
     for script in migrations::first(before) {
         connection.execute_batch(script).expect("alte Migration");
     }
