@@ -20,7 +20,8 @@ export function canMarkDone(station: MarkableStation, isImplementationCancelled:
     isImplementationCancelled ||
     station.byUser ||
     station.completedAt !== null ||
-    station.state === 'done'
+    station.state === 'done' ||
+    station.state === 'discarded'
   ) {
     return false;
   }

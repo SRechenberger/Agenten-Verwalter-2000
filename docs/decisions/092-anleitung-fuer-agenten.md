@@ -2,8 +2,6 @@
 
 **Status:** angenommen (Taiga 384, Tasks 390 bis 393, Version 0.83.0) · **Datum:** 2026-12-04 · Migration 051 (Station Regeln), `PROTOCOL` unverändert
 
-Plan: Vorhaben „0.83.0 · Anleitung“. Dieses Dokument füllt jede Station in ihren Abschnitten; die Station Texte schrieb „Kontext“ bis „Neues Werkzeug beschreiben“.
-
 ## Kontext
 
 Ein Agent kennt die Werkzeuge des Verwalters nur aus ihren Beschreibungen in `tools/list` und aus wenigen Sätzen im Systemprompt. Beides reicht nicht für die Regeln dahinter: dass `implementation_create` nichts startet, dass eine Nachricht als Referenz kommt und mit `verwalter_read_message` gelesen wird, dass ein Vorschlag erst in einem Kasten bestätigt wird. Die Texte standen verstreut als Zeichenketten in `agents/claude/process.rs`, und niemand hielt sie mit den Werkzeugen zusammen: Ein neues Werkzeug kam ohne Text, ein umbenanntes ließ einen Text mit dem alten Namen zurück. Taiga 384 verlangt eine mitgelieferte Anleitung: ein kurzer Kern im Systemprompt, die Themen auf Abruf und ein Test, der jedes Werkzeug in ein Thema zwingt.
@@ -136,10 +134,18 @@ Zweiter Probelauf nach dem Abgleich (ohne Haiku-Zug): Der Befund ist mit „fix(
 
 - **Sperren nur für Claude.** Die Sperren für Committen und Pushen setzt nur der Claude-Weg durch (`--disallowedTools`). Bei Codex und bei Endpunkten steht der Satz im Systemprompt, mehr nicht.
 - **Codex ungeprüft.** Der Kern, der Teil „Verhalten“ und der MCP-Eintrag laufen gegen Tests, nicht gegen eine echte `codex`: Version, die `config` kennt, Freigabe-Rückfrage je MCP-Aufruf, ob `bearer_token_env_var` die Umgebung des Übersetzers erreicht. Fällt Codex auf „ohne MCP“ zurück, nennt der Systemprompt die Artefakt-Werkzeuge trotzdem. Der Chat-Eintrag eines Codex-Aufrufs von `verwalter_anleitung` heißt wie bei Claude `mcp__verwalter__verwalter_anleitung` (Server und Werkzeug), das Thema steht im Ziel; `topics_loaded` erkennt ihn darum auch dort.
-- **Fehlversuche der Probe.** In 2 von 8 Haiku-Läufen rief der Agent `verwalter_notify_user` ohne `kind` oder `line` auf: 4 Fehlversuche, ein Lauf gab auf. Die Zeile `[sitzung]` im Kern nennt darum jetzt die Werte (`kind: asks, requests, done, review oder blocked; line: ein Satz`). Sie wurde nicht erneut geprobt.
+- **Fehlversuche der Probe.** In 2 von 8 Haiku-Läufen rief der Agent `verwalter_notify_user` ohne `kind` oder `line` auf: 4 Fehlversuche, ein Lauf gab auf. Die Zeile `[sitzung]` im Kern nennt darum jetzt die Werte (`kind: asks, requests, done, review oder blocked; line: ein Satz`). Die Probe selbst wiederholte sie nicht; im späteren Probelauf nach dem Abgleich (siehe „Nachweis“) ging `verwalter_notify_user` nach `ToolSearch` ohne Fehlversuch durch.
 - **Skills in der Probe.** Die eingebauten Skills und Plugins der CLI stehen im `init` jedes Laufs. „Keine Skills“ heißt in der Probe deshalb: keine des Nutzers.
 - **„Rückgängig“.** Der Knopf in der Hinweisleiste geht nur bis zum Neuladen der Oberfläche; der gemerkte Stand liegt im Speicher der Oberfläche.
 - **Antworten auf offene Rückfragen.** Eine Antwort auf eine offene Rückfrage trägt keinen Hinweis; der nächste Zug trägt ihn.
 - **Vorhaben fremder Hosts.** Chip und Popover der Session gibt es auch für Sessions fremder Hosts, die Karte „Verhalten in diesem Vorhaben“ nicht, weil sie die lokalen globalen Regeln braucht.
 - **Migration.** Die Migration heißt 051, weil die Ansicht „Dateien“ (ADR 090) die 050 belegt hat; `user_version` zählt die Stelle in der Liste. Eine Wegwerf-Datenbank aus Probe oder Probelauf von vor dem Abgleich passt nicht mehr.
 - **Themen sind ein Angebot.** Reicht der feste Teil des Systemprompts, lädt ein Agent das Thema nicht unbedingt. Im Probelauf nach dem Abgleich lud Haiku für ein Artefakt den eingebauten Skill `artifact-design` statt des Themas `artefakte` und legte das Artefakt trotzdem richtig an. Ein anderer Lauf endete mit einem Ergebnis ohne `verwalter_notify_user`, obwohl der Kern es verlangt.
+
+## Nachtrag 0.83.1 (Taiga 434)
+
+Die Nacharbeiten zu 0.83.0 ändern oder bestätigen diese Punkte.
+
+- **Themenlisten der Tests.** Die Listen der Themen in den Tests (`guide/tests.rs`, `agent_types/tests.rs`) kommen aus `guide::TOPICS`, auch die bisher veraltete in `agent_types/tests.rs`. Die Behauptung jedes Tests bleibt. Ein neues Thema ändert so keinen Test mehr.
+- **Texte zum Pushen.** Die Texte der Anleitung, der Werkzeug-Beschreibungen und der Karten zum Worktree sind neutral: Der Agent committet, pusht aber nur, wenn es erlaubt ist; ohne Push entscheidet der Nutzer im Postfach ([ADR 093](093-worktrees-je-vorhaben.md), Nachtrag 0.83.1).
+- **Bleibt dokumentierte Grenze.** „Sperren nur für Claude“ (die Sperren setzt nur die Claude-Kommandozeile durch) und „Rückgängig“ (nur bis zum Neuladen der Oberfläche, ein exaktes Rückgängig braucht Kern und Binding) bleiben Grenzen dieser ADR; beide sind keine Fehler. Der Nachweis zu `verwalter_notify_user` steht unter „Grenzen und offene Punkte“.

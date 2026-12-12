@@ -10,7 +10,9 @@ import {
 } from './sidebarPlacement.ts';
 import {
   clockText,
+  ICON,
   implementationIcon,
+  isSettled,
   liveText,
   pauseChip,
   shownState,
@@ -233,6 +235,36 @@ check(
     implementationIcon({ finishedAt: null, urgency: 'error' }),
   ],
   [{ status: 'completed', tint: 'error' }, { status: 'completed' }, { status: 'error' }],
+);
+check(
+  'verworfen: Symbol neutral wie eine Pause (kein Haken, kein Fehler), Text und Zustand bleiben „verworfen“',
+  [
+    ICON.discarded,
+    stationIcon(station('discarded', null)),
+    liveText(station('discarded', null)),
+    shownState(station('discarded', null)),
+    isSettled('discarded'),
+    isSettled('error'),
+  ],
+  ['paused', { status: 'paused' }, null, { state: 'discarded', isChecked: false }, true, false],
+);
+check(
+  'eine Umsetzung mit verworfener und laufender Station zeigt „läuft“ und kein Fehlersymbol (Leiste und Kopf)',
+  [
+    implementationIcon({ finishedAt: null, urgency: 'running' }),
+    implementationIcon({ finishedAt: 5, urgency: 'done' }),
+    implementationIcon({ finishedAt: 5, urgency: 'discarded' }),
+  ],
+  [{ status: 'running' }, { status: 'completed' }, { status: 'completed', tint: 'paused' }],
+);
+check(
+  'eine verworfene Station steht nicht unter der Umsetzung (der Kern zeigt sie ohne `live`)',
+  [
+    isBelowImplementation(station('discarded', null)),
+    isBelowImplementation(station('error', null)),
+    BELOW_IMPLEMENTATION_STATES.includes('discarded'),
+  ],
+  [false, true, false],
 );
 check(
   'Grund einer Pause: Kontingent mit Uhrzeit, ohne Zeit nur Kontingent, sonst kein Chip',

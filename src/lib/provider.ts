@@ -34,6 +34,26 @@ export function agentNameOf(
   return mode === 'codex' ? 'Codex' : 'Claude';
 }
 
+const PROVIDER_NAME: Readonly<Record<Provider, string>> = {
+  claude: 'Claude',
+  endpoint: 'Endpunkt',
+  codex: 'Codex',
+};
+
+/** Titel der Anbieter-Marke: „Claude: Opus“. Gleicht `name` dem Namen des Anbieters, fällt er weg
+ *  (statt „Claude: Claude · Opus“); `detail` steht eine Zeile darunter. */
+export function providerTitle(
+  provider: Provider,
+  name: string | undefined,
+  model: string | undefined,
+  detail?: string,
+): string {
+  const label: string = [name === PROVIDER_NAME[provider] ? undefined : name, model]
+    .filter((part) => part !== undefined)
+    .join(' · ');
+  return `${PROVIDER_NAME[provider]}${label === '' ? '' : `: ${label}`}${detail === undefined ? '' : `\n${detail}`}`;
+}
+
 /** Modelle ohne Werkzeuge taugen nicht für den Agenten und stehen in keinem Menü (A8). */
 export function offeredModels(endpoint: Endpoint): EndpointModel[] {
   return endpoint.models.filter((model: EndpointModel) => model.hasTools);

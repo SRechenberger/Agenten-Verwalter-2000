@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { Provider } from '@/lib/provider';
+import { providerTitle, type Provider } from '@/lib/provider';
 import './ProviderMark.css';
 
 // Zeichen der Anbieter-Marke (ADR 083, A14): ✳ Claude, ◯ Endpunkt, ◎ Codex.
@@ -7,12 +7,6 @@ const SIGN: Readonly<Record<Provider, string>> = {
   claude: '✳',
   endpoint: '◯',
   codex: '◎',
-};
-
-const PROVIDER_NAME: Readonly<Record<Provider, string>> = {
-  claude: 'Claude',
-  endpoint: 'Endpunkt',
-  codex: 'Codex',
 };
 
 interface ProviderMarkProps {
@@ -36,11 +30,10 @@ export function ProviderMark({
   isMini = false,
   detail,
 }: ProviderMarkProps): ReactElement {
-  const label: string = [name, model].filter((part) => part !== undefined).join(' · ');
   return (
     <span
       className={`provider-mark provider-mark--${provider}${isMini ? ' provider-mark--mini' : ''}`}
-      title={`${PROVIDER_NAME[provider]}${label === '' ? '' : `: ${label}`}${detail === undefined ? '' : `\n${detail}`}`}
+      title={providerTitle(provider, name, model, detail)}
     >
       <span className="provider-mark__sign" aria-hidden="true">
         {SIGN[provider]}

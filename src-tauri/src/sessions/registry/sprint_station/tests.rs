@@ -1032,3 +1032,54 @@ fn a_child_master_reports_the_sprint_implementation_with_its_fresh_master_state(
         "die gemeldete Umsetzung trägt den neuen Zustand"
     );
 }
+
+#[test]
+fn a_discarded_sprint_station_reports_no_child_master_view_an_open_one_still_does() {
+    let scratch = Scratch::new("kind-master-verworfen");
+    let registry = registry_with(None);
+    let (sprint, _, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    assert!(registry.child_master_view(&child_master.id).is_some());
+    let station_id = first_station(&view).id.clone();
+    registry
+        .database
+        .with(|connection| {
+            connection
+                .execute(
+                    "UPDATE implementation_stations SET discarded_at = 5 WHERE id = ?1",
+                    [&station_id],
+                )
+                .map_err(|error| CommandError::Database(error.to_string()))
+        })
+        .expect("verworfen");
+    assert!(
+        registry.child_master_view(&child_master.id).is_none(),
+        "keine Ereignisse mehr für eine verworfene Station (Taiga 426)"
+    );
+}
+
+#[test]
+fn an_accepted_sprint_station_reports_no_child_master_view_but_the_master_stays_known() {
+    let scratch = Scratch::new("kind-master-fertig");
+    let registry = registry_with(None);
+    let (sprint, _, view) = sprint_with_plan(&registry, &scratch);
+    let (_, child_master) = start_first(&registry, &scratch, &sprint, &view);
+    report_first(&registry, &view, "Vorhaben a fertig");
+    assert!(registry.child_master_view(&child_master.id).is_some());
+    assert!(
+        registry
+            .store_station_completion(&first_station(&view).id, "Vorhaben a fertig", &[], true)
+            .expect("angenommen")
+    );
+    assert!(
+        registry.child_master_view(&child_master.id).is_none(),
+        "keine Ereignisse mehr für eine fertige Station"
+    );
+    assert_eq!(
+        registry
+            .project_station_of_master(&child_master.id)
+            .expect("lesbar"),
+        Some((view.id.clone(), first_station(&view).id.clone())),
+        "complete_station erkennt den fertigen Kind-Master weiter (Antwort „schon angenommen“)"
+    );
+}
