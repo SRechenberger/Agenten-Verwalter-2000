@@ -224,12 +224,24 @@ fn targets() -> Vec<(&'static str, &'static str, bool)> {
     ]
 }
 
-/// Nur die Verbote ganzer Ordner (`<Ordner>/**`): Die Muster der fremden `-wt-` (`wt_complement`) kamen erst mit
-/// AK9 dazu und enden nie auf `/**`.
-fn without_wt(denials: Vec<String>) -> Vec<String> {
+/// `denials` ohne die Muster der fremden `-wt-` (`wt_complement`), die erst mit AK9 dazukamen: genau die, die mit
+/// `Edit(<Eltern>/<Name>-wt-` beginnen, den Anfang aus dem Lese-Glob `Read(<Eltern>/<Name>-wt-*/**)` in `rules`.
+/// Die Verbote ganzer Ordner `…/<Name>-wt-<x>/**)` (der andere Worktree einer Station) bleiben stehen, denn die
+/// Muster von `wt_complement` enden nie auf `/**)`. Jedes andere zusätzliche Verbot macht den Vergleich rot.
+fn without_wt(rules: &[String], denials: Vec<String>) -> Vec<String> {
+    let starts: Vec<String> = rules
+        .iter()
+        .filter_map(|rule: &String| {
+            let glob = rule.strip_prefix("Read(")?.strip_suffix("*/**)")?;
+            glob.ends_with("-wt-").then(|| format!("Edit({glob}"))
+        })
+        .collect();
+    assert!(!starts.is_empty(), "kein Lese-Glob in {rules:?}");
     denials
         .into_iter()
-        .filter(|denial: &String| denial.ends_with("/**)"))
+        .filter(|denial: &String| {
+            denial.ends_with("/**)") || !starts.iter().any(|start| denial.starts_with(start))
+        })
         .collect()
 }
 
@@ -294,7 +306,7 @@ fn denials_without_a_worktree_inside_stay_as_before() {
     ] {
         let rules = rules_of(&repo, &[&first, &second], scope);
         assert_eq!(
-            without_wt(write_denials(&rules).expect("passt ins Budget")),
+            without_wt(&rules, write_denials(&rules).expect("passt ins Budget")),
             denials_before(&rules)
         );
     }
@@ -306,7 +318,7 @@ fn denials_without_a_worktree_inside_stay_as_before() {
         WorktreeScope::Station(Some((world.own.clone(), WorktreeAccess::Read))),
     );
     assert_eq!(
-        without_wt(write_denials(&reading).expect("passt ins Budget")),
+        without_wt(&reading, write_denials(&reading).expect("passt ins Budget")),
         denials_before(&reading)
     );
 }
@@ -440,7 +452,7 @@ fn a_name_outside_the_folder_characters_denies_the_whole_folder() {
             "{name}: {rules:?}"
         );
         assert_eq!(
-            without_wt(write_denials(&rules).expect("passt ins Budget")),
+            without_wt(&rules, write_denials(&rules).expect("passt ins Budget")),
             denials_before(&rules),
             "{name}"
         );
@@ -580,6 +592,28 @@ fn without_an_own_wt_worktree_every_wt_name_is_denied() {
             denied,
             "{name}"
         );
+    }
+}
+
+#[test]
+fn an_own_wt_name_outside_the_folder_characters_fails_the_start_with_the_reason() {
+    let world = in_repository();
+    for name in ["repo-wt-ä", "repo-wt-a b"] {
+        let odd = beside(&world, name);
+        let rules = rules_of(&world.repo, &[&odd], WorktreeScope::Free);
+        assert!(
+            rules.contains(&format!("Edit({}/**)", rule_path(&odd))),
+            "{name}: {rules:?}"
+        );
+        let error = write_denials(&rules).expect_err(name);
+        for part in [
+            "Claude-Start abgebrochen:",
+            name,
+            "Buchstaben und Ziffern in ASCII",
+            "frei",
+        ] {
+            assert!(error.contains(part), "{part:?} fehlt in {error:?}");
+        }
     }
 }
 

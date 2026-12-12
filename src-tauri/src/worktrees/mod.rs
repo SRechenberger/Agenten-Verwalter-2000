@@ -653,7 +653,9 @@ fn wt_complement(prefix: &str, written_dirs: &[&str]) -> Result<Vec<String>, Str
         .find(|name: &&&str| !name.chars().all(is_folder_character))
     {
         return Err(format!(
-            "Der eigene Worktree {prefix}{name} hat Zeichen im Namen, die die Schreibverbote nicht ausnehmen können."
+            "Claude-Start abgebrochen: Der Worktree {prefix}{name} hat Zeichen im Namen, die die Schreibverbote nicht \
+             ausnehmen können. Erlaubt sind Buchstaben und Ziffern in ASCII, `-`, `_` und `.`. Gib den Worktree \
+             frei (worktree_release oder in der Karte „Worktrees“), dann startet Claude wieder."
         ));
     }
     if names.is_empty() {
