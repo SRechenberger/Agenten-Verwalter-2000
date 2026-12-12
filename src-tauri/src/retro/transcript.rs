@@ -1,21 +1,40 @@
 //! Der Verlauf einer Session als Textdatei für die Vorhaben-Retro: wie das TL;DR-Transkript,
-//! dazu die Werkzeug-Aufrufe, die schiefgingen — dort stecken die Korrekturen des Nutzers. Eine
+//! dazu die Werkzeug-Aufrufe (erfolgreiche als Zeile, fehlgeschlagene mit Fehler) — dort stecken die Korrekturen des Nutzers. Eine
 //! Hook-Sperre steht als solche im Verlauf, nicht als Fehlschlag (ADR 053).
 use super::traces::{HookBlock, RuleTraces, skills_line};
 use crate::agents::event::{ChatEntry, ModelId, TodoItem, ToolState};
 use crate::sessions::model::SessionStatus;
 use crate::skills::model::SkillRef;
-use crate::tldr::transcript::{Block, entry_block, fit_with_flag, status_label, todo_block};
+use crate::tldr::transcript::{
+    Block, entry_block, exceeds_limit, fit_with_flag, status_label, todo_block,
+};
 
 /// Der Skill, dessen Aufruf eine Session als Retro-Session ausweist.
 const RETRO_SKILL: &str = "session-review";
 
-/// Das Transkript und ob es gekürzt wurde. Werkzeug-Aufrufe erscheinen nur, wenn sie
-/// fehlschlugen oder abgebrochen wurden.
+/// Hinweis als letzter Block, wenn der Verlauf mit den ok-Zeilen gekürzt würde und sie darum fehlen.
+const OK_LINES_OMITTED: &str =
+    "Hinweis: Erfolgreiche Werkzeug-Aufrufe ausgelassen (Verlauf zu lang).";
+
+/// Das Transkript und ob es gekürzt wurde. Erfolgreiche Aufrufe erscheinen als Zeile `Werkzeug ok`,
+/// solange der Verlauf damit nicht gekürzt würde; sonst fehlen sie, und ein Hinweis steht am Ende.
 pub fn retro_transcript(entries: &[ChatEntry], traces: &RuleTraces) -> (String, bool) {
+    let with_ok = transcript_blocks(entries, traces, true);
+    if !exceeds_limit(&with_ok) {
+        return fit_with_flag(with_ok);
+    }
+    let mut blocks = transcript_blocks(entries, traces, false);
+    blocks.push(Block {
+        text: OK_LINES_OMITTED.to_owned(),
+        is_user: false,
+    });
+    fit_with_flag(blocks)
+}
+
+fn transcript_blocks(entries: &[ChatEntry], traces: &RuleTraces, with_ok: bool) -> Vec<Block> {
     let mut blocks: Vec<Block> = entries
         .iter()
-        .filter_map(|entry: &ChatEntry| retro_block(entry, traces))
+        .filter_map(|entry: &ChatEntry| retro_block(entry, traces, with_ok))
         .collect();
     let last_todos: Option<&Vec<TodoItem>> =
         entries
@@ -31,10 +50,10 @@ pub fn retro_transcript(entries: &[ChatEntry], traces: &RuleTraces) -> (String, 
             is_user: false,
         });
     }
-    fit_with_flag(blocks)
+    blocks
 }
 
-fn retro_block(entry: &ChatEntry, traces: &RuleTraces) -> Option<Block> {
+fn retro_block(entry: &ChatEntry, traces: &RuleTraces, with_ok: bool) -> Option<Block> {
     let ChatEntry::Tool {
         tool_use_id,
         tool,
@@ -54,6 +73,13 @@ fn retro_block(entry: &ChatEntry, traces: &RuleTraces) -> Option<Block> {
     let label = match state {
         ToolState::Failed => "Werkzeug fehlgeschlagen",
         ToolState::Interrupted => "Werkzeug abgebrochen",
+        ToolState::Done if with_ok => {
+            let text = format!("Werkzeug ok: {tool} {target}");
+            return Some(Block {
+                text: text.trim_end().to_owned(),
+                is_user: false,
+            });
+        }
         ToolState::Running | ToolState::Done => return None,
     };
     // Bei einem Shell-Aufruf steht hinter dem Ziel sein letzter Befehl: er setzt den Exit-Code.
@@ -135,9 +161,53 @@ pub fn session_file(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::retro_transcript;
-    use crate::agents::event::{ChatEntry, ToolState};
+    use super::{retro_transcript, session_file};
+    use crate::agents::event::{ChatEntry, ModelId, ToolState};
     use crate::retro::traces::RuleTraces;
+    use crate::sessions::model::SessionStatus;
+    use crate::tldr::transcript::MAX_TRANSCRIPT_CHARS;
+
+    const OMITTED_NOTE: &str =
+        "Hinweis: Erfolgreiche Werkzeug-Aufrufe ausgelassen (Verlauf zu lang).";
+
+    fn call(id: usize, tool: &str, target: &str, state: ToolState) -> ChatEntry {
+        ChatEntry::Tool {
+            seq: id as u32,
+            tool_use_id: format!("u{id}"),
+            tool: tool.to_owned(),
+            target: target.to_owned(),
+            state,
+            at: None,
+            description: None,
+        }
+    }
+
+    fn user(text: &str) -> ChatEntry {
+        ChatEntry::User {
+            seq: 0,
+            text: text.to_owned(),
+            sent_at: 0.0,
+            attachments: Vec::new(),
+            skill: None,
+            comments: Vec::new(),
+            origin: None,
+            queued: false,
+            discarded: false,
+        }
+    }
+
+    fn said(text: &str) -> ChatEntry {
+        ChatEntry::Text {
+            seq: 0,
+            text: text.to_owned(),
+            unsourced: Vec::new(),
+            at: None,
+        }
+    }
+
+    fn no_traces() -> RuleTraces {
+        traces(None, None)
+    }
 
     fn failed(tool: &str, target: &str) -> ChatEntry {
         ChatEntry::Tool {
@@ -195,5 +265,85 @@ mod tests {
         let entries = [failed("Read", "a.rs")];
         let (text, _) = retro_transcript(&entries, &traces(Some("Datei fehlt"), None));
         assert_eq!(text, "Werkzeug fehlgeschlagen: Read a.rs — Datei fehlt");
+    }
+
+    #[test]
+    fn done_call_appears_as_ok_line() {
+        let entries = [
+            user("Aufgabe"),
+            call(1, "Bash", "ls x", ToolState::Done),
+            said("fertig"),
+        ];
+        let (text, _) = retro_transcript(&entries, &no_traces());
+        assert_eq!(
+            text,
+            "Nutzer: Aufgabe\n\nWerkzeug ok: Bash ls x\n\nClaude: fertig"
+        );
+    }
+
+    #[test]
+    fn running_call_does_not_appear() {
+        let entries = [user("Aufgabe"), call(1, "Bash", "ls x", ToolState::Running)];
+        let (text, _) = retro_transcript(&entries, &no_traces());
+        assert_eq!(text, "Nutzer: Aufgabe");
+    }
+
+    #[test]
+    fn ok_line_without_target_has_no_trailing_space() {
+        let entries = [call(1, "ToolSearch", "", ToolState::Done)];
+        let (text, _) = retro_transcript(&entries, &no_traces());
+        assert_eq!(text, "Werkzeug ok: ToolSearch");
+    }
+
+    /// Mit den ok-Zeilen über der Grenze, ohne sie darunter.
+    fn only_ok_lines_overflow() -> (Vec<ChatEntry>, Vec<ChatEntry>) {
+        let mut with_calls = vec![user("Aufgabe")];
+        let target = "x".repeat(300);
+        for id in 1..=(MAX_TRANSCRIPT_CHARS / 300 + 10) {
+            with_calls.push(call(id, "Bash", &target, ToolState::Done));
+        }
+        with_calls.push(said("fertig"));
+        let without = vec![user("Aufgabe"), said("fertig")];
+        (with_calls, without)
+    }
+
+    #[test]
+    fn ok_lines_fall_away_when_transcript_would_be_cut() {
+        let (entries, without) = only_ok_lines_overflow();
+        let (text, cut) = retro_transcript(&entries, &no_traces());
+        let (plain, _) = retro_transcript(&without, &no_traces());
+        assert!(!cut);
+        assert!(!text.contains("Werkzeug ok:"));
+        assert_eq!(text, format!("{plain}\n\n{OMITTED_NOTE}"));
+    }
+
+    #[test]
+    fn note_survives_a_cut_and_session_file_reports_it() {
+        let mut entries = vec![user("Aufgabe")];
+        for id in 1..=1000 {
+            entries.push(said(&"y".repeat(400)));
+            entries.push(call(id, "Bash", "ls", ToolState::Done));
+        }
+        let (text, cut) = retro_transcript(&entries, &no_traces());
+        assert!(cut);
+        assert!(text.ends_with(OMITTED_NOTE));
+        assert!(!text.contains("Werkzeug ok:"));
+        let file = session_file(
+            1,
+            "Test",
+            SessionStatus::Completed,
+            ModelId::Sonnet,
+            &entries,
+            &no_traces(),
+        );
+        assert!(file.contains("Gekürzt: ja"));
+    }
+
+    #[test]
+    fn transcript_within_limit_keeps_ok_lines_and_no_note() {
+        let entries = [user("Aufgabe"), call(1, "Read", "a.rs", ToolState::Done)];
+        let (text, cut) = retro_transcript(&entries, &no_traces());
+        assert!(!cut);
+        assert!(!text.contains("ausgelassen"));
     }
 }
