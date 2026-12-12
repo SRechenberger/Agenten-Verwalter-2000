@@ -6,13 +6,13 @@ use crate::agents::event::{ChatEntry, ModelId, TodoItem, ToolState};
 use crate::sessions::model::SessionStatus;
 use crate::skills::model::SkillRef;
 use crate::tldr::transcript::{
-    Block, entry_block, exceeds_limit, fit_with_flag, status_label, todo_block,
+    BLOCK_SEPARATOR, Block, entry_block, exceeds_limit, fit_with_flag, status_label, todo_block,
 };
 
 /// Der Skill, dessen Aufruf eine Session als Retro-Session ausweist.
 const RETRO_SKILL: &str = "session-review";
 
-/// Hinweis als letzter Block, wenn der Verlauf mit den ok-Zeilen gekürzt würde und sie darum fehlen.
+/// Hinweis am Ende, wenn der Verlauf mit den ok-Zeilen gekürzt würde und sie darum fehlen.
 const OK_LINES_OMITTED: &str =
     "Hinweis: Erfolgreiche Werkzeug-Aufrufe ausgelassen (Verlauf zu lang).";
 
@@ -23,12 +23,10 @@ pub fn retro_transcript(entries: &[ChatEntry], traces: &RuleTraces) -> (String, 
     if !exceeds_limit(&with_ok) {
         return fit_with_flag(with_ok);
     }
-    let mut blocks = transcript_blocks(entries, traces, false);
-    blocks.push(Block {
-        text: OK_LINES_OMITTED.to_owned(),
-        is_user: false,
-    });
-    fit_with_flag(blocks)
+    // Der Hinweis kommt nach der Kürzung dazu und zählt nicht zur Grenze: so kürzt der Rückfall
+    // keine Session, die ohne ok-Zeilen ungekürzt bliebe.
+    let (text, cut) = fit_with_flag(transcript_blocks(entries, traces, false));
+    (format!("{text}{BLOCK_SEPARATOR}{OK_LINES_OMITTED}"), cut)
 }
 
 fn transcript_blocks(entries: &[ChatEntry], traces: &RuleTraces, with_ok: bool) -> Vec<Block> {
@@ -311,8 +309,8 @@ mod tests {
     fn ok_lines_fall_away_when_transcript_would_be_cut() {
         let (entries, without) = only_ok_lines_overflow();
         let (text, cut) = retro_transcript(&entries, &no_traces());
-        let (plain, _) = retro_transcript(&without, &no_traces());
-        assert!(!cut);
+        let (plain, plain_cut) = retro_transcript(&without, &no_traces());
+        assert!(!cut && !plain_cut);
         assert!(!text.contains("Werkzeug ok:"));
         assert_eq!(text, format!("{plain}\n\n{OMITTED_NOTE}"));
     }
@@ -344,6 +342,21 @@ mod tests {
         let entries = [user("Aufgabe"), call(1, "Read", "a.rs", ToolState::Done)];
         let (text, cut) = retro_transcript(&entries, &no_traces());
         assert!(!cut);
+        assert!(text.contains("Werkzeug ok: Read a.rs"));
         assert!(!text.contains("ausgelassen"));
+    }
+
+    #[test]
+    fn note_does_not_cut_a_transcript_just_below_the_limit() {
+        // Ohne ok-Zeilen genau an der Grenze (je Block Länge plus 2 Trenner), mit ihnen darüber.
+        let filler = MAX_TRANSCRIPT_CHARS - "Nutzer: Aufgabe".len() - "Claude: ".len() - 2 * 2;
+        let without = vec![user("Aufgabe"), said(&"x".repeat(filler))];
+        let mut entries = without.clone();
+        entries.push(call(1, "Bash", "ls", ToolState::Done));
+        let (text, cut) = retro_transcript(&entries, &no_traces());
+        let (plain, plain_cut) = retro_transcript(&without, &no_traces());
+        assert!(!cut && !plain_cut);
+        assert!(!text.contains("Werkzeug ok:"));
+        assert_eq!(text, format!("{plain}\n\n{OMITTED_NOTE}"));
     }
 }
