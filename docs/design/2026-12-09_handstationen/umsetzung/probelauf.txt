@@ -128,6 +128,7 @@ Befunde (kein Kriterium verfehlt)
 1. P5: Die Ablehnung von confirm in einem Sprint mit „an den Nutzer weitergeben“ rät „gib die Station mit
    answer: forward an ihn weiter“; forward auf dieselbe Freigabe lehnt dann ab („Keine offene Freigabe …, die bei
    dir liegt“), weil sie dort schon beim Nutzer liegt. Der Satz könnte sagen, dass die Station beim Nutzer liegt.
+   Behoben in der Fix-Runde vor dem PR: confirm prüft erst, bei wem die Freigabe liegt.
 2. P1: Bei 1600 px Breite steht „Handstationen“ in der Zeile unter „Parallel max.“ (Umbruch des Blocks), nicht
    daneben.
 3. Weg: Die Kind-Master brauchten implementation_edit, um zwei Startstationen in einer Lane zu haben; das ist

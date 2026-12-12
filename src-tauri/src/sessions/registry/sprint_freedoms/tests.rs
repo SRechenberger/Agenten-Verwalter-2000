@@ -1146,7 +1146,7 @@ fn h5_a_session_outside_the_sprint_and_the_master_of_another_sprint_confirm_noth
 }
 
 #[test]
-fn h5_confirm_is_refused_when_the_sprint_forwards_to_the_user() {
+fn h5_confirm_of_a_release_held_by_the_user_says_it_is_not_open() {
     let world = world("h5-einstellung");
     let (plan, station_id) = release(&world, "you");
     assert!(plan.reply.contains(freedoms::RELEASE_AT_USER_BY_SETTING));
@@ -1154,7 +1154,7 @@ fn h5_confirm_is_refused_when_the_sprint_forwards_to_the_user() {
         world
             .registry
             .confirm_release(&world.sprint_master.id, &station_id, "confirm", None),
-        Err(freedoms::CONFIRM_NEEDS_SETTING.to_owned())
+        Err(freedoms::no_open_release(&station_id))
     );
     assert_eq!(
         world
@@ -1162,6 +1162,26 @@ fn h5_confirm_is_refused_when_the_sprint_forwards_to_the_user() {
             .confirm_release(&world.sprint_master.id, &station_id, "forward", None),
         Err(freedoms::no_open_release(&station_id)),
         "beim Nutzer liegt sie nicht beim Sprint-Master"
+    );
+}
+
+#[test]
+fn h5_confirm_needs_the_setting_when_it_was_switched_after_the_release() {
+    let world = world("h5-umgestellt");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+    let (_, station_id) = release(&world, "you");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Forward);
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "confirm", None),
+        Err(freedoms::CONFIRM_NEEDS_SETTING.to_owned())
+    );
+    assert!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "forward", None)
+            .is_ok()
     );
 }
 

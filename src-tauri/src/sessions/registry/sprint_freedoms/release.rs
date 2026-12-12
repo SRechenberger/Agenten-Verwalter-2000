@@ -327,11 +327,11 @@ impl SessionRegistry {
             .running_sprint(&open.sprint_id)
             .filter(|sprint: &Sprint| sprint.master_session_id.as_deref() == Some(caller_id))
             .ok_or_else(none_open)?;
-        if answer == "confirm" && sprint.hand_stations != HandStations::Confirm {
-            return Err(CONFIRM_NEEDS_SETTING.to_owned());
-        }
         if open.holder_session.as_deref() != Some(caller_id) {
             return Err(none_open());
+        }
+        if answer == "confirm" && sprint.hand_stations != HandStations::Confirm {
+            return Err(CONFIRM_NEEDS_SETTING.to_owned());
         }
         let view = self
             .implementation_view(&open.implementation_id)
