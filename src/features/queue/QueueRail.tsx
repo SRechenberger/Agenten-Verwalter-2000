@@ -56,6 +56,7 @@ export function QueueRail({
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const markRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
   const wasOpenRef = useRef<boolean>(false);
   const refs = useSessionRefs(session, sessions);
   const total: number = own.length + foreign.length;
@@ -77,13 +78,18 @@ export function QueueRail({
     wasOpenRef.current = isOpen;
   }, [isOpen]);
 
-  // Capture, damit Esc die Leiste einklappt, bevor die Ansicht die Session pausiert.
+  // × ist nur im schmalen Fenster gerendert; breit gilt die Überlagerung nicht (`checkVisibility` fehlt WKWebView 13).
+  function isCloseRendered(): boolean {
+    return (closeRef.current?.getClientRects().length ?? 0) > 0;
+  }
+
+  // Capture, damit Esc die Leiste einklappt, bevor die Ansicht die Session pausiert; breit fängt sie nichts ab.
   useEffect(() => {
     if (!isOpen) {
       return undefined;
     }
     function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (event.key === 'Escape' && !event.defaultPrevented && isCloseRendered()) {
         event.preventDefault();
         setIsOpen(false);
       }
@@ -91,6 +97,23 @@ export function QueueRail({
     window.addEventListener('keydown', handleKeyDown, true);
     return (): void => {
       window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [isOpen]);
+
+  // Wird die Ansicht breit, während die Überlagerung offen ist, beginnt sie beim nächsten Schmalwerden eingeklappt.
+  useEffect(() => {
+    const view: HTMLElement | null | undefined = asideRef.current?.parentElement;
+    if (!isOpen || view === null || view === undefined) {
+      return undefined;
+    }
+    const observer = new ResizeObserver((): void => {
+      if (!isCloseRendered()) {
+        setIsOpen(false);
+      }
+    });
+    observer.observe(view);
+    return (): void => {
+      observer.disconnect();
     };
   }, [isOpen]);
 
@@ -120,6 +143,7 @@ export function QueueRail({
         {total}
       </button>
       <aside
+        ref={asideRef}
         className={`queue-rail${isOpen ? ' queue-rail--open' : ''}`}
         style={insets}
         aria-label={RAIL_LABEL}
