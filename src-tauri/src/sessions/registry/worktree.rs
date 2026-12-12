@@ -381,11 +381,19 @@ impl SessionRegistry {
             .into());
         }
         let settings = settings::load(&self.database)?;
-        let path = managed::folder_for(&target.path, branch, settings.worktree_location)?;
-        if let Some(row) = self
-            .database
-            .with(|connection| worktree_rows::active_at_path(connection, &path_text(&path)))?
-        {
+        let folders = managed::folders_for(&target.path, branch, settings.worktree_location)?;
+        let path = folders[0].clone();
+        // Ein schon angelegter Worktree bleibt, wo er ist, auch wenn die Ablage inzwischen wechselte.
+        let mut existing = None;
+        for folder in &folders {
+            existing = self
+                .database
+                .with(|connection| worktree_rows::active_at_path(connection, &path_text(folder)))?;
+            if existing.is_some() {
+                break;
+            }
+        }
+        if let Some(row) = existing {
             return self
                 .existing_worktree(project_id, &row, branch, &repositories)
                 .map(|view: WorktreeView| CreatedWorktree {
@@ -1271,6 +1279,52 @@ mod tests {
             .create_worktree("p", "repo", "alt", None, WorktreeOrigin::Tool, None)
             .expect_err("Bestand");
         assert!(error.message().contains("Bestand"), "{}", error.message());
+    }
+
+    #[test]
+    fn an_existing_worktree_comes_back_after_the_location_changed() {
+        let fixture = fixture();
+        let registry = registry_for(&fixture);
+        for (first, second) in [
+            (
+                WorktreeLocation::BesideRepository,
+                WorktreeLocation::InRepository,
+            ),
+            (
+                WorktreeLocation::InRepository,
+                WorktreeLocation::BesideRepository,
+            ),
+        ] {
+            let branch = format!("feat/{first:?}");
+            set_location(&registry.database, first);
+            let made = registry
+                .create_worktree_with(
+                    "p",
+                    "repo",
+                    &branch,
+                    None,
+                    WorktreeOrigin::Tool,
+                    None,
+                    &plenty,
+                )
+                .map(|created| created.view)
+                .expect("angelegt");
+            set_location(&registry.database, second);
+            let again = registry
+                .create_worktree_with(
+                    "p",
+                    "repo",
+                    &branch,
+                    None,
+                    WorktreeOrigin::Tool,
+                    None,
+                    &plenty,
+                )
+                .map(|created| created.view)
+                .expect("derselbe Worktree kommt zurück");
+            assert_eq!(again.id, made.id);
+            assert_eq!(again.path, made.path);
+        }
     }
 
     #[test]

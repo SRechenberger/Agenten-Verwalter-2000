@@ -747,15 +747,10 @@ impl SessionRegistry {
                 (None, Some(repository), Some(branch)) => {
                     let target = find_repository(&lookup.repositories, repository)
                         .map_err(|error: CommandError| error.to_string())?;
-                    let folder = managed::folder_for(&target.path, branch, lookup.location)
+                    let (row, folder) = lookup
+                        .folder_for(&target.path, branch)
                         .map_err(|error: CommandError| error.to_string())?;
-                    let row = lookup.active.iter().find(|row: &&WorktreeRow| {
-                        worktrees::same_repository(Path::new(&row.path), &folder)
-                    });
-                    (
-                        row,
-                        row.map_or(folder, |row: &WorktreeRow| PathBuf::from(&row.path)),
-                    )
+                    (row, folder)
                 }
                 _ => {
                     return Err(
@@ -931,7 +926,29 @@ impl FolderLookup {
             return Some(PathBuf::from(path));
         }
         let target = find_repository(&self.repositories, spec.repository.as_deref()?).ok()?;
-        managed::folder_for(&target.path, spec.branch.as_deref()?, self.location).ok()
+        self.folder_for(&target.path, spec.branch.as_deref()?)
+            .ok()
+            .map(|(_, folder)| folder)
+    }
+
+    /// Der aktive Worktree dieses Branches, an welchem der beiden Ordner der Ablagen er auch liegt, und
+    /// sein Ordner; ohne ihn der Ordner der aktuellen Ablage, an dem der Worktree entstünde.
+    fn folder_for(
+        &self,
+        repository: &Path,
+        branch: &str,
+    ) -> Result<(Option<&WorktreeRow>, PathBuf), CommandError> {
+        let folders = managed::folders_for(repository, branch, self.location)?;
+        let row = folders.iter().find_map(|folder: &PathBuf| {
+            self.active
+                .iter()
+                .find(|row: &&WorktreeRow| worktrees::same_repository(Path::new(&row.path), folder))
+        });
+        let folder = row.map_or_else(
+            || folders[0].clone(),
+            |row: &WorktreeRow| PathBuf::from(&row.path),
+        );
+        Ok((row, folder))
     }
 }
 

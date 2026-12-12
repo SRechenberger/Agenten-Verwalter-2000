@@ -358,6 +358,89 @@ fn a_planned_worktree_of_a_station_follows_the_setting_when_it_changes() {
 }
 
 #[test]
+fn a_station_keeps_its_existing_worktree_after_the_location_changed() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let made = registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/plan",
+            None,
+            WorktreeOrigin::Tool,
+            None,
+            &plenty,
+        )
+        .map(|created| created.view)
+        .expect("angelegt neben dem Repository");
+    set_location(&registry.database, WorktreeLocation::InRepository);
+    plan_with(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/plan","base":"dev"}"#,
+    );
+    let (view, station) = station_view(&registry, "s");
+    assert_eq!(
+        station.worktree_path.as_deref(),
+        Some(made.path.as_str()),
+        "geplanter Ordner = Pfad der Zeile"
+    );
+    let (started, _) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert_eq!(
+        started.expect("Start"),
+        WorktreeStart::Ready { created: false }
+    );
+    let active = registry.active_worktrees("p").expect("aktive");
+    assert_eq!(active.len(), 1, "kein zweiter Worktree");
+    assert_eq!(active[0].path, made.path);
+    let lookup = registry.folder_lookup("p");
+    let (row, folder) = lookup
+        .folder_for(&fixture.repo, "feat/plan")
+        .expect("Ordner");
+    assert_eq!(row.map(|row| row.id), Some(made.id));
+    assert_eq!(
+        folder,
+        PathBuf::from(&made.path),
+        "Schreiber-Prüfung am selben Ordner"
+    );
+}
+
+#[test]
+fn the_folder_of_a_station_is_the_existing_worktree_in_either_location() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    let made = registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/plan",
+            None,
+            WorktreeOrigin::Tool,
+            None,
+            &plenty,
+        )
+        .map(|created| created.view)
+        .expect("angelegt im Repository");
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    let lookup = registry.folder_lookup("p");
+    assert_eq!(
+        lookup
+            .folder_for(&fixture.repo, "feat/plan")
+            .expect("Ordner")
+            .1,
+        PathBuf::from(&made.path),
+        "gefunden an dem Ordner der anderen Ablage"
+    );
+    assert_eq!(
+        lookup
+            .folder_for(&fixture.repo, "feat/new")
+            .expect("Ordner")
+            .1,
+        fixture.repo.with_file_name("repo-wt-feat-new"),
+        "ohne Worktree gilt der Ordner der aktuellen Ablage"
+    );
+}
+
+#[test]
 fn a_planned_worktree_is_created_when_the_station_starts() {
     let fixture = fixture();
     let registry = registry_for(&fixture);

@@ -1,6 +1,6 @@
 //! Worktrees des Vorhabens (ADR 093): Anlegen von `origin/<Basis>` ohne Upstream, Zustand, Freigeben
 //! nach E3 und Bestand. Git und Dateisystem, kein Tauri und keine Datenbank.
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -125,6 +125,24 @@ pub fn folder_for(
     )))
 }
 
+/// Die Ordner, an denen ein Worktree dieses Branches liegen kann: der nach `folder_for` der aktuellen
+/// Ablage zuerst, dann der der anderen. Die Ablage gilt nur für neue Worktrees; ein schon angelegter
+/// bleibt, wo er ist.
+pub fn folders_for(
+    repository: &Path,
+    branch: &str,
+    location: WorktreeLocation,
+) -> Result<Vec<PathBuf>, CommandError> {
+    let other = match location {
+        WorktreeLocation::InRepository => WorktreeLocation::BesideRepository,
+        WorktreeLocation::BesideRepository => WorktreeLocation::InRepository,
+    };
+    Ok(vec![
+        folder_for(repository, branch, location)?,
+        folder_for(repository, branch, other)?,
+    ])
+}
+
 /// Die Basis: die genannte, sonst der ausgecheckte Branch des Haupt-Checkouts, bei losgelöstem HEAD
 /// der Standard-Branch (D5).
 pub fn resolve_base(repository: &Path, base: Option<&str>) -> Result<String, CommandError> {
@@ -214,19 +232,33 @@ pub fn create(
 fn exclude_in_repository(repository: &Path) -> Result<(), CommandError> {
     let file = git::common_dir(repository)?.join("info").join("exclude");
     let line = format!("/{IN_REPOSITORY_DIR}/");
-    let mut text = std::fs::read_to_string(&file).unwrap_or_default();
-    if text.lines().any(|existing: &str| existing.trim() == line) {
+    // Als Bytes: Die Datei gehört dem Nutzer und muss nicht UTF-8 sein. Nur eine fehlende Datei gilt als leer.
+    let text = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    if text
+        .split(|byte: &u8| *byte == b'\n')
+        .any(|existing: &[u8]| existing.trim_ascii() == line.as_bytes())
+    {
         return Ok(());
     }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&line);
-    text.push('\n');
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(&file, text)?;
+    // Anhängen, nie neu schreiben: Der Inhalt des Nutzers bleibt Byte für Byte erhalten.
+    let mut append = Vec::new();
+    if text.last().is_some_and(|byte: &u8| *byte != b'\n') {
+        append.push(b'\n');
+    }
+    append.extend_from_slice(line.as_bytes());
+    append.push(b'\n');
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&file)?
+        .write_all(&append)?;
     Ok(())
 }
 
@@ -1014,6 +1046,36 @@ mod tests {
         created_in_repository(&fixture, "feat/b");
         let lines: Vec<String> = exclude_text(&fixture).lines().map(str::to_owned).collect();
         assert_eq!(lines, ["*.log", "/.worktrees/"]);
+    }
+
+    #[test]
+    fn exclude_keeps_lines_that_are_not_utf8() {
+        let fixture = fixture();
+        let exclude = fixture.repo.join(".git").join("info").join("exclude");
+        std::fs::create_dir_all(exclude.parent().expect("Ordner")).expect("Ordner");
+        let before: &[u8] = b"caf\xe9-*.log";
+        std::fs::write(&exclude, before).expect("Latin-1-Zeile ohne Zeilenende");
+        created_in_repository(&fixture, "feat/a");
+        let after = std::fs::read(&exclude).expect("gelesen");
+        assert_eq!(after, b"caf\xe9-*.log\n/.worktrees/\n");
+    }
+
+    /// Eine nur beschreibbare Datei lässt sich nicht lesen, aber überschreiben: Der alte Code hielt sie für leer.
+    #[cfg(unix)]
+    #[test]
+    fn exclude_reports_a_read_error_instead_of_overwriting() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = fixture();
+        let exclude = fixture.repo.join(".git").join("info").join("exclude");
+        std::fs::create_dir_all(exclude.parent().expect("Ordner")).expect("Ordner");
+        std::fs::write(&exclude, "*.log\n").expect("Muster des Nutzers");
+        std::fs::set_permissions(&exclude, std::fs::Permissions::from_mode(0o200)).expect("Rechte");
+        if std::fs::read(&exclude).is_ok() {
+            return; // als root ist die Datei trotzdem lesbar
+        }
+        assert!(exclude_in_repository(&fixture.repo).is_err());
+        std::fs::set_permissions(&exclude, std::fs::Permissions::from_mode(0o600)).expect("Rechte");
+        assert_eq!(std::fs::read(&exclude).expect("gelesen"), b"*.log\n");
     }
 
     #[test]
