@@ -14,6 +14,7 @@ use tauri::AppHandle;
 
 use super::{NOTE_TOO_LONG, tell_in_thread};
 use crate::dashboard::model::FlowFacts;
+use crate::implementation::StationRef;
 use crate::implementation::master;
 use crate::implementation::model::{
     ImplementationView, PhaseView, StationKind, StationState, StationView, effective_brief,
@@ -90,6 +91,33 @@ impl SessionRegistry {
         self.running_sprint(&sprint_id)
     }
 
+    /// Eine Befehls-Station in `Ready` in der Umsetzung eines Vorhabens eines laufenden Sprints: Der Master
+    /// gibt sie mit `release` frei. Die eine Regel für `begin_release` und den Hinweis nach `accept`.
+    fn is_releasable_command(&self, view: &ImplementationView, station: &StationView) -> bool {
+        station.kind == StationKind::Command
+            && station.state == StationState::Ready
+            && self.holds_commands(view)
+    }
+
+    /// Die bereiten Befehls-Stationen, die der Master jetzt freigeben kann (`id`, Lane und Stufe), für die
+    /// Antwort auf `accept`; leer außerhalb eines laufenden Sprints.
+    pub fn commands_for_release(&self, view: &ImplementationView) -> Vec<(String, StationRef)> {
+        view.phases
+            .iter()
+            .flat_map(|phase: &PhaseView| phase.stations.iter())
+            .filter(|station: &&StationView| self.is_releasable_command(view, station))
+            .map(|station: &StationView| {
+                (
+                    station.id.clone(),
+                    StationRef {
+                        phase_key: station.plan_id.clone(),
+                        stage: station.stage.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+
     /// Die offene Freigabe der Station für die Karte; `None`, wenn keine offen ist.
     pub fn release_relay_of(&self, station_id: &str) -> Option<ReleaseRelay> {
         self.lock_releases()
@@ -131,9 +159,7 @@ impl SessionRegistry {
             .map_err(|error| error.to_string())?;
         let label = station_label(&station.plan_id, &station.stage);
         let sprint = self.running_sprint_of(&view);
-        let command_in_sprint = station.kind == StationKind::Command
-            && station.state == StationState::Ready
-            && self.holds_commands(&view);
+        let command_in_sprint = self.is_releasable_command(&view, station);
         if !command_in_sprint
             && let Some(refusal) = master::release_refusal(station.by_user, station.state)
         {

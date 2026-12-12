@@ -12,6 +12,7 @@ use super::release::{Confirmed, ReleasePlan};
 use super::*;
 use crate::agents::event::{Effort, ModelId, QuestionKind, QuestionOption, ToolRequest};
 use crate::db::Database;
+use crate::implementation::CompleteOutcome;
 use crate::implementation::master;
 use crate::implementation::model::{
     PhaseInput, ProjectInput, StationInput, StationState, StoredReport,
@@ -1308,4 +1309,60 @@ fn h8_outside_a_sprint_a_station_by_you_is_released_as_before_without_a_release_
         .expect("wie vorher");
     assert!(plan.reply.starts_with("Freigegeben: "), "{}", plan.reply);
     assert!(plan.message.is_none() && world.registry.release_relay_of(&id).is_none());
+}
+
+#[test]
+fn h1_the_accept_reply_names_a_ready_command_station_in_a_running_sprint() {
+    let world = world("h1-accept-befehl");
+    let (view, station_id) = child_hand_station(&world, "command");
+    let due = world.registry.commands_for_release(&view);
+    assert_eq!(
+        due.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+        [station_id.as_str()],
+        "dieselbe Regel wie `release`"
+    );
+    let text = CompleteOutcome {
+        commands_for_release: due,
+        ..CompleteOutcome::default()
+    }
+    .text();
+    assert!(
+        text.contains(&format!("(id {station_id})"))
+            && text.contains("An der Reihe als Befehl")
+            && text.contains("freigeben mit `release`"),
+        "{text}"
+    );
+    assert!(
+        world
+            .registry
+            .begin_release(&world.child_a.id, &view.id, &station_id)
+            .is_ok(),
+        "und `release` nimmt sie an"
+    );
+    finish(&world);
+    assert!(
+        world.registry.commands_for_release(&view).is_empty(),
+        "nach dem Ende des Sprints kein Hinweis mehr"
+    );
+}
+
+#[test]
+fn h1_the_accept_reply_names_no_command_station_outside_a_sprint_or_for_a_station_by_you() {
+    let world = world("h1-accept-ausserhalb");
+    outside_project(&world);
+    let outside = world
+        .registry
+        .create_implementation("fremd", "Außen", "", &hand_station("command"))
+        .expect("Umsetzung außerhalb");
+    assert!(world.registry.commands_for_release(&outside).is_empty());
+    let (by_you, _) = child_hand_station(&world, "you");
+    assert!(
+        world.registry.commands_for_release(&by_you).is_empty(),
+        "eine Station „durch dich“ nennt weiter nur `due_for_user`"
+    );
+    assert!(
+        !CompleteOutcome::default()
+            .text()
+            .contains("An der Reihe als Befehl")
+    );
 }

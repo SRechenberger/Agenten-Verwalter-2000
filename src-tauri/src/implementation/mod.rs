@@ -221,6 +221,9 @@ pub struct CompleteOutcome {
     pub handoff_unused: bool,
     /// Stationen „durch dich“, die jetzt an der Reihe sind (`id`, Lane und Stufe; #136).
     pub for_user: Vec<(String, StationRef)>,
+    /// Bereite Befehls-Stationen im Vorhaben eines laufenden Sprints, die der Master mit `release` annimmt
+    /// (`id`, Lane und Stufe; Taiga 436).
+    pub commands_for_release: Vec<(String, StationRef)>,
 }
 
 impl CompleteOutcome {
@@ -257,6 +260,22 @@ impl CompleteOutcome {
                 .collect();
             text.push_str(&format!(
                 " An der Reihe „durch dich“: {}; freigeben mit `release`.",
+                names.join(", ")
+            ));
+        }
+        if !self.commands_for_release.is_empty() {
+            let names: Vec<String> = self
+                .commands_for_release
+                .iter()
+                .map(|(id, station): &(String, StationRef)| {
+                    format!(
+                        "{} (id {id})",
+                        station_label(&station.phase_key, &station.stage)
+                    )
+                })
+                .collect();
+            text.push_str(&format!(
+                " An der Reihe als Befehl: {}; im Sprint freigeben mit `release`.",
                 names.join(", ")
             ));
         }
@@ -953,6 +972,7 @@ fn after_completion(
     let view = registry.implementation_view(implementation_id)?;
     if !outcome.is_finished {
         outcome.for_user = due_for_user(&view);
+        outcome.commands_for_release = registry.commands_for_release(&view);
     }
     announce(app, &view);
     Ok(outcome)
@@ -1469,7 +1489,7 @@ pub fn after_auto_start_switch(view: &ImplementationView, enabled: bool) -> Swit
 }
 
 /// Stationen „durch dich“, die jetzt an der Reihe sind und der Master freigeben kann (#136): dieselbe
-/// Regel wie `release`.
+/// Regel wie `release` für sie. Bereite Befehls-Stationen im Sprint nennt `commands_for_release`.
 pub fn due_for_user(view: &ImplementationView) -> Vec<(String, StationRef)> {
     view.phases
         .iter()
