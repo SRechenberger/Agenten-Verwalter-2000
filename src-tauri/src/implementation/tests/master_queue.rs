@@ -396,3 +396,60 @@ fn the_pass_starts_an_outside_master_at_a_full_gate_once() {
         "ein zweiter Durchgang startet denselben Master nicht noch einmal: {claimed_again:?}"
     );
 }
+
+// Verwerfen (Taiga 426) und Master-Sessions: Eine verworfene Station gilt wie eine fertige.
+
+#[test]
+fn a_discarded_station_is_no_waiter_and_holds_no_slot_under_either_master_queue_value() {
+    let station_at = |discarded: bool| {
+        let mut row = node("k", &[]);
+        row.session_id = Some("session".to_owned());
+        row.started_at = Some(1.0);
+        row.discarded_at = discarded.then_some(5.0);
+        limited_view(vec![row], true, &[])
+    };
+    let open = station_at(false);
+    assert_ne!(
+        shown(&open, "k").state,
+        StationState::Discarded,
+        "Gegenprobe: dieselbe Station ohne Verwerfen"
+    );
+    let discarded = station_at(true);
+    assert_eq!(shown(&discarded, "k").state, StationState::Discarded);
+    assert!(
+        slots::station_waiters(&discarded, true, ProjectPriority::Normal).is_empty(),
+        "eine verworfene Station wartet nicht"
+    );
+    for master_queue in [MasterQueue::First, MasterQueue::Outside] {
+        let gate = ProviderGate {
+            master_queue,
+            masters: HashSet::from(["master".to_owned()]),
+            ..ProviderGate::default()
+        };
+        let mut waiters = slots::station_waiters(&discarded, true, ProjectPriority::Normal);
+        waiters.push(master_in(
+            "a",
+            "master",
+            slots::QueueKind::Message,
+            ProjectPriority::Normal,
+            -10.0,
+        ));
+        let mut countdowns = Countdowns::default();
+        let seen = countdowns.releases();
+        let claimed = claimed_keys(
+            countdowns
+                .pass_with(seen, Some(2), &gate, &[], waiters, 100.0, 200.0)
+                .expect("frische Zählung"),
+        );
+        assert_eq!(
+            claimed,
+            ["master"],
+            "{master_queue:?}: nur der Master startet"
+        );
+        let queue = countdowns.queue();
+        assert!(
+            queue.entries.is_empty() && queue.used <= 1,
+            "{master_queue:?}: die verworfene Station belegt nichts: {queue:?}"
+        );
+    }
+}

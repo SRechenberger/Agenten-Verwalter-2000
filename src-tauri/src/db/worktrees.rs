@@ -216,8 +216,8 @@ pub fn working_station(
              JOIN implementation_phases p ON p.id = s.phase_id \
              JOIN implementations i ON i.id = p.implementation_id \
              WHERE s.worktree_id = ?1 AND s.started_at IS NOT NULL AND s.reported_at IS NULL \
-             AND s.completed_at IS NULL AND s.released_at IS NULL AND i.cancelled_at IS NULL \
-             LIMIT 1",
+             AND s.completed_at IS NULL AND s.discarded_at IS NULL AND s.released_at IS NULL \
+             AND i.cancelled_at IS NULL LIMIT 1",
             params![worktree_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

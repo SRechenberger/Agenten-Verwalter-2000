@@ -548,6 +548,14 @@ pub(super) fn start_now_with(
     station_id: &str,
     retry: Option<&ClaudeRetry>,
 ) -> Result<(), CommandError> {
+    // Eine verworfene Station startet nie wieder, von keiner Art und auch nicht mit „Mit Claude wiederholen“
+    // (Taiga 426).
+    {
+        let view = app
+            .state::<SessionRegistry>()
+            .implementation_view(implementation_id)?;
+        refuse_discarded(station_in(&view, station_id)?.1)?;
+    }
     // Eine Befehls-Station läuft ohne Session und ohne Platz am Tor (ADR 073).
     if super::command_run::is_command_station(
         &app.state::<SessionRegistry>(),
@@ -632,6 +640,17 @@ fn start(
     result
 }
 
+/// Lehnt ▶ und jeden anderen Start einer verworfenen Station ab (Taiga 426).
+pub(super) fn refuse_discarded(station: &StationView) -> Result<(), CommandError> {
+    if station.state == StationState::Discarded {
+        return Err(CommandError::Implementation(format!(
+            "Station „{}“ ist verworfen und startet nicht mehr.",
+            station.plan_id
+        )));
+    }
+    Ok(())
+}
+
 /// In der Reihenfolge aus ADR 060: Alles Fehlbare liegt vor `create_fresh_in_project`. Scheitert ein
 /// Schritt danach, bleibt die Station gebunden. `false`: Die Station wartet ohne Fehler auf Platz oder
 /// einen Schreiber in ihrem Worktree (ADR 093); sie bekommt keine Session und weckt den Master nicht.
@@ -650,6 +669,7 @@ fn start_claimed(
         return Err(CommandError::Implementation(reason.to_owned()));
     }
     let (phase, station) = station_in(&view, station_id)?;
+    refuse_discarded(station)?;
     if station.session_id.is_some() || station.state == StationState::Done {
         return Err(CommandError::Implementation(
             "Die Station hat schon begonnen.".to_owned(),

@@ -4391,6 +4391,7 @@ impl SessionState {
                 question_kind,
                 questions,
                 input,
+                ..
             } => self.ask(outbox, request_id, question_kind, questions, input, None),
             AgentEvent::SessionToolPermission { request_id, input } => {
                 // Ohne Prozess gibt es niemanden, der auf die Antwort wartet.
@@ -6627,6 +6628,7 @@ fn handle_output(app: &AppHandle, session: &Arc<Session>, generation: u32, outpu
                 ProcessOutput::Stderr(line) => state.push_log(line),
                 ProcessOutput::Line(line) => {
                     for event in state.translator.handle_line(&line) {
+                        let event = worktree_agents::allow_write_now(session, state, event);
                         state.apply_event(outbox, event);
                     }
                 }

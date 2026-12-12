@@ -6,6 +6,7 @@ import {
   APPLY_CHANGE_TITLE,
   BRIEF_LABEL,
   CHANGED_LABEL,
+  DISCARDED_LABEL,
   changeOrigin,
   DISCARD_CHANGE_LABEL,
   DISCARD_CHANGE_TITLE,
@@ -527,6 +528,8 @@ export function PlanChangeCard({
         <dd>{keysText(summary.moved)}</dd>
         <dt>Entfallen</dt>
         <dd>{keysText(summary.removed)}</dd>
+        <dt>{DISCARDED_LABEL}</dt>
+        <dd>{keysText(summary.discarded)}</dd>
       </dl>
       <p className="station-card__state">
         Stationen {String(stationsBefore)} → {String(stationsAfter)}

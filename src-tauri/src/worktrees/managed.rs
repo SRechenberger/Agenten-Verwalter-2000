@@ -445,14 +445,17 @@ fn not_safe(
         .unwrap_or_default();
     let mut parts: Vec<String> = Vec::new();
     if state.dirty_files > 0 {
-        parts.push(if state.dirty_files == 1 {
-            "1 ungesicherte Datei".to_owned()
-        } else {
-            format!("{} ungesicherte Dateien", state.dirty_files)
-        });
+        parts.push(super::counted(
+            state.dirty_files,
+            "ungesicherte Datei",
+            "ungesicherte Dateien",
+        ));
     }
     if state.unpushed_commits > 0 {
-        parts.push(format!("{} Commits nicht gepusht", state.unpushed_commits));
+        parts.push(format!(
+            "{} nicht gepusht",
+            super::counted(state.unpushed_commits, "Commit", "Commits")
+        ));
     }
     if parts.is_empty() {
         parts.push("der Branch ist weder gepusht noch gemergt".to_owned());
@@ -689,6 +692,22 @@ mod tests {
         assert_eq!(commits.len(), 1);
         assert!(files.is_empty());
         assert!(made.path.exists());
+    }
+
+    #[test]
+    fn unpushed_commits_are_counted_in_the_singular_and_the_plural() {
+        let fixture = fixture();
+        let made = created(&fixture, "feat/e");
+        commit_file(&made.path, "e1.txt", "e\n");
+        let Released::NotSafe { reason, .. } = released(&fixture, &made, "feat/e", false) else {
+            panic!("nicht sicher erwartet");
+        };
+        assert!(reason.contains("1 Commit nicht gepusht"), "{reason}");
+        commit_file(&made.path, "e2.txt", "e\n");
+        let Released::NotSafe { reason, .. } = released(&fixture, &made, "feat/e", false) else {
+            panic!("nicht sicher erwartet");
+        };
+        assert!(reason.contains("2 Commits nicht gepusht"), "{reason}");
     }
 
     #[test]

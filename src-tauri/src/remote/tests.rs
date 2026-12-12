@@ -284,6 +284,7 @@ fn registry_with_two_implementations() -> SessionRegistry {
                         worktree: None,
                         worktree_id: None,
                         folders: None,
+                        discarded_at: None,
                     }],
                 )?;
             }
