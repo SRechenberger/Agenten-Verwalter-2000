@@ -224,6 +224,15 @@ fn targets() -> Vec<(&'static str, &'static str, bool)> {
     ]
 }
 
+/// Nur die Verbote ganzer Ordner (`<Ordner>/**`): Die Muster der fremden `-wt-` (`wt_complement`) kamen erst mit
+/// AK9 dazu und enden nie auf `/**`.
+fn without_wt(denials: Vec<String>) -> Vec<String> {
+    denials
+        .into_iter()
+        .filter(|denial: &String| denial.ends_with("/**)"))
+        .collect()
+}
+
 /// Was `write_denials` bis zu dieser Änderung ausgab, wörtlich übernommen.
 fn denials_before(allowed_rules: &[String]) -> Vec<String> {
     let inner = |prefix: &str, rule: &str| -> Option<String> {
@@ -250,7 +259,7 @@ fn denials_before(allowed_rules: &[String]) -> Vec<String> {
 fn claude_denies_the_main_checkout_but_not_the_own_worktree_inside() {
     let world = in_repository();
     let rules = writing_station(&world);
-    let denials = compiled(&write_denials(&rules));
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
     for (name, relative, writable) in targets() {
         assert_eq!(
             !is_denied(&denials, &at(&world.repo, relative)),
@@ -284,7 +293,10 @@ fn denials_without_a_worktree_inside_stay_as_before() {
         WorktreeScope::Station(None),
     ] {
         let rules = rules_of(&repo, &[&first, &second], scope);
-        assert_eq!(write_denials(&rules), denials_before(&rules));
+        assert_eq!(
+            without_wt(write_denials(&rules).expect("passt ins Budget")),
+            denials_before(&rules)
+        );
     }
     // Ebenso mit Worktrees im Repository, die die Session nur lesen darf.
     let world = in_repository();
@@ -293,13 +305,16 @@ fn denials_without_a_worktree_inside_stay_as_before() {
         &[&world.own],
         WorktreeScope::Station(Some((world.own.clone(), WorktreeAccess::Read))),
     );
-    assert_eq!(write_denials(&reading), denials_before(&reading));
+    assert_eq!(
+        without_wt(write_denials(&reading).expect("passt ins Budget")),
+        denials_before(&reading)
+    );
 }
 
 #[test]
 fn a_station_is_denied_the_other_worktrees_inside() {
     let world = in_repository();
-    let denials = compiled(&write_denials(&writing_station(&world)));
+    let denials = compiled(&write_denials(&writing_station(&world)).expect("passt ins Budget"));
     assert!(!is_denied(&denials, &at(&world.own, "f.txt")));
     for dir in [&world.other, &world.ownx] {
         assert!(is_denied(&denials, &at(dir, "f.txt")), "{dir:?}");
@@ -314,7 +329,7 @@ fn a_non_station_writes_every_active_worktree_inside() {
         &[&world.own, &world.other],
         WorktreeScope::Free,
     );
-    let denials = compiled(&write_denials(&rules));
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
     assert!(!is_denied(&denials, &at(&world.own, "f.txt")));
     assert!(!is_denied(&denials, &at(&world.other, "f.txt")));
     for relative in [
@@ -339,7 +354,7 @@ fn a_reading_station_is_denied_its_own_worktree_inside() {
         &[&world.own, &world.other],
         WorktreeScope::Station(Some((world.own.clone(), WorktreeAccess::Read))),
     );
-    let denials = compiled(&write_denials(&rules));
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
     for dir in [&world.own, &world.other] {
         assert!(is_denied(&denials, &at(dir, "f.txt")), "{dir:?}");
     }
@@ -349,7 +364,7 @@ fn a_reading_station_is_denied_its_own_worktree_inside() {
 fn a_worktree_of_an_inner_repository_stays_writable() {
     let world = in_repository();
     let rules = rules_of(&world.repo, &[&world.inner_worktree], WorktreeScope::Free);
-    let denials = compiled(&write_denials(&rules));
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
     assert!(!is_denied(&denials, &at(&world.inner_worktree, "f.txt")));
     for relative in [
         "a.txt",
@@ -374,7 +389,7 @@ fn names_sharing_a_beginning_stay_free_and_nothing_else() {
     let world = in_repository();
     let own2 = world.own.with_file_name("own2");
     let rules = rules_of(&world.repo, &[&world.own, &own2], WorktreeScope::Free);
-    let denials = compiled(&write_denials(&rules));
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
     for name in ["own", "own2", "OWN2"] {
         assert!(
             !is_denied(&denials, &at(&world.repo, &format!(".worktrees/{name}/f"))),
@@ -404,7 +419,7 @@ fn an_edit_folder_equal_to_the_read_only_folder_frees_nothing() {
         "Edit({}/**)",
         rule_path(&world.repo).to_uppercase()
     ));
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     let compiled_denials = compiled(&denials);
     assert!(is_denied(&compiled_denials, &at(&world.repo, "a.txt")));
     assert!(is_denied(
@@ -424,7 +439,11 @@ fn a_name_outside_the_folder_characters_denies_the_whole_folder() {
             rules.contains(&format!("Edit({}/**)", rule_path(&odd))),
             "{name}: {rules:?}"
         );
-        assert_eq!(write_denials(&rules), denials_before(&rules), "{name}");
+        assert_eq!(
+            without_wt(write_denials(&rules).expect("passt ins Budget")),
+            denials_before(&rules),
+            "{name}"
+        );
     }
 }
 
@@ -456,12 +475,223 @@ fn the_main_checkout_matches_its_edit_folders_without_ascii_case() {
         })
         .collect();
     assert!(rules.contains(&format!("Read({swapped}/**)")));
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     assert!(!denials.contains(&format!("Edit({swapped}/**)")));
     let denials = compiled(&denials);
     assert!(!is_denied(&denials, &at(&world.own, "f.txt")));
     assert!(is_denied(&denials, &at(&world.repo, "a.txt")));
     assert!(is_denied(&denials, &at(&world.other, "f.txt")));
+}
+
+// --- Fremde `-wt-`-Worktrees neben dem Repository (AK9) --------------------------------------------------------
+
+/// Der Ordner `name` neben dem Repository der Welt.
+fn beside(world: &InRepository, name: &str) -> PathBuf {
+    world.repo.with_file_name(name)
+}
+
+/// Eine Datei in dem Ordner `name` neben dem Repository, in der Schreibweise der Regeln.
+fn file_beside(world: &InRepository, name: &str) -> String {
+    at(&beside(world, name), "f.txt")
+}
+
+/// Welche Namen neben `repo` gesperrt sind, wenn nur `repo-wt-a` eigen ist: jeder fremde `repo-wt-…`, auch mit
+/// leerem Rest und als Fortsetzung des eigenen Namens; nicht `repo-wt-a` selbst, nicht `repo-wt`, `repo-wtx` und
+/// `repo-x`. `repo-wt-A` ist die Groß/Klein-Variante des eigenen (wie T16: bei einem Vergleich ohne Groß/Klein
+/// frei, eine Grenze).
+const WT_NAMES: [(&str, bool); 12] = [
+    ("repo-wt-a", false),
+    ("repo-wt-b", true),
+    ("repo-wt-", true),
+    ("repo-wt-a2", true),
+    ("repo-wt-ab", true),
+    ("repo-wt-A", false),
+    ("repo-wt-ä", true),
+    ("repo-wt-\u{1}", true),
+    ("repo-wt", false),
+    ("repo-wtx", false),
+    ("repo-x", false),
+    ("repo-wt-.hidden", true),
+];
+
+#[test]
+fn a_foreign_wt_worktree_is_denied_and_the_own_one_is_free() {
+    let world = in_repository();
+    let own = beside(&world, "repo-wt-a");
+    let other = beside(&world, "repo-wt-b");
+    // Eine Nicht-Station schreibt jeden aktiven Worktree des Vorhabens; `repo-wt-b` gehört einem anderen Vorhaben.
+    // Eine Station schreibt nur den eigenen; `repo-wt-b` ist dort der andere aktive Worktree des Vorhabens.
+    let cases = [
+        (
+            rules_of(&world.repo, &[&own], WorktreeScope::Free),
+            "Nicht-Station",
+        ),
+        (
+            rules_of(
+                &world.repo,
+                &[&own],
+                WorktreeScope::Station(Some((own.clone(), WorktreeAccess::Write))),
+            ),
+            "Station",
+        ),
+        (
+            rules_of(
+                &world.repo,
+                &[&own, &other],
+                WorktreeScope::Station(Some((own.clone(), WorktreeAccess::Write))),
+            ),
+            "Station mit zweitem Worktree",
+        ),
+    ];
+    for (rules, who) in cases {
+        let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+        for (name, denied) in WT_NAMES {
+            assert_eq!(
+                is_denied(&denials, &file_beside(&world, name)),
+                denied,
+                "{who}: {name}"
+            );
+        }
+        // Der Haupt-Checkout bleibt gesperrt, die Worktrees unter `.worktrees/` gehören nicht dazu.
+        assert!(is_denied(&denials, &at(&world.repo, "a.txt")), "{who}");
+    }
+}
+
+#[test]
+fn without_an_own_wt_worktree_every_wt_name_is_denied() {
+    let world = in_repository();
+    let rules = rules_of(&world.repo, &[], WorktreeScope::Free);
+    let denials = write_denials(&rules).expect("passt ins Budget");
+    // Das Muster, das jeden solchen Namen trifft: nackt für den Namen mit leerem Rest, `?*` für alle anderen.
+    let parent = rule_path(world.repo.parent().expect("Elternordner"));
+    assert!(
+        denials.contains(&format!("Edit({parent}/repo-wt-)")),
+        "{denials:?}"
+    );
+    assert!(
+        denials.contains(&format!("Edit({parent}/repo-wt-?*)")),
+        "{denials:?}"
+    );
+    let denials = compiled(&denials);
+    for (name, _) in WT_NAMES {
+        let denied = name.starts_with("repo-wt-");
+        assert_eq!(
+            is_denied(&denials, &file_beside(&world, name)),
+            denied,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn own_wt_names_with_a_common_start_stay_free() {
+    let world = in_repository();
+    let a = beside(&world, "repo-wt-a");
+    let ab = beside(&world, "repo-wt-ab");
+    let rules = rules_of(&world.repo, &[&a, &ab], WorktreeScope::Free);
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    for (name, denied) in [
+        ("repo-wt-a", false),
+        ("repo-wt-ab", false),
+        ("repo-wt-a2", true),
+        ("repo-wt-abc", true),
+        ("repo-wt-aa", true),
+        ("repo-wt-b", true),
+        ("repo-wt-", true),
+        ("repo-wtx", false),
+        ("repo-wt", false),
+        ("repo-x", false),
+    ] {
+        assert_eq!(
+            is_denied(&denials, &file_beside(&world, name)),
+            denied,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_wt_denials_are_bare_edit_patterns_and_never_the_read_glob() {
+    let world = in_repository();
+    let own = beside(&world, "repo-wt-a");
+    let rules = rules_of(&world.repo, &[&own], WorktreeScope::Free);
+    let denials = write_denials(&rules).expect("passt ins Budget");
+    let parent = rule_path(world.repo.parent().expect("Elternordner"));
+    let wt: Vec<&String> = denials
+        .iter()
+        .filter(|denial: &&String| denial.starts_with(&format!("Edit({parent}/repo-wt-")))
+        .collect();
+    assert!(!wt.is_empty());
+    // Nur `Edit(…)`, nackt (nie `/**`) und nie der Glob `repo-wt-*`, der auch den eigenen Worktree sperrte.
+    for denial in &denials {
+        if denial.contains("-wt-") {
+            assert!(denial.starts_with("Edit("), "{denial}");
+            assert!(!denial.ends_with("/**)"), "{denial}");
+            assert!(!denial.contains("-wt-*"), "{denial}");
+        }
+    }
+    // Der Lese-Glob bleibt in den Regeln, die `--allowedTools` bekommen.
+    assert!(rules.contains(&format!("Read({parent}/repo-wt-*/**)")));
+}
+
+#[test]
+fn a_planned_worktree_beside_the_repository_is_writable_from_the_start() {
+    use super::managed::{CreateSpec, create};
+    use super::test_support::{fixture, plenty};
+    use crate::agents::event::Mode;
+    use crate::settings::model::WorktreeLocation;
+    use crate::standalone::paths::{Access, Roots};
+
+    let fixture = fixture();
+    let made = create(
+        &CreateSpec {
+            repository: &fixture.repo,
+            branch: "feat/x",
+            base: None,
+            need_bytes: 0,
+            setup: None,
+            location: WorktreeLocation::BesideRepository,
+        },
+        &plenty,
+    )
+    .expect("angelegt");
+    let worktree = fixture.repo.with_file_name("repo-wt-feat-x");
+    assert_eq!(made.path, worktree);
+    let rules = rules_of(
+        &fixture.repo,
+        &[&worktree],
+        WorktreeScope::Station(Some((worktree.clone(), WorktreeAccess::Write))),
+    );
+    // Claude: Der Worktree aus dem Plan ist frei, ein fremder daneben und der Haupt-Checkout sind gesperrt.
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    assert!(!is_denied(&denials, &at(&worktree, "f.txt")));
+    assert!(!is_denied(&denials, &at(&worktree, "src/f.txt")));
+    let foreign = fixture.repo.with_file_name("repo-wt-fremd");
+    assert!(is_denied(&denials, &at(&foreign, "f.txt")));
+    assert!(is_denied(&denials, &at(&fixture.repo, "start.txt")));
+    // Codex und eigener Agent: wie unter `.worktrees/`.
+    let workspace = fixture.base.path().join("workspace");
+    fs::create_dir_all(&workspace).expect("Workspace");
+    let add_dirs = vec![fixture.repo.clone()];
+    let policy =
+        crate::codex::policy::turn_policy(Mode::Auto, &workspace, &add_dirs, Path::new(""), &rules);
+    let writable: Vec<PathBuf> = policy["sandboxPolicy"]["writableRoots"]
+        .as_array()
+        .expect("Liste")
+        .iter()
+        .map(|root| PathBuf::from(root.as_str().expect("Text")))
+        .collect();
+    assert!(writable.contains(&worktree), "{writable:?}");
+    assert!(!writable.contains(&foreign), "{writable:?}");
+    let roots = Roots::from_args(
+        &workspace,
+        &add_dirs,
+        &rules,
+        &workspace.join(".scratchpad"),
+    );
+    assert_eq!(roots.access(&worktree.join("a.rs")), Access::Write);
+    // Außerhalb aller Wurzeln: Der eigene Agent fragt dort in jedem Modus (`standalone::permissions::decide`).
+    assert_eq!(roots.access(&foreign.join("a.rs")), Access::Outside);
 }
 
 // --- Budget ---------------------------------------------------------------------------------------------------
@@ -488,38 +718,64 @@ const LONG_NAMES: [&str; 3] = [
     "feat-worktrees-im-repo-rechte",
     "fix-nacharbeiten-434",
 ];
+/// `first_failing_count(&[])`, gemessen am 2026-12-12.
+const FAILING_WITHOUT_WORKTREES: usize = 58;
 const FIRST_REPO: &str = "//home/srechenberger/Coding/Agenten-Verwalter-2000";
 const SECOND_REPO: &str = "//home/srechenberger/Coding/Agenten-Verwalter-2000-zwei";
 
+/// Die Regeln von `count` nur lesbaren Repositorys unter einem Windows-Pfad, je mit dem Lese-Glob der
+/// `-wt-`-Ordner und den Worktrees `names` unter `.worktrees/` (eine Nicht-Station).
+fn windows_repositories(count: usize, names: &[&str]) -> Vec<String> {
+    (0..count)
+        .flat_map(|index: usize| {
+            let repo = format!("//c/Users/srechenberger/Coding/Agenten-Verwalter-2000-{index:02}");
+            let mut rules = rules_with_worktrees(&repo, names);
+            rules.push(format!("Read({repo}-wt-*/**)"));
+            rules
+        })
+        .collect()
+}
+
+/// Die kleinste Zahl solcher Repositorys, die das Budget von Windows sprengt, bis `limit` (jedes Komplement
+/// kostet 65 535 Schritte je Ebene, darum nicht mehr als nötig); ohne Budget geht jede.
+fn first_failing_count(names: &[&str], limit: usize) -> usize {
+    let fits = |count: usize| -> bool {
+        write_denials_within(
+            &windows_repositories(count, names),
+            Some(WINDOWS_DENIAL_BUDGET),
+        )
+        .is_ok()
+    };
+    let first = (1..=limit)
+        .find(|count: &usize| !fits(*count))
+        .expect("irgendwann zu viele");
+    assert!(!fits(limit));
+    assert!(write_denials_within(&windows_repositories(limit, names), None).is_ok());
+    first
+}
+
 #[test]
-fn the_denials_stay_within_the_budget_and_fall_back_to_the_whole_folder() {
-    // Der Fall aus dem Review: zwei Repositorys mit je drei langen Worktree-Namen.
+fn denials_over_the_budget_fail_with_the_reason_instead_of_falling_back() {
+    // Der Fall aus dem Review: zwei Repositorys mit je drei langen Worktree-Namen. Ohne Budget kommt alles.
     let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
     rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
-    let denials = write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET));
-    assert!(
-        cost(&denials) <= WINDOWS_DENIAL_BUDGET,
-        "{}",
-        cost(&denials)
-    );
-    // Der erste passt mit Komplement, der zweite bleibt ganz gesperrt, im Zweifel zu.
-    assert!(!denials.contains(&format!("Edit({FIRST_REPO}/**)")));
-    for tool in ["Edit", "Write"] {
-        assert!(denials.contains(&format!("{tool}({SECOND_REPO}/**)")));
+    let full = write_denials_within(&rules, None).expect("ohne Budget");
+    let error = write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET)).expect_err("zu lang");
+    // Die Meldung nennt Zahl der Verbote, Einheiten und Budget, und es bleibt nichts von einem Rückfall.
+    for part in [
+        format!("{} Verbote", full.len()),
+        format!("{} Einheiten", cost(&full)),
+        format!("erlaubt sind {WINDOWS_DENIAL_BUDGET}"),
+        "Befehlszeile".to_owned(),
+    ] {
+        assert!(error.contains(&part), "{part:?} fehlt in {error:?}");
     }
-    let compiled_denials = compiled(&denials);
-    for name in LONG_NAMES {
-        let first = format!("{FIRST_REPO}/.worktrees/{name}/f.txt");
-        let second = format!("{SECOND_REPO}/.worktrees/{name}/f.txt");
-        assert!(!is_denied(&compiled_denials, &first), "{first}");
-        assert!(is_denied(&compiled_denials, &second), "{second}");
-    }
-    assert!(is_denied(&compiled_denials, &format!("{FIRST_REPO}/a.txt")));
-    // Passt kein Komplement, bleibt es wörtlich wie vorher.
-    assert_eq!(
-        write_denials_within(&rules, Some(0)),
-        denials_before(&rules)
-    );
+    // Auch wenn schon `<Ordner>/**` allein das Budget sprengt.
+    let whole = denials_before(&rules);
+    assert!(write_denials_within(&rules, Some(cost(&whole) - 1)).is_err());
+    // Ohne Komplement (kein `Edit`-Ordner darin) gilt dasselbe Budget: Es greift auf alle Verbote.
+    let plain = vec![format!("Read({FIRST_REPO}/**)")];
+    assert!(write_denials_within(&plain, Some(10)).is_err());
 }
 
 #[test]
@@ -527,10 +783,8 @@ fn write_denials_applies_the_budget_of_the_platform() {
     // Unter Linux gleichwertig; in der Windows-CI fängt der Test eine `write_denials` ohne Budget.
     let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
     rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
-    assert_ne!(
-        write_denials_within(&rules, None),
-        write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET))
-    );
+    assert!(write_denials_within(&rules, None).is_ok());
+    assert!(write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET)).is_err());
     let budget = if cfg!(windows) {
         Some(WINDOWS_DENIAL_BUDGET)
     } else {
@@ -542,20 +796,34 @@ fn write_denials_applies_the_budget_of_the_platform() {
 #[test]
 fn the_budget_counts_each_rule_with_its_separators() {
     let rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES[..1]);
-    let full = write_denials_within(&rules, None);
+    let full = write_denials_within(&rules, None).expect("ohne Budget");
     let exact = cost(&full);
-    assert_eq!(write_denials_within(&rules, Some(exact)), full);
-    assert_eq!(
-        write_denials_within(&rules, Some(exact - 1)),
-        denials_before(&rules)
+    // Kosten gleich Budget geht, eine Einheit weniger scheitert.
+    assert_eq!(write_denials_within(&rules, Some(exact)), Ok(full));
+    let error = write_denials_within(&rules, Some(exact - 1)).expect_err("eine Einheit zu wenig");
+    assert!(error.contains(&format!("{exact} Einheiten")), "{error}");
+    assert!(
+        error.contains(&format!("erlaubt sind {}", exact - 1)),
+        "{error}"
     );
+}
+
+#[test]
+fn many_repositories_fail_the_start_above_a_known_count() {
+    // Nur lesbare Repositorys mit Windows-Pfaden gegen das Budget von Windows: Der Test hält fest, ab wie
+    // vielen der Start scheitert. Mit drei langen Worktree-Namen je Repository sind es schon zwei (je Namen
+    // ein Komplement von rund 3 000 Einheiten); ohne eigene Worktrees fassen die Verbote mehr als zehn.
+    assert_eq!(first_failing_count(&LONG_NAMES, 4), 2);
+    let without_worktrees = first_failing_count(&[], 80);
+    assert!(without_worktrees > 10, "{without_worktrees}");
+    assert_eq!(without_worktrees, FAILING_WITHOUT_WORKTREES);
 }
 
 #[test]
 fn without_a_budget_every_complement_comes() {
     let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
     rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
-    let denials = write_denials_within(&rules, None);
+    let denials = write_denials_within(&rules, None).expect("passt ins Budget");
     assert!(cost(&denials) > WINDOWS_DENIAL_BUDGET, "{}", cost(&denials));
     let compiled_denials = compiled(&denials);
     for repo in [FIRST_REPO, SECOND_REPO] {
@@ -617,8 +885,71 @@ fn print_the_rules_for_the_measurement() {
     let out = std::env::var("RECHTE_GEGENPROBE_OUT").expect("RECHTE_GEGENPROBE_OUT");
     let own = repo.join(".worktrees").join("own");
     let rules = rules_of(&repo, &[&own], WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     let json = serde_json::json!({ "allowed": rules, "denied": denials });
+    fs::write(out, json.to_string()).expect("Ausgabe");
+}
+
+/// Gibt für die Messung mit der echten Kommandozeile (AK9) die Argumente aus, die `common_args` für eine
+/// Nicht-Station mit den aktiven Worktrees `<Eltern>/repo-wt-own` und `<Eltern>/repo/.worktrees/own2` baut:
+/// `--allowedTools`, `--disallowedTools` und `--add-dir`, als JSON nach `RECHTE_MESSUNG_OUT`. Die Ordner müssen
+/// vorher stehen (`RECHTE_MESSUNG_PARENT`).
+#[test]
+#[ignore = "nur für die Messung von Hand"]
+fn print_the_arguments_for_the_measurement() {
+    use crate::agents::claude::process::{SpawnOptions, common_args};
+    use crate::agents::event::{Effort, Mode, ModelId};
+
+    let parent =
+        PathBuf::from(std::env::var("RECHTE_MESSUNG_PARENT").expect("RECHTE_MESSUNG_PARENT"));
+    let out = std::env::var("RECHTE_MESSUNG_OUT").expect("RECHTE_MESSUNG_OUT");
+    let repo = parent.join("repo");
+    let own = parent.join("repo-wt-own");
+    let own2 = repo.join(".worktrees").join("own2");
+    let rules = rules_of(&repo, &[&own, &own2], WorktreeScope::Free);
+    let options = SpawnOptions {
+        exe: PathBuf::from("claude"),
+        leading_args: Vec::new(),
+        cwd: parent.clone(),
+        session_id: "messung".to_owned(),
+        resume: false,
+        model: ModelId::Sonnet,
+        codex_model: None,
+        effort: Effort::High,
+        mode: Mode::Auto,
+        add_dirs: vec![repo.clone()],
+        allowed_rules: rules,
+        local: None,
+        scratchpad: None,
+        artifacts: None,
+        artifact_folders: Vec::new(),
+        chrome: false,
+        codex_exe: None,
+        verwalter_mcp: None,
+        agent_prompt: None,
+    };
+    let mut command = crate::processes::command("claude");
+    common_args(&mut command, &options, "auto").expect("passt ins Budget");
+    let args: Vec<String> = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let after = |flag: &str| -> Vec<String> {
+        let start = args
+            .iter()
+            .position(|arg| arg == flag)
+            .map_or(args.len(), |at| at + 1);
+        args[start..]
+            .iter()
+            .take_while(|arg| !arg.starts_with("--"))
+            .cloned()
+            .collect()
+    };
+    let json = serde_json::json!({
+        "allowed": after("--allowedTools"),
+        "disallowed": after("--disallowedTools"),
+        "add_dirs": after("--add-dir"),
+    });
     fs::write(out, json.to_string()).expect("Ausgabe");
 }
 
@@ -659,7 +990,7 @@ fn a_created_worktree_in_the_repository_is_writable_for_its_station() {
         WorktreeScope::Station(Some((worktree.clone(), WorktreeAccess::Write))),
     );
     // Claude: Der Haupt-Checkout ist gesperrt, der Worktree darin nicht.
-    let denials = compiled(&write_denials(&rules));
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
     assert!(!is_denied(&denials, &at(&worktree, "f.txt")));
     assert!(!is_denied(&denials, &at(&worktree, "src/f.txt")));
     assert!(is_denied(&denials, &at(&fixture.repo, "start.txt")));
@@ -742,20 +1073,17 @@ fn write_now_sees_a_worktree_in_the_repository_like_one_beside_it() {
 #[test]
 fn a_new_worktree_in_the_repository_is_denied_until_it_is_active_and_free_after() {
     let world = in_repository();
-    let before = compiled(&write_denials(&rules_of(
-        &world.repo,
-        &[],
-        WorktreeScope::Free,
-    )));
+    let before = compiled(
+        &write_denials(&rules_of(&world.repo, &[], WorktreeScope::Free)).expect("passt ins Budget"),
+    );
     // Vor dem Anlegen (und bis die Regeln neu gebildet sind) sperrt das Verbot `.worktrees/<b>/f`.
     assert!(is_denied(&before, &at(&world.own, "f.txt")));
     assert!(is_denied(&before, &at(&world.repo, ".worktrees/neu/f.txt")));
     // Nach dem Neubilden mit dem aktiven Worktree ist er frei, ein anderer bleibt gesperrt.
-    let after = compiled(&write_denials(&rules_of(
-        &world.repo,
-        &[&world.own],
-        WorktreeScope::Free,
-    )));
+    let after = compiled(
+        &write_denials(&rules_of(&world.repo, &[&world.own], WorktreeScope::Free))
+            .expect("passt ins Budget"),
+    );
     assert!(!is_denied(&after, &at(&world.own, "f.txt")));
     assert!(is_denied(&after, &at(&world.repo, ".worktrees/neu/f.txt")));
 }

@@ -567,7 +567,7 @@ fn the_sprint_master_may_read_workspace_and_main_checkouts_of_each_child_project
             "{rules:?}"
         );
     }
-    let denials = worktrees::write_denials(&rules);
+    let denials = worktrees::write_denials(&rules).expect("passt ins Budget");
     assert_eq!(
         denials.len(),
         4,

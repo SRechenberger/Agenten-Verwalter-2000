@@ -41,7 +41,7 @@ pub struct SideAnswer {
 /// Der Prozess wird in jedem Fall samt seiner Gruppe beendet, auch nach Zeitlimit oder Fehler, und
 /// bis dahin beendet ihn auch das App-Ende (`ChildGroup`).
 pub fn run_side(request: &SideRequest) -> Result<SideAnswer, String> {
-    run(request, side_command(&request.options))
+    run(request, side_command(&request.options)?)
 }
 
 /// Der Ping, der den Prompt-Cache eines ruhenden Masters warmhält (ADR 082): eine Nebenfrage so kurz wie
@@ -61,7 +61,7 @@ pub fn run_ping(options: SpawnOptions) -> Result<SideAnswer, String> {
 /// Züge über den Hauptprozess.
 pub fn run_turn(request: &SideRequest) -> Result<SideAnswer, String> {
     let options = &request.options;
-    let mut command = side_command_base(options, options.mode.cli_value());
+    let mut command = side_command_base(options, options.mode.cli_value())?;
     command
         .arg(if options.resume {
             "--resume"
@@ -84,7 +84,7 @@ fn run(request: &SideRequest, command: Command) -> Result<SideAnswer, String> {
     side_answer(&output?)
 }
 
-fn side_command_base(options: &SpawnOptions, permission_mode: &str) -> Command {
+fn side_command_base(options: &SpawnOptions, permission_mode: &str) -> Result<Command, String> {
     let mut command = processes::command(&options.exe);
     command
         .args(&options.leading_args)
@@ -93,12 +93,13 @@ fn side_command_base(options: &SpawnOptions, permission_mode: &str) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .arg("-p");
-    common_args(&mut command, options, permission_mode);
-    command
+    common_args(&mut command, options, permission_mode)
+        .map_err(|error| format!("Claude-Kommandozeile startet nicht: {error}"))?;
+    Ok(command)
 }
 
-fn side_command(options: &SpawnOptions) -> Command {
-    let mut command = side_command_base(options, PERMISSION_MODE);
+fn side_command(options: &SpawnOptions) -> Result<Command, String> {
+    let mut command = side_command_base(options, PERMISSION_MODE)?;
     command
         .arg("--resume")
         .arg(&options.session_id)
@@ -108,7 +109,7 @@ fn side_command(options: &SpawnOptions) -> Command {
         .arg("--output-format")
         .arg("json");
     hide_console(&mut command);
-    command
+    Ok(command)
 }
 
 fn side_answer(output: &str) -> Result<SideAnswer, String> {

@@ -136,7 +136,7 @@ pub fn spawn(
     opts: SpawnOptions,
     on_output: impl Fn(ProcessOutput) + Send + Sync + 'static,
 ) -> io::Result<ClaudeProcess> {
-    start(build_command(&opts), on_output)
+    start(build_command(&opts)?, on_output)
 }
 
 /// Startet `command` (Ein- und Ausgabe als Pipes) als Agentenprozess in eigener Prozessgruppe. Im
@@ -317,7 +317,7 @@ fn terminate_leaders(leaders: &[Arc<Mutex<Leader>>], grace: Duration) {
     }
 }
 
-fn build_command(opts: &SpawnOptions) -> Command {
+fn build_command(opts: &SpawnOptions) -> io::Result<Command> {
     let mut command = processes::command(&opts.exe);
     command
         .args(&opts.leading_args)
@@ -333,7 +333,7 @@ fn build_command(opts: &SpawnOptions) -> Command {
         .arg("--verbose")
         .arg("--permission-prompt-tool")
         .arg("stdio");
-    common_args(&mut command, opts, opts.mode.cli_value());
+    common_args(&mut command, opts, opts.mode.cli_value())?;
     if opts.resume {
         command.arg("--resume");
     } else {
@@ -341,13 +341,18 @@ fn build_command(opts: &SpawnOptions) -> Command {
     }
     command.arg(&opts.session_id);
     hide_console(&mut command);
-    command
+    Ok(command)
 }
 
 /// Alles, was Systemprompt, Werkzeugliste und Modell bestimmt. Eine Nebenfrage (`side.rs`) setzt
 /// dieselben Argumente, damit sie den Prompt-Cache des Hauptprozesses liest (ADR 044). Für die Tests
-/// in `agent_types` im ganzen Crate sichtbar.
-pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission_mode: &str) {
+/// in `agent_types` im ganzen Crate sichtbar. Ein Fehler heißt: Die Schreibverbote passen nicht ins Budget
+/// (`worktrees::write_denials`); der Start der Session scheitert dann mit dieser Meldung.
+pub(crate) fn common_args(
+    command: &mut Command,
+    opts: &SpawnOptions,
+    permission_mode: &str,
+) -> io::Result<()> {
     command.arg("--model").arg(model_arg(opts));
     // Das lokale Modell kennt keinen Denkaufwand, und Artefakte veröffentlicht nur Anthropic.
     if opts.local.is_none() {
@@ -424,7 +429,8 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
         command.arg("--allowedTools").args(&allowed_rules);
     }
     // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084).
-    let mut disallowed: Vec<String> = worktrees::write_denials(&opts.allowed_rules);
+    let mut disallowed: Vec<String> =
+        worktrees::write_denials(&opts.allowed_rules).map_err(io::Error::other)?;
     // Und die Verbote der Session, etwa Push und Merge in einem Vorhaben eines laufenden Sprints (S4).
     disallowed.extend(worktrees::tool_denials(&opts.allowed_rules));
     if session_tools_token.is_some() {
@@ -447,6 +453,7 @@ pub(crate) fn common_args(command: &mut Command, opts: &SpawnOptions, permission
     if !mcp_configs.is_empty() {
         command.arg("--mcp-config").args(&mcp_configs);
     }
+    Ok(())
 }
 
 /// Der Systemprompt in Teilen, in der Reihenfolge von ADR 092: Kern der Anleitung, Verhalten, Scratchpad, Befehle,

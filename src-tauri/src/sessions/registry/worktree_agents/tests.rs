@@ -152,7 +152,7 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         format!(
             "Pfad: {}\nBranch: neu von origin/dev\nEinrichten: kein Befehl eingestellt\n\
              Platz: 1000,0 GB frei, Bedarf ≈ 10,0 GB\n\
-             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
@@ -163,7 +163,7 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         again.expect("schon angelegt"),
         format!(
             "Pfad: {}\nBranch: schon angelegt\n\
-             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
@@ -464,7 +464,8 @@ fn git_worktree_add_and_remove_are_denied_for_every_session() {
             agent_prompt: None,
         },
         "auto",
-    );
+    )
+    .expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -823,7 +824,7 @@ fn a_station_without_worktree_writes_no_repository() {
         !rules.iter().any(|rule| rule.starts_with("Edit(")),
         "{rules:?}"
     );
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     assert!(
         denials
             .iter()

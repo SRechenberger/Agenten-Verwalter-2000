@@ -96,7 +96,7 @@ impl World {
 fn a_non_station_may_edit_every_active_worktree_of_its_project() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     for worktree in [&world.first, &world.second] {
         assert!(rules.contains(&edit(worktree)), "{rules:?}");
         assert!(rules.contains(&read(worktree)), "{rules:?}");
@@ -111,7 +111,7 @@ fn a_station_may_edit_only_its_own_worktree() {
         world.first.clone(),
         WorktreeAccess::Write,
     ))));
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     assert!(rules.contains(&edit(&world.first)), "{rules:?}");
     assert!(!denials.contains(&edit(&world.first)), "{denials:?}");
     assert!(!rules.contains(&edit(&world.second)), "{rules:?}");
@@ -136,7 +136,7 @@ fn a_reading_station_gets_no_edit_rule() {
             !rules.iter().any(|rule| rule.starts_with("Edit(")),
             "{rules:?}"
         );
-        let denials = write_denials(&rules);
+        let denials = write_denials(&rules).expect("passt ins Budget");
         assert!(denials.contains(&edit(&world.first)), "{denials:?}");
         assert!(denials.contains(&edit(&world.second)), "{denials:?}");
     }
@@ -146,7 +146,7 @@ fn a_reading_station_gets_no_edit_rule() {
 fn the_main_checkout_and_inner_repositories_are_read_only() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     for dir in [&world.main, &world.inner, &world.folder_inner] {
         assert!(rules.contains(&read(dir)), "{dir:?}: {rules:?}");
         assert!(!rules.contains(&edit(dir)), "{dir:?}: {rules:?}");
@@ -172,6 +172,7 @@ fn a_folder_without_git_stays_writable() {
     );
     assert!(
         !write_denials(&rules)
+            .expect("passt ins Budget")
             .iter()
             .any(|denial| denial.ends_with(&format!("({pattern})"))),
         "kein Verbot auf dem Ordner ohne Git"
@@ -192,11 +193,15 @@ fn an_unadopted_wt_folder_is_read_only() {
     );
     assert!(rules.contains(&read(&unadopted)), "{rules:?}");
     assert!(!rules.contains(&edit(&unadopted)), "{rules:?}");
-    assert!(write_denials(&rules).contains(&edit(&unadopted)));
+    assert!(
+        write_denials(&rules)
+            .expect("passt ins Budget")
+            .contains(&edit(&unadopted))
+    );
 }
 
 #[test]
-fn the_read_glob_creates_no_denial() {
+fn the_read_glob_itself_creates_no_denial() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
     let parent = world.main.parent().expect("Elternordner");
@@ -204,11 +209,12 @@ fn the_read_glob_creates_no_denial() {
     assert!(rules.contains(&glob), "{rules:?}");
     let inner_glob = format!("Read({}/inner-wt-*/**)", rule_path(&world.main));
     assert!(rules.contains(&inner_glob), "{rules:?}");
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
+    // Der Glob selbst wird nicht verboten; die Verbote der fremden `-wt-` (`wt_complement`) nehmen die eigenen aus.
     assert!(
         !denials
             .iter()
-            .any(|denial| denial.trim_end_matches("/**)").contains('*')),
+            .any(|denial| denial.trim_end_matches("/**)").ends_with("-wt-*")),
         "ein Verbots-Glob sperrte auch die eigenen Worktrees: {denials:?}"
     );
 }

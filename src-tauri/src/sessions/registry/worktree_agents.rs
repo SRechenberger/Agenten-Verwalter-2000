@@ -41,9 +41,11 @@ pub const ONLY_NON_STATIONS: &str = "Worktrees fordern nur Sessions eines Vorhab
      Station sind. Eine Station bekommt ihren Worktree aus dem Feld worktree im Plan; frag deinen Master.";
 const NO_SPACE_HINT: &str = "Der Nutzer hat einen Aufräumvorschlag im Postfach. Versuche es erneut, \
      wenn er aufgeräumt hat, oder gib einen eigenen Worktree frei (worktree_list).";
-const WRITE_RIGHT: &str = "Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine \
-     Station nur, wenn der Plan ihn im Feld worktree nennt.";
-/// Unter `.worktrees/` gilt E3 auch für Claude: Das Komplement sperrt den Ordner bis zum Neubilden der Regeln.
+/// E3 gilt für jeden Agenten: Ein Worktree, den eine Session in ihrem Zug anfordert, ist erst ab dem nächsten Zug
+/// schreibbar; bis zum Neubilden der Regeln sperren ihn die Verbote (neben dem Repository `wt_complement`).
+const WRITE_RIGHT: &str = "Schreibrecht: ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit \
+     Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.";
+/// Dasselbe mit dem Ort `.worktrees/`.
 const WRITE_RIGHT_IN_REPOSITORY: &str = "Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln \
      neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im \
      Feld worktree nennt.";
@@ -495,9 +497,9 @@ impl SessionRegistry {
         Ok((list_answer(&list), structured))
     }
 
-    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen schreiben ihn mit Claude neben dem Repository sofort
-    /// (`allow_write_now`), sonst ab ihrem nächsten Zug. Für einen Worktree unter `.worktrees/` gilt das nicht: Das
-    /// Komplement der Verbote sperrt ihn, bis die Regeln im nächsten Zug neu gebildet sind. Ruhende Prozesse enden
+    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen schreiben ihn für jeden Agenten ab ihrem nächsten
+    /// Zug, neben dem Repository wie unter `.worktrees/`: Die Verbote sperren ihn, bis die Regeln im nächsten Zug
+    /// neu gebildet sind. Ruhende Prozesse enden
     /// gleich wie bei `add_repository`, ein laufender am Ende seines Zugs (`stale_rules`).
     pub fn refresh_worktree_rules(&self, app: &AppHandle, project_id: &str) {
         for session in self.project_members(project_id) {
