@@ -16,7 +16,7 @@ Was er festlegt:
 - **W3 Verlauf:** Wartende Einträge stehen nicht mehr im Verlauf; verworfene bleiben wie bisher, zugestellte rücken an
   ihre Stelle.
 - **W4 Schmal:** Bei `@container main (max-width: 900px)` bleibt eine Marke mit Uhr und Anzahl unter der TL;DR-Karte; ein
-  Klick klappt die Leiste als Überlagerung auf, Marke, × oder Escape klappen sie ein. Der Zustand wird nicht gespeichert.
+  Klick klappt die Leiste als Überlagerung auf, Marke, × oder Escape klappen sie ein. Der Zustand wird nicht gespeichert. Umgesetzt: Aufgeklappt ersetzt der Kopf mit × die Marke, × oder Escape klappen ein.
 - **W5 Texte:** alle neuen Texte in `queueTexts.ts`, Fälle in `queueTexts.selftest.ts`.
 - **W6 Doku:** Nachtrag in ADR 068 und 078, Glossar, Code-Map.
 - **W7 Gast:** dieselbe `ChatView`, `useForeignWaiting` liest am Gast `remote_inbox_list`.
