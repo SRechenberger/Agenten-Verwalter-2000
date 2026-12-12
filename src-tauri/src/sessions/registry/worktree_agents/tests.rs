@@ -169,6 +169,37 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
     );
 }
 
+#[test]
+fn a_granted_request_in_the_repository_names_the_write_right_from_the_next_turn() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    let in_repository = "\nSchreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln neu gebildet \
+         sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld \
+         worktree nennt.";
+    let request = |branch: &str| {
+        registry
+            .request_worktree_by_tool("p", "m", "repo", branch, None, &plenty)
+            .0
+            .expect("angelegt")
+    };
+    let folder = fixture.repo.join(".worktrees").join("feat-neu");
+    for branch_line in ["Branch: neu von origin/dev", "Branch: schon angelegt"] {
+        let answer = request("feat/neu");
+        assert!(
+            answer.starts_with(&format!("Pfad: {}\n{branch_line}\n", folder.display())),
+            "{answer}"
+        );
+        assert!(answer.ends_with(in_repository), "{answer}");
+    }
+    // Die Zeile folgt dem Ort des Worktrees, nicht der Einstellung.
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    assert!(request("feat/neu").ends_with(in_repository));
+    let beside = request("feat/daneben");
+    assert!(beside.ends_with(&format!("\n{WRITE_RIGHT}")), "{beside}");
+    set_location(&registry.database, WorktreeLocation::InRepository);
+    assert!(request("feat/daneben").ends_with(&format!("\n{WRITE_RIGHT}")));
+}
+
 fn permission_for(tool: &str, path: &Path) -> AgentEvent {
     AgentEvent::QuestionAsked {
         request_id: "r".to_owned(),

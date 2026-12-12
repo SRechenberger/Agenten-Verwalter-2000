@@ -43,6 +43,10 @@ const NO_SPACE_HINT: &str = "Der Nutzer hat einen Aufräumvorschlag im Postfach.
      wenn er aufgeräumt hat, oder gib einen eigenen Worktree frei (worktree_list).";
 const WRITE_RIGHT: &str = "Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine \
      Station nur, wenn der Plan ihn im Feld worktree nennt.";
+/// Unter `.worktrees/` gilt E3 auch für Claude: Das Komplement sperrt den Ordner bis zum Neubilden der Regeln.
+const WRITE_RIGHT_IN_REPOSITORY: &str = "Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln \
+     neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im \
+     Feld worktree nennt.";
 const WAITS_FOR_USER: &str =
     "Der Nutzer entscheidet im Postfach; du bekommst seine Antwort als Nachricht.";
 const NOT_SAFE_PREFIX: &str = "Nicht sicher: ";
@@ -172,8 +176,14 @@ pub(super) fn project_worktree_dirs(
     }
 }
 
-/// Die Zeilen der Antwort von `worktree_request` nach dem Vertrag.
-fn request_answer(view: &WorktreeView, details: Option<&super::CreateDetails>) -> String {
+/// Die Zeilen der Antwort von `worktree_request` nach dem Vertrag. Die letzte richtet sich nach dem Ort des
+/// Worktrees (`repository` ist sein Repository), nicht nach der Einstellung: Ein schon angelegter kann in der
+/// anderen Ablage liegen.
+fn request_answer(
+    view: &WorktreeView,
+    details: Option<&super::CreateDetails>,
+    repository: &Path,
+) -> String {
     let mut lines: Vec<String> = vec![format!("Pfad: {}", view.path)];
     match details {
         None => lines.push("Branch: schon angelegt".to_owned()),
@@ -200,7 +210,15 @@ fn request_answer(view: &WorktreeView, details: Option<&super::CreateDetails>) -
             ));
         }
     }
-    lines.push(WRITE_RIGHT.to_owned());
+    let is_inside = Path::new(&view.path).parent().is_some_and(|parent: &Path| {
+        worktrees::same_dir(parent, &repository.join(worktrees::IN_REPOSITORY_DIR))
+    });
+    let write_right = if is_inside {
+        WRITE_RIGHT_IN_REPOSITORY
+    } else {
+        WRITE_RIGHT
+    };
+    lines.push(write_right.to_owned());
     lines.join("\n")
 }
 
@@ -408,7 +426,8 @@ impl SessionRegistry {
         free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
     ) -> (Result<String, String>, bool) {
         let repositories = self.worktree_repositories(project_id);
-        if let Ok(target) = find_repository(&repositories, repository)
+        let target = find_repository(&repositories, repository).ok();
+        if let Some(target) = target
             && let Ok(folder) = managed::folder_for(&target.path, branch, self.worktree_location())
             && let Some(refusal) =
                 inside_main_checkout(&repositories, &target.path, &target.name, &folder)
@@ -425,7 +444,13 @@ impl SessionRegistry {
             free_space,
         ) {
             Ok(created) => (
-                Ok(request_answer(&created.view, created.details.as_ref())),
+                Ok(request_answer(
+                    &created.view,
+                    created.details.as_ref(),
+                    target.map_or(Path::new(""), |target: &WorktreeRepository| {
+                        target.path.as_path()
+                    }),
+                )),
                 created.details.is_some(),
             ),
             Err(error @ WorktreeError::NoSpace { .. }) => {
