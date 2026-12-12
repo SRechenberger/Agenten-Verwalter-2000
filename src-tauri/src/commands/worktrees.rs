@@ -1,7 +1,7 @@
 //! Worktrees je Vorhaben (ADR 093): die Befehle der Oberfläche. Jeder ändernde meldet danach
 //! `worktrees://changed`.
 use crate::error::CommandError;
-use crate::sessions::registry::{SessionNotice, schedule_pass};
+use crate::sessions::registry::schedule_pass;
 use crate::sessions::registry::{SessionRegistry, emit_worktrees_changed};
 use crate::worktrees::model::{
     DiskAnswer, DiskCleanup, ProjectWorktrees, ReleaseAnswer, ReleaseOutcome, WorktreeBases,
@@ -36,11 +36,14 @@ pub async fn worktree_create(
     branch: String,
     base: Option<String>,
 ) -> Result<WorktreeView, CommandError> {
-    let created = registry.worktree_create(&project_id, &repository, &branch, base.as_deref());
-    // Auch ein gescheitertes Einrichten hat den Worktree angelegt.
+    let (created, changed) =
+        registry.worktree_create(&project_id, &repository, &branch, base.as_deref());
     emit_worktrees_changed(&app, &project_id);
-    // D10: Die Nicht-Stationen schreiben ihn ab ihrem nächsten Zug.
-    registry.refresh_worktree_rules(&app, &project_id);
+    // D10: Die Nicht-Stationen schreiben ihn mit Claude sofort (`allow_write_now`), sonst ab ihrem nächsten Zug.
+    // Neu gelesen wird nur nach einer Änderung, auch wenn nur das Einrichten scheiterte.
+    if changed {
+        registry.refresh_worktree_rules(&app, &project_id);
+    }
     created
 }
 
@@ -66,8 +69,10 @@ pub async fn worktree_adopt(
 ) -> Result<ProjectWorktrees, CommandError> {
     let adopted = registry.worktree_adopt(&project_id, &paths);
     emit_worktrees_changed(&app, &project_id);
-    // D10: Übernommener Bestand ist ab dem nächsten Zug nicht mehr verboten.
-    registry.refresh_worktree_rules(&app, &project_id);
+    // D10: Übernommener Bestand ist nicht mehr verboten; neu gelesen wird nur bei Erfolg.
+    if adopted.is_ok() {
+        registry.refresh_worktree_rules(&app, &project_id);
+    }
     adopted
 }
 
@@ -83,23 +88,6 @@ pub async fn worktree_forget(
     forgotten
 }
 
-/// Stellt die Nachrichten des Verwalters zu; eine Session, die es nicht mehr gibt, ändert nichts an der
-/// Antwort des Nutzers.
-fn deliver(
-    app: &tauri::AppHandle,
-    registry: &tauri::State<'_, SessionRegistry>,
-    notices: Vec<SessionNotice>,
-) {
-    for notice in notices {
-        if let Err(reason) = registry.send_station_message(app, &notice.session_id, &notice.text) {
-            eprintln!(
-                "Nachricht an die Session {} nicht zugestellt: {reason}",
-                notice.session_id
-            );
-        }
-    }
-}
-
 /// Antwort auf die Karte „Worktree freigeben?“ (ADR 093): `keep`, `back` oder `delete`; die anfordernde
 /// Session bekommt die Nachricht.
 #[tauri::command]
@@ -112,7 +100,7 @@ pub async fn worktree_answer(
 ) -> Result<(), CommandError> {
     let answered = registry.answer_release(&project_id, worktree_id, answer);
     emit_worktrees_changed(&app, &project_id);
-    deliver(&app, &registry, answered?);
+    registry.deliver_notices(&app, answered?);
     Ok(())
 }
 
@@ -129,7 +117,7 @@ pub async fn disk_answer(
     let answered = registry.answer_disk(&project_id, &answer);
     emit_worktrees_changed(&app, &project_id);
     let (cleaned, notices) = answered?;
-    deliver(&app, &registry, notices);
+    registry.deliver_notices(&app, notices);
     if matches!(answer, DiskAnswer::Cleanup { .. }) {
         schedule_pass(&app);
     }

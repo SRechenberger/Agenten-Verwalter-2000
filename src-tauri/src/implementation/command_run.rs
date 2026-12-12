@@ -344,9 +344,14 @@ fn finish_success(app: &AppHandle, implementation_id: &str, station_id: &str, re
         &super::model::Handoff::default(),
         Decider::Master,
     );
-    if let Err(error) = completed {
-        finish_failure(app, implementation_id, station_id, &error.to_string(), "");
-        return;
+    match completed {
+        Ok(outcome) => {
+            super::wake_master_after_own_acceptance(app, implementation_id, station_id, &outcome)
+        }
+        Err(error) => {
+            finish_failure(app, implementation_id, station_id, &error.to_string(), "");
+            return;
+        }
     }
     if let Ok(view) = registry.implementation_view(implementation_id) {
         announce(app, &view);

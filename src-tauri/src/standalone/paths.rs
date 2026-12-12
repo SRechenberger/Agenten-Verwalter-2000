@@ -8,7 +8,7 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use super::home_dir;
 
 const CLAUDE_DIR: &str = ".claude";
-/// Regeln, deren Muster einen Ticket-Worktree zum Schreiben freigeben (`worktrees::permission_rules`); die
+/// Regeln, deren Muster einen Ticket-Worktree zum Schreiben freigeben (`worktrees::session_rules`); die
 /// `Read`-Regel daneben trägt dasselbe Muster.
 const WRITE_RULE_PREFIX: &str = "Edit(";
 /// Eine `Read`-Regel ohne `Edit`-Regel mit demselben Muster gibt einen Ordner nur zum Lesen frei

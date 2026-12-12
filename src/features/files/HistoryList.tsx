@@ -172,6 +172,13 @@ export function HistoryList({
             : `${formatCount(history.missing)} Commits gibt es im Repository nicht mehr.`}
         </p>
       )}
+      {history.discarded > 0 && (
+        <p className="history-list__note">
+          {history.discarded === 1
+            ? '1 verworfener Commit ausgeblendet'
+            : `${formatCount(history.discarded)} verworfene Commits ausgeblendet`}
+        </p>
+      )}
       {error !== null && <p className="history-list__error">Verlauf nicht aktuell: {error}</p>}
     </div>
   );

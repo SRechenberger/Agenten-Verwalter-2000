@@ -657,7 +657,12 @@ export function Sidebar({
     const ownSessions: SessionSummary[] = visibleSessions(projectSessions);
     const [only] = ownSessions;
     if (projectSessions.length === 1 && ownSessions.length === 1 && only !== undefined) {
-      onSelectSession(only.id);
+      // Ist die Session schon offen, käme ihr letzter Reiter zurück und der Klick schiene nichts zu tun.
+      if (only.id === activeSessionId && !showProjectOverview) {
+        onSelectProject(project.id);
+      } else {
+        onSelectSession(only.id);
+      }
       return;
     }
     onSelectProject(project.id);
