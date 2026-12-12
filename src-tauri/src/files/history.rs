@@ -66,19 +66,23 @@ pub fn history(
     let groups = groups_of(&all_sources);
     let (assigned, missing) = assign_commits(&groups, pairs);
     let mut commits: HashMap<String, HistoryCommit> = HashMap::new();
+    let mut discarded: HashSet<String> = HashSet::new();
     for (index, group) in groups.iter().enumerate() {
         let ids: Vec<String> = assigned
             .iter()
             .filter(|(_, group_index): &(&String, &usize)| **group_index == index)
             .map(|(id, _): (&String, &usize)| id.clone())
             .collect();
-        for commit in read_group(group, &ids, &input.own) {
+        let (read, dropped) = read_group(group, &ids, &input.own);
+        for commit in read {
             commits.insert(commit.id.clone(), commit);
         }
+        discarded.extend(dropped);
     }
     ProjectHistory {
         sessions: sessions_of(sessions, pairs, &mut commits),
         missing,
+        discarded: u32::try_from(discarded.len()).unwrap_or(u32::MAX),
     }
 }
 
@@ -140,10 +144,15 @@ fn assign_commits(
     (assigned, u32::try_from(open.len()).unwrap_or(u32::MAX))
 }
 
-/// Die Commits `ids` einer Gruppe mit Kopf, Dateien, Eintrag und Lose-Kennzeichen.
-fn read_group(group: &Group<'_>, ids: &[String], own: &Ownership) -> Vec<HistoryCommit> {
+/// Die Commits `ids` einer Gruppe mit Kopf, Dateien, Eintrag und Lose-Kennzeichen, dazu die
+/// verworfenen: lose und von keinem Ref erreicht.
+fn read_group(
+    group: &Group<'_>,
+    ids: &[String],
+    own: &Ownership,
+) -> (Vec<HistoryCommit>, Vec<String>) {
     if ids.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let details = commit_details(&group.read.dir, ids);
     let mut contained: HashMap<String, String> = HashMap::new();
@@ -164,10 +173,40 @@ fn read_group(group: &Group<'_>, ids: &[String], own: &Ownership) -> Vec<History
                 .or_insert_with(|| entry.key.clone());
         }
     }
-    ids.iter()
+    let mut discarded: Vec<String> = Vec::new();
+    // Detached HEADs der Worktrees: erst beim ersten Kandidaten gelesen, höchstens einmal je Gruppe.
+    // Innen `None`, wenn `worktree_list` scheitert: unbekannt, der Commit gilt als erreicht.
+    let mut detached_heads: Option<Option<Vec<String>>> = None;
+    let commits = ids
+        .iter()
         .filter_map(|id: &String| {
             let (head, files) = details.get(id)?;
             let entry_key = contained.get(id);
+            // Scheitert Git, bleibt der Commit sichtbar.
+            // Verworfen heißt: weder ein Ref noch ein detached HEAD eines Worktrees erreicht ihn;
+            // das Reflog zählt nicht.
+            // ponytail: ein Git-Aufruf je Kandidat und detached HEAD; bei vielen davon einmal `git branch --contains` je HEAD.
+            if entry_key.is_none()
+                && !git::is_reachable_from_ref(&group.read.dir, id).unwrap_or(true)
+                && detached_heads
+                    .get_or_insert_with(|| {
+                        git::worktree_list(&group.read.dir).ok().map(|list| {
+                            list.into_iter()
+                                .filter(|entry| entry.branch.is_none())
+                                .map(|entry| entry.head)
+                                .collect()
+                        })
+                    })
+                    .as_ref()
+                    .is_some_and(|heads| {
+                        !heads
+                            .iter()
+                            .any(|head| git::is_ancestor(&group.read.dir, id, head).unwrap_or(true))
+                    })
+            {
+                discarded.push(id.clone());
+                return None;
+            }
             Some(HistoryCommit {
                 id: id.clone(),
                 short_id: id.chars().take(SHORT_ID_CHARS).collect(),
@@ -180,7 +219,8 @@ fn read_group(group: &Group<'_>, ids: &[String], own: &Ownership) -> Vec<History
                 files: files.clone(),
             })
         })
-        .collect()
+        .collect();
+    (commits, discarded)
 }
 
 /// Kopf und Dateien je Commit: aus dem Speicher, die übrigen in drei Git-Aufrufen. Ein Commit, den
@@ -359,4 +399,103 @@ fn commits_cache() -> MutexGuard<'static, HashMap<String, CommitDetail>> {
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{SessionRef, history};
+    use crate::changes::ChangesInput;
+    use crate::changes::attribution::Ownership;
+    use crate::worktrees::test_support::{Fixture, commit_file, fixture, git};
+    use crate::worktrees::{self, RepositoryCheckout, SessionRepository};
+
+    fn input(fixture: &Fixture) -> ChangesInput {
+        let base = git(&fixture.repo, &["rev-parse", "HEAD"]);
+        let repositories = vec![SessionRepository {
+            name: "repo".to_owned(),
+            repository_path: fixture.repo.clone(),
+            base_ref: "dev".to_owned(),
+            base_commit: base,
+            checkout: RepositoryCheckout::Main,
+        }];
+        ChangesInput {
+            workspace: fixture.base.path().join("workspace"),
+            ticket_roots: worktrees::ticket_roots(&repositories),
+            repositories,
+            ticket_folders: Vec::new(),
+            discovered: Vec::new(),
+            since_ms: 0.0,
+            worktree_bases: Vec::new(),
+            own: Ownership::default(),
+        }
+    }
+
+    fn session() -> Vec<SessionRef> {
+        vec![SessionRef {
+            id: "s1".to_owned(),
+            number: 1,
+            name: "eins".to_owned(),
+            created_at: 0.0,
+        }]
+    }
+
+    fn head(repo: &Path) -> String {
+        git(repo, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+
+    #[test]
+    fn commit_reset_away_is_discarded_counted_and_not_listed() {
+        let fixture = fixture();
+        commit_file(&fixture.repo, "a.txt", "a\n");
+        let lost = head(&fixture.repo);
+        git(&fixture.repo, &["reset", "-q", "--hard", "HEAD~1"]);
+        let pairs = vec![("s1".to_owned(), lost)];
+        let result = history(&input(&fixture), &session(), &pairs);
+        assert_eq!(result.discarded, 1);
+        assert_eq!(result.missing, 0);
+        assert!(result.sessions.is_empty());
+    }
+
+    #[test]
+    fn loose_commit_on_another_branch_stays_visible() {
+        let fixture = fixture();
+        git(&fixture.repo, &["checkout", "-q", "-b", "other"]);
+        commit_file(&fixture.repo, "b.txt", "b\n");
+        let kept = head(&fixture.repo);
+        git(&fixture.repo, &["checkout", "-q", "dev"]);
+        let pairs = vec![("s1".to_owned(), kept.clone())];
+        let result = history(&input(&fixture), &session(), &pairs);
+        assert_eq!(result.discarded, 0);
+        let commits = &result.sessions[0].commits;
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].id, kept);
+        assert!(commits[0].loose);
+    }
+
+    #[test]
+    fn loose_commit_reached_only_by_a_detached_worktree_head_stays_visible() {
+        let fixture = fixture();
+        let detached = fixture.base.path().join("detached");
+        git(
+            &fixture.repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                detached.to_str().expect("UTF-8-Pfad"),
+            ],
+        );
+        commit_file(&detached, "c.txt", "c\n");
+        let kept = head(&detached);
+        let pairs = vec![("s1".to_owned(), kept.clone())];
+        let result = history(&input(&fixture), &session(), &pairs);
+        assert_eq!(result.discarded, 0);
+        let commits = &result.sessions[0].commits;
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].id, kept);
+        assert!(commits[0].loose);
+    }
 }

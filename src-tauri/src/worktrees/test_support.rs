@@ -111,3 +111,52 @@ pub fn set_location(database: &Database, location: WorktreeLocation) {
     )
     .expect("Ablage eingestellt");
 }
+
+/// Ein Haupt-Checkout `<base>/work/repo` mit Worktrees im Repository, nur als Ordner (ohne `folder_for`):
+/// `src/`, `.github/`, `.worktrees/own`, `.worktrees/other`, `.worktrees/ownx` und das innere Repository
+/// `inner` mit `inner/.worktrees/x`.
+pub struct InRepository {
+    /// Hält den Ordner, bis der Test endet.
+    pub base: TempDir,
+    pub repo: PathBuf,
+    pub own: PathBuf,
+    pub other: PathBuf,
+    pub ownx: PathBuf,
+    pub inner: PathBuf,
+    pub inner_worktree: PathBuf,
+}
+
+pub fn in_repository() -> InRepository {
+    let base = TempDir::new("rechte-im-repo");
+    let repo = base.path().join("work").join("repo");
+    let worktrees = repo.join(super::IN_REPOSITORY_DIR);
+    let inner = repo.join("inner");
+    let world = InRepository {
+        own: worktrees.join("own"),
+        other: worktrees.join("other"),
+        ownx: worktrees.join("ownx"),
+        inner_worktree: inner.join(super::IN_REPOSITORY_DIR).join("x"),
+        inner,
+        repo,
+        base,
+    };
+    for dir in [
+        world.repo.join(".git"),
+        world.repo.join("src"),
+        world.repo.join(".github"),
+        world.inner.join(".git"),
+        world.own.clone(),
+        world.other.clone(),
+        world.ownx.clone(),
+        world.inner_worktree.clone(),
+    ] {
+        fs::create_dir_all(dir).expect("Ordner");
+    }
+    world
+}
+
+/// `Edit`-Regeln, die `folder` in anderer Schreibweise nennen und doch streng derselbe Ordner sind (`/./`, `//`).
+pub fn same_folder_rules(folder: &Path) -> [String; 2] {
+    let path = super::rule_path(folder);
+    [format!("Edit({path}/./**)"), format!("Edit({path}//**)")]
+}

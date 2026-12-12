@@ -1,10 +1,13 @@
 //! Arbeitsordner der Session-Repositories: Haupt-Checkouts, Freigaben für Ticket-Worktrees, die
 //! App-Worktrees von Sessions vor ADR 010 und Ordner ohne Git.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+use serde_json::Value;
+
+use crate::changes::attribution::{NORMALIZED_SEPARATOR, normalize_path};
 use crate::db::repositories::RepositoryRow;
 use crate::error::CommandError;
 use crate::filesystem::native_path;
@@ -14,6 +17,8 @@ use model::WorktreeAccess;
 pub mod cleanup;
 pub mod managed;
 pub mod model;
+#[cfg(test)]
+mod rights_tests;
 pub mod space;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -21,6 +26,11 @@ pub(crate) mod test_support;
 mod tests;
 pub mod tools;
 pub mod watch;
+
+/// „1 Datei“, „2 Dateien“: `one` bei genau 1, sonst `many`.
+pub fn counted(count: u32, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
 
 /// Namensregel eines Ticket-Worktrees: Nachbarordner `<Ordner des Repositorys>-wt-<Name>`.
 pub const TICKET_WORKTREE_INFIX: &str = "-wt-";
@@ -310,33 +320,8 @@ pub fn remove_clean(workspace: &Path, repositories: &[SessionRepository]) {
     let _ = fs::remove_dir(workspace);
 }
 
-/// Freigaben für `--allowedTools`: je Haupt-Checkout `Edit(…)` und `Read(…)` auf alle
-/// Ticket-Worktrees `<Ordner>-wt-*` daneben. Schreibweise belegt am 2026-09-30 mit Claude Code
-/// 2.1.284: ein absoluter Pfad beginnt mit `//`, das Laufwerk klein und ohne Doppelpunkt;
-/// `Edit`-Regeln decken alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude.
-pub fn permission_rules(repositories: &[SessionRepository]) -> Vec<String> {
-    let mut rules: Vec<String> = Vec::new();
-    for repository in repositories {
-        if !matches!(repository.checkout, RepositoryCheckout::Main) {
-            continue;
-        }
-        let path = &repository.repository_path;
-        let (Some(parent), Some(folder_name)) = (path.parent(), path.file_name()) else {
-            continue;
-        };
-        let pattern = format!(
-            "{}/{}{TICKET_WORKTREE_INFIX}*/**",
-            rule_path(parent),
-            folder_name.to_string_lossy()
-        );
-        rules.push(format!("Edit({pattern})"));
-        rules.push(format!("Read({pattern})"));
-    }
-    rules
-}
-
 /// Leseregeln für Ordner, die der Agent nur lesen darf (S2, ADR 084): je Ordner `Read(<Ordner>/**)` in der
-/// Schreibweise von `permission_rules`. Ohne `Edit`-Regel mit demselben Muster gilt der Ordner überall als
+/// Schreibweise von `session_rules`. Ohne `Edit`-Regel mit demselben Muster gilt der Ordner überall als
 /// nur lesbar: `write_denials` (Claude), `Roots` (eigener Agent), nicht in `writableRoots` (Codex).
 pub fn read_only_rules(dirs: &[PathBuf]) -> Vec<String> {
     dirs.iter()
@@ -410,7 +395,9 @@ pub struct ProjectWorktreeDirs {
     pub scope: WorktreeScope,
 }
 
-/// Die Regeln einer Session in der Schreibweise von `permission_rules` (ADR 093):
+/// Die Regeln einer Session für `--allowedTools` (ADR 093). Schreibweise belegt am 2026-09-30 mit Claude Code
+/// 2.1.284: ein absoluter Pfad beginnt mit `//`, das Laufwerk klein und ohne Doppelpunkt; `Edit`-Regeln decken
+/// alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude (`rule_path`):
 /// - je aktiver Worktree des Vorhabens `Edit` und `Read`; eine Station bekommt `Edit` nur für ihren eigenen
 ///   bei `write`, die übrigen nur mit `Read`
 /// - je Haupt-Checkout und inneres Repository `Read` ohne `Edit`, daraus macht `write_denials` die Verbote,
@@ -467,11 +454,91 @@ pub fn session_rules(
     rules
 }
 
+/// Die Schreibwerkzeuge, deren Rechte-Abfrage `may_write_now` beantworten darf.
+const WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+
+/// Darf der Verwalter die Rechte-Abfrage eines Schreibwerkzeugs sofort mit `allow` beantworten (Schreibrecht
+/// sofort, ADR 093)? Nur für eine Nicht-Station (`WorktreeScope::Free`), nur für `WRITE_TOOLS` und nur, wenn
+/// der Pfad nach dem Auflösen der Links in einem aktiven Worktree des Vorhabens liegt und in keinem Bestand.
+/// Das ist höchstens, was `session_rules` beim nächsten Start erlaubte. Im Zweifel `false`: Dann fragt der
+/// Verwalter wie bisher den Nutzer.
+///
+/// ponytail: Prüfen und Schreiben sind zwei Schritte; ein Link, den der Agent dazwischen setzt, fiele
+/// durch, die Regeln der Kommandozeile haben dieselbe Lücke. Ausweg: kein.
+pub fn may_write_now(dirs: &ProjectWorktreeDirs, tool: &str, input: &Value) -> bool {
+    if dirs.scope != WorktreeScope::Free || !WRITE_TOOLS.contains(&tool) {
+        return false;
+    }
+    let key = if tool == "NotebookEdit" {
+        "notebook_path"
+    } else {
+        "file_path"
+    };
+    let Some(path) = input.get(key).and_then(Value::as_str).map(Path::new) else {
+        return false;
+    };
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
+    let Some(target) = resolved(path) else {
+        return false;
+    };
+    let target = normalize_path(&target.to_string_lossy());
+    let is_inside = |dir: &PathBuf| -> bool {
+        resolved(dir).is_some_and(|dir: PathBuf| {
+            let dir = normalize_path(&dir.to_string_lossy());
+            target.starts_with(&format!("{dir}{NORMALIZED_SEPARATOR}"))
+        })
+    };
+    dirs.active.iter().any(is_inside) && !dirs.unmanaged.iter().any(is_inside)
+}
+
+/// Der Pfad mit aufgelösten Links, soweit er existiert: Der tiefste vorhandene Vorfahr wird aufgelöst, eine
+/// neue Datei hängt dahinter. `None` bei einem Link, der sich nicht auflösen lässt (hängend, Schleife).
+fn resolved(path: &Path) -> Option<PathBuf> {
+    let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
+    let mut current = path;
+    loop {
+        // `symlink_metadata` sieht auch einen hängenden Link: Er darf nicht als „fehlt“ gelten, sonst
+        // schriebe die Datei hinter ihm außerhalb.
+        if fs::symlink_metadata(current).is_ok() {
+            let mut base = fs::canonicalize(current).ok()?;
+            base.extend(rest.iter().rev());
+            return Some(base);
+        }
+        rest.push(current.file_name()?);
+        current = current.parent()?;
+    }
+}
+
 /// Die Schreibverbote für `--disallowedTools`: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
 /// `Edit(…)` und `Write(…)`. Ein schreibender Bash-Befehl fällt nicht darunter (ADR 084). Ein Muster mit `*`
 /// vor dem `/**` (der Lese-Glob `<repo>-wt-*` aus `session_rules`) gibt nur zum Lesen frei: In Claude Code
 /// schlägt ein Verbot jede Freigabe, ein Verbots-Glob sperrte also auch die eigenen Worktrees.
+///
+/// Liegen `Edit`-Ordner im nur lesbaren Ordner (eigene Worktrees unter `.worktrees/`), verbieten die Muster
+/// von `complement` alles darin außer ihnen, nur als `Edit(…)`: Claude Code prüft auch das Werkzeug Write nur
+/// gegen `Edit`-Verbote (Gegenprobe der Lane rechte, Fix-Runde 1, Claude Code 2.1.296, 2026-12-12: neue und
+/// vorhandene Dateien per Write gesperrt, in `auto` und `acceptEdits`). Sonst bleibt es bei `<Ordner>/**`.
 pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
+    write_denials_within(allowed_rules, DENIAL_BUDGET)
+}
+
+/// Höchstlänge der Verbote in UTF-16-Einheiten, je Regel 3 mehr für Trenner und Anführungszeichen. Unter
+/// Windows begrenzt `CreateProcessW` die ganze Befehlszeile auf 32 767 Einheiten; die Hälfte bleibt für die
+/// übrigen Argumente. Unter Unix gibt es keine solche Grenze.
+// ponytail: ein fester Anteil statt der Länge der ganzen Befehlszeile; über dem Budget verliert Claude den
+// eigenen Worktree (nur lesbar). Ausweg: die Verbote über `--settings` aus einer Datei übergeben, eigene Story.
+const DENIAL_BUDGET: Option<usize> = if cfg!(windows) {
+    Some(WINDOWS_DENIAL_BUDGET)
+} else {
+    None
+};
+const WINDOWS_DENIAL_BUDGET: usize = 16_000;
+
+/// `write_denials` mit `budget`: Passt das Komplement eines nur lesbaren Ordners in der Reihenfolge der Regeln
+/// nicht mehr hinein, bleibt dieser Ordner bei `<Ordner>/**`, im Zweifel zu.
+fn write_denials_within(allowed_rules: &[String], budget: Option<usize>) -> Vec<String> {
     let inner = |prefix: &str, rule: &str| -> Option<String> {
         rule.strip_prefix(prefix)?
             .strip_suffix(')')
@@ -481,13 +548,174 @@ pub fn write_denials(allowed_rules: &[String]) -> Vec<String> {
         .iter()
         .filter_map(|rule: &String| inner("Edit(", rule))
         .collect();
-    allowed_rules
+    let written_dirs: Vec<&str> = written
+        .iter()
+        .filter_map(|pattern: &String| pattern.strip_suffix("/**"))
+        .filter(|dir: &&str| !dir.contains(['*', '?', '[', '{']))
+        .collect();
+    // Je nur lesbarem Ordner die Verbote wie bisher und, falls `Edit`-Ordner darin liegen, das Komplement.
+    let folders: Vec<(String, Vec<String>, Option<Vec<String>>)> = allowed_rules
         .iter()
         .filter_map(|rule: &String| inner("Read(", rule))
         .filter(|pattern: &String| !written.contains(pattern))
         .filter(|pattern: &String| !pattern.trim_end_matches("/**").contains('*'))
-        .flat_map(|pattern: String| [format!("Edit({pattern})"), format!("Write({pattern})")])
-        .collect()
+        .map(|pattern: String| {
+            let complement = complement_patterns(&pattern, &written_dirs).map(|patterns| {
+                patterns
+                    .iter()
+                    .map(|pattern: &String| format!("Edit({pattern})"))
+                    .collect()
+            });
+            let whole = vec![format!("Edit({pattern})"), format!("Write({pattern})")];
+            (pattern, whole, complement)
+        })
+        .collect();
+    let cost = |rules: &[String]| -> usize {
+        rules
+            .iter()
+            .map(|rule: &String| rule.encode_utf16().count() + 3)
+            .sum()
+    };
+    let mut total: usize = folders.iter().map(|(_, whole, _)| cost(whole)).sum();
+    let mut denials: Vec<String> = Vec::new();
+    for (pattern, whole, complement) in folders {
+        let Some(complement) = complement else {
+            denials.extend(whole);
+            continue;
+        };
+        let with_complement = total - cost(&whole) + cost(&complement);
+        if budget.is_none_or(|budget: usize| with_complement <= budget) {
+            total = with_complement;
+            denials.extend(complement);
+        } else {
+            eprintln!(
+                "Schreibverbote über dem Budget: {pattern} bleibt ganz gesperrt, eigene Worktrees darin sind für Claude nur lesbar"
+            );
+            denials.extend(whole);
+        }
+    }
+    denials
+}
+
+/// Erstes und letztes Zeichen der Klassen in `complement`. Bis U+FFFF reicht die Messung (Fix-Runde 1 der Lane
+/// messung, Claude Code 2.1.296, 2026-12-12), wörtlich im Argument. Ab U+0001 belegt es die Gegenprobe der Lane
+/// rechte (2026-12-12): Ein Name mit Tabulator vorn ist gesperrt. Darunter liegt nur NUL, das kein Name enthält.
+const CLASS_FIRST: char = '\u{1}';
+const CLASS_LAST: char = '\u{FFFF}';
+
+/// Die Muster, die `<Ordner>/**` ohne die `Edit`-Ordner darin verbieten. Liegt keiner darin oder hat ein Name
+/// auf dem Weg zu einem ein Zeichen außer `is_folder_character`, `None`: Es bleibt bei `<Ordner>/**`, im
+/// Zweifel zu.
+fn complement_patterns(pattern: &str, written_dirs: &[&str]) -> Option<Vec<String>> {
+    let dir = pattern.strip_suffix("/**")?;
+    // Claude vergleicht ohne Groß/Klein (D3 der Messung); ein `Edit`-Ordner gleich `dir` liegt nicht darin.
+    let paths: Vec<Vec<&str>> = written_dirs
+        .iter()
+        .filter_map(|written: &&str| {
+            let head = written.get(..dir.len())?;
+            let rest = written[dir.len()..].strip_prefix('/')?;
+            (head.eq_ignore_ascii_case(dir) && !rest.is_empty()).then(|| rest.split('/').collect())
+        })
+        .collect();
+    let is_plain = |name: &&str| !name.is_empty() && name.chars().all(is_folder_character);
+    if paths.is_empty() || !paths.iter().flatten().all(is_plain) {
+        return None;
+    }
+    let mut patterns: Vec<String> = Vec::new();
+    complement(dir, &paths, &mut patterns);
+    Some(patterns)
+}
+
+/// Verbietet unter `base` jeden Namen außer den ersten Namen der `paths` und steigt in diese ab; ein leerer
+/// Pfad ist der `Edit`-Ordner selbst, unter ihm bleibt alles frei. Form K6a der Messung (Claude Code 2.1.296,
+/// 2026-12-12): Verneinte Klassen und Extglob gibt es dort nicht, Bereiche schon, verglichen wird ohne
+/// Groß/Klein, und ein Treffer auf einen Ordner sperrt alles darunter, darum nur nackte Muster. Je Anfang `p`
+/// der freien Namen einer Ebene `p<Klasse ohne die nächsten Zeichen>*`, ein echter Anfang außer `.` und `..`
+/// zusätzlich nackt,
+/// ein freier Name ohne Fortsetzung `<Name>?*`. Die Muster hängen nur von den Namen ab: Was später entsteht,
+/// bleibt gesperrt (E3).
+fn complement(base: &str, paths: &[Vec<&str>], patterns: &mut Vec<String>) {
+    if paths.iter().any(Vec::is_empty) {
+        return;
+    }
+    // Je Name in Kleinbuchstaben die Schreibweise des ersten Pfads und die Reste aller Pfade darunter.
+    let mut names: BTreeMap<String, (&str, Vec<Vec<&str>>)> = BTreeMap::new();
+    for path in paths {
+        names
+            .entry(path[0].to_ascii_lowercase())
+            .or_insert((path[0], Vec::new()))
+            .1
+            .push(path[1..].to_vec());
+    }
+    // Je Anfang (klein) die Schreibweise, die nächsten Zeichen (klein) und ob er selbst ein freier Name ist.
+    let mut prefixes: BTreeMap<String, (&str, BTreeSet<char>, bool)> = BTreeMap::new();
+    for (key, (name, _)) in &names {
+        for end in 0..=key.len() {
+            let entry = prefixes.entry(key[..end].to_owned()).or_insert((
+                &name[..end],
+                BTreeSet::new(),
+                false,
+            ));
+            match key[end..].chars().next() {
+                Some(next) => {
+                    entry.1.insert(next);
+                }
+                None => entry.2 = true,
+            }
+        }
+    }
+    for (prefix, nexts, is_free) in prefixes.values() {
+        if nexts.is_empty() {
+            patterns.push(format!("{base}/{prefix}?*"));
+            continue;
+        }
+        // `.` und `..` sind keine Namen, sondern der Ordner selbst und sein Elternordner.
+        if !matches!(*prefix, "" | "." | "..") && !is_free {
+            patterns.push(format!("{base}/{prefix}"));
+        }
+        patterns.push(format!("{base}/{prefix}{}*", class_without(nexts)));
+    }
+    for (name, rests) in names.values() {
+        complement(&format!("{base}/{name}"), rests, patterns);
+    }
+}
+
+/// Die Klasse aller Zeichen von `CLASS_FIRST` bis `CLASS_LAST` ohne `/` und ohne `excluded` (ASCII, klein) in
+/// beiden Schreibweisen, als Bereiche `a-b`, zwei Nachbarn als `ab`. Bei Zeichen nach `is_folder_character`
+/// beginnt und endet kein Bereich mit `]`, `/` oder `\`.
+fn class_without(excluded: &BTreeSet<char>) -> String {
+    let is_out = |code: u32| -> bool {
+        char::from_u32(code).is_some_and(|character: char| {
+            character == '/' || excluded.contains(&character.to_ascii_lowercase())
+        })
+    };
+    // Über Codepunkte statt `char`: Der Bereich bis U+FFFF schließt die Ersatzzeichen U+D800–U+DFFF ein, mit
+    // denen eine JS-Regex Zeichen ab U+10000 liest. Sie sind nie Endpunkt, denn nur ASCII fällt heraus.
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for code in CLASS_FIRST as u32..=CLASS_LAST as u32 {
+        if is_out(code) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == code => *last = code,
+            _ => runs.push((code, code)),
+        }
+    }
+    let endpoint = |code: u32| char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER);
+    let mut class = String::from("[");
+    for (first, last) in runs {
+        class.push(endpoint(first));
+        match last - first {
+            0 => {}
+            1 => class.push(endpoint(last)),
+            _ => {
+                class.push('-');
+                class.push(endpoint(last));
+            }
+        }
+    }
+    class.push(']');
+    class
 }
 
 /// Die inneren Repositories von `folder`: direkte Unterordner, in denen `.git` ein Ordner ist —

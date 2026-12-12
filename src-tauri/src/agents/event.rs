@@ -590,10 +590,16 @@ pub enum AgentEvent {
         request_id: String,
         question_kind: QuestionKind,
         questions: Vec<Question>,
+        /// Das Werkzeug der Rechte-Abfrage; bei `AskUser` der Name des Fragewerkzeugs.
+        tool: String,
+        /// Warum die Kommandozeile fragt (`decision_reason_type`: `workingDir`, `safetyCheck`, `rule`, …);
+        /// `None`, wo sie keinen Grund nennt. Nur `workingDir` lässt den Core sofort antworten.
+        reason_type: Option<String>,
         input: serde_json::Value,
     },
-    /// `can_use_tool` für ein Session-Werkzeug (kommt im Modus `plan` trotz `--allowedTools`); der
-    /// Core erlaubt es ohne Kasten, der Server des Verwalters fragt selbst.
+    /// `can_use_tool`, das der Core ohne Kasten erlaubt: für ein Session-Werkzeug (kommt im Modus `plan` trotz
+    /// `--allowedTools`; der Server des Verwalters fragt selbst) und für ein Schreibwerkzeug in einem aktiven
+    /// Worktree des Vorhabens (`worktrees::may_write_now`).
     SessionToolPermission {
         request_id: String,
         input: serde_json::Value,

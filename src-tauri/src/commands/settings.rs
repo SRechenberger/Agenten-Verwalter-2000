@@ -3,13 +3,25 @@ use std::sync::Arc;
 use crate::db::Database;
 use crate::error::CommandError;
 use crate::guide;
-use crate::sessions::registry::schedule_pass;
+use tauri::Manager;
+
+use crate::sessions::registry::{SessionRegistry, schedule_pass};
 use crate::settings::{
     self,
     model::{Settings, SettingsChange, SettingsOverview},
 };
 use crate::skins;
 use crate::usage::UsageService;
+
+/// Ändert die Einstellung, was `worktrees::space` für Wartende und Warnkarten misst (ADR 093)?
+fn changes_worktree_space(change: &SettingsChange) -> bool {
+    matches!(
+        change,
+        SettingsChange::WorktreeMinNeedGb { .. }
+            | SettingsChange::WorktreeWarnBelowGb { .. }
+            | SettingsChange::WorktreeCheckMinutes { .. }
+    )
+}
 
 // `async`, damit Datenbank und Skill-Ordner nicht auf dem Haupt-Thread gelesen werden.
 
@@ -39,6 +51,7 @@ pub async fn settings_update(
             | SettingsChange::QuotaHoldPercent { .. }
             | SettingsChange::OperatingMode { .. }
     );
+    let changes_worktree_space = changes_worktree_space(&change);
     let updated = settings::update(&database, change)?;
     // Neue Prozesse bekommen die geänderte Ergänzung im Kern der Anleitung (ADR 092).
     guide::set_addenda(updated.guide_addenda.clone());
@@ -51,9 +64,36 @@ pub async fn settings_update(
     if changes_limit {
         schedule_pass(&app);
     }
+    // Mindestbedarf, Warngrenze und Prüftakt wirken sofort: Wartende Stationen prüfen neu, und der Platz wird
+    // gleich gemessen statt erst im nächsten Takt.
+    if changes_worktree_space {
+        schedule_pass(&app);
+        app.state::<SessionRegistry>().check_disks_now(&app);
+    }
     // Das Kontingent gehört zum Abo der Betriebsart; der Stand der alten gilt nicht weiter.
     if changes_operating_mode {
         usage.restart(&app);
     }
     Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_three_worktree_space_settings_trigger_an_immediate_check() {
+        assert!(changes_worktree_space(&SettingsChange::WorktreeMinNeedGb {
+            value: 5
+        }));
+        assert!(changes_worktree_space(
+            &SettingsChange::WorktreeWarnBelowGb { value: 5 }
+        ));
+        assert!(changes_worktree_space(
+            &SettingsChange::WorktreeCheckMinutes { value: 5 }
+        ));
+        assert!(!changes_worktree_space(&SettingsChange::MaxAgents {
+            value: Some(3)
+        }));
+    }
 }

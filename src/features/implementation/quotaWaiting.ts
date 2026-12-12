@@ -1,5 +1,6 @@
 // Zählung der Warnleiste „Kontingent aufgebraucht“ (ADR 064). Nur Typimporte: `pnpm selftest` lässt die
 // Datei von `node` laufen, das nur Typen streicht.
+import { isSettled } from './stationLive.ts';
 import type { PauseReason } from '@/lib/bindings/PauseReason';
 import type { SessionSummary } from '@/lib/bindings/SessionSummary';
 import type { StationView } from '@/lib/bindings/StationView';
@@ -47,7 +48,7 @@ export function quotaPauses(
     )?.pauseReason;
     if (reason?.kind === 'quota') {
       pauses.push({
-        isDone: station.state === 'done',
+        isDone: isSettled(station.state),
         resetsAt: reason.resetsAt,
         autoResume: reason.autoResume,
       });

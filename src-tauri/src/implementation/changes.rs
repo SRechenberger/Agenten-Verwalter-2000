@@ -160,6 +160,11 @@ pub fn describe(summary: &ChangeSummary) -> String {
         .filter(|(_, keys): &&(&str, &Vec<String>)| !keys.is_empty())
         .map(|(label, keys): &(&str, &Vec<String>)| format!("{label} {}", keys.join("/")))
         .collect();
+    let discarded = summary
+        .discarded
+        .iter()
+        .map(|entry: &String| format!("verwirft {entry}"));
+    let parts: Vec<String> = parts.into_iter().chain(discarded).collect();
     if parts.is_empty() {
         return "gleiche Phasen, Stationen neu gefasst".to_owned();
     }
@@ -270,6 +275,7 @@ pub fn replanned(
     refuse_edges_into_upcoming(view, &removed, &named)?;
     let (phases, mut stations) = replacement_rows(&view.id, inputs, &removed, rows);
     link(&kept_phases(view), inputs, &mut stations)?;
+    refuse_waiting_on_discarded(view, &stations)?;
     let lanes = lane_keys(
         phases
             .iter()
@@ -289,6 +295,32 @@ pub fn replanned(
             }),
     );
     Ok((phases, stations, assigned))
+}
+
+/// Keine neue Station darf auf eine verworfene warten (Taiga 426): Sie würde nie fällig. Der Satz wie der
+/// von `implementation_edit`; `S` ist die Kennung, wie die Eingabe sie nennt.
+fn refuse_waiting_on_discarded(
+    view: &ImplementationView,
+    stations: &[StationRow],
+) -> Result<(), String> {
+    for station in stations {
+        for before in &station.after {
+            let is_discarded = view
+                .phases
+                .iter()
+                .flat_map(|phase: &PhaseView| phase.stations.iter())
+                .any(|other: &StationView| {
+                    other.plan_id == *before && other.state == StationState::Discarded
+                });
+            if is_discarded {
+                let waiting = &station.plan_id;
+                return Err(format!(
+                    "{waiting} wartet auf {before}, die verworfen ist; hänge {waiting} mit change.after um oder entferne sie."
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Lehnt ab, wenn eine Station einer begonnenen Lane auf eine Station einer kommenden Lane wartet, die

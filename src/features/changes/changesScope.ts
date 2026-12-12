@@ -64,17 +64,17 @@ export function compareLabel(scope: ChangeScope, baseRef: string, branch: string
   }
 }
 
-/** Dateien, die unter „Alle“ geändert sind, über alle Repositories. */
+/** Dateien, die unter „Alle“ geändert sind: je Repository-Gruppe zählt ein Pfad einmal. */
 export function countChangedFiles(changes: SessionChanges): number {
-  let total = 0;
+  const paths = new Set<string>();
   for (const repository of changes.repositories) {
-    total += countFilesInScope(repository, 'all');
+    for (const file of repository.files) {
+      if (file.all !== null) {
+        paths.add(`${repository.group}\0${file.path}`);
+      }
+    }
   }
-  return total;
-}
-
-function countFilesInScope(repository: RepositoryChanges, scope: ChangeScope): number {
-  return repository.files.filter((file: FileChange) => statOf(file, scope) !== null).length;
+  return paths.size;
 }
 
 /** Summe der Zeilen der Dateien im Blickwinkel; Binärdateien tragen 0 bei. */
