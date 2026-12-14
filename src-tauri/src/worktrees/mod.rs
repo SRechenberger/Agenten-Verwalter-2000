@@ -527,8 +527,8 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 ///
 /// Der Lese-Glob `<Eltern>/<Name>-wt-*/**` aus `session_rules` gibt nur zum Lesen frei und wird nicht selbst
 /// verboten: In Claude Code schlägt ein Verbot jede Freigabe, ein Verbots-Glob sperrte also auch die eigenen
-/// Worktrees. Statt seiner sperrt `wt_complement` im Ordner `<Eltern>` jeden Namen `<Name>-wt-…` außer den
-/// `Edit`-Ordnern, die direkt darin liegen (AK9: ein Worktree eines anderen Vorhabens neben dem Repository).
+/// Worktrees. Statt seiner sperrt `wt_complement` im Ordner `<Eltern>` jeden Namen `<Name>-wt-…` außer dem Weg
+/// zu den `Edit`-Ordnern darin, direkt oder tiefer (AK9: ein Worktree eines anderen Vorhabens neben dem Repository).
 ///
 /// Passen die Verbote nicht ins Budget (`DENIAL_BUDGET`), ist das ein Fehler mit dem Grund: Der Start der
 /// Session scheitert sichtbar, es gibt keinen Rückfall auf weniger Verbote.
@@ -633,10 +633,11 @@ fn note_biggest(biggest: &mut (String, usize), folder: &str, denials: &[String])
 
 /// Die Verbote für den Lese-Glob `<Eltern>/<Name>-wt-*/**`, `prefix` ist `<Eltern>/<Name>-wt-`: jeder Name
 /// mit diesem Anfang, auch der mit leerem Rest, außer den `Edit`-Ordnern darin (die eigenen); ein tieferer
-/// `Edit`-Ordner (`<Name>-wt-<x>/.worktrees/y`) lässt nur seinen Weg frei, ob `<Name>-wt-<x>` ein Repository ist oder nicht.
+/// `Edit`-Ordner (`<Name>-wt-<x>/.worktrees/y`) lässt nur seinen Weg frei, ob `<Name>-wt-<x>` ein Repository
+/// ist oder nicht.
 /// Das Komplement hat dieselbe Form wie das unter `complement_patterns`, der Baum beginnt am Knoten `prefix`.
-/// Ein Name auf einem Weg mit Zeichen außer `is_folder_character` ist ein Fehler: Ein Rückfall auf den ganzen Glob sperrte
-/// den eigenen Worktree.
+/// Ein Name auf einem Weg mit Zeichen außer `is_folder_character` ist ein Fehler: Ein Rückfall auf den ganzen
+/// Glob sperrte den eigenen Worktree.
 fn wt_complement(prefix: &str, written_dirs: &[&str]) -> Result<Vec<String>, String> {
     // Claude vergleicht ohne Groß/Klein (D3 der Messung).
     let written_paths: Vec<(&str, Vec<&str>)> = written_dirs

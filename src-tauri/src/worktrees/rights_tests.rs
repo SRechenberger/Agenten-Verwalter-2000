@@ -781,6 +781,32 @@ fn the_name_error_checks_every_name_on_the_way_and_names_the_worktree() {
 }
 
 #[test]
+fn the_name_error_reaches_a_deeper_name_on_the_way() {
+    let world = in_repository();
+    // Der erste Name (`repo-wt-feat`) ist unauffällig, erst der tiefere (`sübdir`) hat ein Zeichen außerhalb der Liste.
+    let odd = beside(&world, "repo-wt-feat").join("sübdir");
+    let own = odd.join(".worktrees").join("y");
+    let rules = session_rules(
+        &[
+            main_checkout(&world.repo),
+            SessionRepository {
+                name: "repo-wt-feat-sübdir".to_owned(),
+                repository_path: odd.clone(),
+                ..main_checkout(&odd)
+            },
+        ],
+        &ProjectWorktreeDirs {
+            active: vec![own.clone()],
+            unmanaged: Vec::new(),
+            scope: WorktreeScope::Free,
+        },
+    );
+    let error = write_denials(&rules).expect_err("tieferer Name mit Zeichen außerhalb der Liste");
+    assert!(error.starts_with("Claude-Start abgebrochen:"), "{error}");
+    assert!(error.contains(&rule_path(&own)), "{error}");
+}
+
+#[test]
 fn the_wt_denials_are_bare_edit_patterns_and_never_the_read_glob() {
     let world = in_repository();
     let own = beside(&world, "repo-wt-a");
