@@ -84,7 +84,11 @@ impl SessionRegistry {
                 .filter(|view: &&ImplementationView| {
                     view.project_id.is_some() || view.sprint_id.is_some()
                 })
-                .map(flow_facts)
+                .map(|view: &ImplementationView| {
+                    let mut facts = flow_facts(view);
+                    self.add_release_facts(view, &mut facts);
+                    facts
+                })
                 .collect::<Vec<FlowFacts>>(),
             seen,
             worktrees,

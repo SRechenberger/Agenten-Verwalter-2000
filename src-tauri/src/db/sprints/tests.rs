@@ -257,3 +257,45 @@ fn a_session_of_a_sprint_survives_saving_and_loading_and_none_without_project_an
         .expect("Zahl");
     assert_eq!(projects, 0, "kein erfundenes Vorhaben");
 }
+
+#[test]
+fn migration_056_adds_hand_stations_with_forward_to_a_database_of_the_version_before() {
+    use crate::db::sprints::{load, update_fields};
+    use crate::sprints::model::HandStations;
+    let mut connection = Connection::open_in_memory().expect("Datenbank");
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON")
+        .expect("Fremdschlüssel");
+    let before = migrations::first(usize::MAX)
+        .position(|script| script == include_str!("../migrations/056_sprint_hand_stations.sql"))
+        .expect("Migration 056 in der Liste");
+    for script in migrations::first(before) {
+        connection.execute_batch(script).expect("alte Migration");
+    }
+    connection
+        .execute_batch(&format!("PRAGMA user_version = {before}"))
+        .expect("Version");
+    connection
+        .execute(
+            "INSERT INTO sprints (id, title, workspace, created_at) \
+             VALUES ('alt', 'Alter Sprint', '/w', '2026-12-01T00:00:00Z')",
+            [],
+        )
+        .expect("Sprint der alten Version");
+    migrations::run(&mut connection).expect("wandert");
+    let version: u32 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("Version");
+    assert_eq!(version, migrations::LATEST);
+    let old = load(&connection, "alt").expect("lesbar").expect("Zeile");
+    assert_eq!(
+        old.hand_stations,
+        HandStations::Forward,
+        "Standard `forward`"
+    );
+    let mut changed = old;
+    changed.hand_stations = HandStations::Confirm;
+    update_fields(&connection, &changed).expect("gespeichert");
+    let stored = load(&connection, "alt").expect("lesbar").expect("Zeile");
+    assert_eq!(stored.hand_stations, HandStations::Confirm);
+}

@@ -135,6 +135,7 @@ impl SessionRegistry {
             starts_on: input.starts_on,
             ends_on: input.ends_on,
             parallel_max: input.parallel_max,
+            hand_stations: input.hand_stations.unwrap_or_default(),
             paused: false,
             started: false,
             workspace: String::new(),
@@ -204,7 +205,7 @@ impl SessionRegistry {
         Ok((sprint, session))
     }
 
-    /// Ändert Titel, Ziel, Zeitraum oder „Parallel max.“ eines Sprints.
+    /// Ändert Titel, Ziel, Zeitraum, „Parallel max.“ oder „Handstationen“ eines Sprints.
     pub fn sprint_update(
         &self,
         app: &AppHandle,

@@ -279,6 +279,7 @@ fn sprint(paused: bool, parallel_max: Option<u32>) -> Sprint {
         starts_on: None,
         ends_on: None,
         parallel_max,
+        hand_stations: Default::default(),
         paused,
         started: true,
         workspace: String::new(),
