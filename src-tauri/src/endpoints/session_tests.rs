@@ -146,10 +146,10 @@ fn an_endpoint_session_sends_its_model_to_the_server_while_a_claude_session_besi
     .expect("Endpunkt bereit");
     // Zwei Sessions desselben Vorhabens, derselbe Arbeitsordner.
     let mut claude = processes::command(Path::new("claude"));
-    common_args(&mut claude, &spawn_options(None), "auto");
+    common_args(&mut claude, &spawn_options(None), "auto").expect("passt ins Budget");
     let mut own_agent = processes::command(Path::new("verwalter"));
     let endpoint_options = spawn_options(Some(backend));
-    common_args(&mut own_agent, &endpoint_options, "auto");
+    common_args(&mut own_agent, &endpoint_options, "auto").expect("passt ins Budget");
     local::apply_with(
         &mut own_agent,
         endpoint_options.local.as_ref().expect("Backend"),
@@ -205,7 +205,8 @@ fn the_key_reaches_the_own_agent_only_through_its_environment_and_only_when_set(
     ];
     for (backend, env, expected) in cases {
         let mut command = processes::command(Path::new("verwalter"));
-        common_args(&mut command, &spawn_options(Some(backend.clone())), "auto");
+        common_args(&mut command, &spawn_options(Some(backend.clone())), "auto")
+            .expect("passt ins Budget");
         local::apply_with(&mut command, backend, env_of(&env));
         let key = env_value(&command, API_KEY_VARIABLE);
         match expected {
@@ -688,7 +689,8 @@ fn the_key_value_is_stored_nowhere_and_leaves_the_host_profile_out() {
     let env = env_of(&[("GPU_SCHLUESSEL", SECRET)]);
     let backend = local::resolve_in(&created, MODEL, &env).expect("startbar");
     let mut command = processes::command(Path::new("verwalter"));
-    common_args(&mut command, &spawn_options(Some(backend.clone())), "auto");
+    common_args(&mut command, &spawn_options(Some(backend.clone())), "auto")
+        .expect("passt ins Budget");
     local::apply_with(&mut command, &backend, &env);
     // Der Wert erreicht den Agenten, sonst wäre der Test leer.
     assert_eq!(

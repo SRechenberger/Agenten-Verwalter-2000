@@ -2,6 +2,7 @@
 // (`QueueEntry.position`); hier steht nur, wie sie aussieht. Importiert nur Typen: `pnpm selftest` fährt
 // `queueTexts.selftest.ts` direkt mit Node.
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
+import type { ChatEntry } from '@/lib/bindings/ChatEntry';
 import type { ProjectPriority } from '@/lib/bindings/ProjectPriority';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
 import type { WaitsFor } from '@/lib/bindings/WaitsFor';
@@ -262,22 +263,29 @@ export function quotaHoldText(resetAt: string): string {
   return `Kontingent: Stationen ab ${resetAt.replace(/^um /, '')}`;
 }
 
-/** Leiste der Umsetzung: „Plätze 3 von 4 (App)“, über der Grenze mit „· über der Grenze“; die eines Hosts
- *  mit seinem Namen statt „App“. Mit `resetAt` (siehe `quotaHoldText`) folgt der Halt wegen des Kontingents. */
+/** „ + 2 Master“: laufende Master, die unter „Außerhalb der Warteschlange“ nicht als belegt zählen (ADR 068,
+ *  Nachtrag „Master-Sessions“); bei 0 nichts. */
+function mastersText(queue: AgentQueue): string {
+  return queue.masters > 0 ? ` + ${String(queue.masters)} Master` : '';
+}
+
+/** Leiste der Umsetzung: „Plätze 3 von 4 (App)“, über der Grenze mit „· über der Grenze“, mit laufenden Mastern
+ *  „Plätze 4 von 4 + 2 Master (App)“; die eines Hosts mit seinem Namen statt „App“. Mit `resetAt` (siehe
+ *  `quotaHoldText`) folgt der Halt wegen des Kontingents. */
 export function slotsText(
   queue: AgentQueue,
   hostName: string | null = null,
   resetAt: string | null = null,
 ): string {
   const limit: string = queue.limit === null ? '∞' : String(queue.limit);
-  const base = `Plätze ${String(queue.used)} von ${limit} (${hostName ?? 'App'})`;
+  const base = `Plätze ${String(queue.used)} von ${limit}${mastersText(queue)} (${hostName ?? 'App'})`;
   const occupied: string = isOverLimit(queue) ? `${base} · über der Grenze` : base;
   return resetAt === null ? occupied : `${occupied} · ${quotaHoldText(resetAt)}`;
 }
 
-/** Kurzform der Balkenzeile im Fuß der Sidebar: „2/4“, „5/4“, „3/∞“. */
+/** Kurzform der Balkenzeile im Fuß der Sidebar: „2/4“, „5/4“, „3/∞“, mit laufenden Mastern „4/4 + 2 Master“. */
 export function slotsShort(queue: AgentQueue): string {
-  return `${String(queue.used)}/${queue.limit === null ? '∞' : String(queue.limit)}`;
+  return `${String(queue.used)}/${queue.limit === null ? '∞' : String(queue.limit)}${mastersText(queue)}`;
 }
 
 /** Die Balkenzeile steht nur, solange ein Platz belegt ist oder etwas wartet (Critical Rule 1, ADR 068). */
@@ -459,4 +467,25 @@ export function inboxRouteText(message: WaitingMessage): string {
     ? 'Du'
     : `Session ${String(message.senderNumber)} „${message.senderTitle}“`;
   return `${from} → Session ${String(message.recipientNumber)} „${message.recipientTitle}“`;
+}
+
+// Warteleiste (Taiga-Story 458, ADR 068, Nachtrag 2026-12-09).
+
+export const RAIL_LABEL = 'Warteleiste';
+export const RAIL_HEAD = 'Wartet';
+export const RAIL_OWN_GROUP = 'Deine Nachrichten';
+export const RAIL_FOREIGN_GROUP = 'Andere Sessions';
+export const RAIL_CLOSE_LABEL = 'Warteleiste einklappen';
+
+/** Eine eigene Nachricht, die noch auf einen Platz wartet: sie steht in der Warteleiste, nicht im Verlauf. */
+export type QueuedEntry = Extract<ChatEntry, { kind: 'user' }> & { queued: true };
+
+export function isQueuedEntry(entry: ChatEntry): entry is QueuedEntry {
+  return entry.kind === 'user' && entry.queued;
+}
+
+/** Beschriftung der Marke im schmalen Fenster: „5 Nachrichten warten · Warteleiste öffnen“. */
+export function railMarkLabel(count: number): string {
+  const what: string = count === 1 ? '1 Nachricht wartet' : `${String(count)} Nachrichten warten`;
+  return `${what} · ${RAIL_LABEL} öffnen`;
 }

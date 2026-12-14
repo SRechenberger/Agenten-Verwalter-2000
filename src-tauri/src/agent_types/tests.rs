@@ -1076,7 +1076,7 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_mo
     ];
     for (name, options) in modes {
         let mut command = processes::command(&options.exe);
-        common_args(&mut command, &options, "auto");
+        common_args(&mut command, &options, "auto").expect("passt ins Budget");
         let mut args: Vec<String> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
@@ -1134,7 +1134,7 @@ fn station_text_is_the_last_part_of_the_one_append_system_prompt_in_all_three_mo
 
 fn appended_text(options: &SpawnOptions) -> String {
     let mut command = processes::command(&options.exe);
-    common_args(&mut command, options, "auto");
+    common_args(&mut command, options, "auto").expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -1183,7 +1183,11 @@ fn codex_gets_a_core_that_names_only_the_artifact_topic_and_the_artifact_tools_s
     });
     let appended = appended_text(&options);
     assert!(appended.contains("- artefakte — "), "{appended}");
-    for other in ["umsetzungen", "nachrichten", "vorlagen"] {
+    for other in crate::guide::TOPICS
+        .iter()
+        .map(|topic| topic.id)
+        .filter(|id| *id != "artefakte")
+    {
         assert!(!appended.contains(&format!("- {other} — ")), "{other}");
     }
     assert!(
@@ -1590,7 +1594,7 @@ fn the_commands_paragraph_goes_to_claude_and_endpoints_but_not_to_codex() {
     ];
     for (name, options, expected) in modes {
         let mut command = processes::command(&options.exe);
-        common_args(&mut command, &options, "auto");
+        common_args(&mut command, &options, "auto").expect("passt ins Budget");
         let args: Vec<String> = command
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())

@@ -36,7 +36,7 @@ pub struct WorktreeFact {
     pub finished: bool,
 }
 
-/// Bestand: ein `-wt-`-Ordner, den Git kennt und der Verwalter nicht führt.
+/// Bestand: ein Worktree-Ordner (`.worktrees/` oder `-wt-`), den Git kennt und der Verwalter nicht führt.
 #[derive(Debug, Clone)]
 pub struct UnmanagedFact {
     pub repository: PathBuf,

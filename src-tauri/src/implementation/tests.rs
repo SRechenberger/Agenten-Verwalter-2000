@@ -85,6 +85,7 @@ fn station(stage: &str, model: ModelId, skill: &str) -> StationView {
         worktree: None,
         worktree_path: None,
         folders: None,
+        discarded_at: None,
         waits_for: None,
     }
 }
@@ -698,6 +699,7 @@ fn station_row(id: &str, position: u32, stage: &str) -> StationRow {
         worktree: None,
         worktree_id: None,
         folders: None,
+        discarded_at: None,
     }
 }
 
@@ -3664,7 +3666,7 @@ fn edit_never_touches_a_begun_or_finished_station() {
     assert_eq!(
         edited_with(rows.clone(), json!({ "remove": ["a"] })).map(|_| ()),
         Err(
-            "remove[0]: Station „a“ hat schon begonnen; sie und ihre Kanten bleiben, wie sie sind."
+            "remove[0]: Station „a“ ist fertig und lässt sich nicht verwerfen; verwerfen lassen sich nur gescheiterte Stationen."
                 .to_owned()
         )
     );
@@ -5023,7 +5025,7 @@ fn session_waiter(
         },
         key: key.to_owned(),
         start: slots::Start::Session,
-        master_message: false,
+        master: false,
     }
 }
 
@@ -5135,11 +5137,11 @@ fn waiter_in(
     kind: slots::QueueKind,
     priority: ProjectPriority,
     since_ms: f64,
-    master_message: bool,
+    master: bool,
 ) -> slots::Waiter {
     let mut waiter = session_waiter(key, kind, priority, since_ms);
     waiter.entry.project_id = Some(project.to_owned());
-    waiter.master_message = master_message;
+    waiter.master = master;
     waiter
 }
 
@@ -5162,16 +5164,16 @@ fn message_in(project: &str, key: &str, priority: ProjectPriority, since_ms: f64
 }
 
 #[test]
-fn a_master_message_goes_before_the_waiters_of_its_own_project_only() {
+fn a_master_message_goes_before_the_waiters_of_every_project() {
     // Beispiel des Nutzers: gleiche Stufe; Station B seit 10 min, Station A seit 5 min, Nachricht an
-    // den Master von A seit 1 min.
+    // den Master von A seit 1 min. Der Master steht vor allen, auch vor der längeren Wartezeit von B.
     let mut waiters = vec![
         message_in("a", "master-a", ProjectPriority::Normal, -60_000.0),
         station_in("a", "station-a", ProjectPriority::Normal, -300_000.0),
         station_in("b", "station-b", ProjectPriority::Normal, -600_000.0),
     ];
     slots::rank(&mut waiters);
-    assert_eq!(keys(&waiters), ["station-b", "master-a", "station-a"]);
+    assert_eq!(keys(&waiters), ["master-a", "station-b", "station-a"]);
     let positions: Vec<u32> = waiters
         .iter()
         .map(|waiter: &slots::Waiter| waiter.entry.position)
@@ -5180,18 +5182,18 @@ fn a_master_message_goes_before_the_waiters_of_its_own_project_only() {
 }
 
 #[test]
-fn a_master_message_alone_in_its_project_keeps_its_place() {
+fn a_master_message_alone_in_its_project_goes_before_the_waiters_of_other_projects() {
     let mut waiters = vec![
         station_in("b", "station-b", ProjectPriority::Normal, -600_000.0),
         message_in("a", "master-a", ProjectPriority::Normal, -60_000.0),
         station_in("c", "station-c", ProjectPriority::Normal, -30_000.0),
     ];
     slots::rank(&mut waiters);
-    assert_eq!(keys(&waiters), ["station-b", "master-a", "station-c"]);
+    assert_eq!(keys(&waiters), ["master-a", "station-b", "station-c"]);
 }
 
 #[test]
-fn a_master_message_of_a_lower_level_stays_behind_a_higher_level() {
+fn a_master_message_of_a_lower_level_goes_before_a_higher_level() {
     let mut waiters = vec![
         station_in("hoch", "station-high", ProjectPriority::High, -1_000.0),
         station_in("niedrig", "station-low", ProjectPriority::Low, -900_000.0),
@@ -5200,7 +5202,7 @@ fn a_master_message_of_a_lower_level_stays_behind_a_higher_level() {
     slots::rank(&mut waiters);
     assert_eq!(
         keys(&waiters),
-        ["station-high", "master-low", "station-low"]
+        ["master-low", "station-high", "station-low"]
     );
 }
 
@@ -5261,7 +5263,7 @@ fn master_messages_of_one_project_keep_their_order() {
 }
 
 #[test]
-fn with_three_projects_the_projects_keep_their_order_by_their_best_waiter() {
+fn with_three_projects_the_masters_go_first_by_waiting_time_then_the_stations_by_stage() {
     // Die Vorhaben a (hoch), b und c (normal); jedes mit Master-Nachricht, b und c auch mit Station.
     let mut waiters = vec![
         message_in("c", "master-c", ProjectPriority::Normal, -50_000.0),
@@ -5272,18 +5274,17 @@ fn with_three_projects_the_projects_keep_their_order_by_their_best_waiter() {
         station_in("a", "station-a", ProjectPriority::High, -5.0),
     ];
     slots::rank(&mut waiters);
-    // Grundordnung nach Stufe und Wartezeit: master-a, station-a, station-b, station-c, master-c,
-    // master-b. Jede Nachricht nimmt den Platz der besten Station ihres Vorhabens ein; die Vorhaben b und
-    // c bleiben in der Reihenfolge ihrer Stationen, a (hoch) bleibt vorn. master-b steht vor station-c, überholt
-    // aber nichts, was vor station-b stand; station-c rückt dafür nach hinten.
+    // Zuerst alle Master nach Wartezeit, über Stufen und Vorhaben: master-c (seit 50 s), master-b (40 s),
+    // master-a (10 ms). Danach die Stationen nach Stufe und Wartezeit: station-a (hoch), dann station-b
+    // vor station-c (länger wartend).
     assert_eq!(
         keys(&waiters),
         [
+            "master-c",
+            "master-b",
             "master-a",
             "station-a",
-            "master-b",
             "station-b",
-            "master-c",
             "station-c"
         ]
     );
@@ -5291,11 +5292,7 @@ fn with_three_projects_the_projects_keep_their_order_by_their_best_waiter() {
         .iter()
         .map(|waiter: &slots::Waiter| waiter.entry.project_id.as_deref().unwrap_or_default())
         .collect();
-    assert_eq!(
-        projects,
-        ["a", "a", "b", "b", "c", "c"],
-        "die Vorhaben behalten ihre Reihenfolge, gemessen an ihrem besten Wartenden"
-    );
+    assert_eq!(projects, ["c", "b", "a", "a", "b", "c"]);
 }
 
 #[test]
@@ -9598,14 +9595,14 @@ fn an_own_message_goes_before_the_waiters_of_its_own_project_but_not_before_anot
 }
 
 #[test]
-fn an_own_message_and_a_master_message_of_one_project_keep_their_order() {
+fn a_master_message_goes_before_an_own_message_of_one_project() {
     let mut waiters = vec![
         station_in("a", "station-a", ProjectPriority::Normal, -600_000.0),
         own_message_in("a", "own-a", ProjectPriority::Normal, -60_000.0),
         message_in("a", "master-a", ProjectPriority::Normal, -30_000.0),
     ];
     slots::rank(&mut waiters);
-    assert_eq!(keys(&waiters), ["own-a", "master-a", "station-a"]);
+    assert_eq!(keys(&waiters), ["master-a", "own-a", "station-a"]);
 }
 
 #[test]
@@ -10121,6 +10118,8 @@ fn started_and_finished_stations_do_not_block_a_type_change() {
     );
 }
 
+mod discarded;
+mod master_queue;
 mod message_station;
 mod paused;
 mod provider;

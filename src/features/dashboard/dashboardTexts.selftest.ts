@@ -6,6 +6,7 @@ import {
   badgeCount,
   flowOpenText,
   flowPercent,
+  flowTone,
   isAnswerKind,
   kindSubtitle,
   kindTone,
@@ -150,6 +151,17 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
   },
   { name: 'flow_percent', actual: () => flowPercent(flow(7, 11, 0)).toFixed(1), expected: '63.6' },
   { name: 'flow_percent_without_stations', actual: () => flowPercent(flow(0, 0, 0)), expected: 0 },
+  {
+    // Zahlen des Kerns bei 2 fertigen, 3 offenen und 1 verworfenen Station: 2 von 5, die verworfene zählt nicht.
+    name: 'flow_with_a_discarded_station_fills_two_of_five',
+    actual: () => flowPercent(flow(2, 5, 3)),
+    expected: 40,
+  },
+  {
+    name: 'flow_with_a_discarded_station_and_a_running_one_has_no_error_tone',
+    actual: () => flowTone(flow(2, 5, 3).state),
+    expected: 'run',
+  },
   { name: 'flow_open_text', actual: () => flowOpenText(flow(1, 2, 3)), expected: '3 offen' },
   { name: 'flow_open_zero_is_empty', actual: () => flowOpenText(flow(1, 2, 0)), expected: '' },
 ];

@@ -3,6 +3,7 @@ import type { Behavior } from "./Behavior";
 import type { ColorScheme } from "./ColorScheme";
 import type { Effort } from "./Effort";
 import type { EndpointChoice } from "./EndpointChoice";
+import type { MasterQueue } from "./MasterQueue";
 import type { Mode } from "./Mode";
 import type { ModelId } from "./ModelId";
 import type { NotePlacement } from "./NotePlacement";
@@ -13,6 +14,7 @@ import type { ReaderPlacement } from "./ReaderPlacement";
 import type { SelfRelease } from "./SelfRelease";
 import type { SoundSettings } from "./SoundSettings";
 import type { TerminalPlacement } from "./TerminalPlacement";
+import type { WorktreeLocation } from "./WorktreeLocation";
 
 /**
  * Werte, die für die ganze App gelten. Modell und Denkaufwand gelten für jede neue Session, der
@@ -40,7 +42,7 @@ markUnsourced: boolean, skinStyle: string | null, skinSound?: string,
 /**
  * Selbstfreigabe, die ein neues Vorhaben übernimmt; bestehende bleiben unverändert.
  */
-defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterCompactTokens: number | null, masterWarmHours: number | null, worktreeSetup: { [key in string]: string }, worktreeMinNeedGb: number, worktreeWarnBelowGb: number, worktreeCheckMinutes: number, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, notePlacement: NotePlacement, 
+defaultSelfRelease: SelfRelease, defaultAutoResume: boolean, maxAgents: number | null, maxAgentsClaude: number | null, maxAgentsCodex: number | null, quotaHoldPercent: number | null, masterQueue: MasterQueue, masterCompactTokens: number | null, masterWarmHours: number | null, worktreeSetup: { [key in string]: string }, worktreeMinNeedGb: number, worktreeWarnBelowGb: number, worktreeCheckMinutes: number, worktreeLocation: WorktreeLocation, commandPrograms: Array<string>, artifactFolders: Array<string>, terminalPlacement: TerminalPlacement, notePlacement: NotePlacement, 
 /**
  * Gezogene Höhe des Terminal-Docks in Pixeln.
  */

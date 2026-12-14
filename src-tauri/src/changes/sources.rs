@@ -100,11 +100,18 @@ pub fn sources(input: &ChangesInput) -> Vec<Source> {
                 });
             }
         }
-        let inner_names = input
+        // Ein inneres Repository hat zwei Wurzeln (`-wt-` und `.worktrees/`) und kommt nur einmal vor.
+        let mut inner_names: Vec<&String> = Vec::new();
+        for inner in input
             .ticket_roots
             .iter()
             .filter(|root: &&TicketRoot| root.position == position)
-            .filter_map(|root: &TicketRoot| root.inner.as_ref());
+            .filter_map(|root: &TicketRoot| root.inner.as_ref())
+        {
+            if !inner_names.contains(&inner) {
+                inner_names.push(inner);
+            }
+        }
         for inner in inner_names {
             sources.extend(inner_sources(
                 input,
@@ -263,10 +270,22 @@ pub fn find(input: &ChangesInput, key: &str) -> Result<Source, CommandError> {
         })
 }
 
-/// Ein einzelner Ordnername im oder neben dem angehängten Ordner — nichts, was woandershin führt.
+/// Ein einzelner Ordnername im oder neben dem angehängten Ordner oder `<Ordner>/.worktrees/<Name>` (ein
+/// Worktree im Repository) — nichts, was woandershin führt.
 fn validate_folder(folder: &str) -> Result<(), CommandError> {
-    let leaves_parent =
-        folder.is_empty() || folder == "." || folder == ".." || folder.contains(['/', '\\', ':']);
+    let is_single = |part: &str| {
+        !(part.is_empty() || part == "." || part == ".." || part.contains(['/', '\\', ':']))
+    };
+    let parts: Vec<&str> = folder.split('/').collect();
+    let leaves_parent = match parts.as_slice() {
+        [repository, dir, name] => {
+            !(dir.eq_ignore_ascii_case(worktrees::IN_REPOSITORY_DIR)
+                && [repository, dir, name]
+                    .iter()
+                    .all(|part: &&&str| is_single(part)))
+        }
+        _ => !is_single(folder),
+    };
     if leaves_parent {
         return Err(CommandError::Internal(format!(
             "Ungültiger Ordner: {folder}"

@@ -1,10 +1,18 @@
 .chat-view {
   position: relative;
   display: flex;
-  flex-direction: column;
   flex-grow: 1;
   min-height: 0;
   overflow: hidden;
+
+  /* Links Verlauf, TL;DR und Eingabe; rechts, wenn etwas wartet, die Warteleiste (Taiga-Story 458). */
+  &__main {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-width: 0;
+  }
 
   /* Der Verlauf füllt die ganze Höhe, damit sein Scrollbalken durchgeht; TL;DR und Eingabe liegen darüber. */
   &__body {

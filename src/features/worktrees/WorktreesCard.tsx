@@ -213,7 +213,7 @@ export function WorktreesCard({
           <button
             type="button"
             className="worktrees-card__button"
-            title="Nimmt alte -wt-Ordner in die Buchführung des Vorhabens auf"
+            title="Nimmt vorhandene Worktrees (.worktrees/ oder -wt-) in die Buchführung des Vorhabens auf"
             aria-label={`Bestand übernehmen (${String(unmanaged.length)})`}
             disabled={isLocked}
             onClick={(): void => {

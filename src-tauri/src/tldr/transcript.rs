@@ -7,7 +7,7 @@ use crate::sessions::model::SessionStatus;
 use crate::tldr::model::{ProjectTldr, SessionTldr};
 
 /// Gemessen an 77 echten Verläufen: Median 16 k, 90 % unter 34 k, Maximum 128 k Zeichen.
-const MAX_TRANSCRIPT_CHARS: usize = 300_000;
+pub(crate) const MAX_TRANSCRIPT_CHARS: usize = 300_000;
 const MAX_FIRST_MESSAGE_CHARS: usize = 20_000;
 pub(crate) const BLOCK_SEPARATOR: &str = "\n\n";
 const CARRY_SEPARATOR: &str = "\n\n---\n\n";
@@ -136,14 +136,20 @@ fn fit(blocks: Vec<Block>) -> String {
     fit_with_flag(blocks).0
 }
 
-/// Wie `fit`; das Flag ist `true`, wenn die Mitte wegfiel.
-pub(crate) fn fit_with_flag(blocks: Vec<Block>) -> (String, bool) {
+/// Ob die Blöcke samt Trennern über der Obergrenze lägen, also gekürzt würden.
+pub(crate) fn exceeds_limit(blocks: &[Block]) -> bool {
     let separator_chars = BLOCK_SEPARATOR.chars().count();
     let total: usize = blocks
         .iter()
         .map(|block: &Block| block.text.chars().count() + separator_chars)
         .sum();
-    if total <= MAX_TRANSCRIPT_CHARS {
+    total > MAX_TRANSCRIPT_CHARS
+}
+
+/// Wie `fit`; das Flag ist `true`, wenn die Mitte wegfiel.
+pub(crate) fn fit_with_flag(blocks: Vec<Block>) -> (String, bool) {
+    let separator_chars = BLOCK_SEPARATOR.chars().count();
+    if !exceeds_limit(&blocks) {
         return (
             join(blocks.iter().map(|block: &Block| block.text.as_str())),
             false,

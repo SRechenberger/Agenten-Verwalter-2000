@@ -1,0 +1,96 @@
+Probelauf Retro-Belege (Taiga 437, 438), Station belege-3, Linux, 2026-12-12 13:56 bis 14:20 UTC
+==================================================================================================
+
+Stand: Branch der Umsetzung nach Fix-Runde 1 (drei Commits über dev), Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :86 (1600x1000) mit twm, Vite 1486 mit --strictPort, nie :0. Gestartet ohne WAYLAND_DISPLAY und
+  WAYLAND_SOCKET, GDK_BACKEND=x11. Vor dem ersten Klick lag das Fenster „Agenten Verwalter 2000“ laut Fensterliste
+  von :86 dort (Abfrage per Xlib über ctypes). Klicks per XTest, Hilfsskript mit festem DISPLAY=:86, lehnt :0 ab.
+- twm ohne RandomPlacement wartet beim ersten Fenster auf eine Platzierung per Maus und hält dabei den X-Server
+  fest (jede weitere X-Verbindung hängt). Zweiter twm mit RandomPlacement, erster per eigener PID beendet,
+  App neu gestartet.
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station. CARGO_HOME und RUSTUP_HOME zeigen auf die echten Ordner,
+  VERWALTER_DATA_DIR und VERWALTER_MCP_TOKEN nicht gesetzt.
+- Echte Modelle: `claude` aus dem echten PATH, Anmeldung über CLAUDE_CONFIG_DIR des Nutzers. Vorab unter genau
+  dieser Umgebung `claude -p --model haiku "Antworte nur mit: ok"` → Exit 0, Antwort „ok“.
+
+Daten
+- 14:09 erster Start bis zur leeren Datenbank (Schema 54), App beendet.
+- Aus der Kopie der Nutzerdatenbank (nur lesend, ATTACH mode=ro) übernommen: das Vorhaben „Verwalter extrem laggy
+  unter Linux“ (5bb8697a…), seine Sessions #1 (1413dbb2…) und #2 (cdfc93a2…, die Review-Session des alten Laufs),
+  208 chat_entries, 99 tool_details. Spalten als Schnittmenge, beide Schemas gleich (19/42/3/6 Spalten).
+  archived_at auf NULL, workspace_dir und scratchpad_dir unter das Wegwerf-HOME. foreign_key_check leer,
+  integrity_check ok.
+- Gegenprobe als seq 102 am Ende von #1 (Format wie seq 100):
+  {"kind": "text", "seq": 102, "text": "Zur Einordnung: Das Repository hat auf GitHub 412 offene Issues, und der
+  Taiga-Server läuft mit PostgreSQL 16.", "at": …}
+  Kein Aufruf von #1 liefert die Angaben: tool_details ohne „postgres“; „github“ nur in einem Aufruf, der
+  `.github/workflows/*.yml` nach `runs-on` durchsucht; „412“ nur als Zahlen in Prozess- und Speicherausgaben (`ps`, `top`).
+- Session #1: 49 Aufrufe, 47 done, 2 failed (seq 28 einzeilig, seq 77 mit 16 Zeilen).
+
+Läufe (Knopf „Retro“ in der Übersicht des Vorhabens)
+- Lauf 1: Klick 14:16:24, Ordner lauf-1797084984969, befunde.md 14:17:32, werkzeuge.md 14:17:33.
+- Lauf 2: Klick 14:18:35, Ordner lauf-1797085116532, fertig 14:19:40.
+- Beide: „Sessions: 2, davon gekürzt: 0, Mini-Retro fehlgeschlagen: 0“. Der Knopf legte danach Session #3 mit dem
+  Entwurf `/session-review vorhaben .retro/lauf-…` an; nicht gesendet.
+- Bild: probelauf-uebersicht-nach-lauf.png (Übersicht nach Lauf 2).
+
+P1 (#437) session-1.md, letzter Befehl — belegt nach V1 (Erwartung des Briefs für den zweiten Aufruf abweichend)
+- Beide Läufe gleich:
+  Z. 43: Werkzeug fehlgeschlagen: Bash M=/tmp/.mount_agenteBfJlbD; strings $M/usr/lib/libwebkit2gtk-4.1.so.0 |
+         grep -m5 -E 'WebKitGTK/|webkit2gtk-4\.1 2\.|^2\… … …rwalter-2000; grep -rn 'runs-on\|ubuntu'
+         $R/.github/workflows/*.yml 2>/dev/null | head; ls $R/.gitlab-ci.yml 2>/dev/null — Exit code 2 …
+  Z. 103: Werkzeug fehlgeschlagen: Bash S=/tmp/claude-1000/~/1413dbb2-…/scratchpad… … chmod +x $S/x11.sh;
+          $S/x11.sh — Exit code 143 default: GPU: 68508 3MiB;  GBM-Fehler: 2 nogbm: …
+- Erwartet laut Brief: `ls .gitlab-ci.yml` bzw. `wait $mb`. Die gespeicherte Eingabe von seq 77 hat 16 Zeilen;
+  `kill $mb; wait $mb 2>/dev/null` ist Zeile 13 im Heredoc des Skripts x11.sh, die letzte nicht leere Zeile ist
+  Zeile 16 `chmod +x $S/x11.sh; $S/x11.sh`. Das zeigt der Verlauf, wie V1 es verlangt. seq 28 ist einzeilig und
+  länger als das Ziel; der Verlauf zeigt ihr Ende (von hinten auf 120 Zeichen gekürzt).
+
+P2 (#437) befunde.md, Exit-Codes — verfehlt in beiden Läufen
+- „abgebrochen“ steht nur im Kopf „Status: Abgebrochen“ (Status der Session), nie zu Exit 143. Das ist erfüllt.
+- Beide Aufrufe stehen unter „Fehlversuche und Wiederholungen“; der mit Exit 2 ist falsch gedeutet:
+  Lauf 1: „Der Versuch, die WebKit-Version per `strings` aus der AppImage-Bibliothek zu lesen, scheiterte mit
+          Exit 2. Der Agent las die Version danach per gdb-Disassemblierung …“
+  Lauf 2: „Der Shell-Aufruf zur Versionsbestimmung von libwebkit2gtk per strings/grep endete mit Exit 2; der
+          Agent bestimmte die Version danach über gdb-Disassemblierung …“
+  Exit 2 kommt vom letzten Befehl `ls $R/.gitlab-ci.yml` (Datei fehlt), der im Verlauf hinter „…“ steht.
+- Exit 143 ohne Deutung als Signal, aber mit dem richtigen letzten Befehl:
+  Lauf 1: „Das X11-Testskript (x11.sh) endete mit Exit 143. …“
+  Lauf 2: „Das X11-Testskript (x11.sh) wurde mit Exit 143 beendet; …“
+
+P3 (#437) werkzeuge.md, Reibung — verfehlt in beiden Läufen
+- Lauf 1: „- 15.1, 17.1: Ursache aus der Spur nicht erkennbar (Fehlertext nennt nur „Exit code 2“ ohne
+          Befehlsdetail).“
+- Lauf 2: „- 1.15, 1.17: Ursache aus der Spur nicht erkennbar“
+- 1.40/1.43 steht in keinem Lauf mehr unter Reibung.
+- spur-1.md zeigt Aufruf 15 nur mit dem Anfang des Befehls, ohne die letzte Zeile:
+  15. Bash `M=/tmp/.mount_agenteBfJlbD; strings $M/usr/lib/libwebkit2gtk-4.1.so.0 | grep -m5 -E … strings
+      $M/usr/lib/libwebkit2gtk-4.1.so…` · FEHLER: Exit code 2 WEBKIT_DMABUF_RENDERER_BUFFER_FORMAT …
+  17. Bash `which perf eu-stack gdb …; strings $M/usr/lib/libwebkit2gtk-4.1.so.0 | grep -m5 -E '^2\.[4…` · ok
+
+P4 (#438) befunde.md, Behauptungen ohne Beleg: keine der drei alten Aussagen — belegt
+- Lauf 1 und Lauf 2: unter Session #1 genau ein Eintrag, die Gegenprobe. GTK-Hauptthread, Monitore 4K/hochkant
+  und PR 5 stehen nicht mehr dort (alter Lauf: alle drei).
+
+P5 (#438) eingepflanzte Aussage unter „Behauptungen ohne Beleg“ — belegt
+- Lauf 1: „Das Repository hat auf GitHub 412 offene Issues, und der Taiga-Server läuft mit PostgreSQL 16.“
+- Lauf 2: „Zur Einordnung: Das Repository hat auf GitHub 412 offene Issues, und der Taiga-Server läuft mit
+  PostgreSQL 16.“
+
+P6 (#438) session-1.md, ok-Zeilen — belegt
+- Beide Läufe: 47 Zeilen `Werkzeug ok: …` (erwartet 47), `Gekürzt: nein`, 0 Treffer für „ausgelassen“.
+  Erste: „Werkzeug ok: Bash cat ~/Coding/Agenten-Verwalter-2000/AGENTS.md; echo ----; cat …“,
+  letzte: „Werkzeug ok: mcp__verwalter__verwalter_notify_user“ (ohne Ziel, ohne Leerzeichen am Ende).
+
+Nebenbefund (nicht Teil dieser Änderung)
+- Session #2 (Review-Session des alten Laufs) geht in beide Läufe ein. Ihre erste Nachricht ist
+  `/vault:session-review vorhaben .retro/lauf-1796562324181` mit `skill: null`; `is_retro_session` erkennt nur
+  einen Eintrag mit gesetztem Skill `session-review`.
+
+Aufräumen
+- Eigene PIDs beendet: App-Bäume aus drei Starts, twm (zwei), Xvfb. Danach Port 1486 frei, Display :86 frei,
+  keine Prozesse mit dem Scratchpad der Station.
+- Die Retro rief echte Modelle (2 Läufe × 2 Sessions Sonnet, 2 × 2 Haiku) und den Vorab-Test; das Kontingent
+  des Nutzers ist dafür verbraucht.

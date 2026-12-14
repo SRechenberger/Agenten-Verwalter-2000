@@ -45,12 +45,14 @@ import { useKnownRepositories } from '@/features/repositories/useKnownRepositori
 import { ColorSchemeSegment } from '@/features/settings/ColorSchemeSegment';
 import { SoundKindsRow, SoundVolumeRow } from '@/features/settings/SoundRows';
 import { ReaderPlacementSegment } from '@/features/settings/ReaderPlacementSegment';
+import { MasterQueueSegment } from '@/features/settings/MasterQueueSegment';
 import { NotePlacementSegment } from '@/features/settings/NotePlacementSegment';
 import { TerminalPlacementSegment } from '@/features/settings/TerminalPlacementSegment';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
 import { MasterCompactRow } from '@/features/settings/MasterCompactRow';
 import { MasterWarmRow } from '@/features/settings/MasterWarmRow';
+import { WorktreeLocationSegment } from '@/features/settings/WorktreeLocationSegment';
 import { WorktreeNumberRow } from '@/features/settings/WorktreeNumberRow';
 import { WorktreeSetupRow } from '@/features/settings/WorktreeSetupRow';
 import { MaxAgentsRow } from '@/features/settings/MaxAgentsRow';
@@ -568,6 +570,17 @@ export function SettingsView({
         return <CommandProgramsRow value={current.commandPrograms} save={save} />;
       case 'maxAgents':
         return <MaxAgentsRow value={current.maxAgents} save={save} />;
+      case 'masterQueue':
+        return (
+          <SettingRow id={id}>
+            <MasterQueueSegment
+              value={current.masterQueue}
+              onChange={(value): void => {
+                save({ kind: 'masterQueue', value }).catch(() => undefined);
+              }}
+            />
+          </SettingRow>
+        );
       case 'maxAgentsClaude':
         return <MaxAgentsRow field="maxAgentsClaude" value={current.maxAgentsClaude} save={save} />;
       case 'maxAgentsCodex':
@@ -664,6 +677,22 @@ export function SettingsView({
             </span>
             {renderRevealButton(loaded.workspacesDir)}
           </SettingRow>
+        );
+      case 'worktreeLocation':
+        return (
+          <>
+            <SettingRow id={id}>
+              <WorktreeLocationSegment
+                value={current.worktreeLocation}
+                onChange={(location): void => {
+                  save({ kind: 'worktreeLocation', value: location }).catch(() => undefined);
+                }}
+              />
+            </SettingRow>
+            <p className="settings-view__note">
+              Gilt für neue Worktrees; bestehende bleiben, wo sie sind. Beide Formen werden erkannt.
+            </p>
+          </>
         );
       case 'worktreeSetup':
         return <WorktreeSetupRow value={current.worktreeSetup} save={save} />;

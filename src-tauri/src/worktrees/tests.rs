@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use super::model::WorktreeAccess;
 use super::test_support::TempDir;
 use super::{
-    ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope, rule_path,
-    session_rules, write_denials,
+    IN_REPOSITORY_DIR, ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope,
+    may_write_now, mentioned_ticket_worktrees, rule_path, session_rules, ticket_root_of,
+    ticket_roots, worktree_name_of, write_denials,
 };
 use crate::agents::event::Mode;
 use crate::standalone::paths::{Access, Roots};
@@ -95,7 +96,7 @@ impl World {
 fn a_non_station_may_edit_every_active_worktree_of_its_project() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     for worktree in [&world.first, &world.second] {
         assert!(rules.contains(&edit(worktree)), "{rules:?}");
         assert!(rules.contains(&read(worktree)), "{rules:?}");
@@ -110,7 +111,7 @@ fn a_station_may_edit_only_its_own_worktree() {
         world.first.clone(),
         WorktreeAccess::Write,
     ))));
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     assert!(rules.contains(&edit(&world.first)), "{rules:?}");
     assert!(!denials.contains(&edit(&world.first)), "{denials:?}");
     assert!(!rules.contains(&edit(&world.second)), "{rules:?}");
@@ -135,7 +136,7 @@ fn a_reading_station_gets_no_edit_rule() {
             !rules.iter().any(|rule| rule.starts_with("Edit(")),
             "{rules:?}"
         );
-        let denials = write_denials(&rules);
+        let denials = write_denials(&rules).expect("passt ins Budget");
         assert!(denials.contains(&edit(&world.first)), "{denials:?}");
         assert!(denials.contains(&edit(&world.second)), "{denials:?}");
     }
@@ -145,7 +146,7 @@ fn a_reading_station_gets_no_edit_rule() {
 fn the_main_checkout_and_inner_repositories_are_read_only() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     for dir in [&world.main, &world.inner, &world.folder_inner] {
         assert!(rules.contains(&read(dir)), "{dir:?}: {rules:?}");
         assert!(!rules.contains(&edit(dir)), "{dir:?}: {rules:?}");
@@ -171,6 +172,7 @@ fn a_folder_without_git_stays_writable() {
     );
     assert!(
         !write_denials(&rules)
+            .expect("passt ins Budget")
             .iter()
             .any(|denial| denial.ends_with(&format!("({pattern})"))),
         "kein Verbot auf dem Ordner ohne Git"
@@ -191,11 +193,15 @@ fn an_unadopted_wt_folder_is_read_only() {
     );
     assert!(rules.contains(&read(&unadopted)), "{rules:?}");
     assert!(!rules.contains(&edit(&unadopted)), "{rules:?}");
-    assert!(write_denials(&rules).contains(&edit(&unadopted)));
+    assert!(
+        write_denials(&rules)
+            .expect("passt ins Budget")
+            .contains(&edit(&unadopted))
+    );
 }
 
 #[test]
-fn the_read_glob_creates_no_denial() {
+fn the_read_glob_itself_creates_no_denial() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
     let parent = world.main.parent().expect("Elternordner");
@@ -203,11 +209,12 @@ fn the_read_glob_creates_no_denial() {
     assert!(rules.contains(&glob), "{rules:?}");
     let inner_glob = format!("Read({}/inner-wt-*/**)", rule_path(&world.main));
     assert!(rules.contains(&inner_glob), "{rules:?}");
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
+    // Der Glob selbst wird nicht verboten; die Verbote der fremden `-wt-` (`wt_complement`) nehmen die eigenen aus.
     assert!(
         !denials
             .iter()
-            .any(|denial| denial.trim_end_matches("/**)").contains('*')),
+            .any(|denial| denial.trim_end_matches("/**)").ends_with("-wt-*")),
         "ein Verbots-Glob sperrte auch die eigenen Worktrees: {denials:?}"
     );
 }
@@ -251,4 +258,370 @@ fn codex_never_writes_the_main_checkout() {
     assert_eq!(roots.access(&world.second.join("a.rs")), Access::ReadOnly);
     assert_eq!(roots.access(&world.first.join("a.rs")), Access::Write);
     assert_eq!(roots.access(&world.folder.join("a.md")), Access::Write);
+}
+
+#[test]
+fn worktree_name_of_knows_both_forms() {
+    let base = std::env::temp_dir().join("verwalter-name-of");
+    let repository = base.join("app");
+    let name = |folder: PathBuf| worktree_name_of(&repository, &folder);
+    assert_eq!(name(base.join("app-wt-feat-x")).as_deref(), Some("feat-x"));
+    assert_eq!(name(base.join("APP-WT-Feat")).as_deref(), Some("Feat"));
+    assert_eq!(
+        name(repository.join(IN_REPOSITORY_DIR).join("feat-x")).as_deref(),
+        Some("feat-x")
+    );
+    assert_eq!(
+        name(repository.join(".WorkTrees").join("x.1_y")).as_deref(),
+        Some("x.1_y")
+    );
+}
+
+#[test]
+fn worktree_name_of_refuses_what_is_no_worktree_of_the_repository() {
+    let base = std::env::temp_dir().join("verwalter-name-of");
+    let repository = base.join("app");
+    let name = |folder: PathBuf| worktree_name_of(&repository, &folder);
+    assert_eq!(
+        name(repository.join(IN_REPOSITORY_DIR)),
+        None,
+        "der Ordner selbst"
+    );
+    assert_eq!(
+        name(repository.join(IN_REPOSITORY_DIR).join("a").join("b")),
+        None,
+        "ein tieferer Ordner"
+    );
+    assert_eq!(
+        name(base.join("app-wt-x").join("src")),
+        None,
+        "ein Unterordner"
+    );
+    assert_eq!(
+        name(base.join("admin-app-wt-x")),
+        None,
+        "admin-app neben app"
+    );
+    assert_eq!(name(base.join("app-wt-")), None, "ohne Namen");
+    assert_eq!(
+        name(base.join("app-wt-a b")),
+        None,
+        "Zeichen außerhalb is_folder_character"
+    );
+    assert_eq!(name(repository.join(IN_REPOSITORY_DIR).join("a b")), None);
+    assert_eq!(name(repository.join(IN_REPOSITORY_DIR).join("ä")), None);
+    assert_eq!(name(base.join("app")), None, "das Repository selbst");
+    assert_eq!(
+        name(base.join("other").join(IN_REPOSITORY_DIR).join("x")),
+        None,
+        "das .worktrees eines anderen Repositorys"
+    );
+}
+
+#[test]
+fn text_mentions_find_a_worktree_in_the_repository_like_a_wt_folder() {
+    let base = std::env::temp_dir().join("verwalter-mentions");
+    let repository = base.join("app");
+    let roots = ticket_roots(&[self::repository(&repository, RepositoryCheckout::Main)]);
+    let mentioned = |text: &str| mentioned_ticket_worktrees(&roots, text);
+    let inside = repository
+        .join(IN_REPOSITORY_DIR)
+        .join("feat-x")
+        .join("src");
+    assert_eq!(
+        mentioned(&format!("cat {}/a.rs", inside.display())),
+        [(0, "app/.worktrees/feat-x".to_owned())]
+    );
+    assert_eq!(
+        mentioned(r"C:\work\app\.worktrees\feat-x\src\a.rs"),
+        [(0, "app/.worktrees/feat-x".to_owned())],
+        "Windows-Trenner"
+    );
+    assert_eq!(
+        mentioned("git -C ../app-wt-y status"),
+        [(0, "app-wt-y".to_owned())],
+        "die Form daneben bleibt"
+    );
+    assert!(
+        mentioned("/work/myapp/.worktrees/x/a.rs").is_empty(),
+        "myapp ist nicht app"
+    );
+    assert!(mentioned("/work/app/.worktrees/").is_empty(), "ohne Namen");
+    let root = ticket_root_of(&roots, 0, "app/.worktrees/feat-x").expect("Wurzel");
+    assert!(root.inner.is_none());
+}
+
+// Schreibrecht sofort (`may_write_now`): die Rechte-Abfrage einer Nicht-Station für ein Schreibwerkzeug im
+// aktiven Worktree ihres Vorhabens beantwortet der Verwalter mit `allow`, alles andere fragt weiter.
+
+fn free_dirs(world: &World) -> ProjectWorktreeDirs {
+    ProjectWorktreeDirs {
+        active: vec![world.first.clone(), world.second.clone()],
+        unmanaged: Vec::new(),
+        scope: WorktreeScope::Free,
+    }
+}
+
+fn file_input(path: &Path) -> serde_json::Value {
+    serde_json::json!({ "file_path": path.to_string_lossy() })
+}
+
+#[test]
+fn a_write_tool_inside_an_active_worktree_is_allowed_at_once() {
+    let world = world();
+    let dirs = free_dirs(&world);
+    for tool in ["Edit", "Write", "MultiEdit"] {
+        assert!(
+            may_write_now(&dirs, tool, &file_input(&world.first.join("a.txt"))),
+            "{tool}"
+        );
+    }
+    // Eine neue Datei in einem neuen Unterordner zählt wie eine vorhandene.
+    assert!(may_write_now(
+        &dirs,
+        "Write",
+        &file_input(&world.second.join("neu").join("tief").join("b.txt"))
+    ));
+    let notebook =
+        serde_json::json!({ "notebook_path": world.first.join("n.ipynb").to_string_lossy() });
+    assert!(may_write_now(&dirs, "NotebookEdit", &notebook));
+}
+
+#[test]
+fn another_tool_is_never_allowed_at_once() {
+    let world = world();
+    let dirs = free_dirs(&world);
+    let input = file_input(&world.first.join("a.txt"));
+    for tool in [
+        "Read",
+        "Bash",
+        "Glob",
+        "mcp__verwalter__worktree_request",
+        "",
+    ] {
+        assert!(!may_write_now(&dirs, tool, &input), "{tool}");
+    }
+    // Der Schlüssel gehört zum Werkzeug: `NotebookEdit` liest `notebook_path`, `Edit` liest `file_path`.
+    assert!(!may_write_now(&dirs, "NotebookEdit", &input));
+    let notebook =
+        serde_json::json!({ "notebook_path": world.first.join("n.ipynb").to_string_lossy() });
+    assert!(!may_write_now(&dirs, "Edit", &notebook));
+}
+
+#[test]
+fn a_path_in_the_main_checkout_or_another_project_is_not_allowed_at_once() {
+    let world = world();
+    let dirs = free_dirs(&world);
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&world.main.join("a.txt"))
+    ));
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&world.inner.join("a.txt"))
+    ));
+    // Ein Worktree eines anderen Vorhabens steht nicht unter den aktiven dieses Vorhabens.
+    let other = world.main.with_file_name("repo-wt-fremd");
+    fs::create_dir_all(&other).expect("Ordner");
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&other.join("a.txt"))
+    ));
+    // Der Ordner selbst ist keine Datei darin.
+    assert!(!may_write_now(&dirs, "Write", &file_input(&world.first)));
+}
+
+#[test]
+fn a_path_leaving_the_worktree_by_dot_dot_is_not_allowed_at_once() {
+    let world = world();
+    let dirs = free_dirs(&world);
+    let outside = world.first.join("..").join("repo").join("a.txt");
+    assert!(!may_write_now(&dirs, "Edit", &file_input(&outside)));
+    // Auch ein `..`, das im Worktree bleibt, gilt nicht: Der Verwalter fragt weiter.
+    let inside = world.first.join("unter").join("..").join("a.txt");
+    assert!(!may_write_now(&dirs, "Edit", &file_input(&inside)));
+}
+
+#[test]
+fn a_relative_or_missing_path_is_not_allowed_at_once() {
+    let world = world();
+    let dirs = free_dirs(&world);
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &serde_json::json!({ "file_path": "a.txt" })
+    ));
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &serde_json::json!({ "file_path": "" })
+    ));
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &serde_json::json!({ "file_path": 3 })
+    ));
+    assert!(!may_write_now(&dirs, "Edit", &serde_json::json!({})));
+    assert!(!may_write_now(&dirs, "Edit", &serde_json::Value::Null));
+}
+
+// Windows schreibt Pfade ohne Rücksicht auf Groß und Klein: derselbe Worktree in anderer Schreibweise gilt, ein
+// Nachbar mit längerem Namen in beliebiger Schreibweise nicht. Läuft nur dort (Windows-CI).
+#[cfg(windows)]
+#[test]
+fn the_case_of_a_path_does_not_matter_on_windows_but_a_longer_name_still_does() {
+    let world = world();
+    let dirs = ProjectWorktreeDirs {
+        active: vec![world.first.clone()],
+        unmanaged: Vec::new(),
+        scope: WorktreeScope::Free,
+    };
+    let shouted = world.first.to_string_lossy().to_uppercase();
+    assert!(may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&Path::new(&shouted).join("a.txt"))
+    ));
+    let longer = world.main.with_file_name("repo-wt-ab");
+    fs::create_dir_all(&longer).expect("Ordner");
+    let shouted_longer = longer.to_string_lossy().to_uppercase();
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&Path::new(&shouted_longer).join("a.txt"))
+    ));
+}
+
+#[test]
+fn a_worktree_whose_name_begins_with_the_name_of_an_active_one_is_not_allowed_at_once() {
+    let world = world();
+    let dirs = ProjectWorktreeDirs {
+        active: vec![world.first.clone()],
+        unmanaged: Vec::new(),
+        scope: WorktreeScope::Free,
+    };
+    // `repo-wt-a` ist aktiv, `repo-wt-ab` daneben nicht.
+    let longer = world.main.with_file_name("repo-wt-ab");
+    fs::create_dir_all(&longer).expect("Ordner");
+    assert!(may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&world.first.join("a.txt"))
+    ));
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&longer.join("a.txt"))
+    ));
+}
+
+#[test]
+fn a_station_is_not_allowed_at_once_not_even_in_its_own_worktree() {
+    let world = world();
+    for scope in [
+        WorktreeScope::Station(Some((world.first.clone(), WorktreeAccess::Write))),
+        WorktreeScope::Station(None),
+    ] {
+        let dirs = ProjectWorktreeDirs {
+            scope,
+            ..free_dirs(&world)
+        };
+        assert!(!may_write_now(
+            &dirs,
+            "Edit",
+            &file_input(&world.first.join("a.txt"))
+        ));
+    }
+}
+
+#[test]
+fn an_unmanaged_worktree_stays_locked_until_the_next_start() {
+    let world = world();
+    let dirs = ProjectWorktreeDirs {
+        unmanaged: vec![world.second.clone()],
+        active: vec![world.first.clone()],
+        scope: WorktreeScope::Free,
+    };
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&world.second.join("a.txt"))
+    ));
+    // Selbst wenn ein Ordner zugleich als aktiv und als Bestand gelistet ist, gewinnt die Sperre.
+    let both = ProjectWorktreeDirs {
+        active: vec![world.second.clone()],
+        ..dirs
+    };
+    assert!(!may_write_now(
+        &both,
+        "Edit",
+        &file_input(&world.second.join("a.txt"))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_inside_the_worktree_that_points_outside_is_not_allowed_at_once() {
+    use std::os::unix::fs::symlink;
+
+    let world = world();
+    let dirs = free_dirs(&world);
+    // Ein Link auf einen Ordner im Haupt-Checkout: Eine neue Datei dahinter läge außerhalb.
+    symlink(&world.main, world.first.join("hinaus")).expect("Link");
+    assert!(!may_write_now(
+        &dirs,
+        "Write",
+        &file_input(&world.first.join("hinaus").join("neu.txt"))
+    ));
+    // Ein Link auf eine vorhandene Datei außerhalb.
+    fs::write(world.main.join("vorhanden.txt"), "x").expect("Datei");
+    symlink(world.main.join("vorhanden.txt"), world.first.join("datei")).expect("Link");
+    assert!(!may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&world.first.join("datei"))
+    ));
+    // Ein hängender Link würde die Datei dahinter außerhalb anlegen.
+    symlink(world.main.join("fehlt.txt"), world.first.join("haengt")).expect("Link");
+    assert!(!may_write_now(
+        &dirs,
+        "Write",
+        &file_input(&world.first.join("haengt"))
+    ));
+    // Ein Link, der im Worktree bleibt, gilt wie der Ordner dahinter.
+    fs::create_dir_all(world.first.join("echt")).expect("Ordner");
+    symlink(world.first.join("echt"), world.first.join("kurz")).expect("Link");
+    assert!(may_write_now(
+        &dirs,
+        "Write",
+        &file_input(&world.first.join("kurz").join("a.txt"))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worktree_reached_through_a_link_is_compared_by_its_real_folder() {
+    use std::os::unix::fs::symlink;
+
+    let world = world();
+    let dirs = free_dirs(&world);
+    let alias = world.main.with_file_name("alias");
+    symlink(&world.first, &alias).expect("Link");
+    assert!(may_write_now(
+        &dirs,
+        "Edit",
+        &file_input(&alias.join("a.txt"))
+    ));
+    let aliased = ProjectWorktreeDirs {
+        active: vec![alias.clone()],
+        ..free_dirs(&world)
+    };
+    assert!(may_write_now(
+        &aliased,
+        "Edit",
+        &file_input(&world.first.join("a.txt"))
+    ));
 }

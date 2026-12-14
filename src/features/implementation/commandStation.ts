@@ -3,6 +3,9 @@
 // Typ-Importe (Selbsttest ohne Build). Die Oberfläche zeigt, was der Kern liefert; sie setzt nichts ein.
 import type { StationView } from '../../lib/bindings/StationView.ts';
 
+/** Name des Zustands einer Station, die nicht startet (Startfehler). */
+export const START_FAILED_LABEL = 'startet nicht';
+
 /** Zeichen eines Schritts in der Zeile, bevor „…“ folgt; der Tooltip zeigt ihn ganz. */
 export const STEP_SHORT_CHARS = 48;
 
@@ -18,12 +21,16 @@ export function isMessageStation(station: Pick<StationView, 'kind'>): boolean {
 
 /** `startError` heißt „startet nicht“, außer bei einer Befehls-Station oder Station „Nachricht“ im Fehler:
  *  Dort trägt es den Grund des Laufs („Schritt 2: Exit 1“, „Die Station … hat keine Session.“), nicht den
- *  eines Starts ohne Session. */
+ *  eines Starts ohne Session. Bei einer verworfenen Station bleibt es der Grund vor dem Verwerfen, kein Startfehler. */
 export function isStartFailure(
   station: Pick<StationView, 'kind' | 'state' | 'startError'>,
 ): boolean {
   const isRun: boolean = isCommandStation(station) || isMessageStation(station);
-  return station.startError !== null && !(isRun && station.state === 'error');
+  return (
+    station.startError !== null &&
+    station.state !== 'discarded' &&
+    !(isRun && station.state === 'error')
+  );
 }
 
 /** „Merge · Befehl“ bei einer Befehls-Station, „Info · Nachricht“ bei einer Station „Nachricht“, sonst die

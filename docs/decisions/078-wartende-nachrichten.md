@@ -22,3 +22,7 @@ Die Entscheidungen N1 bis N9 stehen in `docs/design/2026-11-25_wartende-nachrich
 - Die Meldung `inbox://changed` hängt am Durchgang; eine Zeile, die gelöscht wird, ohne dass ein Durchgang folgt, wird erst mit dem nächsten gemeldet.
 - Ein verworfener Eintrag zählt für TL;DR, Einordnung und Retro wie jeder Eintrag des Nutzers.
 - Eine Messung des Satzes für den Agenten gibt es nicht: Die Lane ändert keinen Prompt.
+
+## Nachtrag 2026-12-09: Warteleiste
+
+Die wartenden Nachrichten stehen nicht mehr über dem Eingabefeld, sondern in der Warteleiste am rechten Rand der Chat-Ansicht: siehe [ADR 068](068-globale-warteschlange.md), Nachtrag 2026-12-09 (Taiga-Story 458).

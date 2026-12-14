@@ -9,12 +9,15 @@ use crate::db::tool_details;
 use crate::error::CommandError;
 use crate::skills::model::SkillRef;
 
+use super::tools::{BASH_TOOL, POWERSHELL_TOOL};
+
 /// Das Werkzeug, mit dem der Agent einen Skill lädt.
 const SKILL_TOOL: &str = "Skill";
 /// So beginnt die Ausgabe eines Aufrufs, den ein Hook gesperrt hat: `PreToolUse:Bash hook error: …`.
 const HOOK_PREFIX: &str = "PreToolUse:";
 const HOOK_MARKER: &str = " hook error: ";
 const MAX_REASON_CHARS: usize = 200;
+const MAX_LAST_LINE_CHARS: usize = 120;
 
 /// Was eine Session über die Regeln des Nutzers verrät: geladene Skills und Hook-Sperren.
 pub struct RuleTraces {
@@ -25,6 +28,9 @@ pub struct RuleTraces {
     /// Aufruf-ID eines fehlgeschlagenen Aufrufs ohne Hook-Sperre → eine Zeile Fehlertext, höchstens
     /// 200 Zeichen. Ohne ihn lässt sich nicht sagen, woran etwa eine Stationsmeldung scheiterte.
     pub tool_errors: BTreeMap<String, String>,
+    /// Aufruf-ID eines fehlgeschlagenen Shell-Aufrufs ohne Hook-Sperre → letzte nicht leere Zeile
+    /// der Eingabe (`last_command_line`). Dort steht der Befehl, der den Exit-Code setzt.
+    pub tool_last_lines: BTreeMap<String, String>,
 }
 
 pub struct HookBlock {
@@ -54,6 +60,7 @@ pub fn collect(
         skills: BTreeMap::new(),
         hook_blocks: Vec::new(),
         tool_errors: BTreeMap::new(),
+        tool_last_lines: BTreeMap::new(),
     };
     for entry in entries {
         match entry {
@@ -84,8 +91,19 @@ pub fn collect(
                         target: target.clone(),
                         reason,
                     });
-                } else if let Some(text) = one_line(&detail.output) {
-                    traces.tool_errors.insert(tool_use_id.clone(), text);
+                } else {
+                    if let Some(text) = one_line(&detail.output) {
+                        traces.tool_errors.insert(tool_use_id.clone(), text);
+                    }
+                    let is_shell = tool == BASH_TOOL || tool == POWERSHELL_TOOL;
+                    // Eine gekürzte Eingabe endet nicht mit dem Befehl, der den Exit-Code setzt.
+                    if is_shell
+                        && !detail.input_truncated
+                        && let Some(line) =
+                            last_command_line(&detail.input).filter(|line: &String| line != target)
+                    {
+                        traces.tool_last_lines.insert(tool_use_id.clone(), line);
+                    }
                 }
             }
             _ => {}
@@ -108,6 +126,22 @@ pub fn parse_hook_block(output: &str) -> Option<String> {
     }
     let (_, reason) = trimmed.split_once(HOOK_MARKER)?;
     one_line(reason)
+}
+
+/// Die letzte nicht leere Zeile der Eingabe eines Shell-Aufrufs, getrimmt; über 120 Zeichen steht
+/// das Ende der Zeile hinter `…`. Ihr Befehl setzt den Exit-Code des Aufrufs.
+fn last_command_line(input: &str) -> Option<String> {
+    let line = input
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    let count = line.chars().count();
+    if count <= MAX_LAST_LINE_CHARS {
+        return Some(line.to_owned());
+    }
+    let tail: String = line.chars().skip(count - MAX_LAST_LINE_CHARS).collect();
+    Some(format!("…{tail}"))
 }
 
 /// Der Text auf eine Zeile gebracht und auf `MAX_REASON_CHARS` gekürzt; `None`, wenn er leer ist.
@@ -148,7 +182,10 @@ pub fn skills_line(traces: &RuleTraces) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{hook_block_output, parse_hook_block};
+    use super::{collect, hook_block_output, parse_hook_block};
+    use crate::agents::event::{ChatEntry, ToolState};
+    use crate::db::tool_details;
+    use rusqlite::Connection;
 
     #[test]
     fn claude_wording_yields_the_reason() {
@@ -176,5 +213,78 @@ mod tests {
             parse_hook_block(&output).as_deref(),
             Some("Von einem Hook blockiert.")
         );
+    }
+
+    fn failed_call(id: &str, tool: &str, target: &str) -> ChatEntry {
+        ChatEntry::Tool {
+            seq: 1,
+            tool_use_id: id.to_owned(),
+            tool: tool.to_owned(),
+            target: target.to_owned(),
+            state: ToolState::Failed,
+            at: None,
+            description: None,
+        }
+    }
+
+    fn database(calls: &[(&str, &str, &str)]) -> Connection {
+        let mut connection = Connection::open_in_memory().expect("Datenbank");
+        crate::db::migrations::run(&mut connection).expect("Migrationen");
+        connection
+            .execute_batch("PRAGMA foreign_keys = OFF")
+            .expect("ohne Session-Zeile");
+        for (id, input, output) in calls {
+            tool_details::set_input(&connection, "s", id, input, false).expect("Eingabe");
+            tool_details::set_output(&connection, "s", id, output, false).expect("Ausgabe");
+        }
+        connection
+    }
+
+    #[test]
+    fn last_line_of_a_failed_shell_call_is_kept_apart_from_the_first() {
+        let script = "mb=$!\nsleep 1\nkill $mb\nwait $mb\n\n";
+        let connection = database(&[("a", script, "Exit code 143")]);
+        let entries = [failed_call("a", "Bash", "mb=$! …")];
+        let traces = collect(&connection, "s", &entries).expect("Spuren");
+        assert_eq!(
+            traces.tool_last_lines.get("a").map(String::as_str),
+            Some("wait $mb")
+        );
+    }
+
+    #[test]
+    fn last_line_is_dropped_when_the_target_already_holds_it() {
+        let connection = database(&[("a", "ls .gitlab-ci.yml\n", "Exit code 2")]);
+        let entries = [failed_call("a", "Bash", "ls .gitlab-ci.yml")];
+        let traces = collect(&connection, "s", &entries).expect("Spuren");
+        assert!(traces.tool_last_lines.is_empty());
+    }
+
+    #[test]
+    fn long_last_line_is_cut_from_the_back_to_120_characters() {
+        let last = format!("echo {}ENDE", "x".repeat(200));
+        let connection = database(&[("a", &format!("cd /\n{last}"), "Exit code 1")]);
+        let entries = [failed_call("a", "PowerShell", "cd / …")];
+        let traces = collect(&connection, "s", &entries).expect("Spuren");
+        let kept = traces.tool_last_lines.get("a").expect("letzte Zeile");
+        assert_eq!(kept.chars().count(), 121);
+        assert!(kept.starts_with('…') && kept.ends_with("xxENDE"));
+    }
+
+    #[test]
+    fn only_failed_shell_calls_without_hook_block_keep_a_last_line() {
+        let connection = database(&[
+            ("read", "a.rs\nb.rs", "Datei fehlt"),
+            ("hook", "rm x\nrm y", "PreToolUse:Bash hook error: gesperrt"),
+            ("none", "", "Exit code 1"),
+        ]);
+        let entries = [
+            failed_call("read", "Read", "a.rs"),
+            failed_call("hook", "Bash", "rm x …"),
+            failed_call("none", "Bash", "ls"),
+            failed_call("missing", "Bash", "ls"),
+        ];
+        let traces = collect(&connection, "s", &entries).expect("Spuren");
+        assert!(traces.tool_last_lines.is_empty());
     }
 }

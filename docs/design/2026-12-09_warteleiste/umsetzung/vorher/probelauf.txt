@@ -1,0 +1,61 @@
+Probelauf vorher – wartende Nachrichten im Chat (Taiga #458, Task #469)
+=====================================================================
+Stand:      dafd3371d31edf36025fdce35244159ddaeafe48 (git -C <worktree> rev-parse HEAD), Worktree ohne Änderungen
+Worktree:   /home/srechenberger/Coding/Agenten-Verwalter-2000-wt-probe-warteleiste-vorher
+Port:       1501 (Vite --strictPort; vorher mit ss -ltn frei)      Display: Xvfb :101, 1280x800x24, twm (vorher frei)
+Seed:       ../seed.sh <worktree> <HOME> light, 54 Migrationen, user_version 54; Stub claude, kein Modell, kein Kontingent
+Messung:    ../lauf/messen.js im Fenster (getBoundingClientRect der .question-block zum Scrollbereich .chat-timeline);
+            Rohdaten je Bild in <bild>.json
+Lauf:       2026-12-09 17:56–18:00 UTC (Lauf 2; Lauf 1 verworfen, siehe unten)
+
+Zustand nach dem Start (zustand-nach-start.txt, 18:00:02Z): „Ziel“ completed, Frage seq 6 answer null (OFFEN),
+Einträge 7 und 8 queued = 1, 5 Zeilen in session_inbox an „Ziel“ (2 eigene, 3 fremde), „Belegt“ running (hält den
+einzigen Platz). Nichts zugestellt.
+
+V1 hell – v1-breit-ende-hell.png
+  Zeit 17:57:29Z, Fenster 1280 × 800, Chat am Ende (scrollTop 1144 von 1896 − 752)
+  Kriterium: heute ist die offene Rückfrage am Ende des Chats nicht zu sehen, wenn 5 Nachrichten warten
+  Weg:       „Ziel“ gewählt (selectSession), nicht gescrollt
+  Erwartet:  wartende Nachrichten und QueuedHint sichtbar, Frage nicht
+  Tatsächlich: QueuedHint „Deine 2 Nachrichten warten auf einen freien Platz (Platz 1). Jetzt senden“ über der
+             Eingabe; Block „3 Nachrichten anderer Sessions warten auf diese Session“ mit Platz 1 je Nachricht; oben
+             angeheftet die zweite eigene Nachricht. Unterkante der Frage 412 px über dem oberen Rand des Chats
+             (Frage top −697, bottom −364, Chat ab 48); zwischen Frage und Ende 3 Einträge (2 eigene, 1 Block mit
+             3 fremden).
+  Urteil:    belegt
+
+V1 dunkel – v1-breit-ende-dunkel.png
+  Zeit 17:59:04Z, Fenster 1280 × 800, Chat am Ende; Schema über applyColorScheme('dark') (Klasse dark an <html>)
+  Erwartet/Tatsächlich: wie V1 hell, Frage 412 px über dem Rand, 3 Einträge dazwischen
+  Urteil:    belegt
+
+V2 hell – v2-breit-hochgescrollt-hell.png
+  Zeit 17:59:18Z, Fenster 1280 × 800, nach oben gescrollt (scrollTop 1144 → 232, also 912 px)
+  Kriterium: die Frage steht über den wartenden Nachrichten
+  Erwartet:  Frage sichtbar, darunter die eigenen wartenden Nachrichten
+  Tatsächlich: Frage (top 215, bottom 548) mit Kopf „Claude wartet auf deine Entscheidung“, drei Optionen und
+             „+ Eigene Antwort“; darunter ab 562 die erste eigene Nachricht „wartet · Platz 1“, die zweite ab 752
+             hinter der Eingabe; der Block der fremden Nachrichten liegt unter dem sichtbaren Bereich.
+  Urteil:    belegt
+
+V3 hell – v3-schmal-dock-ende-hell.png
+  Zeit 17:59:42Z, Fenster 900 × 700 (xt.py resize, Bild auf 900 × 700 beschnitten), Terminal-Dock rechts offen
+  (340 px breit, eine bash im Wegwerf-HOME), Chat 360 px breit ab y 181, am Ende (scrollTop 2581 von 3100 − 519)
+  Erwartet:  dasselbe Ende wie V1, Frage nicht sichtbar
+  Tatsächlich: vom Verlauf sind nur die letzten zwei Zeilen der letzten fremden Nachricht zu sehen, verdeckt von
+             TL;DR-Kasten und angehefteter Nachricht; QueuedHint bricht auf drei Zeilen um. Unterkante der Frage
+             1522 px über dem Rand des Chats, 3 Einträge dazwischen.
+  Urteil:    belegt
+
+Seed zweimal
+  seed.sh in zwei neue HOMEs (lauf/test/home-a, home-b), zustand.sql auf beide: Ausgaben gleich (cmp, sha256
+  d5b818065eefa1b3…), siehe seed-zustand-lauf-a.txt und -b.txt. Ein dritter Aufruf in ein bestehendes HOME endet mit 1.
+
+Abweichungen
+  - beforeDevCommand ist „pnpm exec vite --configLoader native --config <lauf>/vite.e2e.mjs --port 1501 --strictPort“
+    statt „pnpm dev …“: dieselbe vite.config.ts des Worktrees plus Treiber-Plugin für DOM-Messung und Auswahl; CSP
+    per --config um 'self' und ws://localhost:1501 erweitert.
+  - Lauf 1 (17:55Z) verworfen: Der erste Stub endete bei -p sofort, „Belegt“ ging auf error, der Platz wurde frei und
+    die eigenen Nachrichten an „Ziel“ wurden zugestellt. Stub korrigiert (bleibt bei --input-format am Leben),
+    Lauf 2 mit neuem Seed.
+  - Der erste cargo build wurde vom OOM-Killer beendet (rustc, 2,3 GB, global_oom); zweiter Versuch mit -j 2 lief durch.

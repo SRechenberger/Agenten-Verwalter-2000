@@ -12,17 +12,21 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 use super::worktree::{WorktreeRepository, emit_worktrees_changed, find_repository};
+use super::worktree_cards::as_u64;
 use super::{Home, Outbox, Session, SessionRegistry, SessionState, retire_idle_process, update};
+use crate::agents::event::{AgentEvent, Mode, QuestionKind};
 use crate::db::implementations::{
     self as implementation_rows, SessionStationWorktree, StationRow, WorkingStation,
 };
 use crate::db::worktrees::{self as worktree_rows, WorktreeRow};
+use crate::endpoints::Provider;
 use crate::error::CommandError;
 use crate::implementation::model::{
     ImplementationView, PhaseView, StationInput, StationPatch, StationView, StationWorktree,
     station_label,
 };
 use crate::implementation::worktree::check_single_writers;
+use crate::settings::model::WorktreeLocation;
 use crate::worktrees::managed::{self, BranchSource, Setup};
 use crate::worktrees::model::{
     ProjectWorktrees, ReleaseOutcome, WorktreeAccess, WorktreeError, WorktreeOrigin, WorktreeView,
@@ -37,7 +41,13 @@ pub const ONLY_NON_STATIONS: &str = "Worktrees fordern nur Sessions eines Vorhab
      Station sind. Eine Station bekommt ihren Worktree aus dem Feld worktree im Plan; frag deinen Master.";
 const NO_SPACE_HINT: &str = "Der Nutzer hat einen Aufräumvorschlag im Postfach. Versuche es erneut, \
      wenn er aufgeräumt hat, oder gib einen eigenen Worktree frei (worktree_list).";
-const WRITE_RIGHT: &str = "Schreibrecht: ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im \
+/// E3 gilt für jeden Agenten: Ein Worktree, den eine Session in ihrem Zug anfordert, ist erst ab dem nächsten Zug
+/// schreibbar; bis zum Neubilden der Regeln sperren ihn die Verbote (neben dem Repository `wt_complement`).
+const WRITE_RIGHT: &str = "Schreibrecht: ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit \
+     Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.";
+/// Dasselbe mit dem Ort `.worktrees/`.
+const WRITE_RIGHT_IN_REPOSITORY: &str = "Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln \
+     neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im \
      Feld worktree nennt.";
 const WAITS_FOR_USER: &str =
     "Der Nutzer entscheidet im Postfach; du bekommst seine Antwort als Nachricht.";
@@ -102,7 +112,7 @@ fn path_text(path: &Path) -> String {
 }
 
 /// Die Worktrees des Vorhabens der Session für ihre Regeln (`worktrees::session_rules`): die aktiven, der
-/// Bestand (`-wt-`-Ordner, die Git kennt und kein aktiver Worktree dieses Vorhabens ist) und ob die Session
+/// Bestand (Worktree-Ordner, die Git kennt und kein aktiver Worktree dieses Vorhabens ist) und ob die Session
 /// eine Station ist. Liest Datenbank und `git worktree list`. Ohne Vorhaben oder bei einem Lesefehler leer:
 /// Dann darf die Session keinen Worktree schreiben.
 pub(super) fn project_worktree_dirs(
@@ -168,8 +178,14 @@ pub(super) fn project_worktree_dirs(
     }
 }
 
-/// Die Zeilen der Antwort von `worktree_request` nach dem Vertrag.
-fn request_answer(view: &WorktreeView, details: Option<&super::CreateDetails>) -> String {
+/// Die Zeilen der Antwort von `worktree_request` nach dem Vertrag. Die letzte richtet sich nach dem Ort des
+/// Worktrees (`repository` ist sein Repository), nicht nach der Einstellung: Ein schon angelegter kann in der
+/// anderen Ablage liegen.
+fn request_answer(
+    view: &WorktreeView,
+    details: Option<&super::CreateDetails>,
+    repository: &Path,
+) -> String {
     let mut lines: Vec<String> = vec![format!("Pfad: {}", view.path)];
     match details {
         None => lines.push("Branch: schon angelegt".to_owned()),
@@ -196,8 +212,73 @@ fn request_answer(view: &WorktreeView, details: Option<&super::CreateDetails>) -
             ));
         }
     }
-    lines.push(WRITE_RIGHT.to_owned());
+    let is_inside = Path::new(&view.path).parent().is_some_and(|parent: &Path| {
+        worktrees::same_dir(parent, &repository.join(worktrees::IN_REPOSITORY_DIR))
+    });
+    let write_right = if is_inside {
+        WRITE_RIGHT_IN_REPOSITORY
+    } else {
+        WRITE_RIGHT
+    };
+    lines.push(write_right.to_owned());
     lines.join("\n")
+}
+
+/// Die Rechte-Abfrage einer Nicht-Station für ein Schreibwerkzeug in einem aktiven Worktree ihres Vorhabens
+/// beantwortet der Verwalter sofort (`worktrees::may_write_now`, Schreibrecht sofort): Das Ereignis wird zu
+/// `SessionToolPermission`, das ohne Kasten mit `allow` antwortet. Alles andere bleibt, wie es ist. Die Ordner
+/// kommen frisch aus der Datenbank; ein Lesefehler lässt die Abfrage bei dem Nutzer. Eine Station, der
+/// Modus Plan, jeder andere Anbieter als Claude (Codex, Autark und Endpunkt fragen mit eigenen Regeln und
+/// Namen) und jeder andere Grund als `workingDir` fragen weiter: `safetyCheck` (sensibler Pfad wie `.git`,
+/// `.envrc`, `.cargo`) und `rule` (`ask`-Regel) fragt die Kommandozeile auch mit der Regel des nächsten Starts.
+pub(super) fn allow_write_now(
+    session: &Session,
+    state: &SessionState,
+    event: AgentEvent,
+) -> AgentEvent {
+    let AgentEvent::QuestionAsked {
+        request_id,
+        question_kind: QuestionKind::Permission,
+        tool,
+        reason_type,
+        input,
+        questions,
+    } = event
+    else {
+        return event;
+    };
+    // Im Modus Plan fragt die Kommandozeile bewusst, auch für erlaubte Pfade: Dort bleibt es dabei.
+    let may_write = state.station_of.is_none()
+        && state.process_provider == Provider::Claude
+        && reason_type.as_deref() == Some("workingDir")
+        && state.mode != Mode::Plan
+        && session.project_id().is_some_and(|project_id: &str| {
+            session
+                .database
+                .with(|connection| worktree_rows::active_of_project(connection, project_id))
+                .is_ok_and(|rows: Vec<WorktreeRow>| {
+                    let dirs = ProjectWorktreeDirs {
+                        active: rows
+                            .iter()
+                            .map(|row: &WorktreeRow| PathBuf::from(&row.path))
+                            .collect(),
+                        ..ProjectWorktreeDirs::default()
+                    };
+                    worktrees::may_write_now(&dirs, &tool, &input)
+                })
+        });
+    if may_write {
+        AgentEvent::SessionToolPermission { request_id, input }
+    } else {
+        AgentEvent::QuestionAsked {
+            request_id,
+            question_kind: QuestionKind::Permission,
+            questions,
+            tool,
+            reason_type,
+            input,
+        }
+    }
 }
 
 /// Die Antwort von `worktree_release` nach dem Vertrag.
@@ -235,8 +316,14 @@ fn list_answer(list: &ProjectWorktrees) -> String {
         if state.missing {
             parts.push("Ordner fehlt".to_owned());
         } else {
-            parts.push(format!("{} Dateien geändert", state.dirty_files));
-            parts.push(format!("{} Commits nicht gepusht", state.unpushed_commits));
+            parts.push(format!(
+                "{} geändert",
+                worktrees::counted(state.dirty_files, "Datei", "Dateien")
+            ));
+            parts.push(format!(
+                "{} nicht gepusht",
+                worktrees::counted(state.unpushed_commits, "Commit", "Commits")
+            ));
             if state.merged {
                 parts.push("gemergt".to_owned());
             } else if state.pushed {
@@ -266,16 +353,22 @@ fn list_answer(list: &ProjectWorktrees) -> String {
         lines.push(format!(
             "Platz {}: {} GB frei auf {}, Bedarf ≈ {} GB",
             disk.repository,
-            gb_bytes(disk.free_bytes),
+            gb_text(as_u64(disk.free_bytes)),
             disk.parent,
-            gb_bytes(disk.need_bytes)
+            gb_text(as_u64(disk.need_bytes))
         ));
     }
     lines.join("\n")
 }
 
-fn gb_bytes(bytes: f64) -> String {
-    format!("{:.1}", bytes / 1e9)
+/// `folder` liegt in `<repository>/.worktrees/`, dem Ablageordner des Repositorys des Worktrees (`folder` ist
+/// `normalized_dir`): Das ist kein Haupt-Checkout, sondern sein Worktree, auch wenn ein äußeres Repository ihn
+/// enthält (inneres Repository, E1).
+fn is_own_worktrees_folder(repository: &Path, folder: &str) -> bool {
+    let own = worktrees::normalized_dir(&repository.join(worktrees::IN_REPOSITORY_DIR));
+    folder
+        .strip_prefix(&format!("{own}\\"))
+        .is_some_and(|name: &str| !name.is_empty() && !name.contains('\\'))
 }
 
 /// Der Ablehnungssatz, wenn `folder` in einem Haupt-Checkout läge (Worktree eines inneren Repositorys): Dort
@@ -283,6 +376,7 @@ fn gb_bytes(bytes: f64) -> String {
 /// den Ordner enthält.
 fn inside_main_checkout(
     repositories: &[WorktreeRepository],
+    repository: &Path,
     name: &str,
     folder: &Path,
 ) -> Option<String> {
@@ -292,6 +386,7 @@ fn inside_main_checkout(
         .filter(|candidate: &&WorktreeRepository| {
             candidate.has_git
                 && folder.starts_with(&format!("{}\\", worktrees::normalized_dir(&candidate.path)))
+                && !is_own_worktrees_folder(repository, &folder)
         })
         .min_by_key(|candidate: &&WorktreeRepository| candidate.path.components().count())
         .map(|main: &WorktreeRepository| {
@@ -333,9 +428,11 @@ impl SessionRegistry {
         free_space: &dyn Fn(&Path) -> std::io::Result<SpaceReading>,
     ) -> (Result<String, String>, bool) {
         let repositories = self.worktree_repositories(project_id);
-        if let Ok(target) = find_repository(&repositories, repository)
-            && let Ok(folder) = managed::folder_for(&target.path, branch)
-            && let Some(refusal) = inside_main_checkout(&repositories, &target.name, &folder)
+        let target = find_repository(&repositories, repository).ok();
+        if let Some(target) = target
+            && let Ok(folder) = managed::folder_for(&target.path, branch, self.worktree_location())
+            && let Some(refusal) =
+                inside_main_checkout(&repositories, &target.path, &target.name, &folder)
         {
             return (Err(refusal), false);
         }
@@ -349,7 +446,13 @@ impl SessionRegistry {
             free_space,
         ) {
             Ok(created) => (
-                Ok(request_answer(&created.view, created.details.as_ref())),
+                Ok(request_answer(
+                    &created.view,
+                    created.details.as_ref(),
+                    target.map_or(Path::new(""), |target: &WorktreeRepository| {
+                        target.path.as_path()
+                    }),
+                )),
                 created.details.is_some(),
             ),
             Err(error @ WorktreeError::NoSpace { .. }) => {
@@ -394,8 +497,10 @@ impl SessionRegistry {
         Ok((list_answer(&list), structured))
     }
 
-    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen bekommen ihn ab ihrem nächsten Zug. Ruhende
-    /// Prozesse enden gleich wie bei `add_repository`, ein laufender am Ende seines Zugs (`stale_rules`).
+    /// Ein neuer Worktree im Vorhaben (D10): Die Nicht-Stationen schreiben ihn für jeden Agenten ab ihrem nächsten
+    /// Zug, neben dem Repository wie unter `.worktrees/`: Die Verbote sperren ihn, bis die Regeln im nächsten Zug
+    /// neu gebildet sind. Ruhende Prozesse enden
+    /// gleich wie bei `add_repository`, ein laufender am Ende seines Zugs (`stale_rules`).
     pub fn refresh_worktree_rules(&self, app: &AppHandle, project_id: &str) {
         for session in self.project_members(project_id) {
             // Ein Fehler betrifft nur diese Session: Ihr nächster Start bekommt die Regeln trotzdem.
@@ -472,7 +577,12 @@ impl SessionRegistry {
                         row.repository_path.as_str(),
                         |found: &WorktreeRepository| found.name.as_str(),
                     );
-                if let Some(refusal) = inside_main_checkout(&repositories, name, Path::new(path)) {
+                if let Some(refusal) = inside_main_checkout(
+                    &repositories,
+                    Path::new(&row.repository_path),
+                    name,
+                    Path::new(path),
+                ) {
                     return Err(format!("{field}.worktree.path: {refusal}"));
                 }
             }
@@ -486,9 +596,11 @@ impl SessionRegistry {
                         target.name
                     ));
                 }
-                let folder = managed::folder_for(&target.path, branch)
+                let folder = managed::folder_for(&target.path, branch, self.worktree_location())
                     .map_err(|error| format!("{field}.worktree.branch: {error}"))?;
-                if let Some(refusal) = inside_main_checkout(&repositories, &target.name, &folder) {
+                if let Some(refusal) =
+                    inside_main_checkout(&repositories, &target.path, &target.name, &folder)
+                {
                     return Err(format!("{field}.worktree.repository: {refusal}"));
                 }
             }
@@ -520,7 +632,15 @@ impl SessionRegistry {
                 .with(|connection| worktree_rows::active_of_project(connection, project_id))
                 .unwrap_or_default(),
             repositories: self.worktree_repositories(project_id),
+            location: self.worktree_location(),
         }
+    }
+
+    /// Die Ablage neuer Worktrees aus der Einstellung; unlesbar gilt der Standard.
+    fn worktree_location(&self) -> WorktreeLocation {
+        crate::settings::load(&self.database)
+            .map(|settings| settings.worktree_location)
+            .unwrap_or_default()
     }
 
     /// Ordner und Warten jeder Station mit Worktree in der Ansicht (`StationView.worktreePath`, `waitsFor`).
@@ -548,7 +668,11 @@ impl SessionRegistry {
             station.worktree_path = folders
                 .folder_of(row)
                 .map(|folder: PathBuf| path_text(&folder));
-            if station.state != crate::implementation::model::StationState::Done {
+            if !matches!(
+                station.state,
+                crate::implementation::model::StationState::Done
+                    | crate::implementation::model::StationState::Discarded
+            ) {
                 station.waits_for = waits.get(&station.id).map(StationWait::text);
             }
         }
@@ -728,15 +852,10 @@ impl SessionRegistry {
                 (None, Some(repository), Some(branch)) => {
                     let target = find_repository(&lookup.repositories, repository)
                         .map_err(|error: CommandError| error.to_string())?;
-                    let folder = managed::folder_for(&target.path, branch)
+                    let (row, folder) = lookup
+                        .folder_for(&target.path, branch)
                         .map_err(|error: CommandError| error.to_string())?;
-                    let row = lookup.active.iter().find(|row: &&WorktreeRow| {
-                        worktrees::same_repository(Path::new(&row.path), &folder)
-                    });
-                    (
-                        row,
-                        row.map_or(folder, |row: &WorktreeRow| PathBuf::from(&row.path)),
-                    )
+                    (row, folder)
                 }
                 _ => {
                     return Err(
@@ -892,6 +1011,8 @@ impl SessionRegistry {
 struct FolderLookup {
     active: Vec<WorktreeRow>,
     repositories: Vec<WorktreeRepository>,
+    /// Die Ablage aus der Einstellung: danach richtet sich der geplante Ordner einer Station.
+    location: WorktreeLocation,
 }
 
 impl FolderLookup {
@@ -910,7 +1031,29 @@ impl FolderLookup {
             return Some(PathBuf::from(path));
         }
         let target = find_repository(&self.repositories, spec.repository.as_deref()?).ok()?;
-        managed::folder_for(&target.path, spec.branch.as_deref()?).ok()
+        self.folder_for(&target.path, spec.branch.as_deref()?)
+            .ok()
+            .map(|(_, folder)| folder)
+    }
+
+    /// Der aktive Worktree dieses Branches, an welchem der beiden Ordner der Ablagen er auch liegt, und
+    /// sein Ordner; ohne ihn der Ordner der aktuellen Ablage, an dem der Worktree entstünde.
+    fn folder_for(
+        &self,
+        repository: &Path,
+        branch: &str,
+    ) -> Result<(Option<&WorktreeRow>, PathBuf), CommandError> {
+        let folders = managed::folders_for(repository, branch, self.location)?;
+        let row = folders.iter().find_map(|folder: &PathBuf| {
+            self.active
+                .iter()
+                .find(|row: &&WorktreeRow| worktrees::same_repository(Path::new(&row.path), folder))
+        });
+        let folder = row.map_or_else(
+            || folders[0].clone(),
+            |row: &WorktreeRow| PathBuf::from(&row.path),
+        );
+        Ok((row, folder))
     }
 }
 

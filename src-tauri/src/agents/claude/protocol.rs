@@ -248,6 +248,10 @@ pub struct ControlRequestBody {
     pub subtype: String,
     pub tool_name: Option<String>,
     pub input: Option<Value>,
+    /// Warum die Kommandozeile fragt: `workingDir` (Pfad außerhalb der Arbeitsordner), `safetyCheck` (sensibler
+    /// Pfad), `rule` (`ask`-Regel), `mode` …
+    #[serde(default)]
+    pub decision_reason_type: Option<String>,
 }
 
 /// Antwort der Kommandozeile auf eine eigene Steueranfrage.

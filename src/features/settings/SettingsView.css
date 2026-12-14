@@ -136,6 +136,19 @@
     }
   }
 
+  &__choice {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    align-items: flex-start;
+  }
+
+  &__choice-note {
+    margin: 0;
+    color: var(--color-fg-secondary);
+    font-size: var(--font-size-xs);
+  }
+
   &__path-text {
     display: flex;
     align-items: baseline;

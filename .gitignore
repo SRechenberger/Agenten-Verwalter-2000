@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Worktrees of this repository (ADR 093)
+.worktrees/
+
 # Build output
 dist/
 dist-ssr

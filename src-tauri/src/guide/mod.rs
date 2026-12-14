@@ -57,6 +57,7 @@ pub static TOPICS: &[Topic] = &[
             "implementation_review_station",
             "implementation_cancel",
             "sprint_context",
+            "sprint_confirm_station",
             "verwalter_answer_question",
             "verwalter_forward_question",
         ],

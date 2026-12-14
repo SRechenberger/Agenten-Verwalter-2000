@@ -9,7 +9,7 @@ use crate::worktrees::model::WorktreeAccess;
 use crate::worktrees::normalized_dir;
 
 /// Prüft den ganzen Plan: `folder_of` nennt den Ordner einer Station (aufgelöst oder geplant), `None` ohne
-/// Worktree. Fertige Stationen zählen nicht, gestartete mit. Der Satz nennt beide Stationen mit ihrer
+/// Worktree. Fertige und verworfene Stationen zählen nicht, gestartete mit. Der Satz nennt beide Stationen mit ihrer
 /// Kennung: `<A>` ist die spätere im Plan, `<B>` die frühere.
 pub fn check_single_writers(
     plan: &[StationRow],
@@ -19,6 +19,7 @@ pub fn check_single_writers(
         .iter()
         .filter(|row: &&StationRow| {
             row.completed_at.is_none()
+                && row.discarded_at.is_none()
                 && row
                     .worktree
                     .as_ref()

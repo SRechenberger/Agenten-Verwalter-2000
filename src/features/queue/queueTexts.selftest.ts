@@ -38,11 +38,19 @@ import {
   slotsShort,
   slotsText,
   waitingChipText,
+  isQueuedEntry,
+  railMarkLabel,
+  RAIL_CLOSE_LABEL,
+  RAIL_FOREIGN_GROUP,
+  RAIL_HEAD,
+  RAIL_LABEL,
+  RAIL_OWN_GROUP,
   chipCount,
   messagesSectionHead,
   tabMessagesLabel,
   waitingSinceText,
 } from './queueTexts.ts';
+import type { ChatEntry } from '@/lib/bindings/ChatEntry';
 import type { AgentQueue } from '@/lib/bindings/AgentQueue';
 import type { QueueEntry } from '@/lib/bindings/QueueEntry';
 import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
@@ -65,8 +73,8 @@ function entry(fields: Partial<QueueEntry>): QueueEntry {
   };
 }
 
-function queue(limit: number | null, used: number, waiting = 0): AgentQueue {
-  return { limit, used, entries: Array.from({ length: waiting }, () => entry({})) };
+function queue(limit: number | null, used: number, waiting = 0, masters = 0): AgentQueue {
+  return { limit, used, masters, entries: Array.from({ length: waiting }, () => entry({})) };
 }
 
 const MINUTE = 60_000;
@@ -95,6 +103,20 @@ function waiting(fields: Partial<WaitingMessage>): WaitingMessage {
     entrySeq: null,
     waitsFor: 'turnEnd',
     position: null,
+    ...fields,
+  };
+}
+
+function userEntry(fields: { seq: number; queued: boolean; discarded?: boolean }): ChatEntry {
+  return {
+    kind: 'user',
+    text: '',
+    sentAt: 0,
+    attachments: [],
+    skill: null,
+    comments: [],
+    origin: null,
+    discarded: false,
     ...fields,
   };
 }
@@ -353,7 +375,13 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'chip_adds_waiting_slots_and_messages',
     actual: () =>
       chipCount(
-        [{ hostId: null, hostName: null, queue: { limit: 1, used: 1, entries: [{} as never] } }],
+        [
+          {
+            hostId: null,
+            hostName: null,
+            queue: { limit: 1, used: 1, masters: 0, entries: [{} as never] },
+          },
+        ],
         2,
       ),
     expected: 3,
@@ -477,6 +505,41 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     expected: 'Plätze 2 von ∞ (App)',
   },
   {
+    name: 'slots_text_names_running_masters_that_do_not_count',
+    actual: () => slotsText(queue(4, 4, 0, 2)),
+    expected: 'Plätze 4 von 4 + 2 Master (App)',
+  },
+  {
+    name: 'slots_text_names_one_master_and_a_host',
+    actual: () => slotsText(queue(1, 1, 0, 1), 'Werkstatt'),
+    expected: 'Plätze 1 von 1 + 1 Master (Werkstatt)',
+  },
+  {
+    name: 'slots_text_without_masters_stays_as_before',
+    actual: () => slotsText(queue(4, 4, 0, 0)),
+    expected: 'Plätze 4 von 4 (App)',
+  },
+  {
+    name: 'slots_bar_label_names_running_masters_before_the_waiting',
+    actual: () => slotsBarLabel(queue(4, 4, 3, 2)),
+    expected: 'Plätze 4 von 4 + 2 Master (App) · 3 warten',
+  },
+  {
+    name: 'slots_bar_label_without_masters_stays_as_before',
+    actual: () => slotsBarLabel(queue(4, 4, 3, 0)),
+    expected: 'Plätze 4 von 4 (App) · 3 warten',
+  },
+  {
+    name: 'slots_short_names_running_masters',
+    actual: () => slotsShort(queue(4, 4, 0, 2)),
+    expected: '4/4 + 2 Master',
+  },
+  {
+    name: 'slots_short_without_masters_has_no_addition',
+    actual: () => slotsShort(queue(1, 1, 0, 0)),
+    expected: '1/1',
+  },
+  {
     name: 'cells_free_after_used',
     actual: () => slotCells(queue(4, 2)).join(),
     expected: 'on,on,free,free',
@@ -592,6 +655,40 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'provider_title_says_a_full_provider_holds_no_other_provider_back',
     actual: () => PROVIDER_SLOTS_TITLE.includes('hält keine eines anderen auf'),
     expected: true,
+  },
+  // Taiga-Story 458: Warteleiste.
+  {
+    name: 'rail_names_itself_and_its_two_groups',
+    actual: () => [RAIL_LABEL, RAIL_HEAD, RAIL_OWN_GROUP, RAIL_FOREIGN_GROUP].join(' | '),
+    expected: 'Warteleiste | Wartet | Deine Nachrichten | Andere Sessions',
+  },
+  {
+    name: 'rail_close_button_says_it_folds_the_rail_in',
+    actual: () => RAIL_CLOSE_LABEL,
+    expected: 'Warteleiste einklappen',
+  },
+  {
+    name: 'rail_mark_counts_own_and_foreign_together_in_singular',
+    actual: () => railMarkLabel(1),
+    expected: '1 Nachricht wartet · Warteleiste öffnen',
+  },
+  {
+    name: 'rail_mark_counts_own_and_foreign_together_in_plural',
+    actual: () => railMarkLabel(5),
+    expected: '5 Nachrichten warten · Warteleiste öffnen',
+  },
+  {
+    name: 'only_a_queued_user_entry_waits_in_the_rail_a_discarded_or_delivered_one_stays_in_the_chat',
+    actual: () =>
+      [
+        userEntry({ seq: 0, queued: false }),
+        userEntry({ seq: 1, queued: true }),
+        userEntry({ seq: 2, queued: false, discarded: true }),
+        { kind: 'text', seq: 3, text: '', unsourced: [], at: null } satisfies ChatEntry,
+      ]
+        .map((entry: ChatEntry) => (isQueuedEntry(entry) ? String(entry.seq) : '-'))
+        .join(','),
+    expected: '-,1,-,-',
   },
 ];
 
