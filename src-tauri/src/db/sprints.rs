@@ -1,13 +1,15 @@
 //! Tabelle `sprints` (ADR 084): ein Sprint je Zeile, über allen Vorhaben.
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use crate::db::{enum_from_text, enum_to_text};
 use crate::error::CommandError;
 use crate::sprints::model::Sprint;
 
 const COLUMNS: &str = "id, title, goal, starts_on, ends_on, parallel_max, paused, started, workspace, \
-     master_session_id, implementation_id, created_at, finished_at, cancelled_at";
+     master_session_id, implementation_id, created_at, finished_at, cancelled_at, hand_stations";
 
 fn read(row: &Row<'_>) -> rusqlite::Result<Sprint> {
+    let hand_stations: String = row.get(14)?;
     Ok(Sprint {
         id: row.get(0)?,
         title: row.get(1)?,
@@ -23,6 +25,13 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Sprint> {
         created_at: row.get(11)?,
         finished_at: row.get(12)?,
         cancelled_at: row.get(13)?,
+        hand_stations: enum_from_text(&hand_stations).map_err(|error: CommandError| {
+            rusqlite::Error::FromSqlConversionFailure(
+                14,
+                rusqlite::types::Type::Text,
+                error.to_string().into(),
+            )
+        })?,
     })
 }
 
@@ -30,7 +39,7 @@ pub fn insert(connection: &Connection, sprint: &Sprint) -> Result<(), CommandErr
     connection.execute(
         &format!(
             "INSERT INTO sprints ({COLUMNS}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
         ),
         params![
             sprint.id,
@@ -47,6 +56,7 @@ pub fn insert(connection: &Connection, sprint: &Sprint) -> Result<(), CommandErr
             sprint.created_at,
             sprint.finished_at,
             sprint.cancelled_at,
+            enum_to_text(&sprint.hand_stations)?,
         ],
     )?;
     Ok(())
@@ -77,8 +87,8 @@ pub fn load(connection: &Connection, id: &str) -> Result<Option<Sprint>, Command
 /// Schreibt die Felder, die `sprint_update` ändern darf.
 pub fn update_fields(connection: &Connection, sprint: &Sprint) -> Result<(), CommandError> {
     connection.execute(
-        "UPDATE sprints SET title = ?2, goal = ?3, starts_on = ?4, ends_on = ?5, parallel_max = ?6 \
-         WHERE id = ?1",
+        "UPDATE sprints SET title = ?2, goal = ?3, starts_on = ?4, ends_on = ?5, parallel_max = ?6, \
+         hand_stations = ?7 WHERE id = ?1",
         params![
             sprint.id,
             sprint.title,
@@ -86,6 +96,7 @@ pub fn update_fields(connection: &Connection, sprint: &Sprint) -> Result<(), Com
             sprint.starts_on,
             sprint.ends_on,
             sprint.parallel_max,
+            enum_to_text(&sprint.hand_stations)?,
         ],
     )?;
     Ok(())

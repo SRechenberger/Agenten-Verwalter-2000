@@ -57,6 +57,7 @@ fn input() -> SprintInput {
         starts_on: Some("2026-12-01".to_owned()),
         ends_on: Some("2026-12-14".to_owned()),
         parallel_max: Some(2),
+        hand_stations: None,
         task: "Plane die Vorhaben aus Epic 307.".to_owned(),
         model: ModelId::Sonnet,
         effort: Effort::High,

@@ -47,7 +47,9 @@ pub const FIRST_MESSAGE_FOOTER: &str = "Du bist Master dieses Vorhabens: Plane e
      Plan (implementation_edit) gelten sofort. Dem Sprint-Master und den Mastern der anderen Vorhaben \
      dieses Sprints schreibst du ohne Freigabe. Rückfragen deiner Stationen bringt dir der Verwalter: \
      Beantworte sie oder reiche weiter, was du nicht entscheiden kannst. git push und gh pr merge rufst \
-     du nicht selbst auf; plane sie als Befehls-Station, die der Nutzer startet.";
+     du nicht selbst auf; plane sie als Befehls-Station. Ist eine Befehls-Station oder eine Station „durch \
+     dich“ an der Reihe, gibst du sie mit implementation_review_station (answer: release) frei; der \
+     Sprint-Master bestätigt sie oder gibt sie an den Nutzer weiter.";
 
 /// Die Zeile einer neuen Sprint-Station (für `station_row`); `None` bei einer anderen Art.
 pub fn row_of(station: &StationInput) -> Option<ProjectStationRow> {

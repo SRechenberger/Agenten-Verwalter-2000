@@ -6,12 +6,14 @@ use std::collections::HashSet;
 
 use crate::agents::event::{Question, QuestionKind};
 
-use super::model::Sprint;
+use super::model::{HandStations, Sprint};
 
 /// Name des Werkzeugs, mit dem ein Master eine Rückfrage beantwortet (F4).
 pub const ANSWER_QUESTION: &str = "verwalter_answer_question";
 /// Name des Werkzeugs, mit dem ein Master eine Rückfrage weiterreicht (F4).
 pub const FORWARD_QUESTION: &str = "verwalter_forward_question";
+/// Name des Werkzeugs, mit dem der Sprint-Master eine Handstation bestätigt oder weitergibt (Taiga 436).
+pub const CONFIRM_STATION: &str = "sprint_confirm_station";
 /// So heißen die Werkzeuge beim Agenten (`mcp__<Server>__<Werkzeug>`).
 const TOOL_PREFIX: &str = "mcp__verwalter__";
 /// Längste Notiz beim Weiterreichen.
@@ -98,6 +100,140 @@ pub fn question_message(
          {TOOL_PREFIX}{FORWARD_QUESTION} (questionId, note: warum) {next} weiter."
     ));
     lines.join("\n")
+}
+
+/// Antwort auf `confirm`, wenn der Sprint den Nutzer entscheiden lässt.
+pub const CONFIRM_NEEDS_SETTING: &str = "Dieser Sprint gibt Handstationen an den Nutzer weiter \
+     (Einstellung „Handstationen“); bestätige nichts, sondern gib die Station mit answer: forward an ihn \
+     weiter.";
+/// Antwort auf ein `answer`, das es nicht gibt.
+pub const UNKNOWN_ANSWER: &str = "answer: erlaubt sind confirm und forward.";
+/// Antwort von `release` an den Freigebenden, wenn der Sprint-Master keine Nachricht annimmt.
+pub const RELEASE_SPRINT_MASTER_UNREACHABLE: &str =
+    "Der Sprint-Master ist nicht erreichbar, die Station liegt beim Nutzer.";
+/// Antwort von `release`, wenn der Sprint die Station an den Nutzer weitergibt.
+pub const RELEASE_AT_USER_BY_SETTING: &str = "Die Station liegt beim Nutzer: So ist die Einstellung \
+     „Handstationen“ des Sprints; er erledigt oder startet sie.";
+/// Antwort von `release` an den Master einer Umsetzung, wenn die Station beim Sprint-Master liegt.
+pub const RELEASE_AT_SPRINT_MASTER: &str = "Die Station liegt beim Sprint-Master: Er bestätigt sie \
+     oder gibt sie an den Nutzer weiter.";
+/// Antwort von `sprint_confirm_station`, wenn der Sprint-Master weitergibt.
+pub const FORWARDED_TO_USER: &str =
+    "Weitergegeben an den Nutzer: Die Station liegt bei ihm, mit deiner Notiz.";
+
+/// Antwort, wenn es keine offene Freigabe gibt, die bei dem Aufrufer liegt: unbekannt, schon erledigt oder
+/// gestartet, beim Nutzer oder in einem anderen Sprint.
+pub fn no_open_release(release_id: &str) -> String {
+    format!(
+        "Keine offene Freigabe {release_id}, die bei dir liegt: Sie ist schon erledigt oder gestartet, \
+         liegt beim Nutzer oder gehört zu einem anderen Sprint."
+    )
+}
+
+/// Antwort, wenn der Sprint-Master bestätigt hat.
+pub fn confirmed(station: &str, starts_command: bool) -> String {
+    if starts_command {
+        format!("Bestätigt: Der Befehl von {station} läuft jetzt.")
+    } else {
+        format!("Bestätigt: {station} ist erledigt.")
+    }
+}
+
+/// Was die Freigabe verlangt: ein Auftrag „durch dich“ oder die Schritte einer Befehls-Station.
+#[derive(Debug, Clone, Copy)]
+pub enum ReleaseKind<'a> {
+    ByYou { brief: &'a str },
+    Command { steps: &'a [String] },
+}
+
+/// Die Angaben einer Freigabe für Nachricht und Antwort.
+#[derive(Debug, Clone, Copy)]
+pub struct ReleaseFacts<'a> {
+    pub sprint: &'a str,
+    /// Das Vorhaben der Umsetzung; `None` beim Plan des Sprints.
+    pub project: Option<&'a str>,
+    pub implementation: &'a str,
+    /// „<Kennung> · <Name>“.
+    pub station: &'a str,
+    /// Wer freigibt: „Master „<Vorhaben>““ oder „Sprint-Master“.
+    pub releaser: &'a str,
+    pub kind: ReleaseKind<'a>,
+    pub release_id: &'a str,
+    pub setting: HandStations,
+}
+
+fn setting_text(setting: HandStations) -> &'static str {
+    match setting {
+        HandStations::Confirm => "automatisch bestätigen",
+        HandStations::Forward => "an den Nutzer weitergeben",
+    }
+}
+
+/// Das Werkzeug mit vollem Namen und seiner Eingabe, wie die Nachricht und die Antwort es nennen.
+fn confirm_instruction(release_id: &str) -> String {
+    format!(
+        "Bestätige die Freigabe mit {TOOL_PREFIX}{CONFIRM_STATION} (releaseId: {release_id}, answer: \
+         confirm): Der Verwalter erledigt dann die Station oder startet ihren Befehl, führe ihn nicht \
+         selbst aus. Das gilt ausdrücklich auch für Push und Merge. Bestätige nur, was du selbst prüfen \
+         kannst; verlangt die Station eine Handlung des Nutzers, etwa einen Test in der App, gib sie \
+         mit answer: forward und einer note an den Nutzer weiter."
+    )
+}
+
+/// Die Nachricht an den Sprint-Master, wenn ein Master einer Umsetzung eine Handstation freigibt (Taiga 436):
+/// bei beiden Einstellungen; bei `confirm` mit dem Werkzeug, bei `forward` nur zur Kenntnis.
+pub fn release_message(facts: &ReleaseFacts<'_>) -> String {
+    let ReleaseFacts {
+        sprint,
+        project,
+        implementation,
+        station,
+        releaser,
+        kind,
+        release_id,
+        setting,
+    } = *facts;
+    let home = project.map_or_else(String::new, |name: &str| format!(" im Vorhaben „{name}“"));
+    let mut lines: Vec<String> = vec![format!(
+        "{SOURCE}: Freigabe im Sprint „{sprint}“. {releaser} hat die Station {station} der Umsetzung \
+         „{implementation}“{home} freigegeben. Freigabe-ID: {release_id}"
+    )];
+    lines.push(match kind {
+        ReleaseKind::ByYou { brief } => {
+            format!(
+                "Art: Station „durch dich“, eine Aufgabe für den Nutzer. Auftrag: {}",
+                brief.trim()
+            )
+        }
+        ReleaseKind::Command { steps } => {
+            format!("Art: Befehls-Station. Befehl: {}", steps.join(" && "))
+        }
+    });
+    lines.push(format!(
+        "Einstellung „Handstationen“ des Sprints: {}.",
+        setting_text(setting)
+    ));
+    lines.push(match setting {
+        HandStations::Confirm => confirm_instruction(release_id),
+        HandStations::Forward => "Die Station liegt beim Nutzer; du musst nichts tun.".to_owned(),
+    });
+    lines.join("\n")
+}
+
+/// Die Antwort von `release`, wenn der Sprint-Master selbst eine Station seines Plans freigibt: bei
+/// `confirm` das Werkzeug und die Freigabe-ID wie die Nachricht, bei `forward` der Hinweis auf den Nutzer.
+pub fn release_reply_to_sprint_master(
+    station: &str,
+    release_id: &str,
+    setting: HandStations,
+) -> String {
+    match setting {
+        HandStations::Confirm => format!(
+            "Freigegeben: {station} liegt bei dir. {}",
+            confirm_instruction(release_id)
+        ),
+        HandStations::Forward => format!("Freigegeben: {station}. {RELEASE_AT_USER_BY_SETTING}"),
+    }
 }
 
 /// Die Zahlen einer Sprint-Station für „Sprint fertig“ (F6), vom Verwalter, nicht vom Modell.
@@ -276,6 +412,7 @@ mod tests {
             starts_on: None,
             ends_on: None,
             parallel_max: None,
+            hand_stations: Default::default(),
             paused: false,
             started: true,
             workspace: "/daten/sprints/s".to_owned(),
@@ -304,5 +441,108 @@ mod tests {
         ] {
             assert!(text.contains(part), "{part} fehlt in {text}");
         }
+    }
+
+    fn facts<'a>(
+        kind: ReleaseKind<'a>,
+        setting: HandStations,
+        project: Option<&'a str>,
+    ) -> ReleaseFacts<'a> {
+        ReleaseFacts {
+            sprint: "Release 0.83.1",
+            project,
+            implementation: "Handstationen",
+            station: "C-5 · Merge",
+            releaser: "Master „Kern“",
+            kind,
+            release_id: "station-id-7",
+            setting,
+        }
+    }
+
+    #[test]
+    fn release_message_names_sprint_project_station_kind_release_id_and_setting() {
+        let steps = vec!["gh pr merge 9 --squash".to_owned(), "git fetch".to_owned()];
+        let by_you = ReleaseKind::ByYou {
+            brief: " Teste in der App. ",
+        };
+        for setting in [HandStations::Confirm, HandStations::Forward] {
+            let command = release_message(&facts(
+                ReleaseKind::Command { steps: &steps },
+                setting,
+                Some("Kern"),
+            ));
+            assert!(command.starts_with(SOURCE), "{command}");
+            for part in [
+                "Sprint „Release 0.83.1“",
+                "Master „Kern“",
+                "C-5 · Merge",
+                "Umsetzung „Handstationen“ im Vorhaben „Kern“",
+                "Freigabe-ID: station-id-7",
+                "Befehls-Station. Befehl: gh pr merge 9 --squash && git fetch",
+                setting_text(setting),
+            ] {
+                assert!(command.contains(part), "{part} fehlt in {command}");
+            }
+            let you = release_message(&facts(by_you, setting, None));
+            assert!(
+                you.contains(
+                    "Station „durch dich“, eine Aufgabe für den Nutzer. Auftrag: Teste in der App."
+                ),
+                "{you}"
+            );
+            assert!(
+                !you.contains("im Vorhaben"),
+                "der Sprint-Plan hat kein Vorhaben: {you}"
+            );
+        }
+    }
+
+    #[test]
+    fn release_message_names_the_tool_in_full_only_for_confirm_and_then_push_and_merge() {
+        let by_you = ReleaseKind::ByYou { brief: "x" };
+        let tool = format!("{TOOL_PREFIX}{CONFIRM_STATION}");
+        let confirm = release_message(&facts(by_you, HandStations::Confirm, None));
+        for part in [
+            tool.as_str(),
+            "releaseId: station-id-7",
+            "answer: confirm",
+            "Push und Merge",
+            "answer: forward",
+            "Test in der App",
+        ] {
+            assert!(confirm.contains(part), "{part} fehlt in {confirm}");
+        }
+        let forward = release_message(&facts(by_you, HandStations::Forward, None));
+        assert!(!forward.contains(CONFIRM_STATION), "{forward}");
+        assert!(
+            forward.contains("Die Station liegt beim Nutzer; du musst nichts tun."),
+            "{forward}"
+        );
+    }
+
+    #[test]
+    fn the_sprint_master_who_releases_himself_hears_the_tool_and_the_id_only_for_confirm() {
+        let confirm =
+            release_reply_to_sprint_master("C-5 · Merge", "station-id-7", HandStations::Confirm);
+        assert!(
+            confirm.contains(&format!("{TOOL_PREFIX}{CONFIRM_STATION}"))
+                && confirm.contains("station-id-7"),
+            "{confirm}"
+        );
+        let forward =
+            release_reply_to_sprint_master("C-5 · Merge", "station-id-7", HandStations::Forward);
+        assert!(
+            !forward.contains(CONFIRM_STATION) && forward.contains(RELEASE_AT_USER_BY_SETTING),
+            "{forward}"
+        );
+    }
+
+    #[test]
+    fn the_refusals_and_replies_say_what_to_do() {
+        assert!(no_open_release("abc").contains("Keine offene Freigabe abc"));
+        assert!(CONFIRM_NEEDS_SETTING.contains("answer: forward"));
+        assert!(confirmed("C-5 · Merge", true).contains("Befehl"));
+        assert!(confirmed("C-5 · Merge", false).contains("erledigt"));
     }
 }
