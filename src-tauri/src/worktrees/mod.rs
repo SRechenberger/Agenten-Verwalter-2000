@@ -642,9 +642,10 @@ fn wt_complement(prefix: &str, written_dirs: &[&str]) -> Result<Vec<String>, Str
         .iter()
         .filter_map(|written: &&str| {
             let head = written.get(..prefix.len())?;
-            let rest = &written[prefix.len()..];
-            (head.eq_ignore_ascii_case(prefix) && !rest.is_empty() && !rest.contains('/'))
-                .then(|| vec![rest])
+            // Auch ein tieferer `Edit`-Ordner (`<Name>-wt-tools/.worktrees/x`) nimmt seinen ersten Namen aus: Der
+            // Ordner ist ein eigenes Repository der Session, sein Komplement sperrt ihn bis auf die `Edit`-Ordner.
+            let name = written[prefix.len()..].split('/').next()?;
+            (head.eq_ignore_ascii_case(prefix) && !name.is_empty()).then(|| vec![name])
         })
         .collect();
     if let Some(name) = names

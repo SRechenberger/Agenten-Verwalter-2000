@@ -284,6 +284,18 @@ fn claude_denies_the_main_checkout_but_not_the_own_worktree_inside() {
 }
 
 #[test]
+fn no_denial_of_the_main_checkout_is_the_bare_folder() {
+    let world = in_repository();
+    let denials = write_denials(&writing_station(&world)).expect("passt ins Budget");
+    // `Edit(<Ordner>/)` sperrte im Claude-Code-Matcher jeden eigenen Worktree darunter.
+    let bare: Vec<&String> = denials
+        .iter()
+        .filter(|denial: &&String| denial.ends_with("/)"))
+        .collect();
+    assert!(bare.is_empty(), "{bare:?}");
+}
+
+#[test]
 fn denials_without_a_worktree_inside_stay_as_before() {
     // Die alte Fixture: Worktrees neben dem Repository, ein inneres Repository.
     let dir = TempDir::new("rechte-vorher");
@@ -642,6 +654,46 @@ fn own_wt_names_with_a_common_start_stay_free() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn an_adopted_wt_worktree_in_other_case_stays_free() {
+    let world = in_repository();
+    // Claude vergleicht ohne Groß/Klein: Der übernommene `Repo-wt-a` ist der Ausnahme-Name des Komplements.
+    let own = beside(&world, "Repo-wt-a");
+    let rules = rules_of(&world.repo, &[&own], WorktreeScope::Free);
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    assert!(!is_denied(&denials, &file_beside(&world, "Repo-wt-a")));
+    assert!(is_denied(&denials, &file_beside(&world, "repo-wt-b")));
+}
+
+#[test]
+fn a_wt_folder_with_its_own_edit_folders_inside_frees_only_those() {
+    let world = in_repository();
+    // `repo-wt-tools` ist ein zweites Repository der Session, sein Worktree liegt unter `.worktrees/`.
+    let tools = beside(&world, "repo-wt-tools");
+    let own = tools.join(".worktrees").join("x");
+    let rules = session_rules(
+        &[
+            main_checkout(&world.repo),
+            SessionRepository {
+                name: "repo-wt-tools".to_owned(),
+                repository_path: tools.clone(),
+                ..main_checkout(&tools)
+            },
+        ],
+        &ProjectWorktreeDirs {
+            active: vec![own.clone()],
+            unmanaged: Vec::new(),
+            scope: WorktreeScope::Free,
+        },
+    );
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    assert!(!is_denied(&denials, &at(&own, "f.txt")));
+    assert!(is_denied(&denials, &at(&tools, "f.txt")));
+    assert!(is_denied(&denials, &file_beside(&world, "repo-wt-other")));
+    assert!(is_denied(&denials, &file_beside(&world, "repo-wt-")));
+    assert!(is_denied(&denials, &at(&world.repo, "a.txt")));
 }
 
 #[test]

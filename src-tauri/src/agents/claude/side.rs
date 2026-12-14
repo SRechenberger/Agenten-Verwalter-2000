@@ -152,7 +152,18 @@ fn side_answer(output: &str) -> Result<SideAnswer, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::side_answer;
+    use super::{side_answer, side_command};
+    use crate::agents::claude::process::denial_error_tests::options_with_odd_worktree;
+    use crate::agents::{codex, standalone};
+
+    #[test]
+    fn a_denial_error_fails_the_side_question_of_claude_but_not_of_codex_or_the_own_agent() {
+        let error = side_command(&options_with_odd_worktree(Vec::new())).expect_err("Fehler");
+        assert!(error.contains("Claude-Start abgebrochen:"), "{error}");
+        for leading_args in [codex::leading_args(), standalone::leading_args()] {
+            side_command(&options_with_odd_worktree(leading_args)).expect("startet");
+        }
+    }
 
     #[test]
     fn a_side_answer_splits_its_input_into_fresh_cache_write_and_cache_read_for_the_tempo() {

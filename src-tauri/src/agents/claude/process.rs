@@ -428,9 +428,14 @@ pub(crate) fn common_args(
     if !allowed_rules.is_empty() {
         command.arg("--allowedTools").args(&allowed_rules);
     }
-    // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084).
-    let mut disallowed: Vec<String> =
-        worktrees::write_denials(&opts.allowed_rules).map_err(io::Error::other)?;
+    // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084). Nur Claude liest sie:
+    // Codex und der eigene Agent starten über einen Unterbefehl in `leading_args` und überlesen
+    // `--disallowedTools`; ein Budget- oder Namensfehler soll ihren Start nicht abbrechen.
+    let mut disallowed: Vec<String> = if opts.leading_args.is_empty() {
+        worktrees::write_denials(&opts.allowed_rules).map_err(io::Error::other)?
+    } else {
+        Vec::new()
+    };
     // Und die Verbote der Session, etwa Push und Merge in einem Vorhaben eines laufenden Sprints (S4).
     disallowed.extend(worktrees::tool_denials(&opts.allowed_rules));
     if session_tools_token.is_some() {
@@ -937,5 +942,77 @@ mod artifacts_prompt_tests {
             libraries < at && at < last,
             "der Satz steht an der falschen Stelle"
         );
+    }
+}
+
+/// Der Fehlerweg der Schreibverbote (`worktrees::write_denials`) bis in die Kommandozeile.
+#[cfg(test)]
+pub(crate) mod denial_error_tests {
+    use super::*;
+
+    /// Optionen mit einem eigenen `-wt-`-Worktree, dessen Name die Verbote nicht ausnehmen können (der
+    /// Namensfehler gilt auf jeder Plattform, anders als das Budget): `leading_args` ist der Unterbefehl von
+    /// Codex oder des eigenen Agenten, leer bei Claude.
+    pub(crate) fn options_with_odd_worktree(leading_args: Vec<String>) -> SpawnOptions {
+        SpawnOptions {
+            exe: PathBuf::from("claude"),
+            leading_args,
+            cwd: PathBuf::from("/x"),
+            session_id: "s".to_owned(),
+            resume: false,
+            model: ModelId::Sonnet,
+            codex_model: None,
+            effort: Effort::High,
+            mode: Mode::Auto,
+            add_dirs: Vec::new(),
+            allowed_rules: vec![
+                "Read(/x/repo/**)".to_owned(),
+                "Read(/x/repo-wt-*/**)".to_owned(),
+                "Edit(/x/repo-wt-ä/**)".to_owned(),
+                "Read(/x/repo-wt-ä/**)".to_owned(),
+            ],
+            local: None,
+            scratchpad: None,
+            artifacts: None,
+            artifact_folders: Vec::new(),
+            chrome: false,
+            codex_exe: None,
+            verwalter_mcp: None,
+            agent_prompt: None,
+        }
+    }
+
+    fn subcommands() -> [(&'static str, Vec<String>); 2] {
+        [
+            ("Codex", crate::agents::codex::leading_args()),
+            (
+                "der eigene Agent",
+                crate::agents::standalone::leading_args(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_denial_error_fails_the_command_of_claude_with_the_reason() {
+        let error = build_command(&options_with_odd_worktree(Vec::new())).expect_err("Fehler");
+        let text = error.to_string();
+        assert!(text.starts_with("Claude-Start abgebrochen:"), "{text}");
+        assert!(text.contains("repo-wt-ä"), "{text}");
+    }
+
+    #[test]
+    fn a_denial_error_does_not_stop_codex_or_the_own_agent() {
+        for (who, leading_args) in subcommands() {
+            let command = build_command(&options_with_odd_worktree(leading_args)).expect(who);
+            let args: Vec<String> = command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            // Sie lesen `--disallowedTools` nicht, also bekommen sie auch die Schreibverbote nicht.
+            assert!(
+                !args.contains(&"--disallowedTools".to_owned()),
+                "{who}: {args:?}"
+            );
+        }
     }
 }
