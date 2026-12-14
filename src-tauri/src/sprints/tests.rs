@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::model::{Sprint, SprintPatch};
+use super::model::{HandStations, Sprint, SprintInput, SprintPatch};
 use super::*;
 
 /// Ein Wegwerf-Ordner unter dem Temp-Ordner; er wird beim Verlassen entfernt.
@@ -34,6 +34,7 @@ fn sprint() -> Sprint {
         starts_on: Some("2026-12-01".to_owned()),
         ends_on: Some("2026-12-14".to_owned()),
         parallel_max: Some(2),
+        hand_stations: Default::default(),
         paused: false,
         started: false,
         workspace: String::new(),
@@ -121,4 +122,32 @@ fn the_sprint_workspace_lies_under_sprints_with_artefakte_and_scratchpad() {
 fn delete_is_refused_once_a_station_of_the_sprint_implementation_has_started() {
     assert!(refuse_delete_after_start(false).is_ok());
     assert!(refuse_delete_after_start(true).is_err());
+}
+
+#[test]
+fn hand_stations_default_to_forward_and_a_patch_changes_them_only_when_present() {
+    let input: SprintInput = serde_json::from_str(
+        r#"{"title":"T","goal":"","startsOn":null,"endsOn":null,"parallelMax":null,"task":"x","model":"sonnet","effort":"high"}"#,
+    )
+    .expect("ohne handStations lesbar");
+    assert_eq!(
+        input.hand_stations.unwrap_or_default(),
+        HandStations::Forward
+    );
+    assert_eq!(sprint().hand_stations, HandStations::Forward);
+    let absent: SprintPatch = serde_json::from_str(r#"{"title":"Neu"}"#).expect("lesbar");
+    let mut changed = sprint();
+    changed.hand_stations = HandStations::Confirm;
+    apply_patch(&mut changed, absent);
+    assert_eq!(
+        changed.hand_stations,
+        HandStations::Confirm,
+        "fehlt: bleibt"
+    );
+    let present: SprintPatch =
+        serde_json::from_str(r#"{"handStations":"forward"}"#).expect("lesbar");
+    apply_patch(&mut changed, present);
+    assert_eq!(changed.hand_stations, HandStations::Forward);
+    let json = serde_json::to_value(&changed).expect("json");
+    assert_eq!(json["handStations"], "forward", "camelCase auf der Grenze");
 }

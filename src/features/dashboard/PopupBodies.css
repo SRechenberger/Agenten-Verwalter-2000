@@ -104,6 +104,12 @@
   resize: vertical;
 }
 
+.popup-approve-line {
+  align-self: flex-start;
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-xs);
+}
+
 .popup-approve {
   align-self: flex-start;
   padding: 1px var(--space-md);

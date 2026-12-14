@@ -20,8 +20,8 @@ use super::model::{
     refuse_user_options, station_label, stations_in, validate,
 };
 use super::{
-    IMPLEMENTATION_CHANGED_EVENT, REPORTED_ANSWER, accept_station, changes, edit, release_station,
-    return_station, start,
+    IMPLEMENTATION_CHANGED_EVENT, REPORTED_ANSWER, accept_station, changes, edit, return_station,
+    start,
 };
 use crate::agent_types::model::AgentType;
 use crate::endpoints::model::{Endpoint, EndpointChoice};
@@ -29,7 +29,7 @@ use crate::error::CommandError;
 use crate::mcp_access::ProcessKind;
 use crate::mcp_access::tools::{ToolCall, ToolResult, ToolSet, ToolSpec};
 use crate::session_tools::tools::{MAX_SUBJECT_CHARS, check_subject};
-use crate::sessions::registry::{RELEASE_STAYS_WITH_USER, SessionRegistry};
+use crate::sessions::registry::SessionRegistry;
 
 /// Legt die Umsetzung an; `plan::plan_prompt` nennt es beim Namen.
 pub const CREATE: &str = "implementation_create";
@@ -280,8 +280,10 @@ impl ToolSet for ImplementationTools {
                               Meldung geht mit deiner `message` an die Station zurück, sie arbeitet \
                               weiter und meldet erneut; höchstens dreimal, danach entscheidet der \
                               Benutzer. `release`: Gibt eine Station „durch dich“ frei, die an der \
-                              Reihe ist; sie bleibt beim Benutzer und trägt die Marke „vom Master \
-                              freigegeben“.",
+                              Reihe ist, im Sprint auch eine bereite Befehls-Station; sie trägt die \
+                              Marke „vom Master freigegeben“. Außerhalb eines Sprints bleibt sie beim \
+                              Benutzer; im laufenden Sprint liegt sie je nach Einstellung des Sprints \
+                              beim Sprint-Master oder beim Benutzer, die Antwort sagt es.",
                 input_schema: json!({
                     "type": "object",
                     "properties": {
@@ -932,14 +934,7 @@ fn review_station(call: &ToolCall, registry: &SessionRegistry) -> Result<ToolRes
             )
         }
         "release" => {
-            // „Durch dich“ bleibt im laufenden Sprint beim Nutzer (ADR 084, F5).
-            if registry.refuses_release_in_sprint(call.session_id) {
-                return Err(RELEASE_STAYS_WITH_USER.to_owned());
-            }
-            release_station(call.app, &view.id, station_id).map_err(|error| error.to_string())?;
-            format!(
-                "Freigegeben: {label} erledigt der Benutzer; die Freigabe steht an der Station."
-            )
+            registry.tool_release_station(call.app, call.session_id, &view.id, station_id)?
         }
         other => {
             return Err(format!(

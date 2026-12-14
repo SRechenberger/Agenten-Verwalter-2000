@@ -1,6 +1,7 @@
 // Beschriftungen des Masters einer Umsetzung (ADR 070): Rückgaben, Bericht, Kopf. Die Datei importiert
 // nur Typen, damit `src/app/sidebarPlacement.selftest.ts` sie unter Node prüfen kann.
 import type { ImplementationView } from '../../lib/bindings/ImplementationView.ts';
+import type { ReleaseRelay } from '../../lib/bindings/ReleaseRelay.ts';
 import type { SessionSummary } from '../../lib/bindings/SessionSummary.ts';
 
 /** Wie oft der Master zurückgeben darf, nur für die Beschriftung „n von 3“; ob er noch darf, sagt der Core
@@ -24,7 +25,26 @@ export function returnsChip(returns: number): string {
 export const RELEASED_CHIP = '✓ freigegeben';
 export const RELEASED_MARK = '✓ vom Master freigegeben';
 export const RELEASED_TITLE =
-  'Der Master hat diese Station „durch dich“ freigegeben; „Erledigt“ bleibt bei dir.';
+  'Der Master hat diese Station freigegeben; „Erledigt“ oder ▶ bleibt bei dir.';
+
+/** Die Zeile unter der Marke, wo die Freigabe einer Handstation im Sprint liegt und wer sie weitergegeben hat. */
+export function releaseRelayLine(relay: ReleaseRelay): string {
+  if (relay.holder === 'sprintMaster') {
+    return 'liegt beim Sprint-Master';
+  }
+  switch (relay.forwardedBy) {
+    case 'sprintMaster': {
+      const note: string = relay.note?.trim() ?? '';
+      return note === ''
+        ? 'an dich weitergegeben vom Sprint-Master'
+        : `an dich weitergegeben vom Sprint-Master: ${note}`;
+    }
+    case 'unreachable':
+      return 'Sprint-Master nicht erreichbar, an dich weitergegeben';
+    default:
+      return 'an dich weitergegeben: Einstellung des Sprints';
+  }
+}
 
 /** Rückfrage vor „Erledigt“ an einer Station ohne Freigabe, wenn die Umsetzung einen Master hat (#136). */
 export const NOT_RELEASED_QUESTION =

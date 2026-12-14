@@ -48,7 +48,12 @@ import { DoneConfirm } from '@/features/implementation/DoneConfirm';
 import { canMarkDone } from '@/features/implementation/markDone';
 import { MarkDoneButton } from '@/features/implementation/MarkDoneButton';
 import { MasterWarning, MasterPicker } from '@/features/implementation/MasterPicker';
-import { masterOf, RELEASED_MARK, RELEASED_TITLE } from '@/features/implementation/masterTexts';
+import {
+  masterOf,
+  RELEASED_MARK,
+  RELEASED_TITLE,
+  releaseRelayLine,
+} from '@/features/implementation/masterTexts';
 import { PlanChangeCard } from '@/features/implementation/PlanChangeCard';
 import { asksBeforeDone } from '@/features/implementation/stationControls';
 import { StationReportSection } from '@/features/implementation/StationReportSection';
@@ -317,6 +322,23 @@ export function CancelRequestBody(props: PopupProps): ReactElement {
   );
 }
 
+/** Die Marke „vom Master freigegeben“ und, im Sprint, die Zeile, wo die Freigabe liegt (Handstationen). */
+function ReleasedMarks({ task }: { task: DashboardTask }): ReactElement | null {
+  if (!task.released) {
+    return null;
+  }
+  return (
+    <>
+      <span className="popup-approve" title={RELEASED_TITLE}>
+        {RELEASED_MARK}
+      </span>
+      {task.releaseRelay !== undefined && (
+        <span className="popup-approve-line">{releaseRelayLine(task.releaseRelay)}</span>
+      )}
+    </>
+  );
+}
+
 /** Station „durch dich“: der Auftrag, ein Ergebnis nach Wahl und „Erledigt“. */
 export function ByYouBody(props: PopupProps): ReactElement {
   const { task, isLocked, run, open } = props;
@@ -362,11 +384,7 @@ export function ByYouBody(props: PopupProps): ReactElement {
         </button>
       }
     >
-      {task.released && (
-        <span className="popup-approve" title={RELEASED_TITLE}>
-          {RELEASED_MARK}
-        </span>
-      )}
+      <ReleasedMarks task={task} />
       <div className="popup-message">{ref.station.brief}</div>
       <input
         type="text"
@@ -571,6 +589,7 @@ export function ReadyBody(props: PopupProps): ReactElement {
         )
       }
     >
+      <ReleasedMarks task={task} />
       <p>
         {task.stationLabel ?? task.title} hat keine offenen Vorgänger und startet nicht von selbst.
       </p>

@@ -10,7 +10,13 @@ import {
   todayOf,
   type Delay,
 } from '@/features/sprints/sprintStatus';
-import { DELAY_TITLE, GOAL_LABEL, parallelText } from '@/features/sprints/sprintTexts';
+import {
+  DELAY_TITLE,
+  GOAL_LABEL,
+  HAND_STATIONS_LABEL,
+  handStationsText,
+  parallelText,
+} from '@/features/sprints/sprintTexts';
 import type { ImplementationView } from '@/lib/bindings/ImplementationView';
 import type { Sprint } from '@/lib/bindings/Sprint';
 import './SprintInfo.css';
@@ -41,6 +47,9 @@ export function SprintInfo({ sprint, implementation }: SprintInfoProps): ReactEl
         </span>
       )}
       <span>Parallel max. {parallelText(sprint.parallelMax)}</span>
+      <span>
+        {HAND_STATIONS_LABEL}: {handStationsText(sprint.handStations)}
+      </span>
       <span>{progressLong(sprintProgress(implementation))}</span>
       <span className="sprint-info__phase">{PHASE_LABEL[sprintPhase(sprint)]}</span>
     </div>

@@ -1,5 +1,6 @@
 // Beschriftungen und Infotexte der Sprint-Oberfläche (ADR 084, Taiga 353). Reine Texte und Eingaberegeln, keine
-// Importe (Selbsttest ohne Build).
+// Importe (Selbsttest ohne Build); Typen werden von Node gestrichen.
+import type { HandStations } from '../../lib/bindings/HandStations.ts';
 
 export const SPRINTS_HEADING = 'Sprints';
 export const NEW_SPRINT_LABEL = 'Neuer Sprint';
@@ -28,6 +29,23 @@ export const PERIOD_NOTE =
   'Der Zeitraum ist nur eine Anzeige: Der Verwalter zeigt den Verzug, startet aber nichts nach Kalender.';
 export const PARALLEL_NOTE =
   'Parallel max.: so viele Vorhaben des Sprints laufen gleichzeitig. Leer = unbegrenzt; die Grenze der Agenten gilt weiter.';
+
+/** Handstationen (Taiga 436): was mit einer vom Master freigegebenen Station „durch dich“ oder Befehls-Station geschieht. */
+export const HAND_STATIONS_LABEL = 'Handstationen';
+export const DEFAULT_HAND_STATIONS: HandStations = 'forward';
+export const HAND_STATIONS_OPTIONS: readonly { value: HandStations; label: string }[] = [
+  { value: 'forward', label: 'an den Nutzer weitergeben' },
+  { value: 'confirm', label: 'automatisch bestätigen' },
+];
+export const HAND_STATIONS_NOTE =
+  'Handstationen: Bei „automatisch bestätigen“ bestätigt der Sprint-Master freigegebene Handstationen, auch Push und Merge, und gibt weiter, was eine Handlung des Nutzers verlangt.';
+
+export function handStationsText(handStations: HandStations): string {
+  return (
+    HAND_STATIONS_OPTIONS.find((option) => option.value === handStations)?.label ?? handStations
+  );
+}
+
 export const START_NOTE =
   'Der Planer liest den Auftrag und legt die Sprint-Stationen mit implementation_create an. Gestartet wird erst mit „▶ Sprint starten“.';
 

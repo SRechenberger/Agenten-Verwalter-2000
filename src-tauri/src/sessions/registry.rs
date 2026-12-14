@@ -126,7 +126,6 @@ mod run_watch;
 mod session_tools;
 mod sprint;
 mod sprint_freedoms;
-pub use sprint_freedoms::RELEASE_STAYS_WITH_USER;
 mod sprint_station;
 // Rein; die Tests der Agententypen prüfen daran, dass `chat_answer` keinen Vorschlag beantwortet.
 #[cfg(test)]
@@ -223,6 +222,9 @@ pub struct SessionRegistry {
     /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
     /// Nur im Speicher; ein Neustart der App beginnt bei 0.
     sprint_user_questions: Mutex<HashMap<String, u32>>,
+    /// Je Station (Freigabe-ID) die offene Freigabe im laufenden Sprint (ADR 084, Nachtrag Taiga 436); nur im
+    /// Speicher, nach einem Neustart der App liegt die Station beim Nutzer.
+    release_relays: Mutex<HashMap<String, sprint_freedoms::OpenRelease>>,
     /// Je Vorhaben die Anforderungen, die wegen Platz abgelehnt wurden (ADR 093); nur im Speicher.
     worktree_refusals: Mutex<HashMap<String, Vec<SpaceRefusal>>>,
     /// Hält das Anlegen von Worktrees bis vor das Einrichten an (ADR 093): Ein zweiter Aufruf für denselben
@@ -886,6 +888,7 @@ impl SessionRegistry {
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
             sprint_user_questions: Mutex::new(HashMap::new()),
+            release_relays: Mutex::new(HashMap::new()),
             worktree_refusals: Mutex::new(HashMap::new()),
             worktree_creation: Mutex::new(()),
             station_waits: Mutex::new(HashMap::new()),
