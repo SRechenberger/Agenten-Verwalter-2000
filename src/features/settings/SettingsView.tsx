@@ -52,6 +52,7 @@ import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
 import { CommandProgramsRow } from '@/features/settings/CommandProgramsRow';
 import { MasterCompactRow } from '@/features/settings/MasterCompactRow';
 import { MasterWarmRow } from '@/features/settings/MasterWarmRow';
+import { WorktreeLocationSegment } from '@/features/settings/WorktreeLocationSegment';
 import { WorktreeNumberRow } from '@/features/settings/WorktreeNumberRow';
 import { WorktreeSetupRow } from '@/features/settings/WorktreeSetupRow';
 import { MaxAgentsRow } from '@/features/settings/MaxAgentsRow';
@@ -676,6 +677,22 @@ export function SettingsView({
             </span>
             {renderRevealButton(loaded.workspacesDir)}
           </SettingRow>
+        );
+      case 'worktreeLocation':
+        return (
+          <>
+            <SettingRow id={id}>
+              <WorktreeLocationSegment
+                value={current.worktreeLocation}
+                onChange={(location): void => {
+                  save({ kind: 'worktreeLocation', value: location }).catch(() => undefined);
+                }}
+              />
+            </SettingRow>
+            <p className="settings-view__note">
+              Gilt für neue Worktrees; bestehende bleiben, wo sie sind. Beide Formen werden erkannt.
+            </p>
+          </>
         );
       case 'worktreeSetup':
         return <WorktreeSetupRow value={current.worktreeSetup} save={save} />;

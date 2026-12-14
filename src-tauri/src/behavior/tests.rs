@@ -282,7 +282,7 @@ fn spawn_options(allowed_rules: Vec<String>) -> SpawnOptions {
 
 fn disallowed_of(rules: Vec<String>) -> Vec<String> {
     let mut command = crate::processes::command("claude");
-    common_args(&mut command, &spawn_options(rules), "default");
+    common_args(&mut command, &spawn_options(rules), "default").expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())

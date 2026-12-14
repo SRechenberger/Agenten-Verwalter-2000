@@ -663,7 +663,8 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
             agent_prompt: None,
         },
         "auto",
-    );
+    )
+    .expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())

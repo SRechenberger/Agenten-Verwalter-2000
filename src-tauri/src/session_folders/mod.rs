@@ -8,10 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::changes::attribution::{NORMALIZED_SEPARATOR, is_within, normalize_path};
 use crate::filesystem::display_path;
-use crate::worktrees::{SessionRepository, is_folder_character};
-
-/// Zwischen Ordnername und Name des Worktrees: `<Repository>-wt-<Name>`.
-const WORKTREE_INFIX: &str = "-wt-";
+use crate::worktrees::{SessionRepository, worktree_name_of};
 
 fn not_absolute(input: &str) -> String {
     format!("Abgelehnt: {input} ist kein absoluter Pfad ohne „..“.")
@@ -23,7 +20,7 @@ fn not_a_folder(input: &str) -> String {
 
 fn outside(input: &str) -> String {
     format!(
-        "Abgelehnt: {input} liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees <Repository>-wt-*."
+        "Abgelehnt: {input} liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees (.worktrees/<Name> im Repository oder <Repository>-wt-* daneben)."
     )
 }
 
@@ -62,12 +59,13 @@ pub fn check_planned(path: &str, repositories: &[SessionRepository]) -> Result<P
     Ok(planned)
 }
 
-/// Ein Repository der Session als Vergleichsschlüssel: es selbst und der Ordner, in dem seine Worktrees liegen.
+/// Ein Repository der Session als Vergleichsschlüssel: es selbst und der Ordner, neben dem seine
+/// Worktrees `<Ordnername>-wt-<Name>` liegen. Die Worktrees im Repository (`.worktrees/<Name>`) liegen
+/// im Repository selbst und gelten mit ihm.
 struct Root {
     repository: String,
     parent: String,
-    /// `<Ordnername>-wt-` in ASCII-Kleinbuchstaben.
-    prefix: String,
+    path: PathBuf,
 }
 
 /// Die Wurzeln der Session; mit `canonical` über `fs::canonicalize`, soweit der Pfad sich auflösen lässt.
@@ -83,11 +81,11 @@ fn roots(repositories: &[SessionRepository], canonical: bool) -> Vec<Root> {
             };
             let path = display_path(&path.to_string_lossy());
             let path = Path::new(&path);
-            let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
+            path.file_name()?;
             Some(Root {
                 repository: normalize_path(&path.to_string_lossy()),
                 parent: normalize_path(&path.parent()?.to_string_lossy()),
-                prefix: format!("{name}{WORKTREE_INFIX}"),
+                path: path.to_path_buf(),
             })
         })
         .collect()
@@ -101,7 +99,7 @@ fn is_allowed(path: &str, roots: &[Root]) -> bool {
         .any(|root: &Root| is_within(&key, &root.repository) || is_in_worktree(&key, root))
 }
 
-/// Unter `<Elternordner>/<Ordnername>-wt-<Name>`, `<Name>` nicht leer und aus Ordnerzeichen.
+/// Unter `<Elternordner>/<Ordnername>-wt-<Name>` (`worktree_name_of`).
 fn is_in_worktree(key: &str, root: &Root) -> bool {
     let Some(rest) = key.strip_prefix(&root.parent) else {
         return false;
@@ -110,10 +108,9 @@ fn is_in_worktree(key: &str, root: &Root) -> bool {
         return false;
     };
     let folder = rest.split(NORMALIZED_SEPARATOR).next().unwrap_or_default();
-    let lower = folder.to_ascii_lowercase();
-    lower
-        .strip_prefix(&root.prefix)
-        .is_some_and(|name: &str| !name.is_empty() && name.chars().all(is_folder_character))
+    root.path
+        .parent()
+        .is_some_and(|parent: &Path| worktree_name_of(&root.path, &parent.join(folder)).is_some())
 }
 
 #[cfg(test)]

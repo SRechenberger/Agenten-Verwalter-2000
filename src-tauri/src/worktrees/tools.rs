@@ -26,14 +26,16 @@ impl ToolSet for WorktreeTools {
         vec![
             ToolSpec {
                 name: REQUEST,
-                description: "Legt einen Worktree des Vorhabens an: Ordner <Repository>-wt-<Branch> neben \
-                              dem Repository. Ein neuer Branch geht ohne Upstream von origin/<base> aus (ohne \
+                description: "Legt einen Worktree des Vorhabens an: Ordner \
+                              <Repository>/.worktrees/<Branch> im Repository (Standard) oder \
+                              <Repository>-wt-<Branch> neben ihm (Einstellung „Ablage der Worktrees“). Ein neuer Branch geht ohne Upstream von origin/<base> aus (ohne \
                               base vom Branch des Haupt-Checkouts), ein vorhandener wird ausgecheckt, ein \
                               schon angelegter Worktree kommt unverändert zurück. Der Haupt-Checkout ist nur \
                               lesbar, und `git worktree add` ist gesperrt. Reicht der Platz nicht, lehnt der \
-                              Verwalter ab und nennt Bedarf und freien Platz. Nächster Schritt: Mit Claude \
-                              schreibst du sofort im genannten Pfad, schon in diesem Zug (sensible Pfade wie .git, \
-                              .envrc oder .cargo fragen weiter), sonst ab deinem nächsten Zug; arbeite dort, committe, pushe nur, \
+                              Verwalter ab und nennt Bedarf und freien Platz. Nächster Schritt: Du \
+                              schreibst im genannten Pfad ab deinem nächsten Zug, neben dem Repository wie \
+                              unter .worktrees/ und mit jedem Agenten; bis dahin ist er gesperrt (sensible \
+                              Pfade wie .git, .envrc oder .cargo fragen weiter); arbeite dort, committe, pushe nur, \
                               wenn du pushen darfst, und gib ihn dann mit worktree_release frei; ohne Push \
                               entscheidet der Nutzer im Postfach (Behalten oder Löschen). Soll eine Station \
                               darin arbeiten, nenne ihn im Plan im Feld worktree.",
