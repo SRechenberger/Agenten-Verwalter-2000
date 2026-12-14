@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use super::model::WorktreeAccess;
 use super::test_support::TempDir;
 use super::{
-    ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope, may_write_now,
-    rule_path, session_rules, write_denials,
+    IN_REPOSITORY_DIR, ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope,
+    may_write_now, mentioned_ticket_worktrees, rule_path, session_rules, ticket_root_of,
+    ticket_roots, worktree_name_of, write_denials,
 };
 use crate::agents::event::Mode;
 use crate::standalone::paths::{Access, Roots};
@@ -95,7 +96,7 @@ impl World {
 fn a_non_station_may_edit_every_active_worktree_of_its_project() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     for worktree in [&world.first, &world.second] {
         assert!(rules.contains(&edit(worktree)), "{rules:?}");
         assert!(rules.contains(&read(worktree)), "{rules:?}");
@@ -110,7 +111,7 @@ fn a_station_may_edit_only_its_own_worktree() {
         world.first.clone(),
         WorktreeAccess::Write,
     ))));
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     assert!(rules.contains(&edit(&world.first)), "{rules:?}");
     assert!(!denials.contains(&edit(&world.first)), "{denials:?}");
     assert!(!rules.contains(&edit(&world.second)), "{rules:?}");
@@ -135,7 +136,7 @@ fn a_reading_station_gets_no_edit_rule() {
             !rules.iter().any(|rule| rule.starts_with("Edit(")),
             "{rules:?}"
         );
-        let denials = write_denials(&rules);
+        let denials = write_denials(&rules).expect("passt ins Budget");
         assert!(denials.contains(&edit(&world.first)), "{denials:?}");
         assert!(denials.contains(&edit(&world.second)), "{denials:?}");
     }
@@ -145,7 +146,7 @@ fn a_reading_station_gets_no_edit_rule() {
 fn the_main_checkout_and_inner_repositories_are_read_only() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     for dir in [&world.main, &world.inner, &world.folder_inner] {
         assert!(rules.contains(&read(dir)), "{dir:?}: {rules:?}");
         assert!(!rules.contains(&edit(dir)), "{dir:?}: {rules:?}");
@@ -171,6 +172,7 @@ fn a_folder_without_git_stays_writable() {
     );
     assert!(
         !write_denials(&rules)
+            .expect("passt ins Budget")
             .iter()
             .any(|denial| denial.ends_with(&format!("({pattern})"))),
         "kein Verbot auf dem Ordner ohne Git"
@@ -191,11 +193,15 @@ fn an_unadopted_wt_folder_is_read_only() {
     );
     assert!(rules.contains(&read(&unadopted)), "{rules:?}");
     assert!(!rules.contains(&edit(&unadopted)), "{rules:?}");
-    assert!(write_denials(&rules).contains(&edit(&unadopted)));
+    assert!(
+        write_denials(&rules)
+            .expect("passt ins Budget")
+            .contains(&edit(&unadopted))
+    );
 }
 
 #[test]
-fn the_read_glob_creates_no_denial() {
+fn the_read_glob_itself_creates_no_denial() {
     let world = world();
     let rules = world.rules(WorktreeScope::Free);
     let parent = world.main.parent().expect("Elternordner");
@@ -203,11 +209,12 @@ fn the_read_glob_creates_no_denial() {
     assert!(rules.contains(&glob), "{rules:?}");
     let inner_glob = format!("Read({}/inner-wt-*/**)", rule_path(&world.main));
     assert!(rules.contains(&inner_glob), "{rules:?}");
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
+    // Der Glob selbst wird nicht verboten; die Verbote der fremden `-wt-` (`wt_complement`) nehmen die eigenen aus.
     assert!(
         !denials
             .iter()
-            .any(|denial| denial.trim_end_matches("/**)").contains('*')),
+            .any(|denial| denial.trim_end_matches("/**)").ends_with("-wt-*")),
         "ein Verbots-Glob sperrte auch die eigenen Worktrees: {denials:?}"
     );
 }
@@ -251,6 +258,97 @@ fn codex_never_writes_the_main_checkout() {
     assert_eq!(roots.access(&world.second.join("a.rs")), Access::ReadOnly);
     assert_eq!(roots.access(&world.first.join("a.rs")), Access::Write);
     assert_eq!(roots.access(&world.folder.join("a.md")), Access::Write);
+}
+
+#[test]
+fn worktree_name_of_knows_both_forms() {
+    let base = std::env::temp_dir().join("verwalter-name-of");
+    let repository = base.join("app");
+    let name = |folder: PathBuf| worktree_name_of(&repository, &folder);
+    assert_eq!(name(base.join("app-wt-feat-x")).as_deref(), Some("feat-x"));
+    assert_eq!(name(base.join("APP-WT-Feat")).as_deref(), Some("Feat"));
+    assert_eq!(
+        name(repository.join(IN_REPOSITORY_DIR).join("feat-x")).as_deref(),
+        Some("feat-x")
+    );
+    assert_eq!(
+        name(repository.join(".WorkTrees").join("x.1_y")).as_deref(),
+        Some("x.1_y")
+    );
+}
+
+#[test]
+fn worktree_name_of_refuses_what_is_no_worktree_of_the_repository() {
+    let base = std::env::temp_dir().join("verwalter-name-of");
+    let repository = base.join("app");
+    let name = |folder: PathBuf| worktree_name_of(&repository, &folder);
+    assert_eq!(
+        name(repository.join(IN_REPOSITORY_DIR)),
+        None,
+        "der Ordner selbst"
+    );
+    assert_eq!(
+        name(repository.join(IN_REPOSITORY_DIR).join("a").join("b")),
+        None,
+        "ein tieferer Ordner"
+    );
+    assert_eq!(
+        name(base.join("app-wt-x").join("src")),
+        None,
+        "ein Unterordner"
+    );
+    assert_eq!(
+        name(base.join("admin-app-wt-x")),
+        None,
+        "admin-app neben app"
+    );
+    assert_eq!(name(base.join("app-wt-")), None, "ohne Namen");
+    assert_eq!(
+        name(base.join("app-wt-a b")),
+        None,
+        "Zeichen außerhalb is_folder_character"
+    );
+    assert_eq!(name(repository.join(IN_REPOSITORY_DIR).join("a b")), None);
+    assert_eq!(name(repository.join(IN_REPOSITORY_DIR).join("ä")), None);
+    assert_eq!(name(base.join("app")), None, "das Repository selbst");
+    assert_eq!(
+        name(base.join("other").join(IN_REPOSITORY_DIR).join("x")),
+        None,
+        "das .worktrees eines anderen Repositorys"
+    );
+}
+
+#[test]
+fn text_mentions_find_a_worktree_in_the_repository_like_a_wt_folder() {
+    let base = std::env::temp_dir().join("verwalter-mentions");
+    let repository = base.join("app");
+    let roots = ticket_roots(&[self::repository(&repository, RepositoryCheckout::Main)]);
+    let mentioned = |text: &str| mentioned_ticket_worktrees(&roots, text);
+    let inside = repository
+        .join(IN_REPOSITORY_DIR)
+        .join("feat-x")
+        .join("src");
+    assert_eq!(
+        mentioned(&format!("cat {}/a.rs", inside.display())),
+        [(0, "app/.worktrees/feat-x".to_owned())]
+    );
+    assert_eq!(
+        mentioned(r"C:\work\app\.worktrees\feat-x\src\a.rs"),
+        [(0, "app/.worktrees/feat-x".to_owned())],
+        "Windows-Trenner"
+    );
+    assert_eq!(
+        mentioned("git -C ../app-wt-y status"),
+        [(0, "app-wt-y".to_owned())],
+        "die Form daneben bleibt"
+    );
+    assert!(
+        mentioned("/work/myapp/.worktrees/x/a.rs").is_empty(),
+        "myapp ist nicht app"
+    );
+    assert!(mentioned("/work/app/.worktrees/").is_empty(), "ohne Namen");
+    let root = ticket_root_of(&roots, 0, "app/.worktrees/feat-x").expect("Wurzel");
+    assert!(root.inner.is_none());
 }
 
 // Schreibrecht sofort (`may_write_now`): die Rechte-Abfrage einer Nicht-Station für ein Schreibwerkzeug im

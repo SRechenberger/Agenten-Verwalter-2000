@@ -615,6 +615,16 @@ pub fn upstream(dir: &Path) -> Result<Option<String>, CommandError> {
     Ok(Some(upstream))
 }
 
+/// Der gemeinsame Git-Ordner von `dir` als absoluter Pfad: `.git` des Haupt-Checkouts, auch aus einem
+/// Worktree gefragt. Dort liegt `info/exclude`.
+pub fn common_dir(dir: &Path) -> Result<PathBuf, CommandError> {
+    let output = run(
+        dir,
+        &args(&["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+    )?;
+    Ok(native_path(output.trim()))
+}
+
 pub fn remotes(dir: &Path) -> Result<Vec<String>, CommandError> {
     let output = run(dir, &args(&["remote"]))?;
     Ok(output

@@ -20,7 +20,7 @@ use crate::skills::{self, model::SkillKind, model::SkillOrigin};
 use crate::skins::kinds::SkinKind;
 use model::{
     ColorScheme, MasterQueue, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement,
-    Settings, SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement,
+    Settings, SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement, WorktreeLocation,
 };
 
 const KEY_COLOR_SCHEME: &str = "color_scheme";
@@ -59,6 +59,8 @@ const KEY_WORKTREE_SETUP: &str = "worktree_setup";
 const KEY_WORKTREE_MIN_NEED_GB: &str = "worktree_min_need_gb";
 const KEY_WORKTREE_WARN_BELOW_GB: &str = "worktree_warn_below_gb";
 const KEY_WORKTREE_CHECK_MINUTES: &str = "worktree_check_minutes";
+/// Fehlt der Schlüssel, gilt `in_repository` (ADR 093); keine Migration.
+const KEY_WORKTREE_LOCATION: &str = "worktree_location";
 /// JSON-Liste; fehlt der Schlüssel, gilt `DEFAULT_COMMAND_PROGRAMS` (ADR 073).
 const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
@@ -181,6 +183,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     worktree_min_need_gb: 10,
     worktree_warn_below_gb: 30,
     worktree_check_minutes: 5,
+    worktree_location: WorktreeLocation::InRepository,
     // ponytail: eine `const` hält keine Zeichenketten; `load` setzt `DEFAULT_COMMAND_PROGRAMS` ein.
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
@@ -338,6 +341,11 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             KEY_WORKTREE_CHECK_MINUTES,
             &WORKTREE_CHECK_RANGE,
             DEFAULT_SETTINGS.worktree_check_minutes,
+        ),
+        worktree_location: stored_or(
+            &stored,
+            KEY_WORKTREE_LOCATION,
+            DEFAULT_SETTINGS.worktree_location,
         ),
         command_programs: stored
             .get(KEY_COMMAND_PROGRAMS)
@@ -623,6 +631,9 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             }
             SettingsChange::WorktreeCheckMinutes { value } => {
                 setting_rows::write(&transaction, KEY_WORKTREE_CHECK_MINUTES, &value.to_string())?;
+            }
+            SettingsChange::WorktreeLocation { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_LOCATION, &enum_to_text(&value)?)?;
             }
             SettingsChange::CommandPrograms { value } => {
                 let programs = checked_programs(&value)?;
@@ -941,9 +952,9 @@ mod tests {
 
     use super::model::{
         BuiltinSound, MasterQueue, NotePlacement, PanelId, ReaderPlacement, SettingsChange,
-        SoundKindOverride, SoundSettings,
+        SoundKindOverride, SoundSettings, WorktreeLocation,
     };
-    use super::update;
+    use super::{KEY_WORKTREE_LOCATION, update};
     use super::{load, migrate_provider_limits};
     use crate::dashboard::model::DashboardTaskKind;
     use crate::db::Database;
@@ -1417,6 +1428,43 @@ mod tests {
                 loaded.worktree_check_minutes
             ),
             (1000, 1, 60)
+        );
+    }
+
+    #[test]
+    fn settings_without_worktree_location_read_in_repository() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert_eq!(
+            load(&database).expect("laden").worktree_location,
+            WorktreeLocation::InRepository,
+            "ohne Zeile in der Datenbank, ohne Migration"
+        );
+        let beside = SettingsChange::WorktreeLocation {
+            value: WorktreeLocation::BesideRepository,
+        };
+        assert_eq!(
+            update(&database, beside)
+                .expect("speichern")
+                .worktree_location,
+            WorktreeLocation::BesideRepository
+        );
+        assert_eq!(
+            serde_json::to_string(&WorktreeLocation::BesideRepository).expect("Text"),
+            "\"beside_repository\""
+        );
+        database
+            .with(|connection| {
+                connection.execute(
+                    "UPDATE settings SET value = 'unbekannt' WHERE key = ?1",
+                    [KEY_WORKTREE_LOCATION],
+                )?;
+                Ok(())
+            })
+            .expect("Wert verderben");
+        assert_eq!(
+            load(&database).expect("laden").worktree_location,
+            WorktreeLocation::InRepository,
+            "ein unlesbarer Wert gilt als Standard"
         );
     }
 

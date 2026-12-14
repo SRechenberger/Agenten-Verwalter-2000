@@ -1,17 +1,18 @@
 //! Worktrees des Vorhabens (ADR 093): Anlegen von `origin/<Basis>` ohne Upstream, Zustand, Freigeben
 //! nach E3 und Bestand. Git und Dateisystem, kein Tauri und keine Datenbank.
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use super::model::WorktreeState;
 use super::space::{SpaceReading, dir_size};
-use super::{TICKET_WORKTREE_INFIX, is_folder_character};
+use super::{IN_REPOSITORY_DIR, TICKET_WORKTREE_INFIX, is_folder_character, worktree_name_of};
 use crate::error::CommandError;
 use crate::git::model::GitBranch;
 use crate::git::{self, WorktreeEntry};
 use crate::implementation::command::{self as command_run, Ended, split_words};
+use crate::settings::model::WorktreeLocation;
 
 /// Der Remote, von dem Worktrees ausgehen und gegen den sie geprüft werden.
 const ORIGIN: &str = "origin";
@@ -61,6 +62,8 @@ pub struct CreateSpec<'a> {
     pub need_bytes: u64,
     /// Der Einrichtungsbefehl des Repositorys.
     pub setup: Option<&'a str>,
+    /// Wo der Ordner liegt (Einstellung „Ablage der Worktrees“).
+    pub location: WorktreeLocation,
 }
 
 #[derive(Debug, Clone)]
@@ -92,15 +95,23 @@ impl From<CommandError> for CreateFailure {
     }
 }
 
-/// `<Elternordner>/<Ordnername des Repositorys>-wt-<Branch, „/“ durch „-“>`. Erlaubt sind nur Zeichen
-/// nach `is_folder_character`, an denen der Agent den Ordner im Text wiedererkennt.
-pub fn folder_for(repository: &Path, branch: &str) -> Result<PathBuf, CommandError> {
+/// Im Repository `<Repository>/.worktrees/<Branch, „/“ durch „-“>`, neben ihm
+/// `<Elternordner>/<Ordnername des Repositorys>-wt-<…>`. Erlaubt sind nur Zeichen nach
+/// `is_folder_character`, an denen der Agent den Ordner im Text wiedererkennt.
+pub fn folder_for(
+    repository: &Path,
+    branch: &str,
+    location: WorktreeLocation,
+) -> Result<PathBuf, CommandError> {
     git::check_branch_name(repository, branch)?;
     let suffix = branch.replace('/', "-");
     if suffix.is_empty() || !suffix.chars().all(is_folder_character) {
         return Err(CommandError::Worktree(format!(
             "„{branch}“ geht nicht als Ordnername — nur Buchstaben, Ziffern, - _ . und /."
         )));
+    }
+    if location == WorktreeLocation::InRepository {
+        return Ok(repository.join(IN_REPOSITORY_DIR).join(suffix));
     }
     let (Some(parent), Some(name)) = (repository.parent(), repository.file_name()) else {
         return Err(CommandError::Worktree(format!(
@@ -112,6 +123,24 @@ pub fn folder_for(repository: &Path, branch: &str) -> Result<PathBuf, CommandErr
         "{}{TICKET_WORKTREE_INFIX}{suffix}",
         name.to_string_lossy()
     )))
+}
+
+/// Die Ordner, an denen ein Worktree dieses Branches liegen kann: der nach `folder_for` der aktuellen
+/// Ablage zuerst, dann der der anderen. Die Ablage gilt nur für neue Worktrees; ein schon angelegter
+/// bleibt, wo er ist.
+pub fn folders_for(
+    repository: &Path,
+    branch: &str,
+    location: WorktreeLocation,
+) -> Result<Vec<PathBuf>, CommandError> {
+    let other = match location {
+        WorktreeLocation::InRepository => WorktreeLocation::BesideRepository,
+        WorktreeLocation::BesideRepository => WorktreeLocation::InRepository,
+    };
+    Ok(vec![
+        folder_for(repository, branch, location)?,
+        folder_for(repository, branch, other)?,
+    ])
 }
 
 /// Die Basis: die genannte, sonst der ausgecheckte Branch des Haupt-Checkouts, bei losgelöstem HEAD
@@ -155,7 +184,7 @@ pub fn create(
     spec: &CreateSpec<'_>,
     free_space: &dyn Fn(&Path) -> io::Result<SpaceReading>,
 ) -> Result<Created, CreateFailure> {
-    let path = folder_for(spec.repository, spec.branch)?;
+    let path = folder_for(spec.repository, spec.branch, spec.location)?;
     if path.exists() {
         return Err(
             CommandError::Worktree(format!("Der Ordner {} ist belegt.", path.display())).into(),
@@ -172,6 +201,7 @@ pub fn create(
         .into());
     }
     git::fetch_origin(spec.repository)?;
+    // `space::` misst am nächsten vorhandenen Elternordner: vor dem ersten Worktree ist das das Repository.
     let parent = path.parent().unwrap_or(spec.repository).to_path_buf();
     let (free_bytes, _, volume) = free_space(&parent).map_err(CommandError::from)?;
     if free_bytes < spec.need_bytes {
@@ -181,6 +211,9 @@ pub fn create(
             volume,
             parent,
         });
+    }
+    if spec.location == WorktreeLocation::InRepository {
+        exclude_in_repository(spec.repository)?;
     }
     let (source, base) = add(spec, &path)?;
     let setup = setup(spec.setup, &path);
@@ -192,6 +225,41 @@ pub fn create(
         need_bytes: spec.need_bytes,
         setup,
     })
+}
+
+/// Trägt `/.worktrees/` in `<git-common-dir>/info/exclude` ein, wenn es dort fehlt: Der Haupt-Checkout
+/// bleibt sauber, und die `.gitignore` eines fremden Repositorys bleibt unberührt.
+fn exclude_in_repository(repository: &Path) -> Result<(), CommandError> {
+    let file = git::common_dir(repository)?.join("info").join("exclude");
+    let line = format!("/{IN_REPOSITORY_DIR}/");
+    // Als Bytes: Die Datei gehört dem Nutzer und muss nicht UTF-8 sein. Nur eine fehlende Datei gilt als leer.
+    let text = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
+    if text
+        .split(|byte: &u8| *byte == b'\n')
+        .any(|existing: &[u8]| existing.trim_ascii() == line.as_bytes())
+    {
+        return Ok(());
+    }
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    // Anhängen, nie neu schreiben: Der Inhalt des Nutzers bleibt Byte für Byte erhalten.
+    let mut append = Vec::new();
+    if text.last().is_some_and(|byte: &u8| *byte != b'\n') {
+        append.push(b'\n');
+    }
+    append.extend_from_slice(line.as_bytes());
+    append.push(b'\n');
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&file)?
+        .write_all(&append)?;
+    Ok(())
 }
 
 /// Schritt 5: `git worktree add` in einer der drei Formen.
@@ -482,13 +550,10 @@ pub fn unsafe_lists(
     }
 }
 
-/// Die `-wt-`-Ordner des Repositorys, die Git als Worktree führt: der Bestand, bevor der Verwalter
-/// ihn kennt (ohne den Haupt-Checkout selbst). Scheitert Git, keine.
+/// Die Ordner des Repositorys, die Git als Worktree führt und die dem Namen nach dazugehören
+/// (`worktree_name_of`: `-wt-` daneben oder `.worktrees/` darin): der Bestand, bevor der Verwalter ihn
+/// kennt (ohne den Haupt-Checkout selbst). Scheitert Git, keine.
 pub fn wt_folders(repository: &Path) -> Vec<WorktreeEntry> {
-    let Some(name) = repository.file_name() else {
-        return Vec::new();
-    };
-    let prefix = format!("{}{TICKET_WORKTREE_INFIX}", name.to_string_lossy()).to_ascii_lowercase();
     let Ok(entries) = git::worktree_list(repository) else {
         return Vec::new();
     };
@@ -496,12 +561,7 @@ pub fn wt_folders(repository: &Path) -> Vec<WorktreeEntry> {
         .into_iter()
         .filter(|entry: &WorktreeEntry| {
             !super::same_repository(&entry.path, repository)
-                && entry.path.file_name().is_some_and(|folder| {
-                    folder
-                        .to_string_lossy()
-                        .to_ascii_lowercase()
-                        .starts_with(&prefix)
-                })
+                && worktree_name_of(repository, &entry.path).is_some()
         })
         .collect()
 }
@@ -544,6 +604,7 @@ mod tests {
             base: None,
             need_bytes: 0,
             setup: None,
+            location: WorktreeLocation::BesideRepository,
         }
     }
 
@@ -640,7 +701,14 @@ mod tests {
     fn a_branch_name_that_is_no_folder_name_is_refused_before_anything_is_created() {
         let fixture = fixture();
         assert!(create(&spec(&fixture, "a?b"), &plenty).is_err());
-        assert!(folder_for(&fixture.repo, "feat/ok_1.2").is_ok());
+        assert!(
+            folder_for(
+                &fixture.repo,
+                "feat/ok_1.2",
+                WorktreeLocation::BesideRepository
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -915,5 +983,208 @@ mod tests {
             found[0].path,
             made.path
         );
+    }
+    fn in_repository<'a>(fixture: &'a Fixture, branch: &'a str) -> CreateSpec<'a> {
+        CreateSpec {
+            location: WorktreeLocation::InRepository,
+            ..spec(fixture, branch)
+        }
+    }
+
+    #[test]
+    fn a_new_worktree_lies_in_the_repository_by_default() {
+        assert_eq!(WorktreeLocation::default(), WorktreeLocation::InRepository);
+        let fixture = fixture();
+        let made = create(&in_repository(&fixture, "feat/x"), &plenty).expect("angelegt");
+        assert_eq!(
+            made.path,
+            fixture.repo.join(IN_REPOSITORY_DIR).join("feat-x")
+        );
+        assert!(git_succeeds(&made.path, &["rev-parse", "--verify", "HEAD"]));
+        assert_eq!(
+            worktree_name_of(&fixture.repo, &made.path).as_deref(),
+            Some("feat-x")
+        );
+    }
+
+    #[test]
+    fn beside_the_repository_keeps_the_wt_folder() {
+        let fixture = fixture();
+        let made = created(&fixture, "feat/x");
+        assert_eq!(
+            made.path,
+            fixture.repo.with_file_name("repo-wt-feat-x"),
+            "spec() legt neben dem Repository an"
+        );
+        assert!(!fixture.repo.join(IN_REPOSITORY_DIR).exists());
+    }
+
+    #[test]
+    fn an_inner_repository_gets_its_own_worktrees_folder() {
+        let fixture = fixture();
+        let inner = fixture.repo.join("inner");
+        std::fs::create_dir_all(&inner).expect("Ordner");
+        git(&inner, &["init", "-q", "-b", "dev"]);
+        assert_eq!(
+            folder_for(&inner, "feat/y", WorktreeLocation::InRepository).expect("Ordner"),
+            inner.join(IN_REPOSITORY_DIR).join("feat-y")
+        );
+        assert_eq!(
+            folder_for(&inner, "feat/y", WorktreeLocation::BesideRepository).expect("Ordner"),
+            fixture.repo.join("inner-wt-feat-y")
+        );
+    }
+
+    #[test]
+    fn creating_in_the_repository_keeps_the_main_checkout_clean() {
+        let fixture = fixture();
+        created_in_repository(&fixture, "feat/a");
+        assert_eq!(git(&fixture.repo, &["status", "--porcelain"]), "");
+        assert!(
+            !fixture.repo.join(".gitignore").exists(),
+            "die .gitignore des Repositorys bleibt unberührt"
+        );
+    }
+
+    fn created_in_repository(fixture: &Fixture, branch: &str) -> Created {
+        create(&in_repository(fixture, branch), &plenty).expect("angelegt")
+    }
+
+    fn exclude_text(fixture: &Fixture) -> String {
+        std::fs::read_to_string(fixture.repo.join(".git").join("info").join("exclude"))
+            .expect("exclude")
+    }
+
+    #[test]
+    fn the_exclude_line_is_added_once() {
+        let fixture = fixture();
+        let exclude = fixture.repo.join(".git").join("info").join("exclude");
+        std::fs::create_dir_all(exclude.parent().expect("Ordner")).expect("Ordner");
+        std::fs::write(&exclude, "*.log").expect("Datei ohne Zeilenende am Ende");
+        created_in_repository(&fixture, "feat/a");
+        created_in_repository(&fixture, "feat/b");
+        let lines: Vec<String> = exclude_text(&fixture).lines().map(str::to_owned).collect();
+        assert_eq!(lines, ["*.log", "/.worktrees/"]);
+    }
+
+    #[test]
+    fn exclude_keeps_lines_that_are_not_utf8() {
+        let fixture = fixture();
+        let exclude = fixture.repo.join(".git").join("info").join("exclude");
+        std::fs::create_dir_all(exclude.parent().expect("Ordner")).expect("Ordner");
+        let before: &[u8] = b"caf\xe9-*.log";
+        std::fs::write(&exclude, before).expect("Latin-1-Zeile ohne Zeilenende");
+        created_in_repository(&fixture, "feat/a");
+        let after = std::fs::read(&exclude).expect("gelesen");
+        assert_eq!(after, b"caf\xe9-*.log\n/.worktrees/\n");
+    }
+
+    /// Eine nur beschreibbare Datei lässt sich nicht lesen, aber überschreiben: Der alte Code hielt sie für leer.
+    #[cfg(unix)]
+    #[test]
+    fn exclude_reports_a_read_error_instead_of_overwriting() {
+        use std::os::unix::fs::PermissionsExt;
+        let fixture = fixture();
+        let exclude = fixture.repo.join(".git").join("info").join("exclude");
+        std::fs::create_dir_all(exclude.parent().expect("Ordner")).expect("Ordner");
+        std::fs::write(&exclude, "*.log\n").expect("Muster des Nutzers");
+        std::fs::set_permissions(&exclude, std::fs::Permissions::from_mode(0o200)).expect("Rechte");
+        if std::fs::read(&exclude).is_ok() {
+            return; // als root ist die Datei trotzdem lesbar
+        }
+        assert!(exclude_in_repository(&fixture.repo).is_err());
+        std::fs::set_permissions(&exclude, std::fs::Permissions::from_mode(0o600)).expect("Rechte");
+        assert_eq!(std::fs::read(&exclude).expect("gelesen"), b"*.log\n");
+    }
+
+    #[test]
+    fn the_common_dir_of_a_linked_worktree_is_the_git_dir_of_the_main_checkout() {
+        let fixture = fixture();
+        let made = created_in_repository(&fixture, "feat/a");
+        let common = git::common_dir(&made.path).expect("common dir");
+        assert!(
+            super::super::same_repository(&common, &fixture.repo.join(".git")),
+            "{common:?}"
+        );
+    }
+
+    #[test]
+    fn a_worktree_in_the_repository_is_released_when_safe_and_asked_when_not() {
+        let fixture = fixture();
+        let clean = created_in_repository(&fixture, "feat/a");
+        commit_file(&clean.path, "a.txt", "a\n");
+        git(&clean.path, &["push", "-q", "origin", "feat/a"]);
+        let outcome = released(&fixture, &clean, "feat/a", false);
+        assert!(matches!(outcome, Released::Deleted { .. }), "{outcome:?}");
+        assert!(!clean.path.exists());
+
+        let dirty = created_in_repository(&fixture, "feat/b");
+        commit_file(&dirty.path, "b.txt", "b\n");
+        let outcome = released(&fixture, &dirty, "feat/b", false);
+        assert!(matches!(outcome, Released::NotSafe { .. }), "{outcome:?}");
+        assert!(dirty.path.exists());
+        let outcome = released(&fixture, &dirty, "feat/b", true);
+        assert!(matches!(outcome, Released::Deleted { .. }), "{outcome:?}");
+        assert!(!dirty.path.exists());
+    }
+
+    #[test]
+    fn the_space_of_a_worktree_in_the_repository_is_measured_on_its_filesystem() {
+        let fixture = fixture();
+        let path =
+            folder_for(&fixture.repo, "feat/a", WorktreeLocation::InRepository).expect("Ordner");
+        assert!(!path.exists() && !path.parent().expect("Eltern").exists());
+        let measured = |at: &Path| -> io::Result<SpaceReading> {
+            assert_eq!(at, fixture.repo.join(IN_REPOSITORY_DIR));
+            super::super::space::free_space(at)
+        };
+        let made = create(&in_repository(&fixture, "feat/a"), &measured).expect("angelegt");
+        let on_repository = super::super::space::free_space(&fixture.repo).expect("Platz");
+        assert!(
+            made.free_bytes.abs_diff(on_repository.0) < super::super::space::GB,
+            "der nächste vorhandene Elternordner von .worktrees ist das Repository"
+        );
+    }
+
+    #[test]
+    fn a_hand_made_worktree_in_the_repository_is_unmanaged() {
+        let fixture = fixture();
+        let hand = fixture.repo.join(IN_REPOSITORY_DIR).join("hand");
+        git(
+            &fixture.repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "hand",
+                &hand.to_string_lossy(),
+            ],
+        );
+        let found = wt_folders(&fixture.repo);
+        assert_eq!(found.len(), 1);
+        assert!(super::super::same_repository(&found[0].path, &hand));
+        assert_eq!(found[0].branch.as_deref(), Some("hand"));
+    }
+
+    #[test]
+    fn a_deep_worktree_in_the_repository_is_released() {
+        let fixture = fixture();
+        let made = created_in_repository(&fixture, "feat/deep");
+        // Ignoriert, damit der Worktree sauber bleibt; tiefer als MAX_PATH (260) von Windows.
+        let exclude = fixture.repo.join(".git").join("info").join("exclude");
+        let mut text = exclude_text(&fixture);
+        text.push_str("/deep-tree/\n");
+        std::fs::write(exclude, text).expect("exclude");
+        let mut deep = made.path.join("deep-tree");
+        while deep.to_string_lossy().len() < 300 {
+            deep.push("a-folder-name-of-some-length");
+        }
+        std::fs::create_dir_all(&deep).expect("tiefer Baum");
+        std::fs::write(deep.join("file.txt"), "x\n").expect("Datei");
+        git(&made.path, &["push", "-q", "origin", "feat/deep"]);
+        let outcome = released(&fixture, &made, "feat/deep", false);
+        assert!(matches!(outcome, Released::Deleted { .. }), "{outcome:?}");
+        assert!(!made.path.exists(), "der Ordner ist weg");
     }
 }

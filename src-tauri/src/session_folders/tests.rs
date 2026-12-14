@@ -70,6 +70,28 @@ fn a_ticket_worktree_next_to_the_repository_is_allowed_with_its_subfolders() {
 }
 
 #[test]
+fn folders_accept_a_worktree_in_the_repository() {
+    let layout = layout();
+    let inside = layout.repo.join(".worktrees").join("feat-x");
+    fs::create_dir_all(inside.join("src")).expect("Ordner");
+    let repositories = [repository(&layout.repo)];
+    assert!(check(&text(&inside), &repositories).is_ok());
+    assert!(check(&text(&inside.join("src")), &repositories).is_ok());
+    assert!(
+        check_planned(
+            &text(&layout.repo.join(".worktrees").join("noch-nicht")),
+            &repositories
+        )
+        .is_ok(),
+        "auch ein geplanter, noch nicht angelegter Worktree"
+    );
+    assert!(
+        check(&text(&layout.other.join(".worktrees")), &repositories).is_err(),
+        "das .worktrees eines Nachbarn nicht"
+    );
+}
+
+#[test]
 fn the_worktree_prefix_ignores_ascii_case() {
     let layout = layout();
     let shouting = layout.repo.with_file_name("REPO-WT-y");
@@ -92,7 +114,7 @@ fn a_neighbour_of_the_repository_is_outside() {
     assert_eq!(
         error,
         format!(
-            "Abgelehnt: {input} liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees <Repository>-wt-*."
+            "Abgelehnt: {input} liegt nicht im Vorhaben. Erlaubt sind seine Repositories, ihre Unterordner und ihre Worktrees (.worktrees/<Name> im Repository oder <Repository>-wt-* daneben)."
         )
     );
 }

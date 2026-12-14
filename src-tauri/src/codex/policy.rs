@@ -83,7 +83,8 @@ fn sandbox_policy(
 
 /// Arbeitsordner, `--add-dir`-Ordner, Scratchpad und vorhandene Ticket-Worktrees — nur Ordner, die
 /// es gibt, weil Codex einen fehlenden beschreibbaren Ordner nicht anlegt. Ohne die nur lesbaren Ordner der
-/// Regeln: Ein Haupt-Checkout kommt als `--add-dir` und ist doch nur lesbar (ADR 093).
+/// Regeln: Ein Haupt-Checkout kommt als `--add-dir` und ist doch nur lesbar (ADR 093). Ein `Edit`-Ordner darin
+/// (eigener Worktree unter `.worktrees/`) bleibt beschreibbar; Codex nimmt den spezifischeren Ordner.
 fn writable_roots(
     cwd: &Path,
     add_dirs: &[PathBuf],
@@ -101,15 +102,113 @@ fn writable_roots(
     }
     candidates.extend(paths::existing_ticket_worktrees(allowed_rules));
     let read_only = paths::read_only_roots(allowed_rules);
+    let edits = paths::edit_roots(allowed_rules);
     let mut roots: Vec<String> = Vec::new();
     for candidate in candidates {
         let root = candidate.to_string_lossy().into_owned();
-        let is_read_only = read_only
-            .iter()
-            .any(|dir: &PathBuf| paths::is_within(&candidate, dir));
+        let is_read_only = paths::is_read_only(&candidate, &read_only, &edits);
         if candidate.is_dir() && !is_read_only && !roots.contains(&root) {
             roots.push(root);
         }
     }
     roots
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::writable_roots;
+    use crate::worktrees::model::WorktreeAccess;
+    use crate::worktrees::test_support::{InRepository, in_repository, same_folder_rules};
+    use crate::worktrees::{
+        ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope, session_rules,
+    };
+
+    fn rules(world: &InRepository, scope: WorktreeScope) -> Vec<String> {
+        session_rules(
+            &[SessionRepository {
+                name: "repo".to_owned(),
+                repository_path: world.repo.clone(),
+                base_ref: "dev".to_owned(),
+                base_commit: String::new(),
+                checkout: RepositoryCheckout::Main,
+            }],
+            &ProjectWorktreeDirs {
+                active: vec![world.own.clone(), world.other.clone()],
+                unmanaged: Vec::new(),
+                scope,
+            },
+        )
+    }
+
+    /// Die beschreibbaren Ordner mit dem Haupt-Checkout als `--add-dir`, wie der Verwalter Codex startet.
+    fn roots(world: &InRepository, scope: WorktreeScope) -> Vec<PathBuf> {
+        let workspace = world.base.path().join("workspace");
+        std::fs::create_dir_all(&workspace).expect("Workspace");
+        writable_roots(
+            &workspace,
+            std::slice::from_ref(&world.repo),
+            Path::new(""),
+            &rules(world, scope),
+        )
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+    }
+
+    fn writing_station(world: &InRepository) -> WorktreeScope {
+        WorktreeScope::Station(Some((world.own.clone(), WorktreeAccess::Write)))
+    }
+
+    #[test]
+    fn codex_writes_the_own_worktree_inside_the_main_checkout() {
+        let world = in_repository();
+        assert!(roots(&world, writing_station(&world)).contains(&world.own));
+        let free = roots(&world, WorktreeScope::Free);
+        assert!(free.contains(&world.own), "{free:?}");
+        assert!(free.contains(&world.other), "{free:?}");
+    }
+
+    #[test]
+    fn codex_never_writes_the_rest_of_the_main_checkout() {
+        let world = in_repository();
+        for (scope, allowed) in [
+            (WorktreeScope::Free, vec![&world.own, &world.other]),
+            (writing_station(&world), vec![&world.own]),
+            (
+                WorktreeScope::Station(Some((world.own.clone(), WorktreeAccess::Read))),
+                Vec::new(),
+            ),
+        ] {
+            let roots = roots(&world, scope);
+            let inside: Vec<&PathBuf> = roots
+                .iter()
+                .filter(|root| root.starts_with(&world.repo))
+                .collect();
+            assert_eq!(inside, allowed, "{roots:?}");
+        }
+    }
+
+    #[test]
+    fn a_strictly_equal_edit_folder_frees_nothing_for_codex() {
+        let world = in_repository();
+        let workspace = world.base.path().join("workspace");
+        std::fs::create_dir_all(&workspace).expect("Workspace");
+        for same in same_folder_rules(&world.repo) {
+            let mut allowed = rules(&world, writing_station(&world));
+            allowed.push(same.clone());
+            let roots: Vec<PathBuf> = writable_roots(
+                &workspace,
+                std::slice::from_ref(&world.repo),
+                Path::new(""),
+                &allowed,
+            )
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+            assert!(!roots.contains(&world.repo), "{same}: {roots:?}");
+            assert!(roots.contains(&world.own), "{same}: {roots:?}");
+        }
+    }
 }

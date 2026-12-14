@@ -24,6 +24,16 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
   { name: 'worktree_size_zero', actual: () => gbText(0), expected: '0,0 GB' },
   { name: 'worktree_unmeasured_size_is_a_dash', actual: () => sizeText(undefined), expected: '—' },
   {
+    name: 'worktree_in_the_repository_keeps_the_repository_before_it',
+    actual: () => shortFolder('/home/x/Repo/.worktrees/feat-a'),
+    expected: 'Repo/.worktrees/feat-a',
+  },
+  {
+    name: 'worktree_in_the_repository_keeps_a_subfolder_behind_it',
+    actual: () => shortFolder('C:\\work\\Repo\\.worktrees\\feat-a\\src-tauri\\target'),
+    expected: 'Repo/.worktrees/feat-a/src-tauri/target',
+  },
+  {
     name: 'worktree_folder_is_shortened_at_wt',
     actual: () => shortFolder('/home/x/Repo-wt-feat-a'),
     expected: '…-wt-feat-a',

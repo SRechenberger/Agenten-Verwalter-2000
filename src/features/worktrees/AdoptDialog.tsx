@@ -18,7 +18,7 @@ interface AdoptDialogProps {
   onAdopted: (data: ProjectWorktrees) => void;
 }
 
-/** „Bestand übernehmen“ (E14): `-wt-`-Ordner, die Git kennt und der Verwalter nicht führt, mit Häkchen. */
+/** „Bestand übernehmen“ (E14): Worktrees (`.worktrees/` oder `-wt-`), die Git kennt und der Verwalter nicht führt, mit Häkchen. */
 export function AdoptDialog({
   projectId,
   unmanaged,
@@ -65,9 +65,9 @@ export function AdoptDialog({
           Bestand übernehmen
         </h3>
         <p className="worktree-dialog__note">
-          Diese <code>-wt-</code>-Ordner hat ein Agent oder der Nutzer früher selbst angelegt.
-          Übernommene verwaltet der Verwalter wie neue. Nicht übernommene bleiben liegen, und
-          Agenten können darin nicht mehr schreiben.
+          Diese Ordner (<code>.worktrees/</code> im Repository oder <code>-wt-</code> daneben) hat
+          ein Agent oder der Nutzer früher selbst angelegt. Übernommene verwaltet der Verwalter wie
+          neue. Nicht übernommene bleiben liegen, und Agenten können darin nicht mehr schreiben.
         </p>
         <ul className="worktree-dialog__list">
           {unmanaged.map((item: UnmanagedWorktree) => (

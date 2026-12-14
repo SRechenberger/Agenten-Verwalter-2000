@@ -15,8 +15,9 @@ use crate::implementation::model::{PhaseInput, PlanEdit, StationAddition, Statio
 use crate::implementation::schedule;
 use crate::remote::RemoteControl;
 use crate::sessions::model::SessionStatus;
+use crate::settings::model::WorktreeLocation;
 use crate::worktrees::space::GB;
-use crate::worktrees::test_support::{Fixture, fixture, git, plenty};
+use crate::worktrees::test_support::{Fixture, fixture, git, plenty, set_location};
 use crate::worktrees::{WORKTREE_DENIED_TOOLS, tool_denials, write_denials};
 
 fn repository(fixture: &Fixture) -> SessionRepository {
@@ -42,6 +43,15 @@ fn registry_for(fixture: &Fixture) -> SessionRegistry {
         .expect("Schlüssel");
     registry.add_session_for_test("m", "p", SessionStatus::Completed);
     set_repositories(&registry, "m", fixture);
+    // Die Erwartungen dieser Tests nennen `<Repository>-wt-<Branch>`; die Ablage im Repository belegen die Tests
+    // mit `registry_in_repository`.
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    registry
+}
+
+fn registry_in_repository(fixture: &Fixture) -> SessionRegistry {
+    let registry = registry_for(fixture);
+    set_location(&registry.database, WorktreeLocation::InRepository);
     registry
 }
 
@@ -142,7 +152,7 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         format!(
             "Pfad: {}\nBranch: neu von origin/dev\nEinrichten: kein Befehl eingestellt\n\
              Platz: 1000,0 GB frei, Bedarf ≈ 10,0 GB\n\
-             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
@@ -153,10 +163,41 @@ fn a_granted_request_names_path_branch_setup_space_and_write_right() {
         again.expect("schon angelegt"),
         format!(
             "Pfad: {}\nBranch: schon angelegt\n\
-             Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
+             Schreibrecht: ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.",
             folder.display()
         )
     );
+}
+
+#[test]
+fn a_granted_request_in_the_repository_names_the_write_right_from_the_next_turn() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    let in_repository = "\nSchreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln neu gebildet \
+         sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld \
+         worktree nennt.";
+    let request = |branch: &str| {
+        registry
+            .request_worktree_by_tool("p", "m", "repo", branch, None, &plenty)
+            .0
+            .expect("angelegt")
+    };
+    let folder = fixture.repo.join(".worktrees").join("feat-neu");
+    for branch_line in ["Branch: neu von origin/dev", "Branch: schon angelegt"] {
+        let answer = request("feat/neu");
+        assert!(
+            answer.starts_with(&format!("Pfad: {}\n{branch_line}\n", folder.display())),
+            "{answer}"
+        );
+        assert!(answer.ends_with(in_repository), "{answer}");
+    }
+    // Die Zeile folgt dem Ort des Worktrees, nicht der Einstellung.
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    assert!(request("feat/neu").ends_with(in_repository));
+    let beside = request("feat/daneben");
+    assert!(beside.ends_with(&format!("\n{WRITE_RIGHT}")), "{beside}");
+    set_location(&registry.database, WorktreeLocation::InRepository);
+    assert!(request("feat/daneben").ends_with(&format!("\n{WRITE_RIGHT}")));
 }
 
 fn permission_for(tool: &str, path: &Path) -> AgentEvent {
@@ -423,7 +464,8 @@ fn git_worktree_add_and_remove_are_denied_for_every_session() {
             agent_prompt: None,
         },
         "auto",
-    );
+    )
+    .expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -438,6 +480,153 @@ fn git_worktree_add_and_remove_are_denied_for_every_session() {
             "{args:?}"
         );
     }
+}
+
+#[test]
+fn the_planned_folder_of_a_station_is_the_created_one_in_the_repository() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    plan_with(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/plan","base":"dev"}"#,
+    );
+    let (view, station) = station_view(&registry, "s");
+    let folder = fixture.repo.join(".worktrees").join("feat-plan");
+    assert_eq!(
+        station.worktree_path.as_deref(),
+        Some(folder.to_string_lossy().as_ref()),
+        "geplant vor dem Start: die Ablage aus der Einstellung"
+    );
+    let (started, _) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert_eq!(
+        started.expect("Start"),
+        WorktreeStart::Ready { created: true }
+    );
+    let active = registry.active_worktrees("p").expect("aktive");
+    assert_eq!(active.len(), 1);
+    assert_eq!(
+        Path::new(&active[0].path),
+        folder,
+        "angelegt, wo es geplant war"
+    );
+    assert!(folder.is_dir());
+    assert_eq!(git(&fixture.repo, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_planned_worktree_of_a_station_follows_the_setting_when_it_changes() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    plan_with(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/plan","base":"dev"}"#,
+    );
+    let planned = |registry: &SessionRegistry| station_view(registry, "s").1.worktree_path;
+    assert_eq!(
+        planned(&registry).as_deref(),
+        Some(
+            fixture
+                .repo
+                .join(".worktrees")
+                .join("feat-plan")
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    assert_eq!(
+        planned(&registry).as_deref(),
+        Some(
+            fixture
+                .repo
+                .with_file_name("repo-wt-feat-plan")
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
+}
+
+#[test]
+fn a_station_keeps_its_existing_worktree_after_the_location_changed() {
+    let fixture = fixture();
+    let registry = registry_for(&fixture);
+    let made = registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/plan",
+            None,
+            WorktreeOrigin::Tool,
+            None,
+            &plenty,
+        )
+        .map(|created| created.view)
+        .expect("angelegt neben dem Repository");
+    set_location(&registry.database, WorktreeLocation::InRepository);
+    plan_with(
+        &registry,
+        r#"{"repository":"repo","branch":"feat/plan","base":"dev"}"#,
+    );
+    let (view, station) = station_view(&registry, "s");
+    assert_eq!(
+        station.worktree_path.as_deref(),
+        Some(made.path.as_str()),
+        "geplanter Ordner = Pfad der Zeile"
+    );
+    let (started, _) = registry.prepare_station_worktree_with(&view, &station, &plenty);
+    assert_eq!(
+        started.expect("Start"),
+        WorktreeStart::Ready { created: false }
+    );
+    let active = registry.active_worktrees("p").expect("aktive");
+    assert_eq!(active.len(), 1, "kein zweiter Worktree");
+    assert_eq!(active[0].path, made.path);
+    let lookup = registry.folder_lookup("p");
+    let (row, folder) = lookup
+        .folder_for(&fixture.repo, "feat/plan")
+        .expect("Ordner");
+    assert_eq!(row.map(|row| row.id), Some(made.id));
+    assert_eq!(
+        folder,
+        PathBuf::from(&made.path),
+        "Schreiber-Prüfung am selben Ordner"
+    );
+}
+
+#[test]
+fn the_folder_of_a_station_is_the_existing_worktree_in_either_location() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    let made = registry
+        .create_worktree_with(
+            "p",
+            "repo",
+            "feat/plan",
+            None,
+            WorktreeOrigin::Tool,
+            None,
+            &plenty,
+        )
+        .map(|created| created.view)
+        .expect("angelegt im Repository");
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    let lookup = registry.folder_lookup("p");
+    assert_eq!(
+        lookup
+            .folder_for(&fixture.repo, "feat/plan")
+            .expect("Ordner")
+            .1,
+        PathBuf::from(&made.path),
+        "gefunden an dem Ordner der anderen Ablage"
+    );
+    assert_eq!(
+        lookup
+            .folder_for(&fixture.repo, "feat/new")
+            .expect("Ordner")
+            .1,
+        fixture.repo.with_file_name("repo-wt-feat-new"),
+        "ohne Worktree gilt der Ordner der aktuellen Ablage"
+    );
 }
 
 #[test]
@@ -635,7 +824,7 @@ fn a_station_without_worktree_writes_no_repository() {
         !rules.iter().any(|rule| rule.starts_with("Edit(")),
         "{rules:?}"
     );
-    let denials = write_denials(&rules);
+    let denials = write_denials(&rules).expect("passt ins Budget");
     assert!(
         denials
             .iter()
@@ -1447,4 +1636,72 @@ fn a_waiting_station_measures_its_need_again_with_the_current_settings() {
         "bei 1 GB Bedarf und 5 GB frei ist das Warten weg"
     );
     assert!(registry.stations_waiting_for_space("p").is_empty());
+}
+
+#[test]
+fn a_worktree_of_an_inner_repository_is_created_in_its_worktrees_folder() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    let inner = with_inner_repository(&fixture);
+    let origin = fixture.base.path().join("inner-origin.git");
+    git(
+        fixture.base.path(),
+        &["init", "-q", "--bare", "-b", "dev", "inner-origin.git"],
+    );
+    crate::worktrees::test_support::commit_file(&inner, "a.txt", "a\n");
+    git(
+        &inner,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+    );
+    git(&inner, &["push", "-q", "origin", "dev"]);
+    let planned = managed::folder_for(&inner, "feat/i", WorktreeLocation::InRepository)
+        .expect("geplanter Ordner");
+    assert_eq!(planned, inner.join(".worktrees").join("feat-i"));
+    let (answer, changed) =
+        registry.request_worktree_by_tool("p", "m", "repo/inner", "feat/i", None, &plenty);
+    answer.expect("im Ordner des inneren Repositorys angelegt");
+    assert!(changed);
+    assert!(planned.exists(), "der geplante Ordner ist der angelegte");
+    // Die Form neben dem inneren Repository läge im Haupt-Checkout des äußeren und bleibt abgelehnt.
+    set_location(&registry.database, WorktreeLocation::BesideRepository);
+    let (answer, changed) =
+        registry.request_worktree_by_tool("p", "m", "repo/inner", "feat/j", None, &plenty);
+    assert!(!changed);
+    assert!(answer.expect_err("abgelehnt").contains("Haupt-Checkout"));
+}
+
+#[test]
+fn write_now_holds_in_a_worktree_in_the_repository_with_its_limits() {
+    let fixture = fixture();
+    let registry = registry_in_repository(&fixture);
+    registry.add_session_for_test("n", "q", SessionStatus::Completed);
+    set_repositories(&registry, "n", &fixture);
+    for (project, session, branch) in [("p", "m", "feat/neu"), ("q", "n", "feat/fremd")] {
+        let (answer, _) =
+            registry.request_worktree_by_tool(project, session, "repo", branch, None, &plenty);
+        answer.expect("angelegt");
+    }
+    let own = fixture.repo.join(".worktrees").join("feat-neu");
+    let foreign = fixture.repo.join(".worktrees").join("feat-fremd");
+    let session = registry.get("m").expect("Session");
+    let state = session.lock();
+    let answered = |event: AgentEvent| {
+        matches!(
+            allow_write_now(&session, &state, event),
+            AgentEvent::SessionToolPermission { .. }
+        )
+    };
+    assert!(answered(permission_for("Write", &own.join("a.txt"))));
+    // Die Regel für sensible Pfade gilt im Worktree im Repository wie im Worktree daneben.
+    let mut envrc = permission_for("Write", &own.join(".envrc"));
+    if let AgentEvent::QuestionAsked { reason_type, .. } = &mut envrc {
+        *reason_type = Some("safetyCheck".to_owned());
+    }
+    assert!(!answered(envrc));
+    // Ein Worktree eines anderen Vorhabens im selben Repository und der Haupt-Checkout fragen weiter.
+    assert!(!answered(permission_for("Write", &foreign.join("a.txt"))));
+    assert!(!answered(permission_for(
+        "Write",
+        &fixture.repo.join("a.txt")
+    )));
 }
