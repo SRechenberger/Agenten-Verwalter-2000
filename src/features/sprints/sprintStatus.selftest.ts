@@ -40,6 +40,7 @@ function sprint(extra: Partial<Sprint> = {}): Sprint {
     startsOn: '2026-11-30',
     endsOn: '2026-12-07',
     parallelMax: 3,
+    handStations: 'forward',
     paused: false,
     started: true,
     workspace: '/w',

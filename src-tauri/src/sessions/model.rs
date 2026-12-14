@@ -124,6 +124,36 @@ pub struct RelayHop {
     pub note: Option<String>,
 }
 
+// Eine Freigabe im Sprint (Taiga 436): Der Master einer Umsetzung hat eine Handstation freigegeben. `holder`:
+// bei wem die Station liegt, `forwardedBy`: warum beim Nutzer (Einstellung des Sprints, Notiz des Sprint-Masters
+// oder Sprint-Master nicht erreichbar), `note`: die Notiz des Sprint-Masters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseRelay {
+    pub holder: ReleaseHolder,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub forwarded_by: Option<ReleaseForwardedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ReleaseHolder {
+    SprintMaster,
+    User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ReleaseForwardedBy {
+    Setting,
+    SprintMaster,
+    Unreachable,
+}
+
 /// Begründung des Status `Paused` (ADR 051). Gelöscht bei jeder neuen Nachricht, jedem Status außer
 /// `Paused` und jedem Neustart des Prozesses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

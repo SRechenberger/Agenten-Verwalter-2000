@@ -126,7 +126,6 @@ mod run_watch;
 mod session_tools;
 mod sprint;
 mod sprint_freedoms;
-pub use sprint_freedoms::RELEASE_STAYS_WITH_USER;
 mod sprint_station;
 // Rein; die Tests der Agententypen prüfen daran, dass `chat_answer` keinen Vorschlag beantwortet.
 #[cfg(test)]
@@ -223,6 +222,9 @@ pub struct SessionRegistry {
     /// Je Sprint die Rückfragen, die bis zum Nutzer hochreichten (ADR 084, F4), für „Sprint fertig“ (F6).
     /// Nur im Speicher; ein Neustart der App beginnt bei 0.
     sprint_user_questions: Mutex<HashMap<String, u32>>,
+    /// Je Station (Freigabe-ID) die offene Freigabe im laufenden Sprint (ADR 084, Nachtrag Taiga 436); nur im
+    /// Speicher, nach einem Neustart der App liegt die Station beim Nutzer.
+    release_relays: Mutex<HashMap<String, sprint_freedoms::OpenRelease>>,
     /// Je Vorhaben die Anforderungen, die wegen Platz abgelehnt wurden (ADR 093); nur im Speicher.
     worktree_refusals: Mutex<HashMap<String, Vec<SpaceRefusal>>>,
     /// Hält das Anlegen von Worktrees bis vor das Einrichten an (ADR 093): Ein zweiter Aufruf für denselben
@@ -886,6 +888,7 @@ impl SessionRegistry {
             share_sync: Mutex::new(()),
             inbox_seen: Mutex::new(Vec::new()),
             sprint_user_questions: Mutex::new(HashMap::new()),
+            release_relays: Mutex::new(HashMap::new()),
             worktree_refusals: Mutex::new(HashMap::new()),
             worktree_creation: Mutex::new(()),
             station_waits: Mutex::new(HashMap::new()),
@@ -6775,6 +6778,8 @@ mod tests {
     use crate::db::session_inbox;
     use crate::implementation::wake;
 
+    mod master_queue;
+
     fn entries_without_time() -> Vec<ChatEntry> {
         old_payloads()
             .into_iter()
@@ -7059,7 +7064,7 @@ mod tests {
             },
             key: station_id.to_owned(),
             start: Start::Countdown,
-            master_message: false,
+            master: false,
         };
         let gate = registry.provider_gate(&[waiter(&ids[0]), waiter(&ids[1])]);
         assert_eq!(
@@ -8371,7 +8376,7 @@ mod tests {
             .waiters(1e12)
             .iter()
             .find(|waiter| waiter.entry.session_id.as_deref() == Some(session_id))
-            .map(|waiter| waiter.master_message)
+            .map(|waiter| waiter.master)
     }
 
     #[test]
@@ -8400,13 +8405,14 @@ mod tests {
     }
 
     #[test]
-    fn a_message_to_a_master_outside_the_project_of_its_implementation_does_not_count() {
+    fn a_message_to_a_master_outside_the_project_of_its_implementation_counts() {
+        // Master ist eine Session-ID (`master_sessions`); das Vorhaben der Session spielt keine Rolle.
         let registry = registry_with_message_to_master("q", None, None);
-        assert_eq!(master_message_of(&registry, "m"), Some(false));
+        assert_eq!(master_message_of(&registry, "m"), Some(true));
     }
 
     #[test]
-    fn a_due_resume_is_collected_without_any_further_event_and_is_no_master_message() {
+    fn a_due_resume_is_collected_without_any_further_event_and_is_a_master_waiter() {
         // V155: Der Zeitgeber löst nur einen Durchgang aus; der sammelt das fällige Fortsetzen selbst.
         let registry = registry_with_message_to_master("p", None, None);
         {
@@ -8424,10 +8430,7 @@ mod tests {
             .find(|waiter| waiter.entry.session_id.as_deref() == Some("m"))
             .expect("fälliges Fortsetzen gesammelt");
         assert_eq!(resume.entry.kind, slots::QueueKind::Resume);
-        assert!(
-            !resume.master_message,
-            "ein Fortsetzen des Masters rückt nicht vor"
-        );
+        assert!(resume.master, "ein Fortsetzen des Masters rückt vor");
         // Noch nicht fällig: kein Wartender.
         assert!(
             !registry

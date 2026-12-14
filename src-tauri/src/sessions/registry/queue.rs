@@ -26,7 +26,10 @@ use crate::implementation::{
 };
 use crate::projects::model::ProjectPriority;
 use crate::sessions::auto_resume::RESUME_TEXT;
-use crate::settings::{self, model::OperatingMode};
+use crate::settings::{
+    self,
+    model::{MasterQueue, OperatingMode},
+};
 use crate::usage::{self, QUOTA_STALE, QuotaHold, RefreshInput, UsageService};
 
 /// Die Liste der Wartenden oder die Zahl der belegten Plätze hat sich geändert; ohne Nutzlast.
@@ -34,14 +37,58 @@ pub const AGENT_QUEUE_CHANGED_EVENT: &str = "agent_queue://changed";
 
 impl SessionRegistry {
     /// Sessions, die einen Platz belegen (Regel a; `SessionState::holds_slot`), jede kurz und einzeln
-    /// gesperrt.
+    /// gesperrt. Unter „Außerhalb der Warteschlange“ ohne die Master.
     pub(crate) fn busy_sessions(&self) -> Vec<String> {
+        self.slot_holders().0
+    }
+
+    /// Die Sessions mit Platz und die Zahl der laufenden Master, die nicht zählen (nur `Outside`, sonst 0).
+    /// Nie unter einer Sperre aufrufen.
+    pub(super) fn slot_holders(&self) -> (Vec<String>, u32) {
         let sessions: Vec<Arc<Session>> = self.lock_sessions().values().cloned().collect();
-        sessions
+        let holding: Vec<String> = sessions
             .iter()
             .filter(|session: &&Arc<Session>| session.lock().holds_slot())
             .map(|session: &Arc<Session>| session.id.clone())
-            .collect()
+            .collect();
+        if self.master_queue() != MasterQueue::Outside {
+            return (holding, 0);
+        }
+        let masters = self.master_sessions();
+        let (outside, busy): (Vec<String>, Vec<String>) = holding
+            .into_iter()
+            .partition(|id: &String| masters.contains(id));
+        (busy, u32::try_from(outside.len()).unwrap_or(u32::MAX))
+    }
+
+    /// „Master-Sessions“; eine unlesbare Einstellung gilt als Standard.
+    fn master_queue(&self) -> MasterQueue {
+        settings::load(&self.database).map_or(
+            settings::DEFAULT_SETTINGS.master_queue,
+            |loaded: settings::model::Settings| loaded.master_queue,
+        )
+    }
+
+    /// Alle Master (ADR 068, Nachtrag „Master-Sessions“): der Master jeder Umsetzung, die nicht fertig und
+    /// nicht abgebrochen ist (`finished_at` leer), und `sprint_masters` jedes laufenden Sprints, also Sprint-
+    /// Master und Kind-Master gestarteter Sprint-Stationen, auch im Planungszug vor ihrer ersten Umsetzung.
+    /// Nie unter einer Sperre aufrufen.
+    pub fn master_sessions(&self) -> HashSet<String> {
+        let mut masters: HashSet<String> = self
+            .implementation_views()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|view: &ImplementationView| view.finished_at.is_none())
+            .filter_map(|view: ImplementationView| view.master_session_id)
+            .collect();
+        let sprints = self
+            .database
+            .with(|connection| sprint_rows::load_all(connection))
+            .unwrap_or_default();
+        for sprint in sprints {
+            masters.extend(self.sprint_masters(&sprint.id));
+        }
+        masters
     }
 
     /// „Gleichzeitige Agenten max.“; eine unlesbare Einstellung gilt als Standard.
@@ -59,6 +106,8 @@ impl SessionRegistry {
         let loaded = settings::load(&self.database).unwrap_or(settings::DEFAULT_SETTINGS);
         let mut gate = ProviderGate {
             scarce: Some(Provider::Claude.key()),
+            master_queue: loaded.master_queue,
+            masters: self.master_sessions(),
             ..ProviderGate::default()
         };
         let mut limits = vec![
@@ -282,11 +331,12 @@ impl SessionRegistry {
             let limit = self.max_agents();
             // Eine Uhr je Durchgang: Zählen und Sammeln sehen dieselbe Fälligkeit.
             let now = now_ms();
-            let busy = self.busy_sessions();
+            let (busy, masters_running) = self.slot_holders();
             let waiters = slots::without_held_resumes(self.waiters(now), &busy);
             let ends_at = now + START_DELAY.as_secs_f64() * 1000.0;
             let hold = self.quota_hold(app, &self.quota_pause_due_ats(), now);
-            let gate = self.provider_gate(&waiters);
+            let mut gate = self.provider_gate(&waiters);
+            gate.masters_running = masters_running;
             let mut countdowns = self.lock_countdowns();
             countdowns.set_quota_hold(hold);
             if let Some(claimed) =
@@ -339,13 +389,14 @@ impl SessionRegistry {
     /// `agent_queue`: die Wartenden des letzten Durchgangs, Grenze und belegte Plätze jetzt.
     pub fn agent_queue(&self) -> AgentQueue {
         let limit = self.max_agents();
-        let busy = self.busy_sessions();
+        let (busy, masters) = self.slot_holders();
         let countdowns = self.lock_countdowns();
         AgentQueue {
             limit,
             used: u32::try_from(countdowns.used(&busy)).unwrap_or(u32::MAX),
             entries: countdowns.queue().entries.clone(),
             quota_until: countdowns.queue().quota_until.clone(),
+            masters,
         }
     }
 
@@ -362,7 +413,22 @@ impl SessionRegistry {
             let seen: u64 = self.lock_countdowns().releases();
             let limit = self.max_agents();
             let busy = self.busy_sessions();
-            let gate = self.provider_gate(&[]);
+            let mut gate = self.provider_gate(&[]);
+            // `First`: Wer kein Master ist, überholt keinen wartenden Master, der den Platz bekäme. Ein
+            // pausiertes Vorhaben und ein gesperrter Compact stehen nicht unter den Wartenden.
+            if gate.master_queue == MasterQueue::First
+                && !gate.masters.is_empty()
+                && !gate.masters.contains(session_id)
+            {
+                gate.masters_waiting = self
+                    .waiters(now_ms())
+                    .into_iter()
+                    .filter(|waiter: &Waiter| {
+                        waiter.master && waiter.entry.priority != ProjectPriority::Paused
+                    })
+                    .map(|waiter: Waiter| waiter.key)
+                    .collect();
+            }
             if let Some(claimed) = self
                 .lock_countdowns()
                 .claim_session_with(seen, limit, &gate, &busy, session_id)
@@ -458,23 +524,15 @@ impl SessionRegistry {
         };
         let armed: HashSet<String> = self.lock_countdowns().armed();
         let mut waiters: Vec<Waiter> = Vec::new();
-        // Master laufender Umsetzungen (nicht fertig; ein Abbruch setzt `finished_at` mit) mit dem Vorhaben der
-        // Umsetzung (V189).
-        let mut masters: HashSet<(String, Option<String>, Option<String>)> = HashSet::new();
         for view in self.implementation_views().unwrap_or_default() {
-            if let (Some(master_id), None) = (&view.master_session_id, view.finished_at) {
-                masters.insert((
-                    master_id.clone(),
-                    view.project_id.clone(),
-                    view.sprint_id.clone(),
-                ));
-            }
             waiters.extend(station_waiters(
                 &view,
                 armed.contains(&view.id),
                 priority_of(view.project_id.as_ref()),
             ));
         }
+        // Vor den Session-Sperren: Die Master kommen aus der Datenbank.
+        let masters = self.master_sessions();
         let with_messages: HashSet<String> = self
             .database
             .with(|connection| session_inbox::session_ids(connection))
@@ -510,6 +568,7 @@ impl SessionRegistry {
                     state.compact_waiting_since(now),
                 )
             };
+            let is_master = masters.contains(&session.id);
             let entry = |kind: QueueKind, since_ms: f64| QueueEntry {
                 position: 0,
                 kind,
@@ -543,7 +602,7 @@ impl SessionRegistry {
                     },
                     key: session.id.clone(),
                     start: Start::Session,
-                    master_message: false,
+                    master: is_master,
                 });
             } else if takes_message {
                 let oldest = session
@@ -554,11 +613,7 @@ impl SessionRegistry {
                         entry: entry(QueueKind::Message, row.created_at),
                         key: session.id.clone(),
                         start: Start::Session,
-                        master_message: masters.contains(&(
-                            session.id.clone(),
-                            session.project_id.clone(),
-                            session.sprint_id.clone(),
-                        )),
+                        master: is_master,
                     });
                 }
             } else if let Some(due_at) = resume_due_at {
@@ -566,7 +621,7 @@ impl SessionRegistry {
                     entry: entry(QueueKind::Resume, due_at),
                     key: session.id.clone(),
                     start: Start::Session,
-                    master_message: false,
+                    master: is_master,
                 });
             } else if let Some(since) = compact_waits {
                 // Der Compact nach der Meldung wartet wie ein Fortsetzen auf einen Platz (C9), seit der
@@ -578,7 +633,7 @@ impl SessionRegistry {
                     entry: compact,
                     key: session.id.clone(),
                     start: Start::Session,
-                    master_message: false,
+                    master: is_master,
                 });
             }
         }

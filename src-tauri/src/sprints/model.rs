@@ -4,6 +4,17 @@ use ts_rs::TS;
 
 use crate::agents::event::{Effort, ModelId};
 
+// „Handstationen“ eines Sprints (ADR 084, Nachtrag 2026-12-09): Was geschieht mit einer vom Master
+// freigegebenen Station „durch dich“ oder Befehls-Station? `forward` gibt sie an den Nutzer weiter
+// (Standard), `confirm` lässt der Sprint-Master bestätigen. In der Datenbank liegt der serde-Text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum HandStations {
+    #[default]
+    Forward,
+    Confirm,
+}
+
 // Ein Sprint: eine Ebene über allen Vorhaben mit eigenem Workspace. Sein Master ist eine Session ohne
 // Vorhaben, sein Plan eine Umsetzung ohne Vorhaben. `startsOn` und `endsOn` (YYYY-MM-DD) dienen nur der
 // Anzeige; `createdAt`, `finishedAt` und `cancelledAt` sind Zeiten nach RFC 3339.
@@ -16,6 +27,7 @@ pub struct Sprint {
     pub starts_on: Option<String>,
     pub ends_on: Option<String>,
     pub parallel_max: Option<u32>,
+    pub hand_stations: HandStations,
     pub paused: bool,
     pub started: bool,
     pub workspace: String,
@@ -35,6 +47,9 @@ pub struct SprintInput {
     pub starts_on: Option<String>,
     pub ends_on: Option<String>,
     pub parallel_max: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hand_stations: Option<HandStations>,
     pub task: String,
     pub model: ModelId,
     pub effort: Effort,
@@ -66,6 +81,9 @@ pub struct SprintPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number | null")]
     pub parallel_max: Option<Option<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub hand_stations: Option<HandStations>,
 }
 
 /// Liest `SprintPatch`; eigener Typ, weil ts-rs `deserialize_with` nicht lesen kann.
@@ -82,6 +100,8 @@ struct StoredPatch {
     ends_on: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     parallel_max: Option<Option<u32>>,
+    #[serde(default)]
+    hand_stations: Option<HandStations>,
 }
 
 impl<'de> Deserialize<'de> for SprintPatch {
@@ -93,6 +113,7 @@ impl<'de> Deserialize<'de> for SprintPatch {
             starts_on: stored.starts_on,
             ends_on: stored.ends_on,
             parallel_max: stored.parallel_max,
+            hand_stations: stored.hand_stations,
         })
     }
 }

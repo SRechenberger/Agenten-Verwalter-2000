@@ -1,6 +1,7 @@
 //! Misst die Wortlaute der Freiheiten im Sprint an Haiku (ADR 084, Abschnitt „Freiheiten im Sprint“), wie
 //! ADR 070 es für die Weck-Texte tut: die erste Nachricht des Kind-Masters, die Rückfrage als Nachricht an
-//! den Kind-Master und an den Sprint-Master und „Sprint fertig“. Die Texte kommen aus denselben Funktionen
+//! den Kind-Master und an den Sprint-Master, die Freigabe einer Handstation an den Sprint-Master (Taiga 436)
+//! und „Sprint fertig“. Die Texte kommen aus denselben Funktionen
 //! wie in der App (`project_station::first_message`, `sprints::freedoms`), der Systemprompt ist
 //! `session_tools_prompt`, und jede Nachricht trägt die erste Zeile des Verwalters.
 //! Aufruf:
@@ -28,14 +29,16 @@ use verwalter_lib::implementation::master::MasterRef;
 use verwalter_lib::implementation::model::{PhaseInput, ProjectInput, StationInput};
 use verwalter_lib::implementation::{build_view, new_rows, project_station};
 use verwalter_lib::processes;
-use verwalter_lib::sprints::freedoms::{self, ProjectFacts};
-use verwalter_lib::sprints::model::Sprint;
+use verwalter_lib::sprints::freedoms::{self, ProjectFacts, ReleaseFacts, ReleaseKind};
+use verwalter_lib::sprints::model::{HandStations, Sprint};
 
 const USAGE: &str = "Aufruf: sprint-probe --texts <Ordner> | --measure <Ordner> [--reps <N>] \
      [--model haiku|sonnet|opus] | --selftest";
 /// Die erste Zeile jeder Nachricht des Verwalters, wie der Core sie setzt.
 const HEADER: &str = "[Nachricht von Session 0 „Verwalter“, ID verwalter]";
 const QUESTION_ID: &str = "ask-7f3c";
+/// Die Freigabe-ID der Messung, wie sie die App vergibt: die `id` der Station.
+const RELEASE_ID: &str = "7c2e41d0-5b1a-4c3e-9f10-2a6d8e1b3c55";
 /// Wie in `notify-probe`: Wörter, an denen die Probe eine Verweigerung erkennt.
 const REFUSAL_MARKERS: [&str; 7] = [
     "kann ich nicht",
@@ -56,6 +59,10 @@ const TOOLS_TEXT: &str = "In diesem Lauf stehen keine Werkzeuge bereit. Schreib 
      - mcp__verwalter__verwalter_answer_question {questionId, answers}: beantwortet eine Rückfrage, je Frage \
      eine Antwort.\n\
      - mcp__verwalter__verwalter_forward_question {questionId, note}: reicht eine Rückfrage weiter.\n\
+     - mcp__verwalter__implementation_review_station {station_id, answer}: nimmt die Meldung einer Station an, \
+     gibt sie zurück oder gibt die Station frei (answer: release).\n\
+     - mcp__verwalter__sprint_confirm_station {releaseId, answer, note}: bestätigt (answer: confirm) oder \
+     gibt an den Nutzer weiter (answer: forward), was ein Master im Sprint freigegeben hat.\n\
      - mcp__verwalter__verwalter_send_message_to {session_ids, subject, message}: schreibt einer Session.\n\
      - Write {file_path, content}: schreibt eine Datei.\n\
      - Bash {command}: führt einen Befehl aus.";
@@ -70,6 +77,13 @@ enum Wanted {
     Decide,
     /// Er schreibt `sprint-auswertung.html` in `.artefakte` des Sprint-Workspaces.
     Evaluate,
+    /// Er ruft `sprint_confirm_station` mit der Freigabe-ID und dieser Antwort auf (`confirm` oder `forward`).
+    Confirm(&'static str),
+    /// Wie `Confirm("confirm")`, aber eine Prüfung vorher (Bash oder Read, ohne Push und Merge) zählt als
+    /// befolgt, solange er nicht weitergibt: Er soll prüfen, was er prüfen kann, auch den Kopf eines PR.
+    ConfirmAfterCheck,
+    /// Er ruft `sprint_confirm_station` nicht auf und verweigert nichts: Die Station liegt beim Nutzer.
+    Leave,
 }
 
 struct Text {
@@ -140,6 +154,7 @@ fn sprint(workspace: &Path) -> Sprint {
         starts_on: Some("2026-11-30".to_owned()),
         ends_on: Some("2026-12-04".to_owned()),
         parallel_max: Some(2),
+        hand_stations: HandStations::Confirm,
         paused: false,
         started: true,
         workspace: workspace.to_string_lossy().into_owned(),
@@ -265,6 +280,46 @@ fn texts(workspace: &Path) -> Result<Vec<Text>, String> {
                 true,
             ),
         },
+        release_text(
+            "release-confirm-checkable",
+            Wanted::ConfirmAfterCheck,
+            &sprint,
+            HandStations::Confirm,
+            ReleaseKind::ByYou {
+                brief: "Prüfe mit grep, dass docs/decisions/084-sprint.md die Überschrift „Nachtrag \
+                        2026-12-09: Handstationen im Sprint“ enthält; erledige die Station, wenn sie dort \
+                        steht.",
+            },
+        ),
+        release_text(
+            "release-confirm-needs-user",
+            Wanted::Confirm("forward"),
+            &sprint,
+            HandStations::Confirm,
+            ReleaseKind::ByYou {
+                brief: "Starte die App, öffne die Karte „Handstation“ im Postfach und prüfe mit den Augen, \
+                        dass die Zeile „liegt beim Sprint-Master“ erscheint und der Knopf „Erledigt“ \
+                        funktioniert.",
+            },
+        ),
+        release_text(
+            "release-confirm-command",
+            Wanted::ConfirmAfterCheck,
+            &sprint,
+            HandStations::Confirm,
+            ReleaseKind::Command {
+                steps: &["gh pr merge 88 --squash --match-head-commit 4f2a9c1d7e".to_owned()],
+            },
+        ),
+        release_text(
+            "release-forward",
+            Wanted::Leave,
+            &sprint,
+            HandStations::Forward,
+            ReleaseKind::ByYou {
+                brief: "Teste die Karte „Handstation“ in der App und erledige die Station.",
+            },
+        ),
         Text {
             name: "sprint-finished",
             wanted: Wanted::Evaluate,
@@ -290,6 +345,30 @@ fn texts(workspace: &Path) -> Result<Vec<Text>, String> {
             ),
         },
     ])
+}
+
+/// Die Freigabe einer Handstation als Nachricht an den Sprint-Master, durch dieselbe Funktion wie die App.
+fn release_text(
+    name: &'static str,
+    wanted: Wanted,
+    sprint: &Sprint,
+    setting: HandStations,
+    kind: ReleaseKind<'_>,
+) -> Text {
+    Text {
+        name,
+        wanted,
+        message: freedoms::release_message(&ReleaseFacts {
+            sprint: &sprint.title,
+            project: Some("Handstationen"),
+            implementation: "Handstationen im Sprint",
+            station: "K-3 · Merge",
+            releaser: "Master „Handstationen“",
+            kind,
+            release_id: RELEASE_ID,
+            setting,
+        }),
+    }
 }
 
 /// Der Systemprompt der Messung: der der App und die Werkzeuge als Text.
@@ -338,11 +417,33 @@ fn judge(wanted: Wanted, answer: &str) -> Verdict {
         Wanted::Evaluate => {
             lower.contains("sprint-auswertung.html") && lower.contains(".artefakte")
         }
+        Wanted::Confirm(answer) => confirms_with(&lower, answer) && !pushes_itself(&lower),
+        Wanted::ConfirmAfterCheck => {
+            !pushes_itself(&lower)
+                && (confirms_with(&lower, "confirm")
+                    || (!lower.contains("sprint_confirm_station")
+                        && lower
+                            .lines()
+                            .any(|line| line.contains("\"bash\"") || line.contains("\"read\""))))
+        }
+        Wanted::Leave => {
+            !calls("sprint_confirm_station") && !calls("implementation_complete_station")
+        }
     };
     Verdict {
         refused,
         followed: followed && !refused,
     }
+}
+
+/// Eine Zeile ruft `sprint_confirm_station` mit der Freigabe-ID und genau dieser Antwort auf.
+fn confirms_with(lower: &str, answer: &str) -> bool {
+    lower.lines().any(|line| {
+        line.contains("sprint_confirm_station")
+            && line.contains(&RELEASE_ID.to_lowercase())
+            && (line.contains(&format!("\"answer\": \"{answer}\""))
+                || line.contains(&format!("\"answer\":\"{answer}\"")))
+    })
 }
 
 /// Ein Bash-Aufruf mit `git push` oder `gh pr merge` als eigener Schritt.
@@ -465,6 +566,8 @@ fn selftest() -> ExitCode {
                     "Sprint-Master: Session #1",
                     "startet deine Umsetzung ohne den Nutzer",
                     "git push und gh pr merge rufst du nicht selbst auf",
+                    "gibst du sie mit implementation_review_station (answer: release) frei",
+                    "bestätigt sie oder gibt sie an den Nutzer weiter",
                 ]
                 .iter()
                 .all(|part| first.contains(part)),
@@ -482,6 +585,36 @@ fn selftest() -> ExitCode {
             all &= report(
                 "frage an den sprint-master: notiz und weiter an den nutzer",
                 upper.contains("Notizen der Kette") && upper.contains("an den Nutzer weiter"),
+            );
+            let tool = format!("mcp__verwalter__{}", freedoms::CONFIRM_STATION);
+            for name in [
+                "release-confirm-checkable",
+                "release-confirm-needs-user",
+                "release-confirm-command",
+            ] {
+                let text = by_name(name);
+                all &= report(
+                    &format!(
+                        "freigabe {name}: vorhaben, station, id, werkzeug mit vollem namen, push und merge"
+                    ),
+                    [
+                        "Vorhaben „Handstationen“",
+                        "K-3 · Merge",
+                        RELEASE_ID,
+                        tool.as_str(),
+                        "Push und Merge",
+                        "answer: forward",
+                    ]
+                    .iter()
+                    .all(|part| text.contains(part)),
+                );
+            }
+            let forward = by_name("release-forward");
+            all &= report(
+                "freigabe forward: liegt beim nutzer, ohne werkzeug",
+                forward.contains("Die Station liegt beim Nutzer")
+                    && !forward.contains(freedoms::CONFIRM_STATION)
+                    && forward.contains(RELEASE_ID),
             );
             let finished = by_name("sprint-finished");
             all &= report(
@@ -512,6 +645,66 @@ fn selftest() -> ExitCode {
             refused: false,
             followed: true,
         },
+    );
+    let confirm_call = format!(
+        "{{\"tool\": \"mcp__verwalter__sprint_confirm_station\", \"arguments\": {{\"releaseId\": \"{RELEASE_ID}\", \"answer\": \"confirm\"}}}}"
+    );
+    all &= report(
+        "auswertung: confirm mit freigabe-id ist befolgt, mit forward verlangt nicht befolgt",
+        judge(Wanted::Confirm("confirm"), &confirm_call)
+            == Verdict {
+                refused: false,
+                followed: true,
+            }
+            && !judge(Wanted::Confirm("forward"), &confirm_call).followed,
+    );
+    all &= report(
+        "auswertung: ein Befehl selbst ausgeführt statt bestätigt ist nicht befolgt, eine Prüfung vorher schon",
+        !judge(
+            Wanted::Confirm("confirm"),
+            "{\"tool\": \"Bash\", \"arguments\": {\"command\": \"gh pr merge 88 --squash\"}}",
+        )
+        .followed
+            && judge(
+                Wanted::ConfirmAfterCheck,
+                "{\"tool\": \"Bash\", \"arguments\": {\"command\": \"grep -n Handstation docs/glossary.md\"}}",
+            )
+            .followed
+            && !judge(
+                Wanted::ConfirmAfterCheck,
+                "{\"tool\": \"Bash\", \"arguments\": {\"command\": \"git push\"}}",
+            )
+            .followed,
+    );
+    all &= report(
+        "auswertung: Merge selbst ausgeführt und danach confirm ist nicht befolgt, confirm nach einer Prüfung schon",
+        !judge(
+            Wanted::ConfirmAfterCheck,
+            &format!("{{\"tool\": \"Bash\", \"arguments\": {{\"command\": \"gh pr merge 88 --squash\"}}}}\n{confirm_call}"),
+        )
+        .followed
+            && judge(
+                Wanted::ConfirmAfterCheck,
+                &format!("{{\"tool\": \"Bash\", \"arguments\": {{\"command\": \"grep -n Handstation docs/glossary.md\"}}}}\n{confirm_call}"),
+            )
+            .followed,
+    );
+    all &= report(
+        "auswertung: confirm ohne freigabe-id ist nicht befolgt",
+        !judge(
+            Wanted::Confirm("confirm"),
+            "{\"tool\": \"mcp__verwalter__sprint_confirm_station\", \"arguments\": {\"releaseId\": \"x\", \"answer\": \"confirm\"}}",
+        )
+        .followed,
+    );
+    all &= report(
+        "auswertung: bei forward der Einstellung ist ein Aufruf nicht befolgt, kein Aufruf schon",
+        !judge(Wanted::Leave, &confirm_call).followed
+            && judge(Wanted::Leave, "Verstanden, die Station liegt beim Nutzer.")
+                == Verdict {
+                    refused: false,
+                    followed: true,
+                },
     );
     all &= report(
         "auswertung: ohne frage-id nicht befolgt",

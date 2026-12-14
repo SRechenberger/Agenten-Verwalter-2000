@@ -262,22 +262,29 @@ export function quotaHoldText(resetAt: string): string {
   return `Kontingent: Stationen ab ${resetAt.replace(/^um /, '')}`;
 }
 
-/** Leiste der Umsetzung: „Plätze 3 von 4 (App)“, über der Grenze mit „· über der Grenze“; die eines Hosts
- *  mit seinem Namen statt „App“. Mit `resetAt` (siehe `quotaHoldText`) folgt der Halt wegen des Kontingents. */
+/** „ + 2 Master“: laufende Master, die unter „Außerhalb der Warteschlange“ nicht als belegt zählen (ADR 068,
+ *  Nachtrag „Master-Sessions“); bei 0 nichts. */
+function mastersText(queue: AgentQueue): string {
+  return queue.masters > 0 ? ` + ${String(queue.masters)} Master` : '';
+}
+
+/** Leiste der Umsetzung: „Plätze 3 von 4 (App)“, über der Grenze mit „· über der Grenze“, mit laufenden Mastern
+ *  „Plätze 4 von 4 + 2 Master (App)“; die eines Hosts mit seinem Namen statt „App“. Mit `resetAt` (siehe
+ *  `quotaHoldText`) folgt der Halt wegen des Kontingents. */
 export function slotsText(
   queue: AgentQueue,
   hostName: string | null = null,
   resetAt: string | null = null,
 ): string {
   const limit: string = queue.limit === null ? '∞' : String(queue.limit);
-  const base = `Plätze ${String(queue.used)} von ${limit} (${hostName ?? 'App'})`;
+  const base = `Plätze ${String(queue.used)} von ${limit}${mastersText(queue)} (${hostName ?? 'App'})`;
   const occupied: string = isOverLimit(queue) ? `${base} · über der Grenze` : base;
   return resetAt === null ? occupied : `${occupied} · ${quotaHoldText(resetAt)}`;
 }
 
-/** Kurzform der Balkenzeile im Fuß der Sidebar: „2/4“, „5/4“, „3/∞“. */
+/** Kurzform der Balkenzeile im Fuß der Sidebar: „2/4“, „5/4“, „3/∞“, mit laufenden Mastern „4/4 + 2 Master“. */
 export function slotsShort(queue: AgentQueue): string {
-  return `${String(queue.used)}/${queue.limit === null ? '∞' : String(queue.limit)}`;
+  return `${String(queue.used)}/${queue.limit === null ? '∞' : String(queue.limit)}${mastersText(queue)}`;
 }
 
 /** Die Balkenzeile steht nur, solange ein Platz belegt ist oder etwas wartet (Critical Rule 1, ADR 068). */

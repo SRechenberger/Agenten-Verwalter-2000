@@ -25,9 +25,6 @@ use crate::sessions::model::{QuestionRelay, RelayHop};
 use crate::sprints::freedoms::{self, MAX_RELAY_NOTE_CHARS, ProjectFacts};
 use crate::sprints::{self, model::Sprint};
 
-/// „Durch dich“ bleibt beim Nutzer (F5).
-pub const RELEASE_STAYS_WITH_USER: &str = "Im laufenden Sprint gibt keine Session eine Station „durch \
-     dich“ frei; sie bleibt beim Nutzer.";
 const NOT_HELD: &str = "Diese Rückfrage liegt nicht bei dir; beantworten oder weiterreichen kann sie nur \
      der Master, bei dem sie gerade liegt.";
 const NOTE_TOO_LONG: &str = "note ist zu lang: höchstens 500 Zeichen.";
@@ -93,13 +90,6 @@ impl SessionRegistry {
     pub(super) fn in_same_running_sprint(&self, sender: &str, recipient: &str) -> bool {
         self.running_sprint_of_master(sender)
             .is_some_and(|sprint_id: String| self.sprint_masters(&sprint_id).contains(recipient))
-    }
-
-    /// F5: Gehört die Session zu einem laufenden Sprint? Dann gibt sie keine Station „durch dich“ frei.
-    pub fn refuses_release_in_sprint(&self, session_id: &str) -> bool {
-        self.sprint_of_session(session_id)
-            .and_then(|sprint_id: String| self.running_sprint(&sprint_id))
-            .is_some()
     }
 
     /// F5 (S4): Gehört die Umsetzung zu einem Vorhaben eines laufenden Sprints? Dann startet keine ihrer
@@ -572,6 +562,9 @@ fn tell_in_thread(app: &AppHandle, session_id: String, text: String) {
         eprintln!("Nachricht im Sprint nicht zugestellt: {error}");
     }
 }
+
+mod release;
+pub(super) use release::OpenRelease;
 
 #[cfg(test)]
 pub(super) mod tests;
