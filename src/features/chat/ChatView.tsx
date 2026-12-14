@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { SessionImageViewer } from '@/features/attachments/ImageViewer';
 import { ChatTaskRow, type ChatTaskActions } from '@/features/chat/ChatTaskRow';
@@ -10,6 +10,9 @@ import { useChatEntries } from '@/features/chat/useChatEntries';
 import { useNow } from '@/features/background/useNow';
 import { TaskPopup } from '@/features/dashboard/TaskPopup';
 import { NewSessionIntro } from '@/features/projects/NewSessionIntro';
+import { QueueRail } from '@/features/queue/QueueRail';
+import { isQueuedEntry } from '@/features/queue/queueTexts';
+import type { QueuedEntry } from '@/features/queue/queueTexts';
 import { useProjectIsRemote, useProjectLocked } from '@/features/remote/useProjectAccess';
 import { SessionTldrCard } from '@/features/tldr/SessionTldrCard';
 import type { ArtifactList } from '@/lib/bindings/ArtifactList';
@@ -26,6 +29,7 @@ import { commandErrorText } from '@/lib/errors';
 import { pauseSession } from '@/lib/sessions';
 import { useActionError } from '@/lib/useActionError';
 import { useDashboardStore } from '@/stores/dashboard';
+import { useForeignWaiting } from '@/stores/inbox';
 import { useSessionsStore } from '@/stores/sessions';
 import { useSessionErrorsStore } from '@/stores/sessionErrors';
 import './ChatView.css';
@@ -83,6 +87,10 @@ export function ChatView({
     session.id,
     isRemote,
   );
+  // Wartende Nachrichten stehen in der Warteleiste statt im Verlauf (Taiga-Story 458); am Gast liest
+  // `useForeignWaiting` über `remote_inbox_list`, die eigenen kommen wie im Verlauf aus den Einträgen.
+  const ownWaiting: QueuedEntry[] = useMemo(() => entries.filter(isQueuedEntry), [entries]);
+  const foreignWaiting = useForeignWaiting(session.id);
   const reportSessionError = useSessionErrorsStore((state) => state.report);
   const clearSessionError = useSessionErrorsStore((state) => state.clear);
   // Esc pausiert die Session; wo ein anderes Gerät steuert oder der Host fehlt, ginge das nur schief.
@@ -217,48 +225,55 @@ export function ChatView({
 
   return (
     <div className="chat-view">
-      <div className="chat-view__body">{renderTimeline()}</div>
-      <div ref={topRef} className="chat-view__top">
-        <SessionTldrCard session={session} entryCount={entryCount(entries)} />
-        {tasks.rows.length > 0 && (
-          <div className="chat-task__list">
-            {tasks.rows.map((card: ChatCard) => (
-              <ChatTaskRow key={card.task.id} card={card} now={now} variant="bar" {...actions} />
-            ))}
-            {tasks.more > 0 && (
-              <button type="button" className="chat-task__more" onClick={openDashboard}>
-                + {tasks.more} weitere
-              </button>
-            )}
-            {openCard === undefined && taskError !== null && (
-              <p className="chat-task__error" role="alert">
-                {taskError}
-              </p>
-            )}
-          </div>
-        )}
+      <div className="chat-view__main">
+        <div className="chat-view__body">{renderTimeline()}</div>
+        <div ref={topRef} className="chat-view__top">
+          <SessionTldrCard session={session} entryCount={entryCount(entries)} />
+          {tasks.rows.length > 0 && (
+            <div className="chat-task__list">
+              {tasks.rows.map((card: ChatCard) => (
+                <ChatTaskRow key={card.task.id} card={card} now={now} variant="bar" {...actions} />
+              ))}
+              {tasks.more > 0 && (
+                <button type="button" className="chat-task__more" onClick={openDashboard}>
+                  + {tasks.more} weitere
+                </button>
+              )}
+              {openCard === undefined && taskError !== null && (
+                <p className="chat-task__error" role="alert">
+                  {taskError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        <div ref={bottomRef} className="chat-view__bottom">
+          <SessionHintBar session={session} />
+          <Composer
+            session={session}
+            onSessionCreated={onSessionCreated}
+            taskHint={
+              tasks.hint === null ? null : (
+                <ChatTaskRow
+                  card={tasks.hint.card}
+                  now={now}
+                  variant="hint"
+                  withJump={tasks.hint.withJump}
+                  {...actions}
+                />
+              )
+            }
+          />
+        </div>
       </div>
-      <div ref={bottomRef} className="chat-view__bottom">
-        <SessionHintBar session={session} />
-        <Composer
-          session={session}
-          onSessionCreated={onSessionCreated}
-          queuedCount={
-            entries.filter((entry: ChatEntry) => entry.kind === 'user' && entry.queued).length
-          }
-          taskHint={
-            tasks.hint === null ? null : (
-              <ChatTaskRow
-                card={tasks.hint.card}
-                now={now}
-                variant="hint"
-                withJump={tasks.hint.withJump}
-                {...actions}
-              />
-            )
-          }
-        />
-      </div>
+      <QueueRail
+        session={session}
+        sessions={sessions}
+        own={ownWaiting}
+        foreign={foreignWaiting}
+        topInset={topInset}
+        bottomInset={bottomInset}
+      />
       <SessionImageViewer sessionId={session.id} />
       {openCard !== undefined && (
         <TaskPopup

@@ -37,8 +37,9 @@ import { TextBlock } from '@/features/chat/TextBlock';
 import { ThinkingBlock } from '@/features/chat/ThinkingBlock';
 import { TodoList } from '@/features/chat/TodoList';
 import { ToolGroup } from '@/features/chat/ToolGroup';
-import { COMPACT_WAIT_MARK, compactPhaseOf } from '@/features/chat/compactTexts';
 import { UserMessage } from '@/features/chat/UserMessage';
+import { useSessionRefs } from '@/features/chat/useSessionRefs';
+import { isQueuedEntry } from '@/features/queue/queueTexts';
 import {
   runBody,
   runInputOf,
@@ -67,11 +68,7 @@ import { lockNote } from '@/features/remote/projectAccess';
 import { useSessionAgentName, useSessionProvider } from '@/features/remote/useOperatingMode';
 import type { Provider } from '@/lib/provider';
 import { useProjectIsRemote } from '@/features/remote/useProjectAccess';
-import { useForeignWaiting } from '@/stores/inbox';
-import { useProjectAccessStore } from '@/stores/projectAccess';
 import { useSessionsStore } from '@/stores/sessions';
-import type { WaitingMessage } from '@/lib/bindings/WaitingMessage';
-import { ForeignWaiting } from '@/features/chat/ForeignWaiting';
 import './ChatTimeline.css';
 import { homeIdOf } from '@/lib/sessionHome';
 
@@ -83,7 +80,6 @@ const SURFACE_PADDING_BOTTOM = 12;
 const STICK_TO_BOTTOM_TOLERANCE = 24;
 const LOAD_OLDER_THRESHOLD = 200;
 const WORKING_KEY = 'working';
-const FOREIGN_KEY = 'foreign-waiting';
 
 /** Schlüssel eines einzelnen Aufrufs in `expandedKeys`; Gruppen-Schlüssel kommen aus `buildBlocks`. */
 function toolKey(toolUseId: string): string {
@@ -175,23 +171,20 @@ export function ChatTimeline({
     () => ({ sessionId: session.id, projectId: homeIdOf(session) }),
     [session],
   );
-  // „Session N“ und Session-IDs im Text werden Links (Taiga 108); Namen der Vorhaben für den Tooltip.
-  const projects = useProjectAccessStore((state) => state.projects);
-  const sessionRefs: SessionRefs = useMemo(
-    () => ({
-      sessions,
-      projectId: homeIdOf(session),
-      projectName: (projectId: string): string | null =>
-        projects.find((project) => project.id === projectId)?.name ?? null,
-    }),
-    [sessions, session, projects],
-  );
+  // „Session N“ und Session-IDs im Text werden Links (Taiga 108).
+  const sessionRefs: SessionRefs = useSessionRefs(session, sessions);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef<boolean>(true);
   const layoutMarkRef = useRef<LayoutMark>({ firstSeq: null, scrollHeight: 0 });
 
+  // Wartende eigene Nachrichten stehen in der Warteleiste, nicht im Verlauf (Taiga-Story 458); zugestellt rücken sie
+  // an ihre Stelle.
   const blocks: ChatBlock[] = useMemo(
-    () => buildBlocks(entries, backgroundByToolUseId),
+    () =>
+      buildBlocks(
+        entries.filter((entry: ChatEntry) => !isQueuedEntry(entry)),
+        backgroundByToolUseId,
+      ),
     [entries, backgroundByToolUseId],
   );
   // „Heute“ und „Gestern“ der Tagestrenner gelten für den Zeitpunkt des Öffnens: Ein Verlauf, der über
@@ -202,12 +195,9 @@ export function ChatTimeline({
     [blocks, now, hasMore],
   );
   const isWorking: boolean = session.status === 'starting' || session.status === 'running';
-  // Wartende Nachrichten anderer Sessions stehen als letzter Eintrag der Liste, in der Spalte der Einträge.
-  const foreignWaiting: readonly WaitingMessage[] = useForeignWaiting(session.id);
   // Wartet die Session auf ein Skript, steht unter dem Verlauf dieselbe Zeile mit dem wartenden Befehl.
   const hasWaitLine: boolean = !isWorking && session.awaitedScript !== null;
-  const foreignIndex: number = blocks.length + (isWorking || hasWaitLine ? 1 : 0);
-  const count: number = foreignIndex + (foreignWaiting.length > 0 ? 1 : 0);
+  const count: number = blocks.length + (isWorking || hasWaitLine ? 1 : 0);
 
   // Die Warnung gilt dem React Compiler, den das Projekt nicht nutzt; die Bibliothek schreibt ADR 002 vor.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -215,8 +205,7 @@ export function ChatTimeline({
     count,
     getScrollElement: (): HTMLDivElement | null => scrollRef.current,
     estimateSize: (): number => ESTIMATED_BLOCK_HEIGHT,
-    getItemKey: (index: number): string =>
-      blocks[index]?.key ?? (index === foreignIndex ? FOREIGN_KEY : WORKING_KEY),
+    getItemKey: (index: number): string => blocks[index]?.key ?? WORKING_KEY,
     overscan: OVERSCAN,
     paddingStart: SURFACE_PADDING_TOP + topInset,
     paddingEnd: SURFACE_PADDING_BOTTOM + bottomInset,
@@ -431,12 +420,8 @@ export function ChatTimeline({
             skill={entry.skill}
             comments={entry.comments}
             origin={entry.origin}
-            queued={entry.queued}
             entrySeq={entry.seq}
             discarded={entry.discarded}
-            {...(entry.queued && compactPhaseOf(session) !== null
-              ? { waitMark: COMPACT_WAIT_MARK }
-              : {})}
           />
         );
       case 'text': {
@@ -684,18 +669,8 @@ export function ChatTimeline({
                   style={{ transform: `translateY(${String(item.start + bottomOffset)}px)` }}
                 >
                   <div className="chat-timeline__block" data-seq={blockSeq(blocks[item.index])}>
-                    {item.index === foreignIndex ? (
-                      <ForeignWaiting
-                        sessionId={session.id}
-                        sessions={sessions}
-                        waiting={foreignWaiting}
-                      />
-                    ) : (
-                      <>
-                        {renderTime(blocks[item.index], dividers[item.index] ?? null)}
-                        {renderBlock(blocks[item.index])}
-                      </>
-                    )}
+                    {renderTime(blocks[item.index], dividers[item.index] ?? null)}
+                    {renderBlock(blocks[item.index])}
                   </div>
                 </div>
               ))}

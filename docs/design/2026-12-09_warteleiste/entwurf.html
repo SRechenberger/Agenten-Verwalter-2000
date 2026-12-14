@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf Warteleiste (Taiga 458)</title>
+<style>
+:root {
+  --bg: #f6f6f8; --surface: #ffffff; --raised: #eef0f4; --fg: #1d1f24; --fg2: #4b5060; --muted: #7a8090;
+  --border: #d6d9e0; --accent: #3b6fe0; --wait: #b7791f; --wait-bg: #fdf6e7; --question: #7a4fd0; --question-bg: #f3eefc;
+  --shadow: 0 8px 28px rgba(0,0,0,.18);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15171c; --surface: #1d2027; --raised: #262a33; --fg: #e6e8ee; --fg2: #b3b8c6; --muted: #858b9a;
+    --border: #343946; --accent: #6d97f2; --wait: #e0a94a; --wait-bg: #2c2516; --question: #b293f0; --question-bg: #2a2338;
+    --shadow: 0 8px 28px rgba(0,0,0,.5);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15171c; --surface: #1d2027; --raised: #262a33; --fg: #e6e8ee; --fg2: #b3b8c6; --muted: #858b9a;
+  --border: #343946; --accent: #6d97f2; --wait: #e0a94a; --wait-bg: #2c2516; --question: #b293f0; --question-bg: #2a2338;
+  --shadow: 0 8px 28px rgba(0,0,0,.5);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 32px 0 8px; }
+p.lead { color: var(--fg2); margin: 0 0 8px; max-width: 900px; }
+ul.notes { color: var(--fg2); max-width: 900px; padding-left: 20px; }
+.window { position: relative; display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); height: 560px; }
+.window.wide { max-width: 1100px; }
+.window.narrow { max-width: 620px; }
+.chat { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.tldr { margin: 10px 14px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); color: var(--fg2); font-size: 12px; }
+.timeline { flex: 1; overflow: hidden; padding: 10px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; }
+.msg { max-width: 82%; padding: 8px 10px; border-radius: 8px; }
+.msg.agent { background: var(--raised); }
+.msg.user { align-self: flex-end; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.question { border: 1px solid var(--question); background: var(--question-bg); border-radius: 8px; padding: 10px; }
+.question b { color: var(--question); }
+.question .opts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.question .opts span { border: 1px solid var(--border); background: var(--surface); padding: 3px 8px; border-radius: 5px; font-size: 12px; }
+.composer { margin: 0 14px 12px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--muted); background: var(--surface); }
+.rail { width: 280px; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.rail__head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.rail__head .count { margin-left: auto; color: var(--wait); }
+.rail__body { overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-top: 4px; }
+.hint { background: var(--wait-bg); border: 1px solid color-mix(in srgb, var(--wait) 40%, transparent); border-radius: 6px; padding: 8px; font-size: 12px; }
+.hint button { margin-top: 6px; }
+button { font: inherit; font-size: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); border-radius: 5px; padding: 3px 8px; cursor: pointer; }
+.item { border: 1px dashed var(--wait); border-radius: 6px; padding: 7px 8px; background: var(--surface); font-size: 12px; }
+.item .mark { display: flex; align-items: center; gap: 6px; color: var(--wait); font-size: 11px; margin-bottom: 3px; }
+.item .mark .act { margin-left: auto; color: var(--fg2); background: none; border: none; padding: 0; text-decoration: underline; }
+.item .from a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.item .subj { color: var(--fg2); }
+.notice { font-size: 12px; color: var(--fg2); }
+.tab { position: absolute; top: 58px; right: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--wait) 60%, transparent); border-right: none; border-radius: 6px 0 0 6px; background: var(--wait-bg); color: var(--wait); font-weight: 600; font-size: 12px; }
+.overlay { position: absolute; top: 52px; right: 0; bottom: 70px; width: 280px; z-index: 3; box-shadow: var(--shadow); border-radius: 8px 0 0 8px; overflow: hidden; }
+.overlay .rail { width: 100%; height: 100%; border-left: 1px solid var(--border); }
+.overlay .rail__head button { margin-left: 6px; padding: 0 6px; }
+.label { position: absolute; top: 8px; right: 10px; font-size: 11px; color: var(--muted); z-index: 4; }
+.frames { display: flex; gap: 16px; flex-wrap: wrap; }
+.frames .window { flex: 1 1 300px; }
+</style>
+</head>
+<body>
+<h1>Warteleiste — Entwurf (Taiga-Story 458)</h1>
+<p class="lead">Wartende Nachrichten stehen nicht mehr im Chat, sondern in einer schmalen Spalte am rechten Rand der Chat-Ansicht. Der Verlauf endet mit dem letzten zugestellten Eintrag: Eine offene Frage steht direkt über der Eingabe. Eine Variante, keine Wahl nötig; Grundlage sind Story, Vorgaben des Sprint-Masters und die Entscheidungen W1–W9 des Plans.</p>
+
+<h2>1 · Breites Fenster: 2 eigene und 3 fremde Nachrichten warten, der Agent fragt</h2>
+<div class="window wide">
+  <div class="chat">
+    <div class="tldr">TL;DR · Der Agent hat die Varianten A und B verglichen und fragt, welche er umsetzen soll.</div>
+    <div class="timeline">
+      <div class="msg user">Vergleich bitte beide Varianten, bevor du etwas änderst.</div>
+      <div class="msg agent">Ich habe A und B gegen die Kriterien geprüft. A ist kleiner, B deckt den Gast mit ab.</div>
+      <div class="question"><b>Rückfrage</b> · Welche Variante soll ich umsetzen?
+        <div class="opts"><span>A · kleiner Diff</span><span>B · mit Gast</span><span>Andere …</span></div>
+      </div>
+    </div>
+    <div class="composer">Nachricht an den Agenten …</div>
+  </div>
+  <aside class="rail" aria-label="Warteleiste">
+    <div class="rail__head">⏱ Wartet <span class="count">5</span></div>
+    <div class="rail__body">
+      <div class="group">Deine Nachrichten</div>
+      <div class="hint"><b>Deine 2 Nachrichten warten</b> auf einen freien Platz (Platz 3).<br><button title="Schickt die wartenden Nachrichten dieser Session sofort ab, auch über der Grenze.">Jetzt senden</button></div>
+      <div class="item"><div class="mark">⏱ wartet · Platz 3 <button class="act">Verwerfen</button></div>Nimm danach bitte auch die Doku mit.</div>
+      <div class="item"><div class="mark">⏱ wartet · Platz 3 <button class="act">Verwerfen</button></div>Und denk an den Glossar-Eintrag.</div>
+      <div class="group">Andere Sessions</div>
+      <div class="notice">3 Nachrichten anderer Sessions warten auf diese Session</div>
+      <div class="item"><div class="mark">⏱ bis die Rückfrage beantwortet ist</div><div class="from"><a href="#">#4 Retro-Belege ↗</a></div><div class="subj">Abgleich: ADR 068 hat einen neuen Nachtrag</div></div>
+      <div class="item"><div class="mark">⏱ bis die Rückfrage beantwortet ist</div><div class="from"><a href="#">#1 Sprint-Master ↗</a></div><div class="subj">Regel 4 klargestellt</div></div>
+      <div class="item"><div class="mark">⏱ bis die Rückfrage beantwortet ist</div><div class="from"><a href="#">#7 Master-Vorrang ↗</a></div><div class="subj">Gemeinsame Dateien: Glossar</div></div>
+    </div>
+  </aside>
+</div>
+<ul class="notes">
+  <li>Spalte etwa 280 px, volle Höhe der Chat-Ansicht, scrollt für sich. Verlauf, TL;DR-Karte und Eingabe werden um ihre Breite schmaler.</li>
+  <li>Oben die eigenen Nachrichten mit dem Text aus <code>QueuedHint</code> und „Jetzt senden“; <code>QueuedHint</code> steht nicht mehr über der Eingabe. Je Nachricht die Marke wie heute („wartet · Platz n“, im Compact die Compact-Marke) und „Verwerfen“.</li>
+  <li>Darunter die fremden Nachrichten mit dem Hinweis aus <code>foreignWaitingNoticeText</code>, Absender als Sprung (wie heute <code>SessionMessage</code>), Betreff und Grund (<code>waitsForText</code>), ohne „Verwerfen“.</li>
+  <li>Wartet nichts, gibt es weder Spalte noch Rand noch Platz.</li>
+</ul>
+
+<h2>2 · Schmales Fenster (Container <code>main</code> ≤ 900 px): eingeklappt und aufgeklappt</h2>
+<div class="frames">
+  <div class="window narrow">
+    <span class="label">eingeklappt</span>
+    <div class="chat">
+      <div class="tldr">TL;DR · Der Agent fragt, welche Variante er umsetzen soll.</div>
+      <div class="timeline">
+        <div class="msg agent">A ist kleiner, B deckt den Gast mit ab.</div>
+        <div class="question"><b>Rückfrage</b> · Welche Variante soll ich umsetzen?<div class="opts"><span>A</span><span>B</span><span>Andere …</span></div></div>
+      </div>
+      <div class="composer">Nachricht an den Agenten …</div>
+    </div>
+    <button class="tab" title="5 Nachrichten warten · Warteleiste öffnen">⏱ 5</button>
+  </div>
+  <div class="window narrow">
+    <span class="label">aufgeklappt (Klick auf die Marke)</span>
+    <div class="chat">
+      <div class="tldr">TL;DR · Der Agent fragt, welche Variante er umsetzen soll.</div>
+      <div class="timeline">
+        <div class="msg agent">A ist kleiner, B deckt den Gast mit ab.</div>
+        <div class="question"><b>Rückfrage</b> · Welche Variante soll ich umsetzen?<div class="opts"><span>A</span><span>B</span><span>Andere …</span></div></div>
+      </div>
+      <div class="composer">Nachricht an den Agenten …</div>
+    </div>
+    <div class="overlay">
+      <aside class="rail" aria-label="Warteleiste">
+        <div class="rail__head">⏱ Wartet <span class="count">5</span><button title="Einklappen">×</button></div>
+        <div class="rail__body">
+          <div class="group">Deine Nachrichten</div>
+          <div class="hint"><b>Deine 2 Nachrichten warten</b> auf einen freien Platz (Platz 3).<br><button>Jetzt senden</button></div>
+          <div class="item"><div class="mark">⏱ wartet · Platz 3 <button class="act">Verwerfen</button></div>Nimm danach bitte auch die Doku mit.</div>
+          <div class="group">Andere Sessions</div>
+          <div class="item"><div class="mark">⏱ bis die Rückfrage beantwortet ist</div><div class="from"><a href="#">#4 Retro-Belege ↗</a></div><div class="subj">Abgleich: ADR 068 …</div></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+<ul class="notes">
+  <li>Eingeklappt: eine Marke am rechten Rand unter der TL;DR-Karte mit Uhr und Anzahl (eigene + fremde). Sie verdeckt die Eingabe nicht.</li>
+  <li>Aufgeklappt: dieselbe Leiste als Überlagerung über dem rechten Teil des Verlaufs; Marke, × oder Escape klappt sie wieder ein. Der Zustand wird nicht gespeichert.</li>
+  <li>Breite des Umschlags wie im Kopf der Session (<code>@container main (max-width: 900px)</code>); Prüfgröße 900 × 700 mit Terminal-Dock rechts.</li>
+</ul>
+</body>
+</html>

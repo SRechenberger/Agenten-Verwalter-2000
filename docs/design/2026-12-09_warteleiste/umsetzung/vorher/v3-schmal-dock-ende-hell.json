@@ -1,0 +1,88 @@
+{
+ "fenster": [
+  900,
+  700
+ ],
+ "theme": "system",
+ "chat": {
+  "top": 181,
+  "bottom": 700,
+  "scrollTop": 2581,
+  "scrollHeight": 3100,
+  "clientHeight": 519,
+  "amEnde": true
+ },
+ "frage": {
+  "top": -1748,
+  "bottom": -1341,
+  "sichtbar": false,
+  "unterkanteUeberRandPx": 1522
+ },
+ "eintraegeNachFrage": 3,
+ "eintraege": [
+  [
+   "HEUTE, MITTWOCH 09.12. 17:21 Bau bitte d",
+   -2272,
+   156,
+   false
+  ],
+  [
+   "17:22 Ich lese zuerst ChatTimeline.tsx, ",
+   -2116,
+   121,
+   false
+  ],
+  [
+   "17:23 Werkzeuge 3 Aufrufe",
+   -1995,
+   33,
+   false
+  ],
+  [
+   "17:28 Die eigenen wartenden Nachrichten ",
+   -1962,
+   196,
+   false
+  ],
+  [
+   "17:29 Claude wartet auf deine Entscheidu",
+   -1766,
+   439,
+   false
+  ],
+  [
+   "18:47 wartet · Platz 1 Noch zur Wartelei",
+   -1327,
+   341,
+   false
+  ],
+  [
+   "18:50 wartet · Platz 1 Und noch etwas: D",
+   -986,
+   319,
+   false
+  ],
+  [
+   "3 Nachrichten anderer Sessions warten au",
+   -667,
+   1100,
+   true
+  ]
+ ],
+ "queuedHint": [
+  233,
+  452,
+  294,
+  69
+ ],
+ "queuedHintText": "Deine 2 Nachrichten warten auf einen freien Platz (Platz 1). Jetzt senden",
+ "foreignNotice": "3 Nachrichten anderer Sessions warten auf diese Session",
+ "wartemarken": [
+  "wartet · Platz 1",
+  "wartet · Platz 1",
+  "3 Nachrichten anderer Sessions warten auf diese Session",
+  "Platz 1",
+  "Platz 1",
+  "Platz 1"
+ ]
+}
