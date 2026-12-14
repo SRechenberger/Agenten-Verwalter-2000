@@ -6778,6 +6778,8 @@ mod tests {
     use crate::db::session_inbox;
     use crate::implementation::wake;
 
+    mod master_queue;
+
     fn entries_without_time() -> Vec<ChatEntry> {
         old_payloads()
             .into_iter()
@@ -7062,7 +7064,7 @@ mod tests {
             },
             key: station_id.to_owned(),
             start: Start::Countdown,
-            master_message: false,
+            master: false,
         };
         let gate = registry.provider_gate(&[waiter(&ids[0]), waiter(&ids[1])]);
         assert_eq!(
@@ -8374,7 +8376,7 @@ mod tests {
             .waiters(1e12)
             .iter()
             .find(|waiter| waiter.entry.session_id.as_deref() == Some(session_id))
-            .map(|waiter| waiter.master_message)
+            .map(|waiter| waiter.master)
     }
 
     #[test]
@@ -8403,13 +8405,14 @@ mod tests {
     }
 
     #[test]
-    fn a_message_to_a_master_outside_the_project_of_its_implementation_does_not_count() {
+    fn a_message_to_a_master_outside_the_project_of_its_implementation_counts() {
+        // Master ist eine Session-ID (`master_sessions`); das Vorhaben der Session spielt keine Rolle.
         let registry = registry_with_message_to_master("q", None, None);
-        assert_eq!(master_message_of(&registry, "m"), Some(false));
+        assert_eq!(master_message_of(&registry, "m"), Some(true));
     }
 
     #[test]
-    fn a_due_resume_is_collected_without_any_further_event_and_is_no_master_message() {
+    fn a_due_resume_is_collected_without_any_further_event_and_is_a_master_waiter() {
         // V155: Der Zeitgeber löst nur einen Durchgang aus; der sammelt das fällige Fortsetzen selbst.
         let registry = registry_with_message_to_master("p", None, None);
         {
@@ -8427,10 +8430,7 @@ mod tests {
             .find(|waiter| waiter.entry.session_id.as_deref() == Some("m"))
             .expect("fälliges Fortsetzen gesammelt");
         assert_eq!(resume.entry.kind, slots::QueueKind::Resume);
-        assert!(
-            !resume.master_message,
-            "ein Fortsetzen des Masters rückt nicht vor"
-        );
+        assert!(resume.master, "ein Fortsetzen des Masters rückt vor");
         // Noch nicht fällig: kein Wartender.
         assert!(
             !registry

@@ -13,6 +13,7 @@ use super::model::{ImplementationView, PhaseView, StationView, station_label};
 use super::{Countdowns, schedule, start};
 use crate::projects::model::ProjectPriority;
 use crate::sessions::model::SessionStatus;
+use crate::settings::model::MasterQueue;
 use crate::usage::QuotaHold;
 
 // Ein Wartender, wie die Liste der Warteschlange ihn zeigt (ADR 068). `position` ist 1-basiert, 0 bei
@@ -38,7 +39,7 @@ pub struct QueueEntry {
     #[ts(type = "number")]
     pub since_ms: f64,
     /// Eine eigene Nachricht des Benutzers (Taiga-Story 190), keine Nachricht einer Session: Nur sie
-    /// lässt sich mit „Jetzt senden“ freigeben, und `rank` rückt sie vor wie eine Master-Nachricht.
+    /// lässt sich mit „Jetzt senden“ freigeben, und `rank` rückt sie vor die Wartenden ihres Vorhabens.
     pub from_user: bool,
 }
 
@@ -53,7 +54,8 @@ pub enum QueueKind {
 
 // Die Warteschlange über alle Vorhaben (`agent_queue`): Grenze (`None` = unbegrenzt), belegte Plätze
 // und die Wartenden in der Reihenfolge, in der sie nachrücken. `quota_until`: ISO-Zeit des Halts bei
-// knappem Kontingent, gesetzt, solange er gilt und mindestens eine Station deshalb wartet.
+// knappem Kontingent, gesetzt, solange er gilt und mindestens eine Station deshalb wartet. `masters`:
+// laufende Master, die unter „Außerhalb der Warteschlange“ nicht als belegt zählen (sonst 0).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentQueue {
@@ -63,6 +65,8 @@ pub struct AgentQueue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub quota_until: Option<String>,
+    #[serde(default)]
+    pub masters: u32,
 }
 
 /// Eine Zeile der Belegung je Anbieter in der Leiste (ADR 083): Claude, Codex oder ein Endpunkt.
@@ -98,11 +102,25 @@ pub struct ProviderGate {
     pub providers: HashMap<String, String>,
     /// Der Anbieter, dessen Kontingent knapp ist: Nur seine Stationen hält der Halt (A11).
     pub scarce: Option<String>,
+    /// Die Master-Sessions (`SessionRegistry::master_sessions`) und wie sie zur Warteschlange stehen
+    /// (ADR 068, Nachtrag „Master-Sessions“).
+    pub master_queue: MasterQueue,
+    pub masters: HashSet<String>,
+    /// Nur `First`, nur für `claim_session_with`: Master, die warten und den Platz bekämen (nicht
+    /// pausiert, nicht gesperrt). Eine Zustellung an einen Nicht-Master überholt sie nicht.
+    pub masters_waiting: Vec<String>,
+    /// Nur `Outside`: Zahl der laufenden Master, die nicht als belegt zählen, für die Anzeige.
+    pub masters_running: u32,
 }
 
 impl ProviderGate {
     fn limit_of(&self, provider: &str) -> Option<u32> {
         self.limits.get(provider).copied()
+    }
+
+    /// Ein Master, der unter `Outside` ohne Platz und ohne Grenze startet.
+    fn is_outside(&self, key: &str) -> bool {
+        self.master_queue == MasterQueue::Outside && self.masters.contains(key)
     }
 }
 
@@ -125,35 +143,43 @@ pub struct Waiter {
     /// Was der Anspruch belegt: die Station (Countdown, Neustart) oder die Session.
     pub key: String,
     pub start: Start,
-    /// Eine Nachricht an den Master einer laufenden Umsetzung (nicht fertig, nicht abgebrochen)
-    /// desselben Vorhabens: `rank` rückt sie vor die übrigen Wartenden dieses Vorhabens (ADR 068, D5).
-    pub master_message: bool,
+    /// Ein Wartender einer Master-Session (`SessionRegistry::master_sessions`): Nachricht, eigene
+    /// Nachricht, Fortsetzen oder Compact. `rank` stellt ihn vor alle anderen (ADR 068, Nachtrag
+    /// „Master-Sessions“). Eine Station ist nie Master.
+    pub master: bool,
 }
 
 impl Waiter {
-    /// Rückt in `rank` vor die übrigen Wartenden seines Vorhabens: eine Nachricht an einen Master oder
-    /// eine eigene Nachricht des Benutzers (Taiga-Story 190).
+    /// Rückt in `rank` vor die übrigen Wartenden seines Vorhabens: eine eigene Nachricht des Benutzers
+    /// (Taiga-Story 190).
     fn advances(&self) -> bool {
-        self.master_message || self.entry.from_user
+        self.entry.from_user
     }
 }
 
-/// Reihenfolge (Regel c): Stufe des Vorhabens (hoch vor normal vor niedrig), dann der Vorrang der
-/// Station (höher zuerst; Nachrichten und Fortsetzen 0), dann wer früher wartet. Stabil: Gleiche
-/// behalten die Reihenfolge, in der sie gesammelt wurden (nach dem App-Start die Planreihenfolge).
-/// Kein Altern. Bei gleicher Stufe und gleichem Vorrang rückt ein Fortsetzen vor die erste Station
-/// (auch Neustart) seiner Gruppe und überholt die Nachrichten dahinter, gleich wie lange sie warten
-/// (`advance_resumes`, Taiga #227): Eine pausierte Session hielt früher ihren Platz und kam so vor
-/// jeder neuen Station wieder; jetzt hält sie keinen. Sonst gilt die Wartezeit. Danach rückt jede
-/// Nachricht an einen Master (`master_message`) und jede eigene Nachricht des Benutzers
-/// (`QueueEntry::from_user`, Taiga-Story 190; `Waiter::advances`) direkt vor den besten Wartenden,
-/// der in ihrem Vorhaben vor ihr liegt und keine solche Nachricht ist; mehrere behalten ihre
-/// Reihenfolge. Die Vorhaben behalten ihre Reihenfolge, gemessen an ihrem besten Wartenden: Die
-/// Nachricht nimmt den Platz des besten Wartenden ihres Vorhabens ein, der keine Master-Nachricht
-/// ist, und überholt nie einen Wartenden eines anderen Vorhabens, der vor diesem steht; die
-/// Wartenden dahinter, auch anderer Vorhaben, rücken nach hinten. Setzt die Plätze 1-basiert.
+/// Reihenfolge (Regel c): Zuerst alle Wartenden einer Master-Session (`Waiter::master`), über alle Stufen
+/// und Vorhaben, untereinander nach Wartezeit (ADR 068, Nachtrag „Master-Sessions“). Für die übrigen
+/// gilt: Stufe des Vorhabens (hoch vor normal vor niedrig), dann der Vorrang der Station (höher zuerst;
+/// Nachrichten und Fortsetzen 0), dann wer früher wartet. Stabil: Gleiche behalten die Reihenfolge, in
+/// der sie gesammelt wurden (nach dem App-Start die Planreihenfolge). Kein Altern. Bei gleicher Stufe und
+/// gleichem Vorrang rückt ein Fortsetzen vor die erste Station (auch Neustart) seiner Gruppe und
+/// überholt die Nachrichten dahinter, gleich wie lange sie warten (`advance_resumes`, Taiga #227): Eine
+/// pausierte Session hielt früher ihren Platz und kam so vor jeder neuen Station wieder; jetzt hält sie
+/// keinen. Sonst gilt die Wartezeit. Danach rückt jede eigene Nachricht des Benutzers
+/// (`QueueEntry::from_user`, Taiga-Story 190; `Waiter::advances`) direkt vor den besten Wartenden, der in
+/// ihrem Vorhaben vor ihr liegt und keine solche Nachricht ist; mehrere behalten ihre Reihenfolge. Die
+/// Vorhaben behalten ihre Reihenfolge, gemessen an ihrem besten Wartenden: Die Nachricht nimmt den Platz
+/// des besten Wartenden ihres Vorhabens ein, der keine eigene Nachricht ist, und überholt nie einen
+/// Wartenden eines anderen Vorhabens, der vor diesem steht; die Wartenden dahinter, auch anderer
+/// Vorhaben, rücken nach hinten. Setzt die Plätze 1-basiert.
 pub fn rank(waiters: &mut Vec<Waiter>) {
-    waiters.sort_by(|left: &Waiter, right: &Waiter| {
+    let (mut masters, mut others): (Vec<Waiter>, Vec<Waiter>) = std::mem::take(waiters)
+        .into_iter()
+        .partition(|waiter: &Waiter| waiter.master);
+    masters.sort_by(|left: &Waiter, right: &Waiter| {
+        left.entry.since_ms.total_cmp(&right.entry.since_ms)
+    });
+    others.sort_by(|left: &Waiter, right: &Waiter| {
         left.entry
             .priority
             .cmp(&right.entry.priority)
@@ -165,8 +191,10 @@ pub fn rank(waiters: &mut Vec<Waiter>) {
             )
             .then(left.entry.since_ms.total_cmp(&right.entry.since_ms))
     });
-    advance_resumes(waiters);
-    advance_master_messages(waiters);
+    advance_resumes(&mut others);
+    advance_own_messages(&mut others);
+    waiters.extend(masters);
+    waiters.extend(others);
     renumber(
         waiters
             .iter_mut()
@@ -201,10 +229,10 @@ fn advance_resumes(waiters: &mut [Waiter]) {
 }
 
 /// Rein: ordnet die schon nach Stufe, Vorrang und Wartezeit sortierten Wartenden um. Vor dem ersten
-/// Wartenden eines Vorhabens, der keine Master-Nachricht ist, stehen danach alle Master-Nachrichten
+/// Wartenden eines Vorhabens, der keine eigene Nachricht ist, stehen danach alle eigenen Nachrichten
 /// dieses Vorhabens in ihrer bisherigen Reihenfolge; die übrigen Wartenden behalten ihre Reihenfolge
 /// zueinander (sie rücken nur nach hinten, wo Nachrichten vor sie treten).
-fn advance_master_messages(waiters: &mut Vec<Waiter>) {
+fn advance_own_messages(waiters: &mut Vec<Waiter>) {
     if !waiters.iter().any(Waiter::advances) {
         return;
     }
@@ -429,6 +457,14 @@ impl Countdowns {
                 paused.push(waiter.entry);
                 continue;
             }
+            // Ein Master unter `Outside` braucht keinen Platz und keine Grenze; sein Anspruch zählt nicht
+            // (`outside_claims`), schützt ihn aber vor einem zweiten Start.
+            if gate.is_outside(&waiter.key) {
+                self.outside_claims.insert(waiter.key.clone());
+                self.waiting_since.remove(&waiter.key);
+                claimed.push((waiter, 0));
+                continue;
+            }
             let holds = busy.contains(&waiter.key);
             let provider: Option<String> = gate.providers.get(&waiter.key).cloned();
             // A11: Der Halt hält nur Stationen des Anbieters, dessen Kontingent knapp ist.
@@ -499,6 +535,7 @@ impl Countdowns {
                 .as_ref()
                 .filter(|_| quota_held)
                 .map(|hold: &QuotaHold| hold.until.clone()),
+            masters: gate.masters_running,
         };
         Some(claimed)
     }
@@ -528,20 +565,37 @@ impl Countdowns {
         if self.releases != seen {
             return None;
         }
-        if self.claims.contains(session_id) {
+        if self.claims.contains(session_id) || self.outside_claims.contains(session_id) {
             return Some(false);
+        }
+        // Ein Master unter `Outside` startet sofort, ohne Platz und ohne Grenze.
+        if gate.is_outside(session_id) {
+            self.outside_claims.insert(session_id.to_owned());
+            return Some(true);
         }
         let provider: Option<&String> = gate.providers.get(session_id);
         if !busy.iter().any(|id: &String| id == session_id) {
-            let provider_full = provider.is_some_and(|provider: &String| {
-                let used = self
-                    .used_by_provider(busy, gate)
-                    .get(provider)
-                    .copied()
-                    .unwrap_or(0);
-                !has_room(gate.limit_of(provider), used as usize)
-            });
-            if !has_room(limit, self.used(busy)) || provider_full {
+            let used_by = self.used_by_provider(busy, gate);
+            let has_provider_room = |provider: Option<&String>| {
+                provider.is_none_or(|provider: &String| {
+                    has_room(
+                        gate.limit_of(provider),
+                        used_by.get(provider).copied().unwrap_or(0) as usize,
+                    )
+                })
+            };
+            if !has_room(limit, self.used(busy)) || !has_provider_room(provider) {
+                return Some(false);
+            }
+            // `First`: Ein wartender Master, der den Platz bekäme, geht vor; ein Master selbst
+            // beansprucht wie bisher.
+            if !gate.masters.contains(session_id)
+                && gate.masters_waiting.iter().any(|master: &String| {
+                    !busy.contains(master)
+                        && !self.claims.contains(master)
+                        && has_provider_room(gate.providers.get(master))
+                })
+            {
                 return Some(false);
             }
         }
@@ -556,7 +610,7 @@ impl Countdowns {
     /// Gibt den Anspruch einer Session frei, nach dem Senden oder sofort bei einem Fehler. Ab dann
     /// zählt die Session nach ihrem Status.
     pub fn release_session(&mut self, session_id: &str) {
-        if self.claims.remove(session_id) {
+        if self.claims.remove(session_id) | self.outside_claims.remove(session_id) {
             self.releases += 1;
         }
     }
@@ -617,7 +671,10 @@ impl Countdowns {
     }
 
     fn is_claimed(&self, key: &str) -> bool {
-        self.running.contains_key(key) || self.starting.contains(key) || self.claims.contains(key)
+        self.running.contains_key(key)
+            || self.starting.contains(key)
+            || self.claims.contains(key)
+            || self.outside_claims.contains(key)
     }
 }
 
@@ -673,7 +730,7 @@ pub fn station_waiters(
         },
         key: station.id.clone(),
         start,
-        master_message: false,
+        master: false,
     };
     for phase in &view.phases {
         for station in phase.stations.iter().filter(|station| station.restarting) {

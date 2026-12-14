@@ -113,6 +113,9 @@ pub struct Countdowns {
     // Ab hier das Tor (ADR 068).
     /// Sessions, die gerade über das Tor starten (Zustellung, Fortsetzen, erste Nachricht).
     claims: HashSet<String>,
+    /// Master unter „Außerhalb der Warteschlange“, die gerade über das Tor starten: Sie zählen nicht als
+    /// belegt, sind aber beansprucht und starten nicht zweimal.
+    outside_claims: HashSet<String>,
     /// Startende Station → ihre schon gebundene Session; die Session zählt dann nicht doppelt.
     bound: HashMap<String, String>,
     /// Umsetzungen, deren bereite Stationen in diesem Lauf der App warten dürfen.
@@ -1297,20 +1300,34 @@ pub fn station_session_ended(
         eprintln!("Zeitgeber nach der Kontingent-Pause nicht scharf geschaltet: {error}");
     }
     let registry = app.state::<SessionRegistry>();
-    let scheduled =
-        registry
-            .implementation_view(implementation_id)
-            .and_then(|view: ImplementationView| {
-                if resumes_queue(&view) {
-                    start::schedule_ready(app, implementation_id).map(|_next: Vec<StationRef>| ())
-                } else {
-                    start::refill(app);
-                    Ok(())
-                }
-            });
-    // Auch wenn das Planen scheitert: Der Master erfährt vom Zugende.
-    let woken = wake_master_after_turn(app, implementation_id, session_id, false);
-    scheduled.and(woken)
+    wake_then_schedule(
+        || wake_master_after_turn(app, implementation_id, session_id, false),
+        || {
+            registry
+                .implementation_view(implementation_id)
+                .and_then(|view: ImplementationView| {
+                    if resumes_queue(&view) {
+                        start::schedule_ready(app, implementation_id)
+                            .map(|_next: Vec<StationRef>| ())
+                    } else {
+                        start::refill(app);
+                        Ok(())
+                    }
+                })
+        },
+    )
+}
+
+/// Am Zugende einer Station: erst den Master wecken, dann den Durchgang planen (Taiga 424). Die
+/// Weck-Nachricht liegt so schon in der Warteschlange, wenn der Durchgang den frei gewordenen Platz
+/// vergibt; unter „Vorrang vor allen“ bekommt ihn der Master. Beide laufen auch, wenn der andere
+/// scheitert; ein Fehler des Planens geht dem des Weckens vor.
+fn wake_then_schedule(
+    wake: impl FnOnce() -> Result<(), CommandError>,
+    schedule: impl FnOnce() -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
+    let woken = wake();
+    schedule().and(woken)
 }
 
 /// Die Session einer Station pausiert neu am Kontingent: Sperren nacheinander, nie zugleich — erst die

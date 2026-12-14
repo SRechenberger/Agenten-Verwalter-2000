@@ -49,6 +49,7 @@ pub async fn settings_update(
             | SettingsChange::MaxAgentsClaude { .. }
             | SettingsChange::MaxAgentsCodex { .. }
             | SettingsChange::QuotaHoldPercent { .. }
+            | SettingsChange::MasterQueue { .. }
             | SettingsChange::OperatingMode { .. }
     );
     let changes_worktree_space = changes_worktree_space(&change);

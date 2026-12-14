@@ -613,6 +613,7 @@ fn queue_of_two_projects() -> AgentQueue {
             entry(3, PROJECT),
         ],
         quota_until: None,
+        masters: 0,
     }
 }
 
