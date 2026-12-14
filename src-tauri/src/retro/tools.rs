@@ -37,8 +37,8 @@ pub const TOOLS_FILE: &str = "werkzeuge.md";
 /// Unterordner des Retro-Ordners für die erkannten Inline-Skripte.
 pub const SCRIPTS_DIR: &str = "skripte";
 
-const BASH_TOOL: &str = "Bash";
-const POWERSHELL_TOOL: &str = "PowerShell";
+pub(super) const BASH_TOOL: &str = "Bash";
+pub(super) const POWERSHELL_TOOL: &str = "PowerShell";
 const WRITE_TOOL: &str = "Write";
 const SKILL_TOOL: &str = "Skill";
 const AGENT_TOOL: &str = "Agent";
@@ -450,7 +450,18 @@ fn build_call(
         .map_or(source.target, |summary: &ToolSummary| {
             summary.input.as_str()
         });
-    let labels = describe(source.tool, source.target, input, normalizer);
+    let mut labels = describe(source.tool, source.target, input, normalizer);
+    let status = call_status(source, traces, normalizer);
+    // Das Ende eines fehlgeschlagenen Shell-Aufrufs setzt den Exit-Code; `display` zeigt nur den Anfang.
+    if matches!(status, CallStatus::Failed(_))
+        && let Some(last_line) = traces.tool_last_lines.get(source.tool_use_id)
+    {
+        let _ = write!(
+            labels.display,
+            " · letzte Zeile: `{}`",
+            normalizer.full(last_line)
+        );
+    }
     let script = source
         .summary
         .and_then(|_: &ToolSummary| detect_script(source.tool, input, normalizer));
@@ -461,7 +472,7 @@ fn build_call(
         display: labels.display,
         family: labels.family,
         exact_key: labels.exact_key,
-        status: call_status(source, traces, normalizer),
+        status,
         output_chars: source
             .summary
             .map_or(0, |summary: &ToolSummary| summary.output_chars),
@@ -477,16 +488,19 @@ fn call_status(
     traces: &RuleTraces,
     normalizer: &Normalizer,
 ) -> CallStatus {
-    let clip = |text: &str| shorten(&normalizer.full(text), SPUR_TEXT_MAX_CHARS);
     if let Some(block) = traces.block_reason(source.tool_use_id) {
-        return CallStatus::Blocked(clip(&block.reason));
+        return CallStatus::Blocked(shorten(
+            &normalizer.full(&block.reason),
+            SPUR_TEXT_MAX_CHARS,
+        ));
     }
     match source.state {
         ToolState::Failed => CallStatus::Failed(
             traces
                 .tool_errors
                 .get(source.tool_use_id)
-                .map(|text: &String| clip(text))
+                // Nur Pfade: `normalizer.full` machte aus `Exit code 143` ein `Exit code <N>`.
+                .map(|text: &String| shorten(&normalizer.paths(text), SPUR_TEXT_MAX_CHARS))
                 .unwrap_or_default(),
         ),
         ToolState::Interrupted => CallStatus::Interrupted,
@@ -961,6 +975,7 @@ mod tests {
             skills: BTreeMap::new(),
             hook_blocks: Vec::new(),
             tool_errors: BTreeMap::new(),
+            tool_last_lines: BTreeMap::new(),
         };
         let identity = SessionIdentity {
             number: 1,
@@ -1047,5 +1062,63 @@ mod tests {
             normalizer.replace_paths("/home/alice/proj/a /home/alice/b"),
             "<WS>/a ~/b"
         );
+    }
+
+    /// Die Spurzeile eines einzelnen fehlgeschlagenen Aufrufs `t1`.
+    fn failed_call_line(tool: &str, input: &str, error: &str, last_line: Option<&str>) -> String {
+        let entries = [ChatEntry::Tool {
+            seq: 1,
+            tool_use_id: "t1".to_owned(),
+            tool: tool.to_owned(),
+            target: input.to_owned(),
+            state: ToolState::Failed,
+            at: None,
+            description: None,
+        }];
+        let traces = RuleTraces {
+            skills: BTreeMap::new(),
+            hook_blocks: Vec::new(),
+            tool_errors: BTreeMap::from([("t1".to_owned(), error.to_owned())]),
+            tool_last_lines: last_line
+                .map(|line: &str| BTreeMap::from([("t1".to_owned(), line.to_owned())]))
+                .unwrap_or_default(),
+        };
+        let identity = SessionIdentity {
+            number: 1,
+            id: "id",
+            name: "x",
+        };
+        let trace = build_trace(
+            &identity,
+            &entries,
+            &HashMap::new(),
+            &traces,
+            Path::new("/ws"),
+            None,
+        );
+        super::call_line(&trace.steps[0].calls[0])
+    }
+
+    #[test]
+    fn failed_shell_call_trace_shows_its_last_line() {
+        let line = failed_call_line("Bash", "a=1\nwait $mb", "Exit code 2", Some("ls x"));
+        assert!(
+            line.starts_with("1. Bash `a=1` (+1 Zeilen) · letzte Zeile: `ls x` · FEHLER: "),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn failed_call_without_stored_last_line_keeps_its_trace_line() {
+        let line = failed_call_line("Read", "a.rs", "Exit code 2", None);
+        assert!(line.starts_with("1. Read a.rs · FEHLER: "), "{line}");
+        let line = failed_call_line("Bash", "ls x", "Exit code 2", None);
+        assert!(line.starts_with("1. Bash `ls x` · FEHLER: "), "{line}");
+    }
+
+    #[test]
+    fn exit_code_stays_readable_in_the_trace() {
+        let line = failed_call_line("Bash", "ls x", "Exit code 143", None);
+        assert!(line.contains("FEHLER: Exit code 143"), "{line}");
     }
 }

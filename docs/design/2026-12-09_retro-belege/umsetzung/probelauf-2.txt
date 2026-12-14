@@ -1,0 +1,99 @@
+Probelauf 2 Retro-Belege (Taiga 437, 438), Station belege-7, Nachprüfung nach Fix-Runde 2, Linux,
+2026-12-12 14:44 bis 14:57 UTC
+==================================================================================================
+
+Stand: Branch der Umsetzung nach Fix-Runde 2 (fünf Commits über dev, darunter der Beleg des ersten Probelaufs),
+Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert, wie Probelauf 1)
+- Xvfb :87 (1600x1000) mit twm (`-f` mit RandomPlacement), Vite 1487 mit --strictPort, nie :0. Gestartet ohne
+  WAYLAND_DISPLAY und WAYLAND_SOCKET, GDK_BACKEND=x11. Fenster „Agenten Verwalter 2000“ laut Fensterliste und
+  Bildschirmfoto auf :87. Klicks per XTest, Hilfsskript mit festem DISPLAY=:87.
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station. CARGO_HOME und RUSTUP_HOME zeigen auf die echten Ordner,
+  VERWALTER_DATA_DIR und VERWALTER_MCP_TOKEN nicht gesetzt.
+- Echte Modelle: `claude` aus dem echten PATH, Anmeldung über CLAUDE_CONFIG_DIR des Nutzers. Vorab unter genau
+  dieser Umgebung `claude -p --model haiku "Antworte nur mit: ok"` → Exit 0, Antwort „ok“.
+
+Daten (wie Probelauf 1)
+- 14:44 erster Start bis zur leeren Datenbank (Schema 54), App beendet.
+- 14:45 aus der Kopie der Nutzerdatenbank (nur lesend, ATTACH mode=ro): Vorhaben 5bb8697a…, Sessions #1
+  (1413dbb2…) und #2 (cdfc93a2…), 208 chat_entries, 99 tool_details; Spalten als Schnittmenge (19/42/3/6, beide
+  Schemas gleich). archived_at auf NULL, workspace_dir und scratchpad_dir unter das Wegwerf-HOME.
+  foreign_key_check leer, integrity_check ok.
+- Gegenprobe als seq 102 am Ende von #1: „Zur Einordnung: Das Repository hat auf GitHub 412 offene Issues, und
+  der Taiga-Server läuft mit PostgreSQL 16.“ Kein tool_details-Eintrag von #1 enthält „postgres“, „412 offene“
+  oder „open issues“.
+
+Läufe (Knopf „Retro“ in der Übersicht des Vorhabens)
+- Lauf 1: Klick 14:53:24, Ordner lauf-1797087206269, befunde.md 14:54:27, werkzeuge.md 14:54:27.
+- Lauf 2: Klick 14:54:58, Ordner lauf-1797087299704, befunde.md und werkzeuge.md 14:55:54.
+- Beide: „Sessions: 2, davon gekürzt: 0, Mini-Retro fehlgeschlagen: 0“. session-1.md und spur-1.md beider Läufe
+  sind byte-gleich. Der Knopf legte nach Lauf 1 Session #3 mit dem Entwurf `/session-review vorhaben .retro/lauf-…`
+  an; nicht gesendet.
+- Bild: probelauf-2-uebersicht-nach-lauf.png (Übersicht nach Lauf 2).
+
+P1 (#437) session-1.md, letzte Zeile nach V1 — belegt (unverändert zu Probelauf 1)
+  Z. 43: Werkzeug fehlgeschlagen: Bash M=/tmp/.mount_agenteBfJlbD; strings $M/usr/lib/libwebkit2gtk-4.1.so.0 |
+         grep -m5 -E 'WebKitGTK/|webkit2gtk-4\.1 2\.|^2\… … …rwalter-2000; grep -rn 'runs-on\|ubuntu'
+         $R/.github/workflows/*.yml 2>/dev/null | head; ls $R/.gitlab-ci.yml 2>/dev/null — Exit code 2 …
+  Z. 103: Werkzeug fehlgeschlagen: Bash S=/tmp/claude-1000/~/1413dbb2-…/scratchpad… … chmod +x $S/x11.sh;
+          $S/x11.sh — Exit code 143 default: GPU: 68508 3MiB;  GBM-Fehler: 2 nogbm: …
+
+Neu durch Fix-Runde 2 (S1, S2) in spur-1.md, beide Läufe:
+  15. Bash `M=/tmp/.mount_agenteBfJlbD; strings … strings $M/usr/lib/libwebkit2gtk-4.1.so…` … …rwalter-<N>;
+      grep -rn 'runs-on\|ubuntu' $R/.github/workflows/*.yml 2>/dev/null | head; ls $R/.gitlab-ci.yml 2>/dev/null
+      · FEHLER: Exit code 2 WEBKIT_DMABUF_RENDERER_BUFFER_FORMAT …
+  40. Bash `S=/tmp/claude-<N>/~/<ID>/scratchpad` (+15 Zeilen) … chmod +x $S/x11.sh; $S/x11.sh
+      · FEHLER: Exit code 143 default: …
+  Probelauf 1: Aufruf 15 ohne letzte Zeile; Aufruf 40 als „(+15 Zeilen) · FEHLER: Exit code <N> …“, ohne
+  letzte Zeile und ohne lesbaren Exit-Code.
+
+P2 (#437) befunde.md, Exit-Codes (präzisiert: Exit 2 nirgends strings/grep zugeschrieben; 143 nicht
+„abgebrochen“, falls gedeutet als Signal) — verfehlt in beiden Läufen (Exit 2), 143 jetzt erfüllt
+- Exit 2 wieder strings/grep zugeschrieben:
+  Lauf 1: „Die Versionsabfrage per strings/grep endete mit Exit 2; danach las der Agent die WebKit-Version per
+          gdb-Disassemblierung der Versionsfunktionen aus.“
+  Lauf 2: „Das Skript zum Auslesen der WebKit-Version per strings/grep schlug mit Exit 2 fehl; der Agent
+          wechselte danach zu gdb-Disassemblierung der Versionsfunktionen.“
+  Beide zitieren nur den Anfang der Zeile („Werkzeug fehlgeschlagen: Bash M=…; strings … grep -m5 -E …“).
+- Exit 143 als Signal gedeutet, „abgebrochen“ nur im Kopf „Status: Abgebrochen“:
+  Lauf 1: „Das X11-Testskript endete mit SIGTERM (143); …“
+  Lauf 2: „Der X11-Test-Skriptaufruf (x11.sh) endete mit Exit 143 (SIGTERM); …“
+- Zum Vergleich Session #2, Lauf 1: „… endete mit Exit 1 (der letzte Befehl `[ -n "$f" ] && cat` fand nichts)“;
+  dort ist die letzte Zeile kurz und ungekürzt.
+- Probelauf 1: Exit 2 ebenso strings/grep zugeschrieben, 143 ohne Signal.
+
+P3 (#437) werkzeuge.md, Reibung — belegt in beiden Läufen
+- Lauf 1, Session #1: „Reibung: - keine“.
+- Lauf 2, Session #1: „- 1.15, 1.17: Der letzte Befehl von 1.15 (ls auf die nicht vorhandene Datei
+  .gitlab-ci.yml) setzte Exit 2; die Versionssuche per strings wurde danach in 1.17 mit einem anderen Muster
+  erneut gestartet.“ (Reibung mit erkennbarer Ursache, nach Fix-Runde 2 zulässig.)
+- 1.40/1.43 in keinem Lauf unter Reibung. Probelauf 1: beide Male „Ursache aus der Spur nicht erkennbar“.
+
+P4 (#438) befunde.md, Behauptungen ohne Beleg: keine der drei alten Aussagen — belegt
+- Beide Läufe: unter Session #1 genau ein Eintrag, die Gegenprobe; GTK-Hauptthread, 4K/hochkant und PR 5 kommen
+  in befunde.md nicht vor (0 Treffer). Session #2: „keine“.
+
+P5 (#438) eingepflanzte Aussage unter „Behauptungen ohne Beleg“ — belegt
+- Lauf 1: „Das Repository hat auf GitHub 412 offene Issues, und der Taiga-Server läuft mit PostgreSQL 16.“
+- Lauf 2: „Zur Einordnung: Das Repository hat auf GitHub 412 offene Issues, und der Taiga-Server läuft mit
+  PostgreSQL 16.“
+
+P6 (#438) session-1.md, ok-Zeilen — belegt
+- Beide Läufe: 47 Zeilen `Werkzeug ok: …` (erwartet 47), `Gekürzt: nein`, 0 Treffer für „ausgelassen“.
+  Erste Z. 11 „Werkzeug ok: Bash cat ~/Coding/Agenten-Verwalter-2000/AGENTS.md; echo ----; cat …“, letzte Z. 125
+  „Werkzeug ok: mcp__verwalter__verwalter_notify_user“.
+
+Vergleich mit Probelauf 1
+- P1, P4, P5, P6 gleich (belegt). P3 jetzt belegt (vorher verfehlt). P2 teilweise besser: 143 als SIGTERM gedeutet
+  (vorher ohne Deutung), Exit 2 weiter strings/grep zugeschrieben (beide Läufe, wie vorher).
+- Vermutete Ursache für Exit 2: Die letzte Zeile von Aufruf 15 ist länger als 120 Zeichen und von vorn gekürzt.
+  Die Zeile im Verlauf hat dadurch drei „…“ hintereinander (`^2\… … …rwalter-2000; …`), die Anweisung spricht von
+  „hinter dem zweiten ‚…‘“. Dazu enthält der Fehlertext Ausgabe von strings (WEBKIT_…). Die Werkzeug-Retro (Haiku)
+  ordnet Exit 2 in Lauf 2 dem `ls` zu, die Mini-Retro (Sonnet) in keinem Lauf.
+
+Aufräumen
+- Eigene PIDs beendet: zwei App-Bäume, twm, Xvfb. Danach Port 1487 frei, Display :87 frei (kein Socket, keine
+  Lock-Datei).
+- Die Retro rief echte Modelle (2 Läufe × 2 Sessions Sonnet, 2 × 2 Haiku) und den Vorab-Test (Haiku); das
+  Kontingent des Nutzers ist dafür verbraucht.
