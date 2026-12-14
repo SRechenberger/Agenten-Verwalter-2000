@@ -8,16 +8,21 @@ use serde_json::Value;
 use super::super::session_tools::{PendingTool, Waiter};
 use super::super::sprint_station::SprintProject;
 use super::super::{Outbox, Session, apply_answer, with_sprint_denials};
+use super::release::{Confirmed, ReleasePlan};
 use super::*;
 use crate::agents::event::{Effort, ModelId, QuestionKind, QuestionOption, ToolRequest};
 use crate::db::Database;
-use crate::implementation::model::{PhaseInput, ProjectInput, StationInput, StoredReport};
+use crate::implementation::CompleteOutcome;
+use crate::implementation::master;
+use crate::implementation::model::{
+    PhaseInput, ProjectInput, StationInput, StationState, StoredReport,
+};
 use crate::implementation::start::switch_on_for_start;
 use crate::projects::model::ProjectPriority;
 use crate::remote::RemoteControl;
-use crate::sessions::model::SessionStatus;
+use crate::sessions::model::{ReleaseForwardedBy, ReleaseHolder, SessionStatus};
 use crate::settings;
-use crate::sprints::model::SprintInput;
+use crate::sprints::model::{HandStations, SprintInput};
 use crate::worktrees;
 
 pub(in crate::sessions::registry) struct Scratch(PathBuf);
@@ -69,6 +74,7 @@ pub(in crate::sessions::registry) fn world(name: &str) -> World {
                 starts_on: None,
                 ends_on: None,
                 parallel_max: Some(2),
+                hand_stations: None,
                 task: "Plane das Release.".to_owned(),
                 model: ModelId::Opus,
                 effort: Effort::High,
@@ -627,21 +633,6 @@ fn f5_a_permission_question_of_a_sprint_station_never_goes_to_a_master() {
 }
 
 #[test]
-fn f5_no_session_of_a_running_sprint_releases_a_station_by_you() {
-    let world = world("f5-durch-dich");
-    for id in [&world.sprint_master.id, &world.child_a.id] {
-        assert!(world.registry.refuses_release_in_sprint(id), "{id}");
-    }
-    assert!(!world.registry.refuses_release_in_sprint("fremd"));
-    finish(&world);
-    assert!(
-        !world
-            .registry
-            .refuses_release_in_sprint(&world.sprint_master.id)
-    );
-}
-
-#[test]
 fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_denied_tools() {
     use crate::agents::claude::process::{SpawnOptions, common_args};
     use crate::agents::event::Mode;
@@ -672,7 +663,8 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
             agent_prompt: None,
         },
         "auto",
-    );
+    )
+    .expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -819,4 +811,630 @@ fn f6_the_end_of_an_implementation_of_a_project_wakes_no_sprint_master() {
         .create_implementation(&world.child_a.id, "Basis", "", &one_agent_station())
         .expect("angelegt");
     assert!(world.registry.sprint_finished(&own).is_none());
+}
+
+// Handstationen im Sprint (Taiga 436): ein Master gibt frei, der Sprint-Master bestätigt oder gibt weiter.
+
+fn set_setting(registry: &SessionRegistry, sprint_id: &str, setting: HandStations) {
+    let mut sprint = registry.sprint(sprint_id).expect("lesbar").expect("Sprint");
+    sprint.hand_stations = setting;
+    registry
+        .database
+        .with(|connection| sprint_rows::update_fields(connection, &sprint))
+        .expect("Einstellung gespeichert");
+}
+
+/// Eine Umsetzung mit einer Station „durch dich“ (`you`) oder einer Befehls-Station (`command`).
+fn hand_station(by: &str) -> Vec<PhaseInput> {
+    vec![PhaseInput {
+        key: "H".to_owned(),
+        title: "Hand".to_owned(),
+        description: None,
+        wave: None,
+        stations: vec![StationInput {
+            stage: "Merge".to_owned(),
+            by: Some(by.to_owned()),
+            brief: (by == "you").then(|| "Teste die Karte in der App.".to_owned()),
+            command: (by == "command").then(|| vec!["gh pr merge 12 --squash".to_owned()]),
+            ..StationInput::default()
+        }],
+    }]
+}
+
+/// Die Umsetzung des Kind-Masters a mit einer Hand-Station und die `id` der Station.
+fn child_hand_station(world: &World, by: &str) -> (ImplementationView, String) {
+    let view = world
+        .registry
+        .create_implementation(&world.child_a.id, "Basis", "", &hand_station(by))
+        .expect("Umsetzung des Kind-Masters");
+    let station_id = view.phases[0].stations[0].id.clone();
+    (view, station_id)
+}
+
+/// Ein zweiter, laufender Sprint mit eigenem Master.
+fn second_sprint(world: &World, title: &str) -> (Sprint, Arc<Session>) {
+    let loaded = settings::load(&world.registry.database).expect("Einstellungen");
+    let (sprint, master) = world
+        .registry
+        .create_sprint_with_master(
+            &world._scratch.0.join("daten-2"),
+            &world._scratch.0.join("zwischen-2"),
+            SprintInput {
+                title: title.to_owned(),
+                goal: String::new(),
+                starts_on: None,
+                ends_on: None,
+                parallel_max: None,
+                hand_stations: None,
+                task: "Plane.".to_owned(),
+                model: ModelId::Opus,
+                effort: Effort::High,
+            },
+            &loaded,
+        )
+        .expect("zweiter Sprint");
+    start_sprint(&world.registry, &sprint.id);
+    (sprint, master)
+}
+
+/// Ein Vorhaben außerhalb des Sprints mit Zeile in der Datenbank; `fremd` ist seine Session.
+fn outside_project(world: &World) {
+    use crate::db::projects::{self as project_rows, ProjectRow};
+    world
+        .registry
+        .database
+        .with(|connection| {
+            project_rows::insert(
+                connection,
+                &ProjectRow {
+                    id: "aussen".to_owned(),
+                    name: "Außerhalb".to_owned(),
+                    created_at: 1.0,
+                    tldr: None,
+                    tldr_at: None,
+                    tldr_sources: None,
+                    name_auto: false,
+                    self_release: crate::session_tools::model::SelfRelease::OFF,
+                    group_id: None,
+                    priority: ProjectPriority::Normal,
+                    position: 0,
+                },
+            )
+        })
+        .expect("Vorhaben außerhalb");
+}
+
+fn release(world: &World, by: &str) -> (ReleasePlan, String) {
+    let (view, station_id) = child_hand_station(world, by);
+    let plan = world
+        .registry
+        .begin_release(&world.child_a.id, &view.id, &station_id)
+        .expect("freigegeben");
+    (plan, station_id)
+}
+
+#[test]
+fn h1_a_child_master_releases_a_station_by_you_in_a_running_sprint() {
+    let world = world("h1-durch-dich");
+    let (view, station_id) = child_hand_station(&world, "you");
+    let plan = world
+        .registry
+        .begin_release(&world.child_a.id, &view.id, &station_id)
+        .expect("im laufenden Sprint freigegeben");
+    assert!(plan.reply.starts_with("Freigegeben: "), "{}", plan.reply);
+    let station = &world
+        .registry
+        .implementation_view(&view.id)
+        .expect("Ansicht")
+        .phases[0]
+        .stations[0];
+    assert!(station.released, "die Marke steht");
+    assert!(world.registry.release_relay_of(&station_id).is_some());
+    finish(&world);
+    let (view, station_id) = {
+        let other = world
+            .registry
+            .create_implementation(&world.child_b.id, "Basis b", "", &hand_station("you"))
+            .expect("Umsetzung b");
+        let id = other.phases[0].stations[0].id.clone();
+        (other, id)
+    };
+    let after = world
+        .registry
+        .begin_release(&world.child_b.id, &view.id, &station_id)
+        .expect("nach dem Ende des Sprints wie vorher");
+    assert!(world.registry.release_relay_of(&station_id).is_none());
+    assert!(after.message.is_none());
+}
+
+#[test]
+fn h1_a_child_master_releases_a_waiting_command_station_in_a_running_sprint() {
+    let world = world("h1-befehl");
+    let (view, station_id) = child_hand_station(&world, "command");
+    assert_eq!(view.phases[0].stations[0].state, StationState::Ready);
+    world
+        .registry
+        .begin_release(&world.child_a.id, &view.id, &station_id)
+        .expect("Befehls-Station freigegeben");
+    let released = world
+        .registry
+        .implementation_view(&view.id)
+        .expect("Ansicht");
+    assert!(
+        released.phases[0].stations[0].released,
+        "released_at auch bei kind=command"
+    );
+    assert!(
+        world.registry.holds_commands(&released),
+        "die Freigabe startet nichts: Der Halt bleibt"
+    );
+}
+
+#[test]
+fn h2_the_release_reaches_the_sprint_master_with_project_station_and_release_id() {
+    for setting in [HandStations::Confirm, HandStations::Forward] {
+        for by in ["you", "command"] {
+            let world = world("h2-nachricht");
+            set_setting(&world.registry, &world.sprint.id, setting);
+            let (plan, station_id) = release(&world, by);
+            let (master_id, message) = plan.message.expect("Nachricht an den Sprint-Master");
+            assert_eq!(master_id, world.sprint_master.id);
+            for part in [
+                "Meldung des Verwalters",
+                "Sprint „Release 0.81.0“",
+                "Vorhaben „Vorhaben a“",
+                "Umsetzung „Basis“",
+                "Merge",
+                &format!("Freigabe-ID: {station_id}"),
+            ] {
+                assert!(message.contains(part), "{part} fehlt in {message}");
+            }
+            let tool = format!("mcp__verwalter__{}", freedoms::CONFIRM_STATION);
+            assert_eq!(
+                message.contains(&tool),
+                setting == HandStations::Confirm,
+                "{setting:?} {by}: {message}"
+            );
+        }
+    }
+}
+
+#[test]
+fn h3_forward_leaves_the_station_with_the_user_who_completes_or_starts_it_as_today() {
+    use crate::dashboard::{self, model::DashboardTaskKind};
+    for (by, kind) in [
+        ("you", DashboardTaskKind::ByYou),
+        ("command", DashboardTaskKind::Ready),
+    ] {
+        let world = world("h3-weitergeben");
+        let (view, station_id) = child_hand_station(&world, by);
+        let before = dashboard::build(
+            &world.registry.dashboard_snapshot().expect("Snapshot"),
+            1e12,
+        );
+        let cards_before = before
+            .tasks
+            .iter()
+            .filter(|task| task.station_id.as_deref() == Some(station_id.as_str()))
+            .count();
+        assert_eq!(cards_before, usize::from(by == "you"), "{by}: vorher");
+        world
+            .registry
+            .begin_release(&world.child_a.id, &view.id, &station_id)
+            .expect("freigegeben");
+        let after = dashboard::build(
+            &world.registry.dashboard_snapshot().expect("Snapshot"),
+            1e12,
+        );
+        let card = after
+            .tasks
+            .iter()
+            .find(|task| task.station_id.as_deref() == Some(station_id.as_str()))
+            .unwrap_or_else(|| panic!("{by}: Karte fehlt"));
+        assert_eq!(card.kind, kind, "{by}");
+        assert!(card.released, "{by}");
+        let relay = card.release_relay.as_ref().expect("releaseRelay");
+        assert_eq!(relay.holder, ReleaseHolder::User);
+        assert_eq!(relay.forwarded_by, Some(ReleaseForwardedBy::Setting));
+    }
+}
+
+#[test]
+fn h3_a_command_card_waits_while_the_sprint_master_holds_it() {
+    use crate::dashboard::{self, model::DashboardTaskKind};
+    let world = world("h3-befehl-karte");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+    let (plan, station_id) = release(&world, "command");
+    assert!(plan.message.is_some());
+    let cards = |world: &World| {
+        dashboard::build(
+            &world.registry.dashboard_snapshot().expect("Snapshot"),
+            1e12,
+        )
+        .tasks
+        .into_iter()
+        .filter(|task| task.station_id.as_deref() == Some(station_id.as_str()))
+        .collect::<Vec<_>>()
+    };
+    assert!(
+        cards(&world).is_empty(),
+        "beim Sprint-Master noch keine Karte"
+    );
+    world
+        .registry
+        .confirm_release(
+            &world.sprint_master.id,
+            &station_id,
+            "forward",
+            Some("Prüfe den Merge selbst.".to_owned()),
+        )
+        .expect("weitergegeben");
+    let [card] = &cards(&world)[..] else {
+        panic!("Erwartet: eine Karte");
+    };
+    assert_eq!(card.kind, DashboardTaskKind::Ready);
+    let relay = card.release_relay.as_ref().expect("releaseRelay");
+    assert_eq!(relay.forwarded_by, Some(ReleaseForwardedBy::SprintMaster));
+    assert_eq!(relay.note.as_deref(), Some("Prüfe den Merge selbst."));
+}
+
+#[test]
+fn h4_confirm_completes_the_station_by_you_and_starts_the_command_station_without_a_click() {
+    for (by, completes) in [("you", true), ("command", false)] {
+        let world = world("h4-bestaetigen");
+        set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+        let (plan, station_id) = release(&world, by);
+        assert!(plan.reply.contains("Sprint-Master"), "{}", plan.reply);
+        let confirmed = world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "confirm", None)
+            .expect("bestätigt");
+        match confirmed {
+            Confirmed::Complete { station_id: id, .. } => assert!(completes && id == station_id),
+            Confirmed::Start { station_id: id, .. } => assert!(!completes && id == station_id),
+            other @ Confirmed::Forwarded { .. } => panic!("{other:?}"),
+        }
+        assert_eq!(
+            world
+                .registry
+                .confirm_release(&world.sprint_master.id, &station_id, "confirm", None),
+            Err(freedoms::no_open_release(&station_id)),
+            "die Freigabe ist danach zu"
+        );
+        assert!(world.registry.release_relay_of(&station_id).is_none());
+    }
+}
+
+#[test]
+fn h5_without_a_release_the_sprint_master_confirms_nothing() {
+    let world = world("h5-ohne-freigabe");
+    let (_, station_id) = child_hand_station(&world, "you");
+    for id in [station_id.as_str(), "gibt-es-nicht"] {
+        assert_eq!(
+            world
+                .registry
+                .confirm_release(&world.sprint_master.id, id, "confirm", None),
+            Err(freedoms::no_open_release(id))
+        );
+    }
+}
+
+#[test]
+fn h5_a_session_outside_the_sprint_and_the_master_of_another_sprint_confirm_nothing() {
+    let world = world("h5-fremde");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+    let (_, station_id) = release(&world, "you");
+    let (other, other_master) = second_sprint(&world, "Anderer Sprint");
+    set_setting(&world.registry, &other.id, HandStations::Confirm);
+    for caller in [
+        "fremd",
+        &other_master.id,
+        &world.child_a.id,
+        &world.child_b.id,
+    ] {
+        assert_eq!(
+            world
+                .registry
+                .confirm_release(caller, &station_id, "confirm", None),
+            Err(freedoms::no_open_release(&station_id)),
+            "{caller}"
+        );
+    }
+    assert!(
+        world.registry.release_relay_of(&station_id).is_some(),
+        "die Freigabe bleibt offen"
+    );
+}
+
+#[test]
+fn h5_confirm_of_a_release_held_by_the_user_says_it_is_not_open() {
+    let world = world("h5-einstellung");
+    let (plan, station_id) = release(&world, "you");
+    assert!(plan.reply.contains(freedoms::RELEASE_AT_USER_BY_SETTING));
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "confirm", None),
+        Err(freedoms::no_open_release(&station_id))
+    );
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "forward", None),
+        Err(freedoms::no_open_release(&station_id)),
+        "beim Nutzer liegt sie nicht beim Sprint-Master"
+    );
+}
+
+#[test]
+fn h5_confirm_needs_the_setting_when_it_was_switched_after_the_release() {
+    let world = world("h5-umgestellt");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+    let (_, station_id) = release(&world, "you");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Forward);
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "confirm", None),
+        Err(freedoms::CONFIRM_NEEDS_SETTING.to_owned())
+    );
+    assert!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "forward", None)
+            .is_ok()
+    );
+}
+
+fn discard(world: &World, station_id: &str) {
+    world
+        .registry
+        .database
+        .with(|connection| {
+            connection.execute(
+                "UPDATE implementation_stations SET discarded_at = 1 WHERE id = ?1",
+                [station_id],
+            )?;
+            Ok(())
+        })
+        .expect("verworfen");
+}
+
+#[test]
+fn h5_a_station_discarded_after_the_release_is_closed_without_a_start() {
+    for by in ["you", "command"] {
+        let world = world("h5-verworfen");
+        set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+        let (_, station_id) = release(&world, by);
+        discard(&world, &station_id);
+        for answer in ["confirm", "forward"] {
+            assert_eq!(
+                world
+                    .registry
+                    .confirm_release(&world.sprint_master.id, &station_id, answer, None),
+                Err(freedoms::no_open_release(&station_id)),
+                "{by} {answer}"
+            );
+        }
+        assert!(world.registry.release_relay_of(&station_id).is_none());
+    }
+}
+
+#[test]
+fn h1_a_discarded_station_cannot_be_released() {
+    for by in ["you", "command"] {
+        let world = world("h1-verworfen");
+        let (view, station_id) = child_hand_station(&world, by);
+        discard(&world, &station_id);
+        assert!(
+            world
+                .registry
+                .begin_release(&world.child_a.id, &view.id, &station_id)
+                .is_err(),
+            "{by}"
+        );
+        assert!(world.registry.release_relay_of(&station_id).is_none());
+    }
+}
+
+#[test]
+fn h5_a_station_the_user_finished_meanwhile_has_no_open_release() {
+    let world = world("h5-erledigt");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+    let (_, station_id) = release(&world, "you");
+    assert!(
+        world
+            .registry
+            .store_station_completion(&station_id, "erledigt", &[], false)
+            .expect("vom Nutzer erledigt")
+    );
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "confirm", None),
+        Err(freedoms::no_open_release(&station_id))
+    );
+    assert!(world.registry.release_relay_of(&station_id).is_none());
+}
+
+#[test]
+fn h5_answer_and_note_are_checked() {
+    let world = world("h5-eingabe");
+    set_setting(&world.registry, &world.sprint.id, HandStations::Confirm);
+    let (_, station_id) = release(&world, "you");
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "yes", None),
+        Err(freedoms::UNKNOWN_ANSWER.to_owned())
+    );
+    let long = "x".repeat(freedoms::MAX_RELAY_NOTE_CHARS + 1);
+    assert_eq!(
+        world
+            .registry
+            .confirm_release(&world.sprint_master.id, &station_id, "forward", Some(long)),
+        Err(NOTE_TOO_LONG.to_owned())
+    );
+}
+
+#[test]
+fn h6_an_unreachable_sprint_master_leaves_the_station_with_the_user() {
+    for setting in [HandStations::Confirm, HandStations::Forward] {
+        let world = world("h6-unerreichbar");
+        set_setting(&world.registry, &world.sprint.id, setting);
+        world.sprint_master.lock().status = SessionStatus::Cancelled;
+        let (plan, station_id) = release(&world, "command");
+        assert!(
+            plan.message.is_none(),
+            "nichts für einen, der nichts annimmt"
+        );
+        assert!(
+            plan.reply
+                .contains(freedoms::RELEASE_SPRINT_MASTER_UNREACHABLE)
+        );
+        let relay = world
+            .registry
+            .release_relay_of(&station_id)
+            .expect("Freigabe");
+        assert_eq!(relay.holder, ReleaseHolder::User);
+        assert_eq!(relay.forwarded_by, Some(ReleaseForwardedBy::Unreachable));
+        assert!(
+            world
+                .child_a
+                .lock()
+                .log
+                .iter()
+                .any(|line| line.contains("Freigabe im Sprint bleibt beim Nutzer")),
+            "eine Zeile im Protokoll des freigebenden Masters"
+        );
+    }
+}
+
+#[test]
+fn h7_the_sprint_master_releases_a_station_by_you_of_the_sprint_plan_by_the_same_setting() {
+    for setting in [HandStations::Confirm, HandStations::Forward] {
+        let world = world("h7-sprint-plan");
+        let (other, master) = second_sprint(&world, "Plan mit Handstation");
+        set_setting(&world.registry, &other.id, setting);
+        let view = world
+            .registry
+            .create_implementation(&master.id, "Sprint-Plan", "", &hand_station("you"))
+            .expect("Plan");
+        let station_id = view.phases[0].stations[0].id.clone();
+        let plan = world
+            .registry
+            .begin_release(&master.id, &view.id, &station_id)
+            .expect("freigegeben");
+        assert!(plan.message.is_none(), "er schreibt sich nichts");
+        let relay = world
+            .registry
+            .release_relay_of(&station_id)
+            .expect("Freigabe");
+        let tool = format!("mcp__verwalter__{}", freedoms::CONFIRM_STATION);
+        match setting {
+            HandStations::Confirm => {
+                assert_eq!(relay.holder, ReleaseHolder::SprintMaster);
+                assert!(plan.reply.contains(&tool) && plan.reply.contains(&station_id));
+                assert!(matches!(
+                    world
+                        .registry
+                        .confirm_release(&master.id, &station_id, "confirm", None),
+                    Ok(Confirmed::Complete { .. })
+                ));
+            }
+            HandStations::Forward => {
+                assert_eq!(relay.holder, ReleaseHolder::User);
+                assert!(!plan.reply.contains(&tool));
+            }
+        }
+    }
+}
+
+#[test]
+fn h8_outside_a_sprint_release_still_refuses_a_command_station() {
+    let world = world("h8-ausserhalb");
+    outside_project(&world);
+    let view = world
+        .registry
+        .create_implementation("fremd", "Außen", "", &hand_station("command"))
+        .expect("Umsetzung außerhalb");
+    let station_id = view.phases[0].stations[0].id.clone();
+    assert!(!world.registry.holds_commands(&view));
+    assert_eq!(
+        world.registry.begin_release("fremd", &view.id, &station_id),
+        Err(master::NOT_FOR_RELEASE.to_owned())
+    );
+}
+
+#[test]
+fn h8_outside_a_sprint_a_station_by_you_is_released_as_before_without_a_release_in_memory() {
+    let world = world("h8-ausserhalb-durch-dich");
+    outside_project(&world);
+    let view = world
+        .registry
+        .create_implementation("fremd", "Außen", "", &hand_station("you"))
+        .expect("Umsetzung außerhalb");
+    let id = view.phases[0].stations[0].id.clone();
+    let plan = world
+        .registry
+        .begin_release("fremd", &view.id, &id)
+        .expect("wie vorher");
+    assert!(plan.reply.starts_with("Freigegeben: "), "{}", plan.reply);
+    assert!(plan.message.is_none() && world.registry.release_relay_of(&id).is_none());
+}
+
+#[test]
+fn h1_the_accept_reply_names_a_ready_command_station_in_a_running_sprint() {
+    let world = world("h1-accept-befehl");
+    let (view, station_id) = child_hand_station(&world, "command");
+    let due = world.registry.commands_for_release(&view);
+    assert_eq!(
+        due.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+        [station_id.as_str()],
+        "dieselbe Regel wie `release`"
+    );
+    let text = CompleteOutcome {
+        commands_for_release: due,
+        ..CompleteOutcome::default()
+    }
+    .text();
+    assert!(
+        text.contains(&format!("(id {station_id})"))
+            && text.contains("An der Reihe als Befehl")
+            && text.contains("freigeben mit `release`"),
+        "{text}"
+    );
+    assert!(
+        world
+            .registry
+            .begin_release(&world.child_a.id, &view.id, &station_id)
+            .is_ok(),
+        "und `release` nimmt sie an"
+    );
+    finish(&world);
+    assert!(
+        world.registry.commands_for_release(&view).is_empty(),
+        "nach dem Ende des Sprints kein Hinweis mehr"
+    );
+}
+
+#[test]
+fn h1_the_accept_reply_names_no_command_station_outside_a_sprint_or_for_a_station_by_you() {
+    let world = world("h1-accept-ausserhalb");
+    outside_project(&world);
+    let outside = world
+        .registry
+        .create_implementation("fremd", "Außen", "", &hand_station("command"))
+        .expect("Umsetzung außerhalb");
+    assert!(world.registry.commands_for_release(&outside).is_empty());
+    let (by_you, _) = child_hand_station(&world, "you");
+    assert!(
+        world.registry.commands_for_release(&by_you).is_empty(),
+        "eine Station „durch dich“ nennt weiter nur `due_for_user`"
+    );
+    assert!(
+        !CompleteOutcome::default()
+            .text()
+            .contains("An der Reihe als Befehl")
+    );
 }

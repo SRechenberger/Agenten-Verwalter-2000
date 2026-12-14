@@ -82,6 +82,7 @@ fn sprint_with_plan(
                 starts_on: None,
                 ends_on: None,
                 parallel_max: Some(2),
+                hand_stations: None,
                 task: "Plane das Release.".to_owned(),
                 model: ModelId::Opus,
                 effort: Effort::High,
@@ -358,6 +359,7 @@ fn an_unknown_group_or_repository_of_a_sprint_station_is_refused_when_created() 
                 starts_on: None,
                 ends_on: None,
                 parallel_max: None,
+                hand_stations: None,
                 task: "Plane.".to_owned(),
                 model: ModelId::Opus,
                 effort: Effort::High,
@@ -567,7 +569,7 @@ fn the_sprint_master_may_read_workspace_and_main_checkouts_of_each_child_project
             "{rules:?}"
         );
     }
-    let denials = worktrees::write_denials(&rules);
+    let denials = worktrees::write_denials(&rules).expect("passt ins Budget");
     assert_eq!(
         denials.len(),
         4,

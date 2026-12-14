@@ -7,7 +7,7 @@ use ts_rs::TS;
 
 use crate::agents::event::{ChatEntry, QuestionKind};
 use crate::implementation::model::StationState;
-use crate::sessions::model::{PauseReason, SessionStatus};
+use crate::sessions::model::{PauseReason, ReleaseRelay, SessionStatus};
 use crate::worktrees::model::WorktreeCard;
 
 // Die Art einer Karte; die Reihenfolge der Varianten ist nicht die Reihenfolge der Ansicht
@@ -109,8 +109,13 @@ pub struct DashboardTask {
     pub request_id: Option<String>,
     // Der Chat-Eintrag der offenen Anfrage, sonst `null`.
     pub entry: Option<ChatEntry>,
-    // `byYou`: vom Master freigegeben.
+    // `byYou` und `ready` einer gehaltenen Befehls-Station: vom Master freigegeben.
     pub released: bool,
+    // Nur bei einer offenen Freigabe im Sprint (Taiga 436): bei wem sie liegt und warum. `default`: Ein
+    // älterer Host schickt es nicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub release_relay: Option<ReleaseRelay>,
     // `done`: „Ja, bitte: <offer>“ geht als Nachricht des Nutzers hinaus (ADR 077). `default`: Ein älterer
     // Host schickt die drei Felder nicht.
     #[serde(default)]
@@ -343,6 +348,10 @@ pub struct StationFacts {
     pub reported_at: Option<f64>,
     pub returns_left: u32,
     pub released: bool,
+    /// Eine Befehls-Station, die der Halt im Sprint festhält (`SessionRegistry::holds_commands`).
+    pub command_held: bool,
+    /// Die offene Freigabe der Station im Sprint.
+    pub release_relay: Option<ReleaseRelay>,
     /// Der Grund eines Fehlers der Station (`StationView::start_error`).
     pub error: Option<String>,
 }

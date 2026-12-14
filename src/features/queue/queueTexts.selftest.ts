@@ -73,8 +73,8 @@ function entry(fields: Partial<QueueEntry>): QueueEntry {
   };
 }
 
-function queue(limit: number | null, used: number, waiting = 0): AgentQueue {
-  return { limit, used, entries: Array.from({ length: waiting }, () => entry({})) };
+function queue(limit: number | null, used: number, waiting = 0, masters = 0): AgentQueue {
+  return { limit, used, masters, entries: Array.from({ length: waiting }, () => entry({})) };
 }
 
 const MINUTE = 60_000;
@@ -375,7 +375,13 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'chip_adds_waiting_slots_and_messages',
     actual: () =>
       chipCount(
-        [{ hostId: null, hostName: null, queue: { limit: 1, used: 1, entries: [{} as never] } }],
+        [
+          {
+            hostId: null,
+            hostName: null,
+            queue: { limit: 1, used: 1, masters: 0, entries: [{} as never] },
+          },
+        ],
         2,
       ),
     expected: 3,
@@ -497,6 +503,41 @@ const CASES: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'slots_unlimited',
     actual: () => slotsText(queue(null, 2)),
     expected: 'Plätze 2 von ∞ (App)',
+  },
+  {
+    name: 'slots_text_names_running_masters_that_do_not_count',
+    actual: () => slotsText(queue(4, 4, 0, 2)),
+    expected: 'Plätze 4 von 4 + 2 Master (App)',
+  },
+  {
+    name: 'slots_text_names_one_master_and_a_host',
+    actual: () => slotsText(queue(1, 1, 0, 1), 'Werkstatt'),
+    expected: 'Plätze 1 von 1 + 1 Master (Werkstatt)',
+  },
+  {
+    name: 'slots_text_without_masters_stays_as_before',
+    actual: () => slotsText(queue(4, 4, 0, 0)),
+    expected: 'Plätze 4 von 4 (App)',
+  },
+  {
+    name: 'slots_bar_label_names_running_masters_before_the_waiting',
+    actual: () => slotsBarLabel(queue(4, 4, 3, 2)),
+    expected: 'Plätze 4 von 4 + 2 Master (App) · 3 warten',
+  },
+  {
+    name: 'slots_bar_label_without_masters_stays_as_before',
+    actual: () => slotsBarLabel(queue(4, 4, 3, 0)),
+    expected: 'Plätze 4 von 4 (App) · 3 warten',
+  },
+  {
+    name: 'slots_short_names_running_masters',
+    actual: () => slotsShort(queue(4, 4, 0, 2)),
+    expected: '4/4 + 2 Master',
+  },
+  {
+    name: 'slots_short_without_masters_has_no_addition',
+    actual: () => slotsShort(queue(1, 1, 0, 0)),
+    expected: '1/1',
   },
   {
     name: 'cells_free_after_used',

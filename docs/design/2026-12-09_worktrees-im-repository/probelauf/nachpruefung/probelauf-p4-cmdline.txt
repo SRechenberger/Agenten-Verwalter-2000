@@ -1,0 +1,54 @@
+Kommandozeile pid 1991793 (/proc/<pid>/cmdline), nur --allowedTools, --disallowedTools, --add-dir, --permission-mode
+--permission-mode
+    default
+--allowedTools
+    Edit(/<daten>/probe-repo/.worktrees/feat-p3/**)
+    Read(/<daten>/probe-repo/.worktrees/feat-p3/**)
+    Read(/<daten>/probe-repo/**)
+    Read(/<daten>/probe-repo-wt-*/**)
+    Read(/<daten>/probe-repo/.worktrees/feat-fremd/**)
+    mcp__verwalter
+--disallowedTools
+    Edit(/<daten>/probe-repo/[--0-￿]*)
+    Edit(/<daten>/probe-repo/.[-.0-VX-vx-￿]*)
+    Edit(/<daten>/probe-repo/.w)
+    Edit(/<daten>/probe-repo/.w[-.0-NP-np-￿]*)
+    Edit(/<daten>/probe-repo/.wo)
+    Edit(/<daten>/probe-repo/.wo[-.0-QS-qs-￿]*)
+    Edit(/<daten>/probe-repo/.wor)
+    Edit(/<daten>/probe-repo/.wor[-.0-JL-jl-￿]*)
+    Edit(/<daten>/probe-repo/.work)
+    Edit(/<daten>/probe-repo/.work[-.0-SU-su-￿]*)
+    Edit(/<daten>/probe-repo/.workt)
+    Edit(/<daten>/probe-repo/.workt[-.0-QS-qs-￿]*)
+    Edit(/<daten>/probe-repo/.worktr)
+    Edit(/<daten>/probe-repo/.worktr[-.0-DF-df-￿]*)
+    Edit(/<daten>/probe-repo/.worktre)
+    Edit(/<daten>/probe-repo/.worktre[-.0-DF-df-￿]*)
+    Edit(/<daten>/probe-repo/.worktree)
+    Edit(/<daten>/probe-repo/.worktree[-.0-RT-rt-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees?*)
+    Edit(/<daten>/probe-repo/.worktrees/[-.0-EG-eg-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/f)
+    Edit(/<daten>/probe-repo/.worktrees/f[-.0-DF-df-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/fe)
+    Edit(/<daten>/probe-repo/.worktrees/fe[-.0-@B-`b-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/fea)
+    Edit(/<daten>/probe-repo/.worktrees/fea[-.0-SU-su-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/feat)
+    Edit(/<daten>/probe-repo/.worktrees/feat[-,.0-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/feat-)
+    Edit(/<daten>/probe-repo/.worktrees/feat-[-.0-OQ-oq-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/feat-p)
+    Edit(/<daten>/probe-repo/.worktrees/feat-p[-.0-24-￿]*)
+    Edit(/<daten>/probe-repo/.worktrees/feat-p3?*)
+    Edit(/<daten>/probe-repo/.worktrees/feat-fremd/**)
+    Write(/<daten>/probe-repo/.worktrees/feat-fremd/**)
+    Bash(git worktree add:*)
+    Bash(git worktree remove:*)
+    Bash(git -C * worktree add *)
+    Bash(git -C * worktree remove *)
+    SendMessage
+    ListAgents
+--add-dir
+    <daten>/probe-repo

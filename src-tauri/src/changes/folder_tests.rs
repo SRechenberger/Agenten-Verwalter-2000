@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::attribution::{Ownership, normalize_path};
 use super::model::{RepositoryChanges, SessionChanges};
-use super::{ChangesInput, load};
+use super::{ChangesInput, load, sources};
 use crate::filesystem::canonical_path;
 use crate::session_folders::store::folder_worktrees;
 use crate::worktrees::test_support::{Fixture, commit_file, fixture, git};
@@ -73,6 +73,24 @@ impl Case {
             worktree_bases: Vec::new(),
             own,
         }
+    }
+
+    /// Legt den Worktree `repo/.worktrees/<name>` auf einem neuen Branch von `dev` an.
+    fn in_repository_worktree(&self, name: &str) -> PathBuf {
+        let path = self.repo().join(".worktrees").join(name);
+        git(
+            self.repo(),
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                &format!("feat-{name}"),
+                &path.to_string_lossy(),
+                "dev",
+            ],
+        );
+        path
     }
 
     /// Legt den Ticket-Worktree `repo-wt-<name>` auf einem neuen Branch von `dev` an.
@@ -217,6 +235,41 @@ fn a_folder_inside_a_ticket_worktree_adds_its_entry_and_its_files() {
         changes.repositories.iter().any(|entry| entry.key == "0"),
         "der Haupt-Checkout bleibt"
     );
+}
+
+#[test]
+fn changes_show_a_worktree_in_the_repository_like_a_wt_folder() {
+    let case = case();
+    let worktree = case.in_repository_worktree("x");
+    commit_file(&worktree, "ticket.txt", "t\n");
+    // Gemerkt aus einem Pfad im Text der Session, dazu der Ordner zugewiesen.
+    let remembered = load(&case.input(&[&worktree], &[], &["repo/.worktrees/x"]));
+    let ticket = entry(&remembered, "0/repo/.worktrees/x");
+    assert_eq!(ticket.base_ref, "dev");
+    assert_eq!(paths(ticket), ["ticket.txt"]);
+    assert_eq!(ticket.commit_count, 1);
+    // Gefunden über einen zugewiesenen Ordner darin: derselbe Schlüssel.
+    write(&worktree, "src/a.txt", "x\n");
+    let folder = worktree.join("src");
+    let assigned = load(&case.input(&[&folder], &[], &[]));
+    assert_eq!(
+        paths(entry(&assigned, "0/repo/.worktrees/x")),
+        ["src/a.txt"]
+    );
+    assert_eq!(
+        assigned.repositories.len(),
+        2,
+        "Haupt-Checkout und der eine Worktree, nicht doppelt"
+    );
+    // Die Oberfläche fragt mit diesem Schlüssel nach den Dateien.
+    assert!(
+        sources::find(
+            &case.input(&[], &[], &["repo/.worktrees/x"]),
+            "0/repo/.worktrees/x"
+        )
+        .is_ok()
+    );
+    assert!(sources::find(&case.input(&[], &[], &[]), "0/repo/.worktrees/../x").is_err());
 }
 
 #[test]

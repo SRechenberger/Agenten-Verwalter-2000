@@ -26,6 +26,27 @@ pub enum TerminalPlacement {
     Right,
 }
 
+/// Wo ein neuer Worktree des Vorhabens liegt (ADR 093): unter `<Repository>/.worktrees/<Branch>` oder
+/// neben dem Repository als `<Repository>-wt-<Branch>`. Bestehende Worktrees bleiben, wo sie sind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeLocation {
+    #[default]
+    InRepository,
+    BesideRepository,
+}
+
+// Wie ein Master (einer laufenden Umsetzung oder eines laufenden Sprints) zur globalen Warteschlange
+// steht (ADR 068, Nachtrag „Master-Sessions“): `First` = er bekommt den nächsten freien Platz vor allen
+// anderen, `Outside` = er braucht keinen Platz und belegt keinen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MasterQueue {
+    #[default]
+    First,
+    Outside,
+}
+
 /// Wo die Notiz des Vorhabens erscheint (ADR 087): im Terminal-Dock oder als Reiter oben.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -190,6 +211,8 @@ pub struct Settings {
     // Wochenfenster diesen Anteil, startet der Verwalter keine Station von selbst; `None` = aus, sonst
     // 1 bis 100. Gilt nur in der Betriebsart Claude.
     pub quota_hold_percent: Option<u32>,
+    // „Master-Sessions“ (ADR 068, Nachtrag): Vorrang vor allen oder außerhalb der Warteschlange.
+    pub master_queue: MasterQueue,
     // „Master zusammenfassen ab … Tokens“ (ADR 070): eine ruhende Master-Session über dieser Grenze
     // bekommt `/compact`; `None` = aus. Gilt für die ganze App.
     pub master_compact_tokens: Option<u32>,
@@ -205,6 +228,8 @@ pub struct Settings {
     pub worktree_warn_below_gb: u32,
     // „Prüftakt“ des freien Platzes in Minuten (ADR 093): 1 bis 60, Standard 5.
     pub worktree_check_minutes: u32,
+    // „Ablage der Worktrees“ (ADR 093): wo ein neuer Worktree liegt; Standard im Repository.
+    pub worktree_location: WorktreeLocation,
     // Freigabeliste der Befehls-Stationen (ADR 073): nur diese Programme führt der Verwalter aus, als
     // bloße Namen ohne Pfad; Standard `gh` und `glab`.
     pub command_programs: Vec<String>,
@@ -326,6 +351,9 @@ pub enum SettingsChange {
     WorktreeCheckMinutes {
         value: u32,
     },
+    WorktreeLocation {
+        value: WorktreeLocation,
+    },
     // `None` = unbegrenzt (ADR 068).
     MaxAgents {
         value: Option<u32>,
@@ -341,6 +369,10 @@ pub enum SettingsChange {
     // `None` = aus; sonst 1 bis 100 (ADR 068).
     QuotaHoldPercent {
         value: Option<u32>,
+    },
+    // Master-Sessions in der Warteschlange (ADR 068, Nachtrag).
+    MasterQueue {
+        value: MasterQueue,
     },
     /// Die Freigabeliste der Befehls-Stationen (ADR 073), ersetzt die ganze Liste.
     CommandPrograms {

@@ -19,8 +19,8 @@ use crate::session_tools::model::SelfRelease;
 use crate::skills::{self, model::SkillKind, model::SkillOrigin};
 use crate::skins::kinds::SkinKind;
 use model::{
-    ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings,
-    SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement,
+    ColorScheme, MasterQueue, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement,
+    Settings, SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement, WorktreeLocation,
 };
 
 const KEY_COLOR_SCHEME: &str = "color_scheme";
@@ -47,6 +47,9 @@ const KEY_MAX_AGENTS_CLAUDE: &str = "max_agents_claude";
 const KEY_MAX_AGENTS_CODEX: &str = "max_agents_codex";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 068, Taiga-Story 130).
 const KEY_QUOTA_HOLD_PERCENT: &str = "quota_hold_percent";
+/// `first` oder `outside`; fehlt der Schlüssel oder gilt ein unbekannter Wert, gilt `first` (ADR 068,
+/// Nachtrag „Master-Sessions“).
+const KEY_MASTER_QUEUE: &str = "master_queue";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 070).
 const KEY_MASTER_COMPACT_TOKENS: &str = "master_compact_tokens";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 082).
@@ -56,6 +59,8 @@ const KEY_WORKTREE_SETUP: &str = "worktree_setup";
 const KEY_WORKTREE_MIN_NEED_GB: &str = "worktree_min_need_gb";
 const KEY_WORKTREE_WARN_BELOW_GB: &str = "worktree_warn_below_gb";
 const KEY_WORKTREE_CHECK_MINUTES: &str = "worktree_check_minutes";
+/// Fehlt der Schlüssel, gilt `in_repository` (ADR 093); keine Migration.
+const KEY_WORKTREE_LOCATION: &str = "worktree_location";
 /// JSON-Liste; fehlt der Schlüssel, gilt `DEFAULT_COMMAND_PROGRAMS` (ADR 073).
 const KEY_COMMAND_PROGRAMS: &str = "command_programs";
 /// JSON-Liste absoluter Ordner (ADR 026, Taiga 139).
@@ -171,12 +176,14 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     max_agents_claude: Some(4),
     max_agents_codex: None,
     quota_hold_percent: Some(90),
+    master_queue: MasterQueue::First,
     master_compact_tokens: Some(150_000),
     master_warm_hours: Some(8),
     worktree_setup: BTreeMap::new(),
     worktree_min_need_gb: 10,
     worktree_warn_below_gb: 30,
     worktree_check_minutes: 5,
+    worktree_location: WorktreeLocation::InRepository,
     // ponytail: eine `const` hält keine Zeichenketten; `load` setzt `DEFAULT_COMMAND_PROGRAMS` ein.
     command_programs: Vec::new(),
     artifact_folders: Vec::new(),
@@ -302,6 +309,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .map_or(DEFAULT_SETTINGS.quota_hold_percent, |text: &String| {
                 stored_quota_hold_percent(text)
             }),
+        master_queue: stored_or(&stored, KEY_MASTER_QUEUE, DEFAULT_SETTINGS.master_queue),
         master_compact_tokens: stored
             .get(KEY_MASTER_COMPACT_TOKENS)
             .map_or(DEFAULT_SETTINGS.master_compact_tokens, |text: &String| {
@@ -333,6 +341,11 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             KEY_WORKTREE_CHECK_MINUTES,
             &WORKTREE_CHECK_RANGE,
             DEFAULT_SETTINGS.worktree_check_minutes,
+        ),
+        worktree_location: stored_or(
+            &stored,
+            KEY_WORKTREE_LOCATION,
+            DEFAULT_SETTINGS.worktree_location,
         ),
         command_programs: stored
             .get(KEY_COMMAND_PROGRAMS)
@@ -619,6 +632,9 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
             SettingsChange::WorktreeCheckMinutes { value } => {
                 setting_rows::write(&transaction, KEY_WORKTREE_CHECK_MINUTES, &value.to_string())?;
             }
+            SettingsChange::WorktreeLocation { value } => {
+                setting_rows::write(&transaction, KEY_WORKTREE_LOCATION, &enum_to_text(&value)?)?;
+            }
             SettingsChange::CommandPrograms { value } => {
                 let programs = checked_programs(&value)?;
                 let text = serde_json::to_string(&programs)
@@ -665,6 +681,9 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                 let text = serde_json::to_string(&value)
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
                 setting_rows::write(&transaction, KEY_BEHAVIOR, &text)?;
+            }
+            SettingsChange::MasterQueue { value } => {
+                setting_rows::write(&transaction, KEY_MASTER_QUEUE, &enum_to_text(&value)?)?;
             }
             SettingsChange::NotePlacement { value } => {
                 setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;
@@ -932,10 +951,10 @@ mod tests {
     use std::path::Path;
 
     use super::model::{
-        BuiltinSound, NotePlacement, PanelId, ReaderPlacement, SettingsChange, SoundKindOverride,
-        SoundSettings,
+        BuiltinSound, MasterQueue, NotePlacement, PanelId, ReaderPlacement, SettingsChange,
+        SoundKindOverride, SoundSettings, WorktreeLocation,
     };
-    use super::update;
+    use super::{KEY_WORKTREE_LOCATION, update};
     use super::{load, migrate_provider_limits};
     use crate::dashboard::model::DashboardTaskKind;
     use crate::db::Database;
@@ -1413,6 +1432,43 @@ mod tests {
     }
 
     #[test]
+    fn settings_without_worktree_location_read_in_repository() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert_eq!(
+            load(&database).expect("laden").worktree_location,
+            WorktreeLocation::InRepository,
+            "ohne Zeile in der Datenbank, ohne Migration"
+        );
+        let beside = SettingsChange::WorktreeLocation {
+            value: WorktreeLocation::BesideRepository,
+        };
+        assert_eq!(
+            update(&database, beside)
+                .expect("speichern")
+                .worktree_location,
+            WorktreeLocation::BesideRepository
+        );
+        assert_eq!(
+            serde_json::to_string(&WorktreeLocation::BesideRepository).expect("Text"),
+            "\"beside_repository\""
+        );
+        database
+            .with(|connection| {
+                connection.execute(
+                    "UPDATE settings SET value = 'unbekannt' WHERE key = ?1",
+                    [KEY_WORKTREE_LOCATION],
+                )?;
+                Ok(())
+            })
+            .expect("Wert verderben");
+        assert_eq!(
+            load(&database).expect("laden").worktree_location,
+            WorktreeLocation::InRepository,
+            "ein unlesbarer Wert gilt als Standard"
+        );
+    }
+
+    #[test]
     fn a_setup_command_is_stored_per_repository_and_an_empty_one_deletes_the_entry() {
         let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
         let set = |repository: &str, command: Option<&str>| {
@@ -1433,5 +1489,41 @@ mod tests {
         assert_eq!(set("/r/a", Some("   ")).len(), 1, "leer löscht");
         assert!(set("/r/b", None).is_empty(), "None löscht");
         assert!(load(&database).expect("laden").worktree_setup.is_empty());
+    }
+
+    #[test]
+    fn the_master_queue_defaults_to_first_keeps_outside_and_reads_an_unknown_value_as_first() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert_eq!(
+            load(&database).expect("laden").master_queue,
+            MasterQueue::First,
+            "ohne Schlüssel gilt der Standard"
+        );
+        update(
+            &database,
+            SettingsChange::MasterQueue {
+                value: MasterQueue::Outside,
+            },
+        )
+        .expect("speichern");
+        assert_eq!(
+            load(&database).expect("laden").master_queue,
+            MasterQueue::Outside
+        );
+        let stored = database
+            .with(|connection| crate::db::settings::read_all(connection))
+            .expect("lesen");
+        assert_eq!(
+            stored.get("master_queue").map(String::as_str),
+            Some("outside")
+        );
+        database
+            .with(|connection| crate::db::settings::write(connection, "master_queue", "fast"))
+            .expect("schreiben");
+        assert_eq!(
+            load(&database).expect("laden").master_queue,
+            MasterQueue::First,
+            "ein unbekannter Wert lädt als Standard"
+        );
     }
 }

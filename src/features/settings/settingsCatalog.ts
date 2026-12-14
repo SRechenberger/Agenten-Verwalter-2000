@@ -208,7 +208,13 @@ const ENTRY_DATA = {
     category: 'agent',
     section: 'Agent',
     label: 'Gleichzeitige Agenten max.',
-    info: 'Was der Verwalter von selbst startet (Stationen, zugestellte Nachrichten, Fortsetzen nach Kontingent), wartet, wenn so viele Agenten laufen, und rückt in der Reihenfolge der Warteschlange nach: Priorität des Vorhabens, Vorrang der Station, Wartezeit (ein pausiertes Vorhaben hält seine Wartenden zurück, ‚Jetzt einspielen‘ startet einen einzeln); eine Nachricht an den Master einer Umsetzung rückt vor die Wartenden ihres eigenen Vorhabens. Eigene Nachrichten an ruhende Sessions warten auf einen freien Platz; ‚Jetzt senden‘ schickt sie sofort ab. Nachrichten an laufende Sessions, erste Nachrichten und Antworten auf Rückfragen gehen sofort und zählen mit. Leer = unbegrenzt, Standard 4. Eine höhere Zahl lässt sofort nachrücken, eine niedrigere beendet nichts. Gilt für die ganze App und für alle Anbieter zusammen (Arbeitsspeicher); daneben hat jeder Anbieter seine eigene Grenze.',
+    info: 'Was der Verwalter von selbst startet (Stationen, zugestellte Nachrichten, Fortsetzen nach Kontingent), wartet, wenn so viele Agenten laufen, und rückt in der Reihenfolge der Warteschlange nach: Priorität des Vorhabens, Vorrang der Station, Wartezeit (ein pausiertes Vorhaben hält seine Wartenden zurück, ‚Jetzt einspielen‘ startet einen einzeln); die Master einer Umsetzung oder eines Sprints gehen vor allen anderen (siehe „Master-Sessions“). Eigene Nachrichten an ruhende Sessions warten auf einen freien Platz; ‚Jetzt senden‘ schickt sie sofort ab. Nachrichten an laufende Sessions, erste Nachrichten und Antworten auf Rückfragen gehen sofort und zählen mit. Leer = unbegrenzt, Standard 4. Eine höhere Zahl lässt sofort nachrücken, eine niedrigere beendet nichts. Gilt für die ganze App und für alle Anbieter zusammen (Arbeitsspeicher); daneben hat jeder Anbieter seine eigene Grenze.',
+  },
+  masterQueue: {
+    category: 'agent',
+    section: 'Agent',
+    label: 'Master-Sessions',
+    info: 'Wie die Master einer laufenden Umsetzung oder eines laufenden Sprints (Sprint-Master und Kind-Master) zur Warteschlange stehen. „Vorrang vor allen“ (Standard): Ein Master bekommt den nächsten freien Platz vor allen anderen Wartenden, über alle Stufen und Vorhaben; eine Zustellung an eine andere Session überholt ihn nicht, und die Grenze bleibt hart, Master zählen mit. „Außerhalb der Warteschlange“: Ein Master braucht keinen Platz und belegt keinen, auch keinen seines Anbieters; es laufen dann bis zu Grenze plus Zahl der Master Agenten, die Leiste zeigt „4/4 + 2 Master“. Das kostet Arbeitsspeicher: Der Zug eines Masters startet auch bei voller Grenze. Ein pausiertes Vorhaben hält seinen Master in beiden Fällen, ein pausierter Sprint die Master seiner Vorhaben, ebenso ein laufendes Zusammenfassen (Compact). Den Sprint-Master hält ein pausierter Sprint nicht. Eine Änderung gilt sofort für die nächsten Starts.',
   },
   maxAgentsClaude: {
     category: 'agent',
@@ -378,6 +384,12 @@ const ENTRY_DATA = {
     section: 'Ordner',
     label: 'Ordner für Artefakte',
     info: 'Aus diesen Ordnern, etwa dem Vault, darf ein Agent mit artifact_show eine Datei zeigen, wenn er ihren absoluten Pfad nennt. Sie erscheint im Reiter Artefakte in der Gruppe „Extern“, nur lesend und kommentierbar. Ein Pfad außerhalb, auch über „..“ oder einen Symlink, wird abgelehnt; wer einen Ordner austrägt, nimmt damit auch dessen gezeigte Dateien zurück. Eingetragen wird der kanonische Pfad eines vorhandenen Ordners; fehlt er später, bleibt er in der Liste, bis du ihn entfernst. Gäste der Fernsteuerung sehen und kommentieren diese Dateien wie der Host, tragen aber selbst keine Ordner ein. Gilt für die ganze App.',
+  },
+  worktreeLocation: {
+    category: 'app',
+    section: 'Worktrees',
+    label: 'Ablage der Worktrees',
+    info: 'Wo ein neuer Worktree des Vorhabens liegt: im Repository unter .worktrees/<Branch> (Standard; der Haupt-Checkout bleibt sauber, weil .worktrees/ in .git/info/exclude steht, nicht in der .gitignore) oder neben dem Repository als <Repository>-wt-<Branch>. Die Wahl gilt nur für neue Worktrees: Bestehende bleiben, wo sie sind, und beide Formen werden erkannt.',
   },
   worktreeSetup: {
     category: 'app',

@@ -279,6 +279,7 @@ fn sprint(paused: bool, parallel_max: Option<u32>) -> Sprint {
         starts_on: None,
         ends_on: None,
         parallel_max,
+        hand_stations: Default::default(),
         paused,
         started: true,
         workspace: String::new(),
@@ -535,7 +536,7 @@ fn the_rules_of_the_sprint_master_allow_reading_and_forbid_edit_and_write_in_eac
             "{rule}"
         );
     }
-    let denials = worktrees::write_denials(&rules);
+    let denials = worktrees::write_denials(&rules).expect("passt ins Budget");
     for rule in &rules {
         let pattern = &rule["Read(".len()..rule.len() - 1];
         assert!(denials.contains(&format!("Edit({pattern})")), "{denials:?}");
@@ -549,7 +550,11 @@ fn the_rules_of_the_sprint_master_allow_reading_and_forbid_edit_and_write_in_eac
         "Edit(//c/repo-wt-*/**)".to_owned(),
         "Read(//c/repo-wt-*/**)".to_owned(),
     ];
-    assert!(worktrees::write_denials(&ticket).is_empty());
+    assert!(
+        worktrees::write_denials(&ticket)
+            .expect("passt ins Budget")
+            .is_empty()
+    );
 }
 
 #[test]

@@ -16,12 +16,17 @@ import { TemplateForm } from '@/features/prompttemplates/TemplateForm';
 import { TemplateMenu } from '@/features/prompttemplates/TemplateMenu';
 import { usePromptTemplates } from '@/features/prompttemplates/usePromptTemplates';
 import {
+  DEFAULT_HAND_STATIONS,
+  HAND_STATIONS_LABEL,
+  HAND_STATIONS_NOTE,
+  HAND_STATIONS_OPTIONS,
   PARALLEL_NOTE,
   PERIOD_NOTE,
   START_NOTE,
   parallelFromText,
 } from '@/features/sprints/sprintTexts';
 import type { Effort } from '@/lib/bindings/Effort';
+import type { HandStations } from '@/lib/bindings/HandStations';
 import type { ModelId } from '@/lib/bindings/ModelId';
 import type { PromptTemplate } from '@/lib/bindings/PromptTemplate';
 import type { SprintCreated } from '@/lib/bindings/SprintCreated';
@@ -58,6 +63,7 @@ export function NewSprint({ onCreated, onCancel }: NewSprintProps): ReactElement
   const [startsOn, setStartsOn] = useState<string>('');
   const [endsOn, setEndsOn] = useState<string>('');
   const [parallelText, setParallelText] = useState<string>('');
+  const [handStations, setHandStations] = useState<HandStations>(DEFAULT_HAND_STATIONS);
   const [text, setText] = useState<string>('');
   const [model, setModel] = useState<ModelId>(
     () => useSettingsStore.getState().settings?.defaultModel ?? 'sonnet',
@@ -152,6 +158,7 @@ export function NewSprint({ onCreated, onCancel }: NewSprintProps): ReactElement
       startsOn: startsOn === '' ? null : startsOn,
       endsOn: endsOn === '' ? null : endsOn,
       parallelMax: parallel.value,
+      handStations,
       task: text.trim(),
       model,
       effort,
@@ -254,9 +261,26 @@ export function NewSprint({ onCreated, onCancel }: NewSprintProps): ReactElement
                 }}
               />
             </label>
+            <label className="new-sprint__field">
+              <span className="new-sprint__label">{HAND_STATIONS_LABEL}</span>
+              <select
+                className="new-sprint__input"
+                value={handStations}
+                onChange={(event: ChangeEvent<HTMLSelectElement>): void => {
+                  setHandStations(event.target.value === 'confirm' ? 'confirm' : 'forward');
+                }}
+              >
+                {HAND_STATIONS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <p className="new-session__note">{PERIOD_NOTE}</p>
           <p className="new-session__note">{PARALLEL_NOTE}</p>
+          <p className="new-session__note">{HAND_STATIONS_NOTE}</p>
           {isPeriodWrong && (
             <p className="new-session__note" role="alert">
               Das Ende liegt vor dem Beginn.

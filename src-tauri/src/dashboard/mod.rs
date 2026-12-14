@@ -12,7 +12,7 @@ use crate::agents::event::QuestionKind;
 use crate::db::Database;
 use crate::db::dashboard as seen_rows;
 use crate::implementation::model::{ImplementationView, StationState, station_label};
-use crate::sessions::model::{PauseReason, SessionStatus};
+use crate::sessions::model::{PauseReason, ReleaseHolder, ReleaseRelay, SessionStatus};
 use model::{
     AnswerKind, DashboardFlow, DashboardFlowState, DashboardSession, DashboardSessionState,
     DashboardTask, DashboardTaskKind, DashboardView, FlowFacts, PendingFacts, ProjectFacts,
@@ -167,6 +167,7 @@ impl<'a> Context<'a> {
             request_id: None,
             entry: None,
             released: false,
+            release_relay: None,
             offer: None,
             link: None,
             reported: false,
@@ -519,6 +520,13 @@ fn station_card_of(
             flow.last_activity_at,
             READY_TITLE.to_owned(),
         ),
+        // Eine Befehls-Station, die der Halt im Sprint festhält, ist erst nach der Freigabe eine Karte, und
+        // nicht, solange sie beim Sprint-Master liegt (Taiga 436).
+        StationState::Ready if station.command_held && is_released_to_user(station) => (
+            DashboardTaskKind::Ready,
+            flow.last_activity_at,
+            READY_TITLE.to_owned(),
+        ),
         _ if waits_for_you && station.by_user => (
             DashboardTaskKind::ByYou,
             flow.last_activity_at,
@@ -547,7 +555,10 @@ fn station_card_of(
         _ => return None,
     };
     let mut task = context.station_card(project, flow, station, kind, since, title);
-    task.released = kind == DashboardTaskKind::ByYou && station.released;
+    task.released = station.released
+        && (kind == DashboardTaskKind::ByYou
+            || (kind == DashboardTaskKind::Ready && station.command_held));
+    task.release_relay = station.release_relay.clone();
     if kind == DashboardTaskKind::Error {
         task.detail.clone_from(&station.error);
     }
@@ -561,6 +572,16 @@ fn station_card_of(
     let is_read = matches!(kind, DashboardTaskKind::Error | DashboardTaskKind::Paused)
         && session.is_some_and(|session: &SessionFacts| !is_open(session.dismissed_at, since));
     Some((task, is_read))
+}
+
+/// Ist die Station freigegeben und liegt die Freigabe nicht beim Sprint-Master? Ohne gemerkte Freigabe (nach
+/// einem Neustart der App) liegt sie beim Nutzer.
+fn is_released_to_user(station: &StationFacts) -> bool {
+    station.released
+        && station
+            .release_relay
+            .as_ref()
+            .is_none_or(|relay: &ReleaseRelay| relay.holder == ReleaseHolder::User)
 }
 
 /// Eine Station gab ab, ohne zu melden: Sie wartet auf ihren Master, nicht auf dich.
@@ -754,6 +775,8 @@ pub fn flow_facts(view: &ImplementationView) -> FlowFacts {
                     reported_at: station.report.as_ref().map(|report| report.reported_at),
                     returns_left: station.returns_left,
                     released: station.released,
+                    command_held: false,
+                    release_relay: None,
                     error: station.start_error.clone(),
                 })
             })

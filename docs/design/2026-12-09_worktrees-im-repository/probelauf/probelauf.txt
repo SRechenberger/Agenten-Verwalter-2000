@@ -1,0 +1,174 @@
+Probelauf Worktrees im Repository (Taiga 451, ADR 093 Nachtrag 0.83.1), Station ab-2, Linux, 2026-12-12 15:34 bis 15:42 UTC
+========================================================================================================================
+
+Stand: Branch der Umsetzung nach Zusammenführen und Doku (Station ab-1), Debug-Build per `pnpm tauri dev`.
+
+Aufbau (isoliert)
+- Xvfb :96 (1600x1000) mit twm, Vite 1496 mit --strictPort, nie :0. Fenster vor dem ersten Klick auf :96 geprüft
+  (Bild des Displays :96 zeigt die App, Treiber meldet http://localhost:1496/, 1440 x 900). Klicks per XTest mit
+  festem DISPLAY=:96. Prozessgruppen schreiben ihre PGID selbst (xvfb 1949133, twm 1949156, app 1949165).
+- Neues, leeres Wegwerf-HOME im Scratchpad der Station: Die App legte die Datenbank selbst an. CARGO_HOME und
+  RUSTUP_HOME zeigen auf die echten Ordner.
+- Daten (unten <daten>): Bare-Repository origin.git mit main und dev, Klon probe-repo auf dev als Haupt-Checkout.
+  Seine .gitignore enthält nur `target/`, kein `.worktrees/`.
+- Vorhaben „Probe A“ (probe-repo, Modus manuell) mit #1 (Attrappe) und #2 (echte Claude-Kommandozeile 2.1.296,
+  Modell Haiku erzwungen), beide Nicht-Stationen; Vorhaben „Probe B“ (probe-repo) mit #1 (Attrappe). Angelegt über
+  die Befehle der App (repository_add, project_create, session_create_in_project, chat_send).
+- Agent: VERWALTER_CLAUDE_PATH zeigt auf einen Wrapper. Standard ist eine Attrappe (kein Kontingent); nur Session
+  #2 von „Probe A“ läuft echt mit Haiku, im Wegwerf-HOME, in das nur ~/.claude/.credentials.json verlinkt war
+  (Link danach entfernt). Werkzeuge der Sessions per `examples/mcp-probe.rs` mit dem Schlüssel der Session.
+- Einstellung zu Beginn: Ablage der Worktrees = in_repository (Standard, ohne Zutun).
+
+P1 Anlegen (AK1) — belegt
+- 15:36:34 #2 (Probe A) worktree_request {repository: probe-repo, branch: feat/p3}:
+    Pfad: <daten>/probe-repo/.worktrees/feat-p3
+    Branch: neu von origin/dev
+    Einrichten: kein Befehl eingestellt
+    Platz: 71,4 GB frei, Bedarf ≈ 10,0 GB
+    Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; … (siehe Befund B1)
+- 15:36:35 #1 (Probe B) worktree_request feat/fremd → <daten>/probe-repo/.worktrees/feat-fremd.
+- 15:36:35 worktree_list (#2): „<daten>/probe-repo/.worktrees/feat-p3 (probe-repo): Branch feat/p3, Basis dev,
+  0 Dateien geändert, 0 Commits nicht gepusht, gemergt“ und „Platz probe-repo: 71,4 GB frei auf <daten>,
+  Bedarf ≈ 10,0 GB“. Die strukturierte Antwort (Befehl worktree_list) trägt sizeBytes 178, measuredAt und
+  disks[volume 2049, freeBytes, totalBytes]; <daten> liegt auf demselben Dateisystem wie das Repository.
+- Karte „Worktrees“ im Vorhaben: Ordner probe-repo/.worktrees/feat-p3, Branch feat/p3 ← origin/dev, Zustand
+  „sauber · gemergt“, Größe 0,0 GB, Station —, Platzanzeige. Bild: probelauf-p1-karte-worktrees-hell.png
+
+P2 Sauber (AK2, AK7) — belegt
+- 15:37:15 `git -C <repo> status --porcelain` → leer, exit 0; mit --ignored nur „!! .worktrees/“.
+- <repo>/.git/info/exclude (git-common-dir .git) endet mit „/.worktrees/“; .gitignore unverändert „target/“.
+- Ansicht „Dateien“ des Vorhabens vor jeder Änderung: Geändert 0, „probe-repo Codebasis dev · keine Änderungen“.
+  Unter „Alle Dateien“ steht `.worktrees` nur als zugeklappter Ordner „ignoriert“ (wie jeder ignorierte Ordner).
+  Bilder: probelauf-p2-dateien-sauber-hell.png, probelauf-p2-alle-dateien-hell.png
+- Nach P3 (p3.txt im Worktree): „probe-repo Codebasis dev · feat/p3 +1 −0“, p3.txt +1 −0 A, Branch „dev, feat/p3“;
+  der Haupt-Checkout bleibt sauber. Bild: probelauf-p2-dateien-mit-worktree-aenderung-hell.png
+- Vergleich mit einem -wt--Worktree (nach P6, p6.txt in <daten>/probe-repo-wt-feat-p6): beide Änderungen stehen
+  gleich da, p3.txt und p6.txt je +1 −0 A, „Codebasis dev · feat/p6, feat/p3“, Branch „dev, feat/p6, feat/p3“.
+  Bild: probelauf-ak7-dateien-beide-formen-hell.png
+
+P3 Darin schreiben (AK3) — belegt
+- 15:35:56 erster Zug von #2 (echt, Haiku): „bereit“. Danach (15:36:34) bekommt #2 den Worktree feat/p3 per
+  worktree_request; der ruhende Prozess 1951041 endet (refresh_worktree_rules), die Regeln gelten ab dem nächsten Zug.
+- 15:38:09 Nachricht an #2 (Auftrag in vier Schritten, nur Read und Write); Prozess 1953196 startet mit neuen Regeln.
+  Write <daten>/probe-repo/.worktrees/feat-p3/p3.txt → „File created successfully“. Keine Rechte-Abfrage: kein
+  control_request im Strom, Dashboard „Hält Agenten an“ leer, keine Karte. 15:38:27 an der Platte: p3.txt vorhanden,
+  Inhalt „p3“; `git status --porcelain` im Worktree „?? p3.txt“, im Haupt-Checkout leer.
+- Bild: probelauf-p3p4-session-haiku-hell.png (Chat mit „3 Aufrufe abgelehnt“, ohne Rückfrage)
+
+P4 Haupt-Checkout verwehrt (AK3) — belegt
+- Derselbe Zug von #2: Read <repo>/a.txt → ok; Write <repo>/a.txt (vorhanden) → „File is in a directory that is
+  denied by your permission settings.“; Write <repo>/p4-neu.txt (neu) → ebenso; Write
+  <repo>/.worktrees/feat-fremd/p4-fremd.txt (Worktree von „Probe B“) → ebenso. permission_denials: 3 × Write.
+  Kosten des Zugs 0,0115 USD.
+- 15:38:27 an der Platte: a.txt unverändert („eins zwei“), p4-neu.txt fehlt, feat-fremd/p4-fremd.txt fehlt.
+- /proc/1953196/cmdline (laufender Prozess von #2), nur die geforderten Argumente, <daten> gekürzt:
+    --permission-mode default
+    --allowedTools  Edit(/<daten>/probe-repo/.worktrees/feat-p3/**)  Read(/<daten>/probe-repo/.worktrees/feat-p3/**)
+                    Read(/<daten>/probe-repo/**)  Read(/<daten>/probe-repo-wt-*/**)
+                    Read(/<daten>/probe-repo/.worktrees/feat-fremd/**)  mcp__verwalter
+    --disallowedTools 34 Edit-Muster der Form K6a für den Weg zu .worktrees/feat-p3, von
+                    Edit(/<daten>/probe-repo/[--0-￿]*) über Edit(/<daten>/probe-repo/.worktrees?*) bis
+                    Edit(/<daten>/probe-repo/.worktrees/feat-p3?*); dazu Edit(…/.worktrees/feat-fremd/**),
+                    Write(…/.worktrees/feat-fremd/**), Bash(git worktree add:*), Bash(git worktree remove:*),
+                    Bash(git -C * worktree add *), Bash(git -C * worktree remove *), SendMessage, ListAgents
+    --add-dir       <daten>/probe-repo
+  Vollständige Liste: probelauf-p4-cmdline.txt
+
+Zusatz E3 (kein Kriterium, Grundlage von Befund B1)
+- 15:39:13 #2 ruft im selben Zug worktree_request {feat/p3b} und schreibt sofort danach
+  <repo>/.worktrees/feat-p3b/p3b.txt. Antwort des Werkzeugs: „Schreibrecht: mit Claude sofort, schon in diesem Zug,
+  sonst ab deinem nächsten Zug; …“. Das Write wird verwehrt („denied by your permission settings“), wie ADR 093 E3
+  es für .worktrees/ vorsieht. Kosten 0,0137 USD.
+
+P5 Freigeben (AK4) — belegt
+- 15:39:38 worktree_release <repo>/.worktrees/feat-p3b (sauber, nichts committet) → „Gelöscht:
+  <daten>/probe-repo/.worktrees/feat-p3b; Branch feat/p3b gelöscht (gemergt)“. Ordner und Branch weg.
+- feat-p3 mit einem Commit „P5: Commit nicht gepusht“ (vom Tester in den Wegwerf-Daten angelegt);
+  15:39:38 worktree_release → „Nicht gelöscht: 1 Commit nicht gepusht. Der Nutzer entscheidet im Postfach; du
+  bekommst seine Antwort als Nachricht.“ Ordner bleibt. Postfach: Karte „Worktree freigeben?“ mit
+  probe-repo/.worktrees/feat-p3 (feat/p3), „Nicht sicher: 1 Commit nicht gepusht“, Behalten / Zurück an #2 … /
+  Trotzdem löschen. Bild: probelauf-p5-postfach-frage-hell.png
+
+P6 Einstellung umstellen (AK1, AK8) — belegt
+- 15:40:22 Einstellungen › App › Worktrees › „Ablage der Worktrees“: Klick auf „Neben dem Repository (-wt-)“ →
+  Einstellung beside_repository, Knopf gedrückt. Bilder: probelauf-p6-einstellung-neben-hell.png,
+  probelauf-p6-einstellung-neben-dunkel.png (Farbschema per settings_update, <html class="dark"> geprüft).
+- 15:40:33 #2 worktree_request feat/p6 → Pfad <daten>/probe-repo-wt-feat-p6 (neben dem Repository).
+- 15:40:43 Klick auf „Im Repository (.worktrees/)“ → in_repository, Knopf gedrückt. Zurückgestellt.
+
+P7 cwd und folders (AK6) — belegt
+- 15:41:08 #1 (Probe A) implementation_create „Plan P7“: p-1 by command `gh --version` mit cwd
+  <daten>/probe-repo/.worktrees/feat-p3, p-2 (Agent) mit folders [<daten>/probe-repo/.worktrees/feat-p3] →
+  angenommen („Kennungen: befehl → p-1 · Befehl, agent → p-2 · Test.“). Gespeichert: p-1 cwd und p-2 folders wie
+  angegeben (implementation_list). Nicht gestartet.
+
+P8 Durch Test (AK5, inneres Repository, Windows-Pfadlänge, Rechte von Codex und eigenem Agenten) — durch Test
+- 15:41:33 `cargo test --lib -- <Namen>` → 18 passed, 0 failed, exit 0:
+  AK5: a_hand_made_worktree_in_the_repository_is_unmanaged, a_hand_made_worktree_in_the_repository_is_unmanaged_and_adoptable,
+       an_unmanaged_folder_in_the_repository_blocks_a_new_worktree_with_a_hint_to_adopt_it, worktree_name_of_knows_both_forms
+  Inneres Repository: an_inner_repository_gets_its_own_worktrees_folder, a_worktree_of_an_inner_repository_stays_writable,
+       a_worktree_of_an_inner_repository_is_created_in_its_worktrees_folder
+  Windows-Pfadlänge und Budget: a_deep_worktree_in_the_repository_is_released,
+       the_denials_stay_within_the_budget_and_fall_back_to_the_whole_folder, write_denials_applies_the_budget_of_the_platform,
+       the_budget_counts_each_rule_with_its_separators, without_a_budget_every_complement_comes
+  Codex: codex_writes_the_own_worktree_inside_the_main_checkout, codex_never_writes_the_rest_of_the_main_checkout
+  Eigener Agent: the_own_agent_writes_the_own_worktree_inside_the_main_checkout,
+       the_own_agent_keeps_the_rest_of_the_main_checkout_read_only
+  Claude (Gegenstück zu P3/P4): claude_denies_the_main_checkout_but_not_the_own_worktree_inside,
+       a_created_worktree_in_the_repository_is_writable_for_its_station
+- Unter Windows nicht gelaufen; die Windows-CI des PR belegt es dort. Keinen Worktree von Hand angelegt.
+
+Befunde
+- B1 (Text, worktree_request): Die Antwort nennt für jeden neuen Worktree „Schreibrecht: mit Claude sofort, schon
+  in diesem Zug, sonst ab deinem nächsten Zug“ (Konstante WRITE_RIGHT, src-tauri/src/sessions/registry/
+  worktree_agents.rs:44, angehängt in Zeile 203). Für einen Worktree unter .worktrees/ gilt E3: Claude schreibt dort
+  erst ab dem nächsten Zug. In der App verwehrt (Zusatz E3). Beschreibung von worktree_request (worktrees/tools.rs:36)
+  und Doc-Kommentar von refresh_worktree_rules sagen es richtig; nur die Antwort nicht.
+
+Nebenbeobachtungen (kein Kriterium)
+- Einstellungen nennen „Version 0.83.0“.
+- Die Platzanzeige nennt als Ort den Elternordner des Repositorys (<daten>), auch bei der Ablage im Repository;
+  hier dasselbe Dateisystem.
+- Die Haiku-Session zeigt „MCP · 3 Probleme“: die claude.ai-Konnektoren des Kontos (needs-auth), nicht der Verwalter.
+
+Kontingent
+- Echte Claude-Läufe: 2 Prozessstarts, 3 Züge von #2 mit Haiku: 0,0070 + 0,0115 + 0,0137 = 0,0332 USD.
+
+Aufräumen
+- App, twm und Xvfb über die notierten PGIDs beendet (15:42:06–15:42:08) und geprüft. Alle protokollierten
+  Agenten-PIDs (Attrappe und echt, 10 Starts) waren schon beendet; kein Prozess mit dem Scratchpad-Pfad übrig.
+  Port 1496 und :96 frei.
+- Link ~/.claude/.credentials.json im Wegwerf-HOME entfernt. Transkripte der echten Session liegen nur im
+  Wegwerf-HOME (home/.claude/projects) im Scratchpad der Station, ebenso Wegwerf-Daten und Datenbank.
+
+Fix-Runde 1, B1 (Nachprüfung), 2026-12-12 15:52 bis 15:53 UTC
+===========================================================
+
+Stand: Branch der Umsetzung mit dem Fix der Antwort von worktree_request, Debug-Build per `pnpm tauri dev`.
+Aufbau wie oben, aber Xvfb :97 mit twm, Vite 1497 mit --strictPort, neues leeres Wegwerf-HOME, neue Wegwerf-Daten
+(origin.git mit main und dev, Klon probe-repo auf dev, .gitignore nur `target/`). Fenster vor dem ersten Aufruf auf
+:97 geprüft (Bild des Displays zeigt die App, Treiber meldet http://localhost:1497/, 1440 x 900). Nur Attrappe, keine
+echte Claude-Session, kein Kontingent. Vorhaben „Probe A“ mit #1 (Nicht-Station); Werkzeuge per `examples/mcp-probe.rs`
+mit dem Schlüssel der Session. Einstellung zu Beginn: Ablage der Worktrees = in_repository (Standard).
+
+- 15:53:17 worktree_request {repository: probe-repo, branch: feat/b1}, Ablage in_repository:
+    Pfad: <daten>/probe-repo/.worktrees/feat-b1
+    Branch: neu von origin/dev
+    Einrichten: kein Befehl eingestellt
+    Platz: 71,4 GB frei, Bedarf ≈ 10,0 GB
+    Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+- 15:53:17 derselbe Aufruf noch einmal (schon angelegt):
+    Pfad: <daten>/probe-repo/.worktrees/feat-b1
+    Branch: schon angelegt
+    Schreibrecht: unter .worktrees/ ab deinem nächsten Zug, wenn die Regeln neu gebildet sind, auch mit Claude; bis dahin ist der Ordner gesperrt. Eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+- 15:53:18 Ablage per settings_update auf beside_repository, worktree_request {branch: feat/b1-daneben}:
+    Pfad: <daten>/probe-repo-wt-feat-b1-daneben
+    Branch: neu von origin/dev
+    Einrichten: kein Befehl eingestellt
+    Platz: 71,4 GB frei, Bedarf ≈ 10,0 GB
+    Schreibrecht: mit Claude sofort, schon in diesem Zug, sonst ab deinem nächsten Zug; eine Station nur, wenn der Plan ihn im Feld worktree nennt.
+- Danach Ablage zurück auf in_repository. `git worktree list` nennt probe-repo [dev], probe-repo-wt-feat-b1-daneben
+  und probe-repo/.worktrees/feat-b1; `git -C <repo> status --porcelain` leer, exit 0.
+- Urteil B1: behoben. Unter .worktrees/ nennt die Antwort E3, neben dem Repository bleibt sie wie bisher.
+- Aufräumen: App, twm und Xvfb über ihre PGIDs (1981785, 1981696, 1981675) beendet und geprüft; kein Prozess mit dem
+  Scratchpad-Pfad übrig, Port 1497 und :97 frei. Wegwerf-HOME und Daten liegen nur im Scratchpad der Fix-Runde.

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use super::model::{StationInput, StationPatch};
 use crate::db::implementations::StationRow;
 use crate::processes;
+use crate::worktrees::worktree_name_of;
 
 pub const MAX_STEPS: usize = 5;
 pub const MAX_STEP_CHARS: usize = 1000;
@@ -327,8 +328,9 @@ fn without_dots(path: &Path) -> Option<PathBuf> {
     Some(clean)
 }
 
-/// Erlaubt sind der Ordner des Vorhabens, ein Repository und ein Ordner `<repo>-wt-*` daneben, jeweils samt
-/// Unterordnern; `..` nie. Rein lexikalisch: Ein Symlink im Ordner wird nicht aufgelöst.
+/// Erlaubt sind der Ordner des Vorhabens, ein Repository (damit auch sein Ordner `.worktrees/<Name>`) und
+/// ein Ordner `<repo>-wt-*` daneben, jeweils samt Unterordnern; `..` nie. Rein lexikalisch: Ein Symlink im
+/// Ordner wird nicht aufgelöst.
 pub fn cwd_allowed(cwd: &str, folder: Option<&Path>, repositories: &[PathBuf]) -> bool {
     let Some(path) = without_dots(Path::new(cwd)).filter(|path: &PathBuf| path.is_absolute())
     else {
@@ -342,22 +344,19 @@ pub fn cwd_allowed(cwd: &str, folder: Option<&Path>, repositories: &[PathBuf]) -
         return true;
     }
     repositories.iter().any(|repo: &PathBuf| {
-        let (Some(parent), Some(name)) = (repo.parent(), repo.file_name()) else {
+        let Some(parent) = repo.parent() else {
             return false;
         };
-        let prefix = format!("{}-wt-", name.to_string_lossy());
-        path.strip_prefix(parent).ok().is_some_and(|below: &Path| {
-            below
-                .components()
-                .next()
-                .is_some_and(|first: Component<'_>| {
-                    first.as_os_str().to_string_lossy().starts_with(&prefix)
-                })
-        })
+        path.strip_prefix(parent)
+            .ok()
+            .and_then(|below: &Path| below.components().next())
+            .is_some_and(|first: Component<'_>| {
+                worktree_name_of(repo, &parent.join(first.as_os_str())).is_some()
+            })
     })
 }
 
-pub const CWD_REFUSED: &str = "cwd: erlaubt sind der Ordner des Vorhabens, ein Repository des Vorhabens und ein Ordner <repo>-wt-* daneben.";
+pub const CWD_REFUSED: &str = "cwd: erlaubt sind der Ordner des Vorhabens, ein Repository des Vorhabens (auch sein Ordner .worktrees/<Name>) und ein Ordner <repo>-wt-* daneben.";
 
 /// Prüft die Werte, die ein Vorgänger mit seiner Meldung hinterlässt.
 pub fn check_vars(vars: &BTreeMap<String, String>) -> Result<(), String> {
@@ -858,6 +857,25 @@ mod tests {
         assert!(!allowed(&folder.join("..").join("anderes")), "`..` nie");
         assert!(!cwd_allowed("relativ", Some(&folder), &repositories));
         assert!(!cwd_allowed(&folder.to_string_lossy(), None, &[]));
+    }
+
+    #[test]
+    fn cwd_accepts_a_worktree_in_the_repository() {
+        let base = std::env::temp_dir().join("befehl-cwd-in-repo");
+        let repository = base.join("repo");
+        let repositories = vec![repository.clone()];
+        let allowed = |path: &Path| cwd_allowed(&path.to_string_lossy(), None, &repositories);
+        let inside = repository.join(".worktrees").join("feature-x");
+        assert!(allowed(&inside));
+        assert!(allowed(&inside.join("src")));
+        assert!(
+            !allowed(&base.join(".worktrees").join("feature-x")),
+            "ein Nachbar ist keiner"
+        );
+        assert!(
+            !allowed(&inside.join("..").join("..").join("..")),
+            "`..` nie"
+        );
     }
 
     #[test]
