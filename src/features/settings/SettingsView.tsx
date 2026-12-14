@@ -45,6 +45,7 @@ import { useKnownRepositories } from '@/features/repositories/useKnownRepositori
 import { ColorSchemeSegment } from '@/features/settings/ColorSchemeSegment';
 import { SoundKindsRow, SoundVolumeRow } from '@/features/settings/SoundRows';
 import { ReaderPlacementSegment } from '@/features/settings/ReaderPlacementSegment';
+import { MasterQueueSegment } from '@/features/settings/MasterQueueSegment';
 import { NotePlacementSegment } from '@/features/settings/NotePlacementSegment';
 import { TerminalPlacementSegment } from '@/features/settings/TerminalPlacementSegment';
 import { ArtifactFoldersRow } from '@/features/settings/ArtifactFoldersRow';
@@ -569,6 +570,17 @@ export function SettingsView({
         return <CommandProgramsRow value={current.commandPrograms} save={save} />;
       case 'maxAgents':
         return <MaxAgentsRow value={current.maxAgents} save={save} />;
+      case 'masterQueue':
+        return (
+          <SettingRow id={id}>
+            <MasterQueueSegment
+              value={current.masterQueue}
+              onChange={(value): void => {
+                save({ kind: 'masterQueue', value }).catch(() => undefined);
+              }}
+            />
+          </SettingRow>
+        );
       case 'maxAgentsClaude':
         return <MaxAgentsRow field="maxAgentsClaude" value={current.maxAgentsClaude} save={save} />;
       case 'maxAgentsCodex':

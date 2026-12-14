@@ -4,6 +4,6 @@ import type { ProjectPriority } from "./ProjectPriority";
 export type QueueEntry = { position: number, kind: "station" | "message" | "resume", projectId: string | null, sprintId: string | null, sessionId: string | null, implementationId: string | null, stationId: string | null, title: string, priority: ProjectPriority, stationPriority: number, sinceMs: number, 
 /**
  * Eine eigene Nachricht des Benutzers (Taiga-Story 190), keine Nachricht einer Session: Nur sie
- * lässt sich mit „Jetzt senden“ freigeben, und `rank` rückt sie vor wie eine Master-Nachricht.
+ * lässt sich mit „Jetzt senden“ freigeben, und `rank` rückt sie vor die Wartenden ihres Vorhabens.
  */
 fromUser: boolean, };

@@ -19,8 +19,8 @@ use crate::session_tools::model::SelfRelease;
 use crate::skills::{self, model::SkillKind, model::SkillOrigin};
 use crate::skins::kinds::SkinKind;
 use model::{
-    ColorScheme, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement, Settings,
-    SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement, WorktreeLocation,
+    ColorScheme, MasterQueue, NotePlacement, OperatingMode, PanelId, PanelWidths, ReaderPlacement,
+    Settings, SettingsChange, SettingsOverview, SoundSettings, TerminalPlacement, WorktreeLocation,
 };
 
 const KEY_COLOR_SCHEME: &str = "color_scheme";
@@ -47,6 +47,9 @@ const KEY_MAX_AGENTS_CLAUDE: &str = "max_agents_claude";
 const KEY_MAX_AGENTS_CODEX: &str = "max_agents_codex";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 068, Taiga-Story 130).
 const KEY_QUOTA_HOLD_PERCENT: &str = "quota_hold_percent";
+/// `first` oder `outside`; fehlt der Schlüssel oder gilt ein unbekannter Wert, gilt `first` (ADR 068,
+/// Nachtrag „Master-Sessions“).
+const KEY_MASTER_QUEUE: &str = "master_queue";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 070).
 const KEY_MASTER_COMPACT_TOKENS: &str = "master_compact_tokens";
 /// Leer = aus; fehlt der Schlüssel, gilt der Standard (ADR 082).
@@ -173,6 +176,7 @@ pub const DEFAULT_SETTINGS: Settings = Settings {
     max_agents_claude: Some(4),
     max_agents_codex: None,
     quota_hold_percent: Some(90),
+    master_queue: MasterQueue::First,
     master_compact_tokens: Some(150_000),
     master_warm_hours: Some(8),
     worktree_setup: BTreeMap::new(),
@@ -305,6 +309,7 @@ pub fn load(database: &Database) -> Result<Settings, CommandError> {
             .map_or(DEFAULT_SETTINGS.quota_hold_percent, |text: &String| {
                 stored_quota_hold_percent(text)
             }),
+        master_queue: stored_or(&stored, KEY_MASTER_QUEUE, DEFAULT_SETTINGS.master_queue),
         master_compact_tokens: stored
             .get(KEY_MASTER_COMPACT_TOKENS)
             .map_or(DEFAULT_SETTINGS.master_compact_tokens, |text: &String| {
@@ -677,6 +682,9 @@ pub fn update(database: &Database, change: SettingsChange) -> Result<Settings, C
                     .map_err(|error| CommandError::Internal(error.to_string()))?;
                 setting_rows::write(&transaction, KEY_BEHAVIOR, &text)?;
             }
+            SettingsChange::MasterQueue { value } => {
+                setting_rows::write(&transaction, KEY_MASTER_QUEUE, &enum_to_text(&value)?)?;
+            }
             SettingsChange::NotePlacement { value } => {
                 setting_rows::write(&transaction, KEY_NOTE_PLACEMENT, &enum_to_text(&value)?)?;
             }
@@ -943,8 +951,8 @@ mod tests {
     use std::path::Path;
 
     use super::model::{
-        BuiltinSound, NotePlacement, PanelId, ReaderPlacement, SettingsChange, SoundKindOverride,
-        SoundSettings, WorktreeLocation,
+        BuiltinSound, MasterQueue, NotePlacement, PanelId, ReaderPlacement, SettingsChange,
+        SoundKindOverride, SoundSettings, WorktreeLocation,
     };
     use super::{KEY_WORKTREE_LOCATION, update};
     use super::{load, migrate_provider_limits};
@@ -1481,5 +1489,41 @@ mod tests {
         assert_eq!(set("/r/a", Some("   ")).len(), 1, "leer löscht");
         assert!(set("/r/b", None).is_empty(), "None löscht");
         assert!(load(&database).expect("laden").worktree_setup.is_empty());
+    }
+
+    #[test]
+    fn the_master_queue_defaults_to_first_keeps_outside_and_reads_an_unknown_value_as_first() {
+        let database = Database::open(Path::new(":memory:")).expect("Datenbank im Speicher");
+        assert_eq!(
+            load(&database).expect("laden").master_queue,
+            MasterQueue::First,
+            "ohne Schlüssel gilt der Standard"
+        );
+        update(
+            &database,
+            SettingsChange::MasterQueue {
+                value: MasterQueue::Outside,
+            },
+        )
+        .expect("speichern");
+        assert_eq!(
+            load(&database).expect("laden").master_queue,
+            MasterQueue::Outside
+        );
+        let stored = database
+            .with(|connection| crate::db::settings::read_all(connection))
+            .expect("lesen");
+        assert_eq!(
+            stored.get("master_queue").map(String::as_str),
+            Some("outside")
+        );
+        database
+            .with(|connection| crate::db::settings::write(connection, "master_queue", "fast"))
+            .expect("schreiben");
+        assert_eq!(
+            load(&database).expect("laden").master_queue,
+            MasterQueue::First,
+            "ein unbekannter Wert lädt als Standard"
+        );
     }
 }
