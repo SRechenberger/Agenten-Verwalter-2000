@@ -632,33 +632,36 @@ fn note_biggest(biggest: &mut (String, usize), folder: &str, denials: &[String])
 }
 
 /// Die Verbote für den Lese-Glob `<Eltern>/<Name>-wt-*/**`, `prefix` ist `<Eltern>/<Name>-wt-`: jeder Name
-/// mit diesem Anfang, auch der mit leerem Rest, außer den `Edit`-Ordnern direkt in `<Eltern>` (die eigenen).
+/// mit diesem Anfang, auch der mit leerem Rest, außer den `Edit`-Ordnern darin (die eigenen); ein tieferer
+/// `Edit`-Ordner (`<Name>-wt-<x>/.worktrees/y`) lässt nur seinen Weg frei, ob `<Name>-wt-<x>` ein Repository ist oder nicht.
 /// Das Komplement hat dieselbe Form wie das unter `complement_patterns`, der Baum beginnt am Knoten `prefix`.
-/// Ein Name mit Zeichen außer `is_folder_character` ist ein Fehler: Ein Rückfall auf den ganzen Glob sperrte
+/// Ein Name auf einem Weg mit Zeichen außer `is_folder_character` ist ein Fehler: Ein Rückfall auf den ganzen Glob sperrte
 /// den eigenen Worktree.
 fn wt_complement(prefix: &str, written_dirs: &[&str]) -> Result<Vec<String>, String> {
     // Claude vergleicht ohne Groß/Klein (D3 der Messung).
-    let names: Vec<Vec<&str>> = written_dirs
+    let written_paths: Vec<(&str, Vec<&str>)> = written_dirs
         .iter()
         .filter_map(|written: &&str| {
             let head = written.get(..prefix.len())?;
-            // Auch ein tieferer `Edit`-Ordner (`<Name>-wt-tools/.worktrees/x`) nimmt seinen ersten Namen aus: Der
-            // Ordner ist ein eigenes Repository der Session, sein Komplement sperrt ihn bis auf die `Edit`-Ordner.
-            let name = written[prefix.len()..].split('/').next()?;
-            (head.eq_ignore_ascii_case(prefix) && !name.is_empty()).then(|| vec![name])
+            // Auch ein tieferer `Edit`-Ordner (`<Name>-wt-tools/.worktrees/x`) steigt ab wie unter
+            // `complement_patterns`: Neben dem Weg zu ihm ist alles gesperrt, ob `<Name>-wt-tools` eine eigene
+            // Lese-Regel hat oder nicht.
+            let path: Vec<&str> = written[prefix.len()..].split('/').collect();
+            (head.eq_ignore_ascii_case(prefix) && !path[0].is_empty()).then_some((*written, path))
         })
         .collect();
-    if let Some(name) = names
-        .iter()
-        .flatten()
-        .find(|name: &&&str| !name.chars().all(is_folder_character))
-    {
+    if let Some((written, _)) = written_paths.iter().find(|(_, path): &&(&str, Vec<&str>)| {
+        !path
+            .iter()
+            .all(|name: &&str| name.chars().all(is_folder_character))
+    }) {
         return Err(format!(
-            "Claude-Start abgebrochen: Der Worktree {prefix}{name} hat Zeichen im Namen, die die Schreibverbote nicht \
+            "Claude-Start abgebrochen: Der Weg zum Worktree {written} hat Zeichen, die die Schreibverbote nicht \
              ausnehmen können. Erlaubt sind Buchstaben und Ziffern in ASCII, `-`, `_` und `.`. Gib den Worktree \
              frei (worktree_release oder in der Karte „Worktrees“), dann startet Claude wieder."
         ));
     }
+    let names: Vec<Vec<&str>> = written_paths.into_iter().map(|(_, path)| path).collect();
     if names.is_empty() {
         // Ohne eigene Worktrees genügt das Muster, das jeden solchen Namen trifft.
         return Ok(vec![format!("Edit({prefix})"), format!("Edit({prefix}?*)")]);

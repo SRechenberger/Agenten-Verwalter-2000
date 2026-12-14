@@ -696,6 +696,90 @@ fn a_wt_folder_with_its_own_edit_folders_inside_frees_only_those() {
     assert!(is_denied(&denials, &at(&world.repo, "a.txt")));
 }
 
+/// `repo-wt-feat/sub` als zweites Repository (oder nur als Pfad im Vorhaben) mit aktivem Worktree `.worktrees/y`;
+/// `repo-wt-feat` ist kein Repository der Session. Liefert die Regeln über `session_rules`.
+fn deep_wt_rules(world: &InRepository, sub_is_repository: bool) -> (Vec<String>, PathBuf) {
+    let sub = beside(world, "repo-wt-feat").join("sub");
+    let own = sub.join(".worktrees").join("y");
+    let mut repositories = vec![main_checkout(&world.repo)];
+    if sub_is_repository {
+        repositories.push(SessionRepository {
+            name: "repo-wt-feat-sub".to_owned(),
+            repository_path: sub.clone(),
+            ..main_checkout(&sub)
+        });
+    }
+    let rules = session_rules(
+        &repositories,
+        &ProjectWorktreeDirs {
+            active: vec![own.clone()],
+            unmanaged: Vec::new(),
+            scope: WorktreeScope::Free,
+        },
+    );
+    (rules, own)
+}
+
+#[test]
+fn a_deeper_edit_folder_under_a_wt_folder_blocks_all_beside_its_way_with_a_repository() {
+    let world = in_repository();
+    let (rules, own) = deep_wt_rules(&world, true);
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    let feat = beside(&world, "repo-wt-feat");
+    assert!(!is_denied(&denials, &at(&own, "f.txt")));
+    for path in [
+        at(&feat, "f.txt"),
+        at(&feat, "src/f.txt"),
+        at(&feat.join("sub"), "f.txt"),
+        file_beside(&world, "repo-wt-other"),
+    ] {
+        assert!(is_denied(&denials, &path), "{path}");
+    }
+}
+
+#[test]
+fn a_deeper_edit_folder_under_a_wt_folder_blocks_all_beside_its_way_without_a_repository() {
+    let world = in_repository();
+    let (rules, own) = deep_wt_rules(&world, false);
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    let feat = beside(&world, "repo-wt-feat");
+    for path in [
+        at(&feat, "f.txt"),
+        at(&feat, "src/f.txt"),
+        at(&feat.join("sub"), "f.txt"),
+        file_beside(&world, "repo-wt-other"),
+    ] {
+        assert!(is_denied(&denials, &path), "{path}");
+    }
+    // Der Weg zum Worktree ist auch hier frei: die Regeln lassen `.worktrees/y` aus.
+    assert!(!is_denied(&denials, &at(&own, "f.txt")));
+}
+
+#[test]
+fn the_name_error_checks_every_name_on_the_way_and_names_the_worktree() {
+    let world = in_repository();
+    let odd = beside(&world, "repo-wt-ü");
+    let own = odd.join(".worktrees").join("x");
+    let rules = session_rules(
+        &[
+            main_checkout(&world.repo),
+            SessionRepository {
+                name: "repo-wt-ü".to_owned(),
+                repository_path: odd.clone(),
+                ..main_checkout(&odd)
+            },
+        ],
+        &ProjectWorktreeDirs {
+            active: vec![own.clone()],
+            unmanaged: Vec::new(),
+            scope: WorktreeScope::Free,
+        },
+    );
+    let error = write_denials(&rules).expect_err("Name mit Zeichen außerhalb der Liste");
+    assert!(error.starts_with("Claude-Start abgebrochen:"), "{error}");
+    assert!(error.contains(&rule_path(&own)), "{error}");
+}
+
 #[test]
 fn the_wt_denials_are_bare_edit_patterns_and_never_the_read_glob() {
     let world = in_repository();
