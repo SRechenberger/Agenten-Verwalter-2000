@@ -270,6 +270,7 @@ fn spawn_options(allowed_rules: Vec<String>) -> SpawnOptions {
         add_dirs: Vec::new(),
         allowed_rules,
         local: None,
+        rules_file: crate::agents::claude::process::test_rules_file(),
         scratchpad: None,
         artifacts: None,
         artifact_folders: Vec::new(),
@@ -287,15 +288,10 @@ fn disallowed_of(rules: Vec<String>) -> Vec<String> {
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let start = args
-        .iter()
-        .position(|arg| arg == "--disallowedTools")
-        .map_or(args.len(), |at| at + 1);
-    args[start..]
-        .iter()
-        .take_while(|arg| !arg.starts_with("--"))
-        .cloned()
-        .collect()
+    let mut deny = crate::agents::claude::process::rules_in_settings(&args, "deny");
+    // Das Selbstverbot der Regeldatei steht immer am Ende und gehört nicht zu den Sperren der Regeln.
+    deny.pop();
+    deny
 }
 
 // Hauptprozess und Nebenfrage setzen ihre Argumente beide mit `common_args` (ADR 044): Eine Sperre,

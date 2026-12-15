@@ -455,6 +455,7 @@ fn git_worktree_add_and_remove_are_denied_for_every_session() {
             add_dirs: Vec::new(),
             allowed_rules: process_rules(&session, Vec::new()),
             local: None,
+            rules_file: crate::agents::claude::process::test_rules_file(),
             scratchpad: None,
             artifacts: None,
             artifact_folders: Vec::new(),
@@ -470,15 +471,9 @@ fn git_worktree_add_and_remove_are_denied_for_every_session() {
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let denied_at = args
-        .iter()
-        .position(|arg| arg == "--disallowedTools")
-        .expect("--disallowedTools");
+    let denied = crate::agents::claude::process::rules_in_settings(&args, "deny");
     for tool in WORKTREE_DENIED_TOOLS {
-        assert!(
-            args[denied_at + 1..].iter().any(|arg| arg == tool),
-            "{args:?}"
-        );
+        assert!(denied.iter().any(|rule| rule == tool), "{tool}: {denied:?}");
     }
 }
 

@@ -108,6 +108,9 @@ fn options(exe: &Path, folder: &Path, session_id: &str, resume: bool) -> SpawnOp
         add_dirs: Vec::new(),
         allowed_rules: Vec::new(),
         local: None,
+        rules_file: std::env::temp_dir()
+            .join("verwalter-probe-regeln")
+            .join("probe-main.json"),
         scratchpad: None,
         artifacts: None,
         artifact_folders: Vec::new(),
