@@ -136,6 +136,7 @@ pub(super) struct SideParts {
     artifacts: Option<PathBuf>,
     artifact_folders: Vec<String>,
     verwalter_mcp: Option<VerwalterMcp>,
+    rules_file: PathBuf,
 }
 
 impl SideParts {
@@ -171,6 +172,7 @@ impl SideParts {
                 ),
                 &super::rules::rules_for_args(session, state),
             ),
+            rules_file: self.rules_file,
             local,
             scratchpad: self.scratchpad,
             artifacts: self.artifacts,
@@ -209,7 +211,7 @@ impl SessionRegistry {
             .map(|repository: &SessionRepository| repository.working_dir(&session.workspace))
             .filter(|dir: &PathBuf| dir.is_dir())
             .collect();
-        // Aufrufen kann der Fork die Werkzeuge: `dontAsk` lehnt nicht ab, was `--allowedTools`
+        // Aufrufen kann der Fork die Werkzeuge: `dontAsk` lehnt nicht ab, was `allow` der Regeldatei
         // freigibt. Ihr eigener Schlüssel lässt nur das Lesende durch.
         let verwalter_mcp = app
             .try_state::<Arc<McpAccess>>()
@@ -225,6 +227,7 @@ impl SessionRegistry {
             artifacts: crate::artifacts::prepare(&session.workspace).ok(),
             artifact_folders: self.artifact_folders(),
             verwalter_mcp,
+            rules_file: super::rules_file(app, &session.id, "side"),
         }
     }
 }
@@ -365,6 +368,7 @@ mod tests {
             artifacts: None,
             artifact_folders: Vec::new(),
             verwalter_mcp: None,
+            rules_file: PathBuf::from("regeln.json"),
         };
         let state = session.lock();
         let options = side.into_options(&session, &state, None);

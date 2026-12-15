@@ -598,8 +598,8 @@ pub enum AgentEvent {
         input: serde_json::Value,
     },
     /// `can_use_tool`, das der Core ohne Kasten erlaubt: für ein Session-Werkzeug (kommt im Modus `plan` trotz
-    /// `--allowedTools`; der Server des Verwalters fragt selbst) und für ein Schreibwerkzeug in einem aktiven
-    /// Worktree des Vorhabens (`worktrees::may_write_now`).
+    /// der Freigabe in `allow` der Regeldatei; der Server des Verwalters fragt selbst) und für ein Schreibwerkzeug in
+    /// einem aktiven Worktree des Vorhabens (`worktrees::may_write_now`).
     SessionToolPermission {
         request_id: String,
         input: serde_json::Value,
