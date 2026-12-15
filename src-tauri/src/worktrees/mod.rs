@@ -340,8 +340,8 @@ pub const SPRINT_DENIED_TOOLS: [&str; 4] = [
     "Bash(git -C * push)",
     "Bash(git -C * push *)",
 ];
-/// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `--allowedTools`,
-/// sondern nach `--disallowedTools` (`tool_denials`). Codex und der eigene Agent lesen nur `Read`- und
+/// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `allow` der Regeldatei,
+/// sondern nach `deny` (`tool_denials`; bei Codex und dem eigenen Agenten nach `--disallowedTools`). Codex und der eigene Agent lesen nur `Read`- und
 /// `Edit`-Regeln und übergehen es.
 const DENY_MARK: &str = "!";
 
@@ -358,7 +358,7 @@ pub fn is_denial(rule: &str) -> bool {
     rule.starts_with(DENY_MARK)
 }
 
-/// Die Verbote unter den Regeln, ohne Kennzeichen, für `--disallowedTools`.
+/// Die Verbote unter den Regeln, ohne Kennzeichen, für `deny` der Regeldatei.
 pub fn tool_denials(rules: &[String]) -> Vec<String> {
     rules
         .iter()
@@ -517,7 +517,7 @@ fn resolved(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Die Schreibverbote für `--disallowedTools`: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
+/// Die Schreibverbote für `deny` der Regeldatei: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
 /// `Edit(…)` und `Write(…)`. Ein schreibender Bash-Befehl fällt nicht darunter (ADR 084).
 ///
 /// Liegen `Edit`-Ordner im nur lesbaren Ordner (eigene Worktrees unter `.worktrees/`), verbieten die Muster

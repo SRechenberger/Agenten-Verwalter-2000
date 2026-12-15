@@ -6483,7 +6483,7 @@ fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf])
     )
 }
 
-/// `--allowedTools` eines Starts, gleich für Hauptprozess und Nebenfrage (ADR 044): die Regeln, die Verbote im
+/// Die Regeln eines Starts (`allow` und `deny` der Regeldatei, bei Codex `--allowedTools`), gleich für Hauptprozess und Nebenfrage (ADR 044): die Regeln, die Verbote im
 /// laufenden Sprint und für jede Session `WORKTREE_DENIED_TOOLS` (ADR 093).
 fn process_rules(session: &Session, rules: Vec<String>) -> Vec<String> {
     let mut rules = with_sprint_denials(session, rules);

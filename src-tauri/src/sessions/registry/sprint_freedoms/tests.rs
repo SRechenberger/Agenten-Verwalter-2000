@@ -682,6 +682,21 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
         !args.iter().any(|arg| arg == "--allowedTools"),
         "ein Verbot ist keine Freigabe: {args:?}"
     );
+    let allowed = crate::agents::claude::process::rules_in_settings(&args, "allow");
+    assert!(
+        !allowed.iter().any(|rule| rule.starts_with('!')),
+        "kein Kennzeichen erreicht die Regeldatei: {allowed:?}"
+    );
+    for tool in worktrees::SPRINT_DENIED_TOOLS {
+        assert!(
+            !allowed.iter().any(|rule| rule == tool),
+            "ein Verbot ist keine Freigabe: {tool}: {allowed:?}"
+        );
+    }
+    assert!(
+        !denied.iter().any(|rule| rule.starts_with('!')),
+        "kein Kennzeichen steht in deny: {denied:?}"
+    );
 
     let outside = world.registry.get("fremd").expect("außerhalb");
     assert!(

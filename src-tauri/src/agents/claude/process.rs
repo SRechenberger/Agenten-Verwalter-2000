@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -36,7 +37,8 @@ pub struct SpawnOptions {
     /// Ordner der Session-Repositories (Haupt-Checkout oder App-Worktree): ohne `--add-dir` findet
     /// Claude ihre Skills nicht.
     pub add_dirs: Vec<PathBuf>,
-    /// Regeln der Session für `--allowedTools` (`worktrees::session_rules`).
+    /// Regeln der Session (`worktrees::session_rules`): Claude bekommt sie als `allow` und `deny` der Regeldatei,
+    /// Codex und der eigene Agent als `--allowedTools`.
     pub allowed_rules: Vec<String>,
     /// Die Datei, in die Claude seine Regeln per `--settings` bekommt (`<Datenordner>/regeln/<Session>-<main|side>.json`);
     /// codex und der eigene Agent lesen sie nicht.
@@ -349,11 +351,18 @@ fn build_command(opts: &SpawnOptions) -> io::Result<Command> {
 }
 
 /// Schreibt `{"permissions": {"allow": …, "deny": …}}` atomar (temporäre Datei im selben Ordner, dann
-/// umbenennen): Claude liest die Datei nur beim Start, auch bei `--resume`. Ein Fehler nennt Pfad und Grund und
-/// bricht den Start ab; ohne die Verbote startet Claude nie.
+/// umbenennen): Claude liest die Datei nur beim Start, auch bei `--resume`. Nebenfragen und Ping teilen sich
+/// eine Datei und schreiben sie gleichzeitig: Jeder Schreibvorgang hat darum eine eigene temporäre Datei
+/// (`<Datei>.json.<pid>-<n>.tmp`), der letzte Umbenenner gewinnt. Ein Fehler nennt Pfad und Grund und bricht
+/// den Start ab; ohne die Verbote startet Claude nie.
 fn write_rules_file(path: &Path, allow: &[&str], deny: &[String]) -> io::Result<()> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let text = serde_json::json!({ "permissions": { "allow": allow, "deny": deny } }).to_string();
-    let temporary = path.with_extension("json.tmp");
+    let temporary = path.with_extension(format!(
+        "json.{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let written = path
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
@@ -371,7 +380,6 @@ fn write_rules_file(path: &Path, allow: &[&str], deny: &[String]) -> io::Result<
 /// Eine Regeldatei unter dem Temp-Ordner, je Aufruf eine eigene.
 #[cfg(test)]
 pub(crate) fn test_rules_file() -> PathBuf {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     std::env::temp_dir()
         .join(format!("verwalter-regeln-test-{}", std::process::id()))
@@ -467,8 +475,8 @@ pub(crate) fn common_args(
             .arg("--append-system-prompt")
             .arg(texts.join("\n\n"));
     }
-    // `--allowedTools` nimmt mehrere Werte; die nächste Option (`--add-dir`, `--resume`,
-    // `--session-id`) beendet die Liste.
+    // Bei Codex und dem eigenen Agenten nimmt `--allowedTools` mehrere Werte; die nächste Option
+    // (`--add-dir`, `--resume`, `--session-id`) beendet die Liste.
     // Die Werkzeuge des Verwalters lesen nur, wählen in der eigenen Oberfläche aus oder fragen im
     // eigenen Kasten: keine Rückfrage je Aufruf.
     let mut allowed_rules: Vec<&str> = opts
@@ -1154,6 +1162,32 @@ pub(crate) mod denial_error_tests {
         let text = error.to_string();
         assert!(text.starts_with("Claude-Start abgebrochen:"), "{text}");
         assert!(text.contains("s-main.json"), "{text}");
+    }
+
+    #[test]
+    fn parallel_writers_leave_a_whole_rules_file() {
+        let path = test_rules_file();
+        let allow = ["Read"];
+        let deny = vec!["Edit(x/**)".to_owned()];
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..50 {
+                        write_rules_file(&path, &allow, &deny).expect("Ok");
+                    }
+                });
+            }
+        });
+        let json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("Datei")).expect("JSON");
+        assert_eq!(json["permissions"]["allow"][0], "Read");
+        assert_eq!(json["permissions"]["deny"][0], "Edit(x/**)");
+        let rest: Vec<_> = fs::read_dir(path.parent().expect("Ordner"))
+            .expect("Ordner")
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(rest.is_empty(), "{rest:?}");
     }
 
     #[test]

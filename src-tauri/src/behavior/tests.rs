@@ -298,7 +298,7 @@ fn disallowed_of(rules: Vec<String>) -> Vec<String> {
 }
 
 // Hauptprozess und Nebenfrage setzen ihre Argumente beide mit `common_args` (ADR 044): Eine Sperre,
-// die dort in `--disallowedTools` steht, gilt für beide.
+// die dort in `deny` der Regeldatei steht, gilt für beide.
 #[test]
 fn commit_off_and_push_off_reach_disallowed_tools_of_the_shared_arguments_and_on_adds_none() {
     let off = Behavior {

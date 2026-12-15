@@ -211,7 +211,7 @@ impl SessionRegistry {
             .map(|repository: &SessionRepository| repository.working_dir(&session.workspace))
             .filter(|dir: &PathBuf| dir.is_dir())
             .collect();
-        // Aufrufen kann der Fork die Werkzeuge: `dontAsk` lehnt nicht ab, was `--allowedTools`
+        // Aufrufen kann der Fork die Werkzeuge: `dontAsk` lehnt nicht ab, was `allow` der Regeldatei
         // freigibt. Ihr eigener Schlüssel lässt nur das Lesende durch.
         let verwalter_mcp = app
             .try_state::<Arc<McpAccess>>()
