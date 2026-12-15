@@ -198,8 +198,8 @@ pub fn proposal(
     items
 }
 
-/// Was `prepare_stock` getan hat: Abrufe, die gelangen und scheiterten, und die Ordner der ausgetragenen
-/// Einträge ohne Ordner.
+/// Was `prepare_stock` getan hat: Abrufe, die gelangen und scheiterten, und die Ordner der Einträge ohne
+/// Ordner, die `git worktree prune` ausgetragen hat.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct StockPrepared {
     pub fetched: u32,
@@ -207,19 +207,29 @@ pub struct StockPrepared {
     pub pruned: Vec<String>,
 }
 
-/// Bereitet „Bestand aufräumen“ vor: je Repository `git worktree prune` (nennt vorher, welche Einträge keinen
-/// Ordner mehr haben) und `git fetch origin`, damit „gemergt“ dem Stand von `origin` entspricht. Scheitert der
-/// Abruf, zählt er nur als gescheitert: Der Zustand ist dann der vom letzten Abruf.
+/// Bereitet „Bestand aufräumen“ vor: je Repository `git worktree prune` und `git fetch origin`, damit „gemergt“
+/// dem Stand von `origin` entspricht. Als bereinigt gilt ein Eintrag, der vorher keinen Ordner hatte und nachher
+/// nicht mehr gelistet ist (ein gesperrter oder ein gescheiterter `prune` zählt nicht). Scheitert der Abruf,
+/// zählt er nur als gescheitert: Der Zustand ist dann der vom letzten Abruf.
 pub fn prepare_stock(repositories: &[PathBuf]) -> StockPrepared {
     let mut prepared = StockPrepared::default();
     for repository in repositories {
-        prepared.pruned.extend(
-            managed::wt_folders(repository)
-                .into_iter()
-                .filter(|entry| !entry.path.exists())
-                .map(|entry| path_text(&entry.path)),
-        );
+        let without_folder: Vec<PathBuf> = managed::wt_folders(repository)
+            .into_iter()
+            .map(|entry| entry.path)
+            .filter(|path| !path.exists())
+            .collect();
         let _ = git::worktree_prune(repository);
+        let after: Vec<PathBuf> = managed::wt_folders(repository)
+            .into_iter()
+            .map(|entry| entry.path)
+            .collect();
+        prepared.pruned.extend(
+            without_folder
+                .iter()
+                .filter(|path| !after.contains(path))
+                .map(|path| path_text(path)),
+        );
         if git::fetch_origin(repository).is_ok() {
             prepared.fetched += 1;
         } else {
@@ -634,6 +644,32 @@ mod tests {
                 .any(|path| path.ends_with("repo-wt-kept"))
         );
         assert!(kept.exists());
+    }
+
+    #[test]
+    fn a_locked_entry_without_folder_is_not_reported_as_pruned() {
+        let fixture = crate::worktrees::test_support::fixture();
+        let gone = stock_worktree(&fixture, "gone");
+        let locked = stock_worktree(&fixture, "locked");
+        crate::worktrees::test_support::git(
+            &fixture.repo,
+            &["worktree", "lock", &locked.to_string_lossy()],
+        );
+        fs::remove_dir_all(&gone).expect("Ordner weg");
+        fs::remove_dir_all(&locked).expect("Ordner weg");
+        let prepared = prepare_stock(std::slice::from_ref(&fixture.repo));
+        assert_eq!(prepared.pruned, [path_text(&gone)]);
+        assert!(
+            listed(&fixture.repo)
+                .iter()
+                .any(|path| path.ends_with("repo-wt-locked")),
+            "der gesperrte Eintrag bleibt gelistet"
+        );
+        assert!(
+            !listed(&fixture.repo)
+                .iter()
+                .any(|path| path.ends_with("repo-wt-gone"))
+        );
     }
 
     #[test]
