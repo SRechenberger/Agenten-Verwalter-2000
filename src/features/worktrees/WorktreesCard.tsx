@@ -16,9 +16,10 @@ import {
 import type { DiskSpace } from '@/lib/bindings/DiskSpace';
 import type { ProjectWorktrees } from '@/lib/bindings/ProjectWorktrees';
 import type { ReleaseOutcome } from '@/lib/bindings/ReleaseOutcome';
+import type { StockCleanup } from '@/lib/bindings/StockCleanup';
 import type { WorktreeView } from '@/lib/bindings/WorktreeView';
 import { commandErrorText } from '@/lib/errors';
-import { forgetWorktree, releaseWorktree } from '@/lib/worktrees';
+import { forgetWorktree, prepareStockCleanup, releaseWorktree } from '@/lib/worktrees';
 import './WorktreesCard.css';
 
 const EMPTY_TEXT =
@@ -47,6 +48,7 @@ export function WorktreesCard({
 }: WorktreesCardProps): ReactElement {
   const { data, error: loadError, setData } = useWorktrees(projectId);
   const [dialog, setDialog] = useState<'new' | 'adopt' | 'cleanup' | null>(null);
+  const [stockPrepared, setStockPrepared] = useState<Promise<StockCleanup> | null>(null);
   const [notSafe, setNotSafe] = useState<NotSafe | null>(null);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -218,6 +220,7 @@ export function WorktreesCard({
             aria-label={`Bestand aufräumen (${String(unmanaged.length)})`}
             disabled={isLocked}
             onClick={(): void => {
+              setStockPrepared(prepareStockCleanup(projectId));
               setDialog('cleanup');
             }}
           >
@@ -273,9 +276,10 @@ export function WorktreesCard({
           }}
         />
       )}
-      {dialog === 'cleanup' && (
+      {dialog === 'cleanup' && stockPrepared !== null && (
         <CleanupStockDialog
           projectId={projectId}
+          prepared={stockPrepared}
           onClose={(): void => {
             setDialog(null);
           }}

@@ -15,19 +15,25 @@ import type { DiskCleanup } from '@/lib/bindings/DiskCleanup';
 import type { StockCleanup } from '@/lib/bindings/StockCleanup';
 import type { UnmanagedWorktree } from '@/lib/bindings/UnmanagedWorktree';
 import { commandErrorText } from '@/lib/errors';
-import { deleteStock, prepareStockCleanup } from '@/lib/worktrees';
+import { deleteStock } from '@/lib/worktrees';
 import './WorktreeDialog.css';
 
 const TITLE_ID = 'cleanup-stock-title';
 
 interface CleanupStockDialogProps {
   projectId: string;
+  prepared: Promise<StockCleanup>;
   onClose: () => void;
 }
 
-/** „Bestand aufräumen“ (Story 503, Mock Variante A): beim Öffnen `git worktree prune` und `git fetch origin`, dann der
- *  frische Bestand; sauberer und gemergter ist vorgewählt, einer mit ungesicherten Dateien nicht wählbar. */
-export function CleanupStockDialog({ projectId, onClose }: CleanupStockDialogProps): ReactElement {
+/** „Bestand aufräumen“ (Story 503, Mock Variante A): `git worktree prune` und `git fetch origin` laufen beim Klick der
+ *  Karte, der Dialog zeigt ihr Ergebnis, den frischen Bestand; sauberer und gemergter ist vorgewählt, einer mit
+ *  ungesicherten Dateien nicht wählbar. */
+export function CleanupStockDialog({
+  projectId,
+  prepared,
+  onClose,
+}: CleanupStockDialogProps): ReactElement {
   const [stock, setStock] = useState<StockCleanup | null>(null);
   const [items, setItems] = useState<readonly UnmanagedWorktree[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -36,16 +42,16 @@ export function CleanupStockDialog({ projectId, onClose }: CleanupStockDialogPro
 
   useEffect((): (() => void) => {
     let isCurrent = true;
-    prepareStockCleanup(projectId)
-      .then((prepared: StockCleanup): void => {
+    prepared
+      .then((result: StockCleanup): void => {
         if (!isCurrent) {
           return;
         }
-        setStock(prepared);
-        setItems(prepared.items);
+        setStock(result);
+        setItems(result.items);
         setSelected(
           new Set(
-            prepared.items
+            result.items
               .filter((item: UnmanagedWorktree) => isStockPreselected(item.state))
               .map((item: UnmanagedWorktree) => item.path),
           ),
@@ -59,7 +65,7 @@ export function CleanupStockDialog({ projectId, onClose }: CleanupStockDialogPro
     return (): void => {
       isCurrent = false;
     };
-  }, [projectId]);
+  }, [prepared]);
 
   function toggle(path: string, isChecked: boolean): void {
     const next = new Set(selected);
