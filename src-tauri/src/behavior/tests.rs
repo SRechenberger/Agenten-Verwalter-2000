@@ -282,15 +282,18 @@ fn spawn_options(allowed_rules: Vec<String>) -> SpawnOptions {
 }
 
 fn disallowed_of(rules: Vec<String>) -> Vec<String> {
+    let options = spawn_options(rules);
     let mut command = crate::processes::command("claude");
-    common_args(&mut command, &spawn_options(rules), "default").expect("passt ins Budget");
+    common_args(&mut command, &options, "default").expect("passt ins Budget");
     let args: Vec<String> = command
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let mut deny = crate::agents::claude::process::rules_in_settings(&args, "deny");
-    // Das Selbstverbot der Regeldatei steht immer am Ende und gehört nicht zu den Sperren der Regeln.
-    deny.pop();
+    // Das Selbstverbot der Regeldatei steht am Ende und gehört nicht zu den Sperren der Regeln.
+    let folder = options.rules_file.parent().expect("Ordner der Regeldatei");
+    let own = format!("Edit({}/**)", crate::worktrees::rule_path(folder));
+    assert_eq!(deny.pop(), Some(own));
     deny
 }
 

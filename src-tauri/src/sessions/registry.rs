@@ -6533,9 +6533,6 @@ fn start_choice(is_claude: bool, has_agent_history: bool, transcript: Option<boo
     }
 }
 
-/// Legt den Scratchpad-Ordner der Session an und merkt ihn sich; ein Ordner, den eine ältere
-/// Version aus `system/init` übernommen hat, wird dabei ersetzt. Scheitert das Anlegen, startet
-/// der Agent ohne Vorgabe.
 /// Die Regeldatei von Claude für einen Prozess der Session, `kind` ist `main` oder `side`: unter
 /// `<Datenordner>/regeln`, außerhalb jedes Arbeitsordners (ADR 093, Nachtrag Taiga 496).
 pub(super) fn rules_file(app: &AppHandle, session_id: &str, kind: &str) -> PathBuf {
@@ -6546,6 +6543,9 @@ pub(super) fn rules_file(app: &AppHandle, session_id: &str, kind: &str) -> PathB
         .join(format!("{session_id}-{kind}.json"))
 }
 
+/// Legt den Scratchpad-Ordner der Session an und merkt ihn sich; ein Ordner, den eine ältere
+/// Version aus `system/init` übernommen hat, wird dabei ersetzt. Scheitert das Anlegen, startet
+/// der Agent ohne Vorgabe.
 fn use_scratchpad(
     session: &Session,
     state: &mut SessionState,

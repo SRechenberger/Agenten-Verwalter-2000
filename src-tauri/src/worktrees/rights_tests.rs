@@ -1027,12 +1027,12 @@ fn print_the_rules_for_the_measurement() {
 
 /// Gibt für die Messung mit der echten Kommandozeile (AK9) die Argumente aus, die `common_args` für eine
 /// Nicht-Station mit den aktiven Worktrees `<Eltern>/repo-wt-own` und `<Eltern>/repo/.worktrees/own2` baut:
-/// `--allowedTools`, `--disallowedTools` und `--add-dir`, als JSON nach `RECHTE_MESSUNG_OUT`. Die Ordner müssen
+/// `allow` und `deny` der Regeldatei (`--settings`) und `--add-dir`, als JSON nach `RECHTE_MESSUNG_OUT`. Die Ordner müssen
 /// vorher stehen (`RECHTE_MESSUNG_PARENT`).
 #[test]
 #[ignore = "nur für die Messung von Hand"]
 fn print_the_arguments_for_the_measurement() {
-    use crate::agents::claude::process::{SpawnOptions, common_args};
+    use crate::agents::claude::process::{SpawnOptions, common_args, rules_in_settings};
     use crate::agents::event::{Effort, Mode, ModelId};
 
     let parent =
@@ -1082,8 +1082,8 @@ fn print_the_arguments_for_the_measurement() {
             .collect()
     };
     let json = serde_json::json!({
-        "allowed": after("--allowedTools"),
-        "disallowed": after("--disallowedTools"),
+        "allowed": rules_in_settings(&args, "allow"),
+        "disallowed": rules_in_settings(&args, "deny"),
         "add_dirs": after("--add-dir"),
     });
     fs::write(out, json.to_string()).expect("Ausgabe");
