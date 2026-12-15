@@ -1166,7 +1166,10 @@ pub(crate) mod denial_error_tests {
 
     #[test]
     fn parallel_writers_leave_a_whole_rules_file() {
-        let path = test_rules_file();
+        // Eigener Ordner: Andere Tests schreiben ihre Regeldateien neben `test_rules_file()`.
+        let path = test_rules_file()
+            .with_file_name("parallel")
+            .join("s-side.json");
         let allow = ["Read"];
         let deny = vec!["Edit(x/**)".to_owned()];
         thread::scope(|scope| {
