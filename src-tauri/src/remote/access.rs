@@ -232,6 +232,9 @@ const TABLE: &[(Class, Option<IdKind>, &[&str])] = &[
             // Die Antworten auf die Karten der Worktrees (ADR 093): löschen Ordner auf dem Host.
             "worktree_answer",
             "disk_answer",
+            // „Bestand aufräumen“ (Story 503): `prune` und `fetch` ändern das Repository, das Löschen die Ordner.
+            "worktree_stock_prepare",
+            "worktree_stock_delete",
         ],
     ),
     (

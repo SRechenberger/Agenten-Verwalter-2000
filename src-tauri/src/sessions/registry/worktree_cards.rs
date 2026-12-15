@@ -13,7 +13,7 @@ use std::thread;
 
 use tauri::{AppHandle, Manager};
 
-use super::worktree::{emit_worktrees_changed, view_of};
+use super::worktree::{WorktreeRepository, emit_worktrees_changed, view_of};
 use super::{SessionRegistry, now_ms};
 use crate::dashboard::model::{ProjectFacts, WorktreeCardFacts};
 use crate::db::implementations as implementation_rows;
@@ -25,7 +25,7 @@ use crate::worktrees::cleanup::{self, Candidate, UnmanagedFact, WorktreeFact};
 use crate::worktrees::managed;
 use crate::worktrees::model::{
     CleanupItem, DiskAnswer, DiskCleanup, DiskSpace, RefusedRequest, ReleaseAnswer, ReleaseOutcome,
-    SpaceRefusal, WorktreeCard,
+    SpaceRefusal, StockCleanup, UnmanagedWorktree, WorktreeCard,
 };
 use crate::worktrees::space::{self, GB, SpaceReading};
 use crate::worktrees::watch::{DiskWatch, VolumeReading};
@@ -385,11 +385,21 @@ impl SessionRegistry {
                 finished,
             });
         }
+        let unmanaged = self.unmanaged_facts(&repositories)?;
+        Ok(cleanup::proposal(&facts, &unmanaged, measure))
+    }
+
+    /// Der Bestand der Repositories mit Git: Worktrees, die Git kennt, der Verwalter in keinem Vorhaben führt.
+    /// Mit dem Zustand aus Git (ohne `origin` abzurufen).
+    fn unmanaged_facts(
+        &self,
+        repositories: &[WorktreeRepository],
+    ) -> Result<Vec<UnmanagedFact>, CommandError> {
         let active: Vec<WorktreeRow> = self
             .database
             .with(|connection| worktree_rows::all_active(connection))?;
         let mut unmanaged: Vec<UnmanagedFact> = Vec::new();
-        for repository in &repositories {
+        for repository in repositories {
             for entry in managed::wt_folders(&repository.path) {
                 if active
                     .iter()
@@ -412,7 +422,63 @@ impl SessionRegistry {
                 });
             }
         }
-        Ok(cleanup::proposal(&facts, &unmanaged, measure))
+        Ok(unmanaged)
+    }
+
+    /// „Bestand aufräumen“ öffnen (Story 503): je Repository mit Git `git worktree prune` und `git fetch origin`,
+    /// danach der frische Bestand mit Zustand und Größe. Misst keinen Worktree des Verwalters.
+    pub fn stock_prepare(&self, project_id: &str) -> Result<StockCleanup, CommandError> {
+        let repositories: Vec<WorktreeRepository> = self
+            .worktree_repositories(project_id)
+            .into_iter()
+            .filter(|repository| repository.has_git)
+            .collect();
+        let paths: Vec<PathBuf> = repositories
+            .iter()
+            .map(|repository| repository.path.clone())
+            .collect();
+        let prepared = cleanup::prepare_stock(&paths);
+        let items = self
+            .unmanaged_facts(&repositories)?
+            .into_iter()
+            .filter(|fact| !fact.state.missing)
+            .map(|fact| UnmanagedWorktree {
+                repository: repositories
+                    .iter()
+                    .find(|repository| {
+                        worktrees::same_repository(&repository.path, &fact.repository)
+                    })
+                    .map(|repository| repository.name.clone())
+                    .unwrap_or_default(),
+                path: fact.path.to_string_lossy().into_owned(),
+                branch: fact.branch,
+                state: fact.state,
+                size_bytes: Some(as_f64(space::dir_size(&fact.path))),
+            })
+            .collect();
+        Ok(StockCleanup {
+            items,
+            fetched: prepared.fetched,
+            fetch_failed: prepared.fetch_failed,
+            pruned: prepared.pruned,
+        })
+    }
+
+    /// „Bestand aufräumen“ löschen: nur, was jetzt im Vorschlag als Bestand steht (nie ein Worktree des
+    /// Verwalters, nie mit `--force`); der Branch bleibt. Was sich nicht löschen lässt, steht in `failed`.
+    pub fn stock_delete(
+        &self,
+        project_id: &str,
+        paths: &[String],
+    ) -> Result<DiskCleanup, CommandError> {
+        let proposed = cleanup::stock_only(self.cleanup_candidates(project_id, false)?);
+        let wanted: Vec<String> = paths
+            .iter()
+            .map(|path| format!("unmanaged:{path}"))
+            .collect();
+        Ok(cleanup::run(&wanted, &proposed, &mut |_: i64| {
+            Err("Kein Bestand".to_owned())
+        }))
     }
 
     fn lock_disk_watch(&self) -> std::sync::MutexGuard<'_, DiskWatch> {

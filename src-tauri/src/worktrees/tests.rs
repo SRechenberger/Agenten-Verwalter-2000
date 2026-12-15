@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::model::WorktreeAccess;
+use super::rights_tests::{compiled, is_denied};
 use super::test_support::TempDir;
 use super::{
     IN_REPOSITORY_DIR, ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope,
@@ -191,13 +192,73 @@ fn an_unadopted_wt_folder_is_read_only() {
             scope: WorktreeScope::Free,
         },
     );
-    assert!(rules.contains(&read(&unadopted)), "{rules:?}");
-    assert!(!rules.contains(&edit(&unadopted)), "{rules:?}");
+    let text = rule_path(&unadopted);
     assert!(
-        write_denials(&rules)
-            .expect("passt ins Budget")
-            .contains(&edit(&unadopted))
+        !rules.iter().any(|rule| rule.contains(&text)),
+        "keine Einzelregel für Bestand: {rules:?}"
     );
+    let denials = compiled(&write_denials(&rules).expect("passt ins Budget"));
+    assert!(is_denied(&denials, &format!("{text}/a.txt")));
+    assert!(!is_denied(
+        &denials,
+        &format!("{}/a.txt", rule_path(&world.first))
+    ));
+}
+
+#[test]
+fn unmanaged_worktrees_cost_no_rules() {
+    let world = world();
+    let dirs = |unmanaged: Vec<PathBuf>| ProjectWorktreeDirs {
+        active: vec![world.first.clone()],
+        unmanaged,
+        scope: WorktreeScope::Free,
+    };
+    let many: Vec<PathBuf> = (0..300)
+        .map(|index| world.main.with_file_name(format!("repo-wt-alt-{index}")))
+        .collect();
+    let without = session_rules(&world.repositories(), &dirs(Vec::new()));
+    let with = session_rules(&world.repositories(), &dirs(many));
+    assert_eq!(with, without);
+    assert_eq!(
+        write_denials(&with).expect("passt ins Budget"),
+        write_denials(&without).expect("passt ins Budget")
+    );
+}
+
+#[test]
+fn the_own_agent_reads_unmanaged_worktrees_in_any_case_and_those_made_later() {
+    let world = world();
+    let workspace = world.main.with_file_name("workspace");
+    let rules = world.rules(WorktreeScope::Station(Some((
+        world.first.clone(),
+        WorktreeAccess::Write,
+    ))));
+    let roots = Roots::from_args(&workspace, &[], &rules, &workspace.join(".scratchpad"));
+    for name in ["repo-wt-alt", "repo-wt-spaeter", "REPO-WT-Alt"] {
+        let folder = world.main.with_file_name(name);
+        assert_eq!(roots.access(&folder), Access::ReadOnly, "{name}");
+        assert_eq!(
+            roots.access(&folder.join("a.txt")),
+            Access::ReadOnly,
+            "{name}"
+        );
+    }
+    assert_eq!(roots.access(&world.first.join("a.txt")), Access::Write);
+}
+
+#[test]
+fn the_own_agent_reads_unmanaged_worktrees_of_an_inner_repository_in_a_folder_without_git() {
+    let world = world();
+    let rules = world.rules(WorktreeScope::Free);
+    let roots = Roots::from_args(
+        &world.folder,
+        std::slice::from_ref(&world.folder),
+        &rules,
+        &world.folder.join(".scratchpad"),
+    );
+    let bestand = world.folder.join("sub-wt-alt");
+    assert_eq!(roots.access(&bestand.join("a.txt")), Access::ReadOnly);
+    assert_eq!(roots.access(&world.folder.join("n.txt")), Access::Write);
 }
 
 #[test]

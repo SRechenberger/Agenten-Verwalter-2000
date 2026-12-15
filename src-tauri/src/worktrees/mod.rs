@@ -404,7 +404,8 @@ pub struct ProjectWorktreeDirs {
 /// - je Haupt-Checkout und inneres Repository `Read` ohne `Edit`, daraus macht `write_denials` die Verbote,
 ///   dazu ein Lese-Glob auf ihre `-wt-`-Ordner; verboten wird nicht der Glob, sondern jeder fremde Name
 ///   darin (`wt_complement`)
-/// - je nicht übernommener `-wt-`-Ordner (`unmanaged`) `Read` ohne `Edit`
+/// - Bestand (`unmanaged`) bekommt keine Regel: Der Lese-Glob auf die `-wt-`-Ordner und die Verbote der fremden
+///   Namen decken ihn ab, und ein eigener Agent wertet den Glob als nur lesbar aus (Story 503)
 /// - Ordner ohne Git bekommen keine Regel und bleiben über `--add-dir` schreibbar; App-Worktrees ebenso
 ///
 /// Die Verbote `WORKTREE_DENIED_TOOLS` hängt der Start jeder Session an (`deny_rules`).
@@ -452,7 +453,6 @@ pub fn session_rules(
             }
         }
     }
-    rules.extend(read_only_rules(&project.unmanaged));
     rules
 }
 
