@@ -886,8 +886,13 @@ fn a_planned_worktree_beside_the_repository_is_writable_from_the_start() {
         &workspace.join(".scratchpad"),
     );
     assert_eq!(roots.access(&worktree.join("a.rs")), Access::Write);
+    // Ein fremder `-wt-`-Ordner daneben ist nur lesbar: Der Lese-Glob gilt auch für ihn (Story 503).
+    assert_eq!(roots.access(&foreign.join("a.rs")), Access::ReadOnly);
     // Außerhalb aller Wurzeln: Der eigene Agent fragt dort in jedem Modus (`standalone::permissions::decide`).
-    assert_eq!(roots.access(&foreign.join("a.rs")), Access::Outside);
+    assert_eq!(
+        roots.access(&fixture.repo.with_file_name("anderswo").join("a.rs")),
+        Access::Outside
+    );
 }
 
 // --- Budget ---------------------------------------------------------------------------------------------------
