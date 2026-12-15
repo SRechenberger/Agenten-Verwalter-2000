@@ -67,7 +67,9 @@ use crate::endpoints::Provider;
 use crate::endpoints::model::EndpointChoice;
 use crate::error::CommandError;
 use crate::files::history::{HistoryInput, SessionRef as HistorySessionRef};
-use crate::filesystem::workspace::{home_dir, new_session_workspace, stored_session_workspace};
+use crate::filesystem::workspace::{
+    data_dir, home_dir, new_session_workspace, stored_session_workspace,
+};
 use crate::git::model::GitBusySession;
 use crate::implementation::plan::{
     self, GuardStep, PLAN_REMINDER_TEXT, PlanGuard, advance_guard, plan_prompt,
@@ -2311,6 +2313,9 @@ impl SessionRegistry {
         }
         if let Some(access) = app.try_state::<Arc<McpAccess>>() {
             access.forget(&session.id);
+        }
+        for kind in ["main", "side"] {
+            let _ = fs::remove_file(rules_file(app, &session.id, kind));
         }
         drop(projects);
         if let (true, Some(project_id)) = (was_shared, session.project_id()) {
@@ -6407,6 +6412,7 @@ fn start_process(
             ),
             &start_rules.effective.value,
         ),
+        rules_file: rules_file(app, &session.id, "main"),
         local: backend.cloned(),
         scratchpad: scratchpad_dir,
         artifacts: artifacts_dir,
@@ -6477,8 +6483,9 @@ fn allowed_rules(repositories: &[SessionRepository], read_only_dirs: &[PathBuf])
     )
 }
 
-/// `--allowedTools` eines Starts, gleich für Hauptprozess und Nebenfrage (ADR 044): die Regeln, die Verbote im
-/// laufenden Sprint und für jede Session `WORKTREE_DENIED_TOOLS` (ADR 093).
+/// Die Regeln eines Starts (`allow` und `deny` der Regeldatei, bei Codex `--allowedTools`), gleich für Hauptprozess
+/// und Nebenfrage (ADR 044): die Regeln, die Verbote im laufenden Sprint und für jede Session
+/// `WORKTREE_DENIED_TOOLS` (ADR 093).
 fn process_rules(session: &Session, rules: Vec<String>) -> Vec<String> {
     let mut rules = with_sprint_denials(session, rules);
     rules.extend(worktrees::deny_rules(&worktrees::WORKTREE_DENIED_TOOLS));
@@ -6525,6 +6532,16 @@ fn start_choice(is_claude: bool, has_agent_history: bool, transcript: Option<boo
         resume,
         history_lost: has_agent_history && !resume,
     }
+}
+
+/// Die Regeldatei von Claude für einen Prozess der Session, `kind` ist `main` oder `side`: unter
+/// `<Datenordner>/regeln`, außerhalb jedes Arbeitsordners (ADR 093, Nachtrag Taiga 496).
+pub(super) fn rules_file(app: &AppHandle, session_id: &str, kind: &str) -> PathBuf {
+    // ponytail: ohne Benutzerordner (dann gäbe es auch keinen Arbeitsordner) der Temp-Ordner statt eines Fehlers.
+    data_dir(app)
+        .unwrap_or_else(|_| std::env::temp_dir().join("verwalter"))
+        .join("regeln")
+        .join(format!("{session_id}-{kind}.json"))
 }
 
 /// Legt den Scratchpad-Ordner der Session an und merkt ihn sich; ein Ordner, den eine ältere

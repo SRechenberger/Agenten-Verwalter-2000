@@ -120,9 +120,9 @@ use verwalter_lib::{
     voice::model::{VoiceLevelEvent, VoiceModelEvent, VoiceModelState, VoicePartialEvent},
     worktrees::model::{
         CleanupItem, CleanupKind, DiskAnswer, DiskCleanup, DiskSpace, ProjectWorktrees,
-        RefusedRequest, ReleaseAnswer, ReleaseOutcome, ReleaseRequest, UnmanagedWorktree,
-        WorktreeAccess, WorktreeBases, WorktreeCard, WorktreeOrigin, WorktreeState,
-        WorktreeStation, WorktreeView, WorktreesChangedEvent,
+        RefusedRequest, ReleaseAnswer, ReleaseOutcome, ReleaseRequest, StockCleanup,
+        UnmanagedWorktree, WorktreeAccess, WorktreeBases, WorktreeCard, WorktreeOrigin,
+        WorktreeState, WorktreeStation, WorktreeView, WorktreesChangedEvent,
     },
 };
 
@@ -306,6 +306,7 @@ fn main() -> Result<(), ts_rs::ExportError> {
     ReleaseAnswer::export_all(&cfg)?;
     DiskAnswer::export_all(&cfg)?;
     DiskCleanup::export_all(&cfg)?;
+    StockCleanup::export_all(&cfg)?;
     GuideTopicView::export_all(&cfg)?;
     PromptPart::export_all(&cfg)?;
     Behavior::export_all(&cfg)?;

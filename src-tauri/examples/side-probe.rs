@@ -103,6 +103,9 @@ fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             .collect(),
         allowed_rules,
         local: None,
+        rules_file: std::env::temp_dir()
+            .join("verwalter-probe-regeln")
+            .join("probe-main.json"),
         scratchpad: scratchpad::prepare(&workspace, &row.id).ok(),
         artifacts: artifacts::prepare(&workspace).ok(),
         artifact_folders: Vec::new(),

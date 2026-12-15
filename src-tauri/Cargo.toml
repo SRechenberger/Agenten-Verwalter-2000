@@ -1,6 +1,6 @@
 [package]
 name = "verwalter"
-version = "0.83.1"
+version = "0.83.2"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"

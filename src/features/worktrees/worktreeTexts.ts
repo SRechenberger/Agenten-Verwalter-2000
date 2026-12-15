@@ -81,6 +81,56 @@ export function stateSentence(state: StateFacts): string {
     .join(' · ');
 }
 
+/** „Bestand aufräumen“: Ein Eintrag mit ungesicherten Dateien lässt sich nicht wählen, Git entfernt ihn ohne `--force` nicht. */
+export function isStockLocked(state: StateFacts): boolean {
+  return state.dirtyFiles > 0;
+}
+
+/** „Bestand aufräumen“: Sauberer und gemergter Bestand ist vorgewählt, alles andere nicht. */
+export function isStockPreselected(state: StateFacts): boolean {
+  return !state.missing && state.dirtyFiles === 0 && state.merged;
+}
+
+/** Die Zeile eines Eintrags in „Bestand aufräumen“ hinter dem Branch. */
+export function stockNote(state: StateFacts): string {
+  if (state.dirtyFiles > 0) {
+    const files: string =
+      state.dirtyFiles === 1
+        ? '1 ungesicherte Datei'
+        : `${String(state.dirtyFiles)} ungesicherte Dateien`;
+    return `${files}: erst sichern, Git entfernt ihn sonst nicht`;
+  }
+  return state.merged ? 'sauber und gemergt' : 'sauber, nicht gemergt';
+}
+
+/** Die Statuszeile von „Bestand aufräumen“: Abruf von `origin` und die ausgetragenen Einträge ohne Ordner.
+ *  Scheitert ein Abruf, ist der Stand der vom letzten Abruf. */
+export function stockStatusLine(fetched: number, fetchFailed: number, pruned: number): string {
+  const fetch: string =
+    fetchFailed === 0
+      ? 'Eben abgerufen: origin je Repository'
+      : `Abruf von origin gescheitert (${String(fetchFailed)} von ${String(fetched + fetchFailed)} Repositories): Stand vom letzten Abruf`;
+  const prune: string =
+    pruned === 0
+      ? 'kein Eintrag ohne Ordner'
+      : `${String(pruned)} ${pruned === 1 ? 'Eintrag' : 'Einträge'} ohne Ordner bereinigt (git worktree prune)`;
+  return `${fetch} · ${prune}`;
+}
+
+/** Der Knopf „Löschen (2 · 2,2 GB)“. */
+export function stockDeleteLabel(count: number, bytes: number): string {
+  return `Löschen (${String(count)} · ${gbText(bytes)})`;
+}
+
+const STOCK_ID_PREFIX = 'unmanaged:';
+
+/** Die Pfade der Kennungen `unmanaged:<Pfad>`, die `DiskCleanup.failed` nennt. */
+export function stockFailedPaths(failed: readonly string[]): string[] {
+  return failed.map((id: string) =>
+    id.startsWith(STOCK_ID_PREFIX) ? id.slice(STOCK_ID_PREFIX.length) : id,
+  );
+}
+
 /** Die Summe der gewählten Einträge des Aufräumvorschlags; Einträge ohne Größe zählen 0. */
 export function selectedBytes(
   items: readonly { id: string; sizeBytes?: number }[],

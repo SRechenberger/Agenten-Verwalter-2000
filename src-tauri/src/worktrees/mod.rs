@@ -340,9 +340,9 @@ pub const SPRINT_DENIED_TOOLS: [&str; 4] = [
     "Bash(git -C * push)",
     "Bash(git -C * push *)",
 ];
-/// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `--allowedTools`,
-/// sondern nach `--disallowedTools` (`tool_denials`). Codex und der eigene Agent lesen nur `Read`- und
-/// `Edit`-Regeln und übergehen es.
+/// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `allow` der Regeldatei,
+/// sondern nach `deny` (`tool_denials`; bei Codex und dem eigenen Agenten nach
+/// `--disallowedTools`). Codex und der eigene Agent lesen nur `Read`- und `Edit`-Regeln und übergehen es.
 const DENY_MARK: &str = "!";
 
 /// Die Verbote als Regeln mit Kennzeichen, zum Anhängen an die Regeln einer Session.
@@ -358,7 +358,7 @@ pub fn is_denial(rule: &str) -> bool {
     rule.starts_with(DENY_MARK)
 }
 
-/// Die Verbote unter den Regeln, ohne Kennzeichen, für `--disallowedTools`.
+/// Die Verbote unter den Regeln, ohne Kennzeichen, für `deny` der Regeldatei.
 pub fn tool_denials(rules: &[String]) -> Vec<String> {
     rules
         .iter()
@@ -395,15 +395,17 @@ pub struct ProjectWorktreeDirs {
     pub scope: WorktreeScope,
 }
 
-/// Die Regeln einer Session für `--allowedTools` (ADR 093). Schreibweise belegt am 2026-09-30 mit Claude Code
-/// 2.1.284: ein absoluter Pfad beginnt mit `//`, das Laufwerk klein und ohne Doppelpunkt; `Edit`-Regeln decken
-/// alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude (`rule_path`):
+/// Die Regeln einer Session: für Claude `allow` der Regeldatei, für Codex und den eigenen Agenten `--allowedTools`
+/// (ADR 093). Schreibweise belegt am 2026-09-30 mit Claude Code 2.1.284: ein absoluter Pfad beginnt mit `//`, das
+/// Laufwerk klein und ohne Doppelpunkt; `Edit`-Regeln decken alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude
+/// (`rule_path`):
 /// - je aktiver Worktree des Vorhabens `Edit` und `Read`; eine Station bekommt `Edit` nur für ihren eigenen
 ///   bei `write`, die übrigen nur mit `Read`
 /// - je Haupt-Checkout und inneres Repository `Read` ohne `Edit`, daraus macht `write_denials` die Verbote,
 ///   dazu ein Lese-Glob auf ihre `-wt-`-Ordner; verboten wird nicht der Glob, sondern jeder fremde Name
 ///   darin (`wt_complement`)
-/// - je nicht übernommener `-wt-`-Ordner (`unmanaged`) `Read` ohne `Edit`
+/// - Bestand (`unmanaged`) bekommt keine Regel: Der Lese-Glob auf die `-wt-`-Ordner und die Verbote der fremden
+///   Namen decken ihn ab, und ein eigener Agent wertet den Glob als nur lesbar aus (Story 503)
 /// - Ordner ohne Git bekommen keine Regel und bleiben über `--add-dir` schreibbar; App-Worktrees ebenso
 ///
 /// Die Verbote `WORKTREE_DENIED_TOOLS` hängt der Start jeder Session an (`deny_rules`).
@@ -451,7 +453,6 @@ pub fn session_rules(
             }
         }
     }
-    rules.extend(read_only_rules(&project.unmanaged));
     rules
 }
 
@@ -517,7 +518,7 @@ fn resolved(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Die Schreibverbote für `--disallowedTools`: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
+/// Die Schreibverbote für `deny` der Regeldatei: je `Read`-Regel ohne `Edit`-Regel mit demselben Muster
 /// `Edit(…)` und `Write(…)`. Ein schreibender Bash-Befehl fällt nicht darunter (ADR 084).
 ///
 /// Liegen `Edit`-Ordner im nur lesbaren Ordner (eigene Worktrees unter `.worktrees/`), verbieten die Muster
@@ -530,39 +531,9 @@ fn resolved(path: &Path) -> Option<PathBuf> {
 /// Worktrees. Statt seiner sperrt `wt_complement` im Ordner `<Eltern>` jeden Namen `<Name>-wt-…` außer dem Weg
 /// zu den `Edit`-Ordnern darin, direkt oder tiefer (AK9: ein Worktree eines anderen Vorhabens neben dem Repository).
 ///
-/// Passen die Verbote nicht ins Budget (`DENIAL_BUDGET`), ist das ein Fehler mit dem Grund: Der Start der
-/// Session scheitert sichtbar, es gibt keinen Rückfall auf weniger Verbote.
+/// Ein Fehler (Name ohne Weg im Komplement) bricht den Start der Session ab, es gibt keinen Rückfall auf weniger
+/// Verbote. Eine Länge hat keine Grenze: Claude bekommt die Verbote in einer Datei (`--settings`).
 pub fn write_denials(allowed_rules: &[String]) -> Result<Vec<String>, String> {
-    write_denials_within(allowed_rules, DENIAL_BUDGET)
-}
-
-/// Höchstlänge der Verbote in UTF-16-Einheiten, je Regel 3 mehr für Trenner und Anführungszeichen. Unter
-/// Windows begrenzt `CreateProcessW` die ganze Befehlszeile auf 32 767 Einheiten; die Hälfte bleibt für die
-/// übrigen Argumente. Unter Unix gibt es keine solche Grenze.
-// ponytail: ein fester Anteil statt der Länge der ganzen Befehlszeile; über dem Budget scheitert der Start der
-// Session mit einer Meldung, die den Grund nennt. Ausweg: die Verbote über `--settings` aus einer Datei
-// übergeben, Story Taiga 496 (0.84.0).
-const DENIAL_BUDGET: Option<usize> = if cfg!(windows) {
-    Some(WINDOWS_DENIAL_BUDGET)
-} else {
-    None
-};
-const WINDOWS_DENIAL_BUDGET: usize = 16_000;
-
-/// Die Kosten von `rules` im Budget: UTF-16-Einheiten, je Regel 3 mehr.
-fn denial_cost(rules: &[String]) -> usize {
-    rules
-        .iter()
-        .map(|rule: &String| rule.encode_utf16().count() + 3)
-        .sum()
-}
-
-/// `write_denials` mit `budget`: Kosten über dem Budget sind ein Fehler, auch wenn schon `<Ordner>/**` allein
-/// es sprengt.
-fn write_denials_within(
-    allowed_rules: &[String],
-    budget: Option<usize>,
-) -> Result<Vec<String>, String> {
     let inner = |prefix: &str, rule: &str| -> Option<String> {
         rule.strip_prefix(prefix)?
             .strip_suffix(')')
@@ -578,15 +549,12 @@ fn write_denials_within(
         .filter(|dir: &&str| !dir.contains(['*', '?', '[', '{']))
         .collect();
     let mut denials: Vec<String> = Vec::new();
-    // Der Ordner mit den meisten Einheiten, für die Meldung.
-    let mut biggest: (String, usize) = (String::new(), 0);
     for pattern in allowed_rules
         .iter()
         .filter_map(|rule: &String| inner("Read(", rule))
         .filter(|pattern: &String| !written.contains(pattern))
     {
         let folder = pattern.trim_end_matches("/**");
-        let first = denials.len();
         if folder.contains('*') {
             // Der Lese-Glob `<Eltern>/<Name>-wt-*/**`; jeder andere Glob gibt nur zum Lesen frei.
             if let Some(prefix) = folder.strip_suffix('*')
@@ -594,7 +562,6 @@ fn write_denials_within(
                 && !prefix.contains('*')
             {
                 denials.extend(wt_complement(prefix, &written_dirs)?);
-                note_biggest(&mut biggest, folder, &denials[first..]);
             }
             continue;
         }
@@ -606,29 +573,8 @@ fn write_denials_within(
             }
             None => denials.extend([format!("Edit({pattern})"), format!("Write({pattern})")]),
         }
-        note_biggest(&mut biggest, folder, &denials[first..]);
     }
-    let cost = denial_cost(&denials);
-    match budget {
-        Some(budget) if cost > budget => Err(format!(
-            "Claude-Start abgebrochen: Die Schreibverbote wären unter Windows zu lang ({cost} Einheiten, Budget \
-             {budget}; {} Verbote, die meisten für {}: {} Einheiten). Die Befehlszeile ist auf 32767 Einheiten \
-             begrenzt, die Hälfte bleibt für die übrigen Argumente. Weniger Repositorys oder kürzere \
-             Worktree-Namen im Vorhaben lassen sie passen.",
-            denials.len(),
-            biggest.0,
-            biggest.1
-        )),
-        _ => Ok(denials),
-    }
-}
-
-/// Merkt sich den Ordner, dessen `denials` die meisten Einheiten kosten.
-fn note_biggest(biggest: &mut (String, usize), folder: &str, denials: &[String]) {
-    let cost = denial_cost(denials);
-    if cost > biggest.1 {
-        *biggest = (folder.to_owned(), cost);
-    }
+    Ok(denials)
 }
 
 /// Die Verbote für den Lese-Glob `<Eltern>/<Name>-wt-*/**`, `prefix` ist `<Eltern>/<Name>-wt-`: jeder Name
@@ -1220,7 +1166,7 @@ pub fn is_folder_character(character: char) -> bool {
 
 /// `C:\Users\x\develop` → `//c/Users/x/develop` und `/home/x/develop` → `//home/x/develop`, die
 /// Pfadschreibweise der Claude-Freigaben: ein einzelnes `/` am Anfang gilt dort als relativ.
-fn rule_path(dir: &Path) -> String {
+pub(crate) fn rule_path(dir: &Path) -> String {
     let slashed = dir.to_string_lossy().replace('\\', "/");
     let mut characters = slashed.chars();
     match (characters.next(), characters.next()) {

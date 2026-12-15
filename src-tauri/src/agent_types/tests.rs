@@ -1044,6 +1044,7 @@ fn spawn_options(local: Option<LocalBackend>, codex_exe: Option<PathBuf>) -> Spa
         add_dirs: Vec::new(),
         allowed_rules: Vec::new(),
         local,
+        rules_file: crate::agents::claude::process::test_rules_file(),
         scratchpad: Some(PathBuf::from("scratchpad")),
         artifacts: Some(PathBuf::from("artefakte")),
         artifact_folders: Vec::new(),

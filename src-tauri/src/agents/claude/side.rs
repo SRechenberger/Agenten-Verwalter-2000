@@ -9,7 +9,7 @@ use crate::agents::claude::print::exchange;
 use crate::agents::claude::process::{ChildGroup, SpawnOptions, common_args};
 use crate::processes::{self, hide_console};
 
-/// Lehnt ab, was `--allowedTools` nicht freigibt, ohne die Werkzeugliste zu ändern — eine andere
+/// Lehnt ab, was `allow` der Regeldatei nicht freigibt, ohne die Werkzeugliste zu ändern — eine andere
 /// Liste entwertete den Prompt-Cache, und jede Nebenfrage läse den ganzen Verlauf zum vollen Preis.
 /// Freigegebene Werkzeuge laufen auch hier; die Session-Werkzeuge sperrt ihr Schlüssel (ADR 046).
 const PERMISSION_MODE: &str = "dontAsk";

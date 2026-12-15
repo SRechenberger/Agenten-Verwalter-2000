@@ -37,6 +37,8 @@ pub struct Roots {
     /// Die Ordner der `Edit`-Regeln (`edit_roots`); in einem nur lesbaren Ordner gehen sie ihm vor.
     edits: Vec<PathBuf>,
     ticket_patterns: GlobSet,
+    /// Die Lese-Globs ohne `Edit`-Regel (`read_only_patterns`): Bestand neben dem Repository (ADR 093).
+    read_only_patterns: GlobSet,
 }
 
 impl Roots {
@@ -66,6 +68,7 @@ impl Roots {
             denied,
             edits: edit_roots(allowed_rules),
             ticket_patterns: ticket_patterns(allowed_rules),
+            read_only_patterns: read_only_patterns(allowed_rules),
         }
     }
 
@@ -74,7 +77,7 @@ impl Roots {
     /// schlägt. Darin gewinnt der spezifischere Ordner: Ein `Edit`-Ordner im nur lesbaren (eigener Worktree
     /// unter `.worktrees/`) bleibt beschreibbar.
     pub fn access(&self, path: &Path) -> Access {
-        if is_read_only(path, &self.denied, &self.edits) {
+        if is_read_only(path, &self.denied, &self.edits) || self.is_read_only_by_pattern(path) {
             return Access::ReadOnly;
         }
         let is_writable = self
@@ -93,6 +96,16 @@ impl Roots {
             return Access::ReadOnly;
         }
         Access::Outside
+    }
+
+    /// Trifft `path` einen Lese-Glob (`<Eltern>/<Name>-wt-*/**`), ohne in einem `Edit`-Ordner zu liegen, der
+    /// selbst vom Glob getroffen wird (eigener Worktree neben dem Repository)? Der `Edit`-Ordner darf keinen
+    /// anderen Ordner öffnen: Er muss selbst unter den Glob fallen, und `path` liegt streng darin.
+    fn is_read_only_by_pattern(&self, path: &Path) -> bool {
+        matches_folder(&self.read_only_patterns, path)
+            && !self.edits.iter().any(|edit: &PathBuf| {
+                matches_folder(&self.read_only_patterns, edit) && is_strictly_within(path, edit)
+            })
     }
 
     /// Die Muster enden auf `/**` und treffen damit nur, was unter dem Worktree liegt — der
@@ -193,12 +206,44 @@ fn slashed(path: &Path) -> String {
     }
 }
 
+/// Trifft `patterns` den Pfad oder, für den Ordner selbst, ein gedachtes Kind darin?
+fn matches_folder(patterns: &GlobSet, path: &Path) -> bool {
+    let slashed = slashed(path);
+    patterns.is_match(&slashed) || patterns.is_match(format!("{}/x", slashed.trim_end_matches('/')))
+}
+
 fn ticket_patterns(allowed_rules: &[String]) -> GlobSet {
+    glob_set(
+        allowed_rules
+            .iter()
+            .filter_map(|rule: &String| rule_pattern(rule)),
+    )
+}
+
+/// Die `Read`-Regeln ohne `Edit`-Regel mit demselben Muster, deren Ordner einen Platzhalter enthält: der
+/// Lese-Glob auf die `-wt-`-Ordner eines Repositorys (`worktrees::session_rules`). Was er trifft, ist nur
+/// lesbar, auch ein Ordner, der erst nach dem Start entsteht.
+fn read_only_patterns(allowed_rules: &[String]) -> GlobSet {
+    let written: Vec<String> = allowed_rules
+        .iter()
+        .filter_map(|rule: &String| rule_pattern(rule))
+        .collect();
+    glob_set(
+        allowed_rules
+            .iter()
+            .filter_map(|rule: &String| prefixed_pattern(READ_RULE_PREFIX, rule))
+            .filter(|pattern: &String| !written.contains(pattern))
+            .filter(|pattern: &String| {
+                pattern
+                    .strip_suffix(WORKTREE_PATTERN_SUFFIX)
+                    .is_some_and(|folder: &str| folder.contains(GLOB_CHARACTERS))
+            }),
+    )
+}
+
+fn glob_set(patterns: impl Iterator<Item = String>) -> GlobSet {
     let mut builder = GlobSetBuilder::new();
-    for rule in allowed_rules {
-        let Some(pattern) = rule_pattern(rule) else {
-            continue;
-        };
+    for pattern in patterns {
         match GlobBuilder::new(&pattern)
             .case_insensitive(true)
             .literal_separator(true)
@@ -207,7 +252,7 @@ fn ticket_patterns(allowed_rules: &[String]) -> GlobSet {
             Ok(glob) => {
                 builder.add(glob);
             }
-            Err(error) => eprintln!("Regel nicht lesbar, überlesen: {rule} ({error})"),
+            Err(error) => eprintln!("Regel nicht lesbar, überlesen: {pattern} ({error})"),
         }
     }
     builder.build().unwrap_or_else(|error: globset::Error| {

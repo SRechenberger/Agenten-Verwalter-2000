@@ -230,7 +230,7 @@ pub const PUSH_DENIED_TOOLS: [&str; 3] = [
     "Bash(git -C * push *)",
 ];
 
-/// Was die Regeln sperren, für `--disallowedTools`. Nur die Claude-Kommandozeile setzt es durch; bei
+/// Was die Regeln sperren, für `deny` der Regeldatei von Claude. Nur die Claude-Kommandozeile setzt es durch; bei
 /// Endpunkten und Codex bleibt der Satz (Grenze wie S4 in ADR 084).
 pub fn denied_tools(behavior: &Behavior) -> Vec<&'static str> {
     let mut denied: Vec<&'static str> = Vec::new();

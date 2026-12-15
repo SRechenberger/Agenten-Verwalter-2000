@@ -4,8 +4,8 @@ use crate::error::CommandError;
 use crate::sessions::registry::schedule_pass;
 use crate::sessions::registry::{SessionRegistry, emit_worktrees_changed};
 use crate::worktrees::model::{
-    DiskAnswer, DiskCleanup, ProjectWorktrees, ReleaseAnswer, ReleaseOutcome, WorktreeBases,
-    WorktreeView,
+    DiskAnswer, DiskCleanup, ProjectWorktrees, ReleaseAnswer, ReleaseOutcome, StockCleanup,
+    WorktreeBases, WorktreeView,
 };
 
 // Die Commands sind `async`, damit Git und Dateisystem nicht auf dem Haupt-Thread laufen.
@@ -102,6 +102,34 @@ pub async fn worktree_answer(
     emit_worktrees_changed(&app, &project_id);
     registry.deliver_notices(&app, answered?);
     Ok(())
+}
+
+/// „Bestand aufräumen“ öffnen (Story 503): `git worktree prune` und `git fetch origin` je Repository mit Git, dann
+/// der frische Bestand mit Zustand und Größe.
+#[tauri::command]
+pub async fn worktree_stock_prepare(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+) -> Result<StockCleanup, CommandError> {
+    let prepared = registry.stock_prepare(&project_id);
+    // `prune` hat Einträge ausgetragen und `fetch` den Stand von `origin` geändert: Die Karte liest neu.
+    emit_worktrees_changed(&app, &project_id);
+    prepared
+}
+
+/// „Bestand aufräumen“ löschen (Story 503): die gewählten Ordner des Bestands mit `git worktree remove` ohne
+/// `--force`; der Branch bleibt. Was nicht mehr im Vorschlag steht oder sich nicht löschen lässt, steht in `failed`.
+#[tauri::command]
+pub async fn worktree_stock_delete(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, SessionRegistry>,
+    project_id: String,
+    paths: Vec<String>,
+) -> Result<DiskCleanup, CommandError> {
+    let cleaned = registry.stock_delete(&project_id, &paths);
+    emit_worktrees_changed(&app, &project_id);
+    cleaned
 }
 
 /// Antwort auf die Karte „Plattenplatz knapp“ (ADR 093): `cleanup` löscht die gewählten Einträge des

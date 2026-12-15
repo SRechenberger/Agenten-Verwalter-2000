@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { AdoptDialog } from '@/features/worktrees/AdoptDialog';
+import { CleanupStockDialog } from '@/features/worktrees/CleanupStockDialog';
 import { DiskMeter } from '@/features/worktrees/DiskMeter';
 import { ForceReleaseDialog } from '@/features/worktrees/ForceReleaseDialog';
 import { NewWorktreeDialog } from '@/features/worktrees/NewWorktreeDialog';
@@ -15,9 +16,10 @@ import {
 import type { DiskSpace } from '@/lib/bindings/DiskSpace';
 import type { ProjectWorktrees } from '@/lib/bindings/ProjectWorktrees';
 import type { ReleaseOutcome } from '@/lib/bindings/ReleaseOutcome';
+import type { StockCleanup } from '@/lib/bindings/StockCleanup';
 import type { WorktreeView } from '@/lib/bindings/WorktreeView';
 import { commandErrorText } from '@/lib/errors';
-import { forgetWorktree, releaseWorktree } from '@/lib/worktrees';
+import { forgetWorktree, prepareStockCleanup, releaseWorktree } from '@/lib/worktrees';
 import './WorktreesCard.css';
 
 const EMPTY_TEXT =
@@ -45,7 +47,8 @@ export function WorktreesCard({
   isLocked,
 }: WorktreesCardProps): ReactElement {
   const { data, error: loadError, setData } = useWorktrees(projectId);
-  const [dialog, setDialog] = useState<'new' | 'adopt' | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'adopt' | 'cleanup' | null>(null);
+  const [stockPrepared, setStockPrepared] = useState<Promise<StockCleanup> | null>(null);
   const [notSafe, setNotSafe] = useState<NotSafe | null>(null);
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -213,6 +216,21 @@ export function WorktreesCard({
           <button
             type="button"
             className="worktrees-card__button"
+            title="Entfernt Bestand (.worktrees/ oder -wt-), den der Verwalter nicht führt: sauberer und gemergter Bestand ist vorgewählt"
+            aria-label={`Bestand aufräumen (${String(unmanaged.length)})`}
+            disabled={isLocked}
+            onClick={(): void => {
+              setStockPrepared(prepareStockCleanup(projectId));
+              setDialog('cleanup');
+            }}
+          >
+            Bestand aufräumen ({unmanaged.length}) …
+          </button>
+        )}
+        {unmanaged.length > 0 && (
+          <button
+            type="button"
+            className="worktrees-card__button"
             title="Nimmt vorhandene Worktrees (.worktrees/ oder -wt-) in die Buchführung des Vorhabens auf"
             aria-label={`Bestand übernehmen (${String(unmanaged.length)})`}
             disabled={isLocked}
@@ -253,6 +271,15 @@ export function WorktreesCard({
           projectId={projectId}
           projectName={projectName}
           repositories={repositories}
+          onClose={(): void => {
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === 'cleanup' && stockPrepared !== null && (
+        <CleanupStockDialog
+          projectId={projectId}
+          prepared={stockPrepared}
           onClose={(): void => {
             setDialog(null);
           }}

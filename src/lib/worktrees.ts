@@ -5,6 +5,7 @@ import type { DiskCleanup } from '@/lib/bindings/DiskCleanup';
 import type { ProjectWorktrees } from '@/lib/bindings/ProjectWorktrees';
 import type { ReleaseAnswer } from '@/lib/bindings/ReleaseAnswer';
 import type { ReleaseOutcome } from '@/lib/bindings/ReleaseOutcome';
+import type { StockCleanup } from '@/lib/bindings/StockCleanup';
 import type { WorktreeBases } from '@/lib/bindings/WorktreeBases';
 import type { WorktreesChangedEvent } from '@/lib/bindings/WorktreesChangedEvent';
 import type { WorktreeView } from '@/lib/bindings/WorktreeView';
@@ -80,6 +81,20 @@ export async function answerWorktree(
  *  @throws {import('@/lib/bindings/CommandError').CommandError} `worktree`, `database` */
 export function answerDisk(projectId: string, answer: DiskAnswer): Promise<DiskCleanup> {
   return invoke<DiskCleanup>('disk_answer', { projectId, answer });
+}
+
+/** „Bestand aufräumen“ öffnen: führt je Repository mit Git `git worktree prune` und `git fetch origin` aus und
+ *  liefert den frischen Bestand mit Zustand und Größe. Scheitert ein Abruf, zählt er in `fetchFailed`.
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `database` */
+export function prepareStockCleanup(projectId: string): Promise<StockCleanup> {
+  return invoke<StockCleanup>('worktree_stock_prepare', { projectId });
+}
+
+/** „Bestand aufräumen“ löschen: die Ordner mit `git worktree remove` ohne `--force`, der Branch bleibt. Was nicht
+ *  mehr als Bestand vorgeschlagen würde oder sich nicht löschen lässt, steht in `failed` (`unmanaged:<Pfad>`).
+ *  @throws {import('@/lib/bindings/CommandError').CommandError} `database` */
+export function deleteStock(projectId: string, paths: string[]): Promise<DiskCleanup> {
+  return invoke<DiskCleanup>('worktree_stock_delete', { projectId, paths });
 }
 
 /** Meldet nach jedem Anlegen, Freigeben, Übernehmen, Austragen und jeder neuen Messung, welches Vorhaben sich

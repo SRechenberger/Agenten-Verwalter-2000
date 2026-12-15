@@ -654,6 +654,7 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
             add_dirs: Vec::new(),
             allowed_rules: rules,
             local: None,
+            rules_file: crate::agents::claude::process::test_rules_file(),
             scratchpad: None,
             artifacts: None,
             artifact_folders: Vec::new(),
@@ -669,15 +670,9 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let denied_at = args
-        .iter()
-        .position(|arg| arg == "--disallowedTools")
-        .expect("--disallowedTools");
+    let denied = crate::agents::claude::process::rules_in_settings(&args, "deny");
     for tool in worktrees::SPRINT_DENIED_TOOLS {
-        assert!(
-            args[denied_at + 1..].iter().any(|arg| arg == tool),
-            "{tool}: {args:?}"
-        );
+        assert!(denied.iter().any(|rule| rule == tool), "{tool}: {denied:?}");
     }
     assert!(
         !args.iter().any(|arg| arg.starts_with('!')),
@@ -686,6 +681,21 @@ fn f5_sessions_in_projects_of_a_running_sprint_get_git_push_and_gh_pr_merge_as_d
     assert!(
         !args.iter().any(|arg| arg == "--allowedTools"),
         "ein Verbot ist keine Freigabe: {args:?}"
+    );
+    let allowed = crate::agents::claude::process::rules_in_settings(&args, "allow");
+    assert!(
+        !allowed.iter().any(|rule| rule.starts_with('!')),
+        "kein Kennzeichen erreicht die Regeldatei: {allowed:?}"
+    );
+    for tool in worktrees::SPRINT_DENIED_TOOLS {
+        assert!(
+            !allowed.iter().any(|rule| rule == tool),
+            "ein Verbot ist keine Freigabe: {tool}: {allowed:?}"
+        );
+    }
+    assert!(
+        !denied.iter().any(|rule| rule.starts_with('!')),
+        "kein Kennzeichen steht in deny: {denied:?}"
     );
 
     let outside = world.registry.get("fremd").expect("außerhalb");
