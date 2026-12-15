@@ -9,9 +9,8 @@ use std::sync::OnceLock;
 use super::model::WorktreeAccess;
 use super::test_support::{InRepository, TempDir, in_repository};
 use super::{
-    ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WINDOWS_DENIAL_BUDGET,
-    WorktreeScope, class_without, is_folder_character, may_write_now, rule_path, session_rules,
-    write_denials, write_denials_within,
+    ProjectWorktreeDirs, RepositoryCheckout, SessionRepository, WorktreeScope, class_without,
+    is_folder_character, may_write_now, rule_path, session_rules, write_denials,
 };
 
 // --- Nachbildung des Matchers ------------------------------------------------------------------------------
@@ -890,7 +889,7 @@ fn a_planned_worktree_beside_the_repository_is_writable_from_the_start() {
     assert_eq!(roots.access(&foreign.join("a.rs")), Access::Outside);
 }
 
-// --- Budget ---------------------------------------------------------------------------------------------------
+// --- Länge ----------------------------------------------------------------------------------------------------
 
 /// Die Regeln einer Nicht-Station mit `names` als aktiven Worktrees unter `<repo>/.worktrees/`, nur als Text.
 fn rules_with_worktrees(repo: &str, names: &[&str]) -> Vec<String> {
@@ -902,135 +901,73 @@ fn rules_with_worktrees(repo: &str, names: &[&str]) -> Vec<String> {
     rules
 }
 
-fn cost(denials: &[String]) -> usize {
-    denials
-        .iter()
-        .map(|denial: &String| denial.encode_utf16().count() + 3)
-        .sum()
-}
+#[test]
+fn many_long_worktree_names_and_stock_folders_keep_every_denial_and_the_command_line_short() {
+    use crate::agents::claude::process::{SpawnOptions, common_args, test_rules_file};
+    use crate::agents::event::{Effort, Mode, ModelId};
 
-const LONG_NAMES: [&str; 3] = [
-    "feat-worktrees-im-repo",
-    "feat-worktrees-im-repo-rechte",
-    "fix-nacharbeiten-434",
-];
-/// `first_failing_count(&[])`, gemessen am 2026-12-12.
-const FAILING_WITHOUT_WORKTREES: usize = 58;
-const FIRST_REPO: &str = "//home/srechenberger/Coding/Agenten-Verwalter-2000";
-const SECOND_REPO: &str = "//home/srechenberger/Coding/Agenten-Verwalter-2000-zwei";
-
-/// Die Regeln von `count` nur lesbaren Repositorys unter einem Windows-Pfad, je mit dem Lese-Glob der
-/// `-wt-`-Ordner und den Worktrees `names` unter `.worktrees/` (eine Nicht-Station).
-fn windows_repositories(count: usize, names: &[&str]) -> Vec<String> {
-    (0..count)
-        .flat_map(|index: usize| {
-            let repo = format!("//c/Users/srechenberger/Coding/Agenten-Verwalter-2000-{index:02}");
-            let mut rules = rules_with_worktrees(&repo, names);
-            rules.push(format!("Read({repo}-wt-*/**)"));
-            rules
-        })
-        .collect()
-}
-
-/// Die kleinste Zahl solcher Repositorys, die das Budget von Windows sprengt, bis `limit` (jedes Komplement
-/// kostet 65 535 Schritte je Ebene, darum nicht mehr als nötig); ohne Budget geht jede.
-fn first_failing_count(names: &[&str], limit: usize) -> usize {
-    let fits = |count: usize| -> bool {
-        write_denials_within(
-            &windows_repositories(count, names),
-            Some(WINDOWS_DENIAL_BUDGET),
-        )
-        .is_ok()
+    // Die sieben Namen, die unter Windows das alte Budget sprengten, und 300 Bestands-Ordner daneben.
+    let names = [
+        "ref-e2e-baseline-develop",
+        "test-e2e-two-workers",
+        "test-e2e-trash-edges",
+        "test-e2e-move-area",
+        "ref-1347-1285-plan",
+        "test-e2e-sort-by-arrival",
+        "test-e2e-field-suggestions",
+    ];
+    let repo = "//c/Users/srechenberger/Coding/Agenten-Verwalter-2000";
+    let mut rules = rules_with_worktrees(repo, &names);
+    rules.push(format!("Read({repo}-wt-*/**)"));
+    rules.extend((0..300).map(|index: usize| format!("Read({repo}-wt-bestand-{index:03}/**)")));
+    let denials = write_denials(&rules).expect("ohne Budget");
+    assert!(
+        denials
+            .iter()
+            .map(|denial: &String| denial.encode_utf16().count() + 3)
+            .sum::<usize>()
+            > 32_767,
+        "der Fall muss die Befehlszeile früher sprengen"
+    );
+    let options = SpawnOptions {
+        exe: PathBuf::from("claude"),
+        leading_args: Vec::new(),
+        cwd: PathBuf::from("w"),
+        session_id: "s".to_owned(),
+        resume: false,
+        model: ModelId::Sonnet,
+        codex_model: None,
+        effort: Effort::High,
+        mode: Mode::Auto,
+        add_dirs: Vec::new(),
+        allowed_rules: rules,
+        rules_file: test_rules_file(),
+        local: None,
+        scratchpad: None,
+        artifacts: None,
+        artifact_folders: Vec::new(),
+        chrome: false,
+        codex_exe: None,
+        verwalter_mcp: None,
+        agent_prompt: None,
     };
-    let first = (1..=limit)
-        .find(|count: &usize| !fits(*count))
-        .expect("irgendwann zu viele");
-    assert!(!fits(limit));
-    assert!(write_denials_within(&windows_repositories(limit, names), None).is_ok());
-    first
-}
-
-#[test]
-fn denials_over_the_budget_fail_with_the_reason_instead_of_falling_back() {
-    // Der Fall aus dem Review: zwei Repositorys mit je drei langen Worktree-Namen. Ohne Budget kommt alles.
-    let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
-    rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
-    let full = write_denials_within(&rules, None).expect("ohne Budget");
-    let error = write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET)).expect_err("zu lang");
-    // Die Meldung nennt Zahl der Verbote, Einheiten und Budget, und es bleibt nichts von einem Rückfall.
-    for part in [
-        "Claude-Start abgebrochen".to_owned(),
-        format!("{} Verbote", full.len()),
-        format!(
-            "({} Einheiten, Budget {WINDOWS_DENIAL_BUDGET};",
-            cost(&full)
-        ),
-        // Der Ordner mit den meisten Einheiten: der mit dem längeren Namen.
-        format!("die meisten für {SECOND_REPO}:"),
-        "Befehlszeile".to_owned(),
-    ] {
-        assert!(error.contains(&part), "{part:?} fehlt in {error:?}");
-    }
-    // Auch wenn schon `<Ordner>/**` allein das Budget sprengt.
-    let whole = denials_before(&rules);
-    assert!(write_denials_within(&rules, Some(cost(&whole) - 1)).is_err());
-    // Ohne Komplement (kein `Edit`-Ordner darin) gilt dasselbe Budget: Es greift auf alle Verbote.
-    let plain = vec![format!("Read({FIRST_REPO}/**)")];
-    assert!(write_denials_within(&plain, Some(10)).is_err());
-}
-
-#[test]
-fn write_denials_applies_the_budget_of_the_platform() {
-    // Unter Linux gleichwertig; in der Windows-CI fängt der Test eine `write_denials` ohne Budget.
-    let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
-    rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
-    assert!(write_denials_within(&rules, None).is_ok());
-    assert!(write_denials_within(&rules, Some(WINDOWS_DENIAL_BUDGET)).is_err());
-    let budget = if cfg!(windows) {
-        Some(WINDOWS_DENIAL_BUDGET)
-    } else {
-        None
-    };
-    assert_eq!(write_denials(&rules), write_denials_within(&rules, budget));
-}
-
-#[test]
-fn the_budget_counts_each_rule_with_its_separators() {
-    let rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES[..1]);
-    let full = write_denials_within(&rules, None).expect("ohne Budget");
-    let exact = cost(&full);
-    // Kosten gleich Budget geht, eine Einheit weniger scheitert.
-    assert_eq!(write_denials_within(&rules, Some(exact)), Ok(full));
-    let error = write_denials_within(&rules, Some(exact - 1)).expect_err("eine Einheit zu wenig");
-    assert!(error.contains(&format!("({exact} Einheiten")), "{error}");
-    assert!(error.contains(&format!("Budget {};", exact - 1)), "{error}");
-}
-
-#[test]
-fn many_repositories_fail_the_start_above_a_known_count() {
-    // Nur lesbare Repositorys mit Windows-Pfaden gegen das Budget von Windows: Der Test hält fest, ab wie
-    // vielen der Start scheitert. Mit drei langen Worktree-Namen je Repository sind es schon zwei (je Namen
-    // ein Komplement von rund 3 000 Einheiten); ohne eigene Worktrees fassen die Verbote mehr als zehn.
-    assert_eq!(first_failing_count(&LONG_NAMES, 4), 2);
-    let without_worktrees = first_failing_count(&[], 80);
-    assert!(without_worktrees > 10, "{without_worktrees}");
-    assert_eq!(without_worktrees, FAILING_WITHOUT_WORKTREES);
-}
-
-#[test]
-fn without_a_budget_every_complement_comes() {
-    let mut rules = rules_with_worktrees(FIRST_REPO, &LONG_NAMES);
-    rules.extend(rules_with_worktrees(SECOND_REPO, &LONG_NAMES));
-    let denials = write_denials_within(&rules, None).expect("passt ins Budget");
-    assert!(cost(&denials) > WINDOWS_DENIAL_BUDGET, "{}", cost(&denials));
-    let compiled_denials = compiled(&denials);
-    for repo in [FIRST_REPO, SECOND_REPO] {
-        assert!(!denials.contains(&format!("Edit({repo}/**)")));
-        for name in LONG_NAMES {
-            let path = format!("{repo}/.worktrees/{name}/f.txt");
-            assert!(!is_denied(&compiled_denials, &path), "{path}");
-        }
-    }
+    let mut command = crate::processes::command("claude");
+    common_args(&mut command, &options, "auto").expect("Claude startet");
+    // Wie `CreateProcessW` zählt: je Argument in UTF-16-Einheiten, dazu Anführungszeichen und Trenner.
+    let units: usize = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().encode_utf16().count() + 3)
+        .sum();
+    assert!(units < 32_767, "{units} Einheiten");
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&options.rules_file).expect("Datei"))
+            .expect("JSON");
+    let deny = written["permissions"]["deny"].as_array().expect("deny");
+    assert!(
+        denials
+            .iter()
+            .all(|denial| deny.iter().any(|rule| rule == denial.as_str()))
+    );
 }
 
 #[test]
@@ -1090,12 +1027,12 @@ fn print_the_rules_for_the_measurement() {
 
 /// Gibt für die Messung mit der echten Kommandozeile (AK9) die Argumente aus, die `common_args` für eine
 /// Nicht-Station mit den aktiven Worktrees `<Eltern>/repo-wt-own` und `<Eltern>/repo/.worktrees/own2` baut:
-/// `--allowedTools`, `--disallowedTools` und `--add-dir`, als JSON nach `RECHTE_MESSUNG_OUT`. Die Ordner müssen
+/// `allow` und `deny` der Regeldatei (`--settings`) und `--add-dir`, als JSON nach `RECHTE_MESSUNG_OUT`. Die Ordner müssen
 /// vorher stehen (`RECHTE_MESSUNG_PARENT`).
 #[test]
 #[ignore = "nur für die Messung von Hand"]
 fn print_the_arguments_for_the_measurement() {
-    use crate::agents::claude::process::{SpawnOptions, common_args};
+    use crate::agents::claude::process::{SpawnOptions, common_args, rules_in_settings};
     use crate::agents::event::{Effort, Mode, ModelId};
 
     let parent =
@@ -1118,6 +1055,7 @@ fn print_the_arguments_for_the_measurement() {
         add_dirs: vec![repo.clone()],
         allowed_rules: rules,
         local: None,
+        rules_file: crate::agents::claude::process::test_rules_file(),
         scratchpad: None,
         artifacts: None,
         artifact_folders: Vec::new(),
@@ -1144,8 +1082,8 @@ fn print_the_arguments_for_the_measurement() {
             .collect()
     };
     let json = serde_json::json!({
-        "allowed": after("--allowedTools"),
-        "disallowed": after("--disallowedTools"),
+        "allowed": rules_in_settings(&args, "allow"),
+        "disallowed": rules_in_settings(&args, "deny"),
         "add_dirs": after("--add-dir"),
     });
     fs::write(out, json.to_string()).expect("Ausgabe");

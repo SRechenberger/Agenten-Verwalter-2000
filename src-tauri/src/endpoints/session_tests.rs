@@ -80,6 +80,7 @@ fn spawn_options(local: Option<LocalBackend>) -> SpawnOptions {
         add_dirs: Vec::new(),
         allowed_rules: Vec::new(),
         local,
+        rules_file: crate::agents::claude::process::test_rules_file(),
         scratchpad: None,
         artifacts: None,
         artifact_folders: Vec::new(),

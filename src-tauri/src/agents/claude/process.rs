@@ -1,7 +1,9 @@
 //! Start und Ein-/Ausgabe eines `claude.exe`-Prozesses.
+use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -35,8 +37,12 @@ pub struct SpawnOptions {
     /// Ordner der Session-Repositories (Haupt-Checkout oder App-Worktree): ohne `--add-dir` findet
     /// Claude ihre Skills nicht.
     pub add_dirs: Vec<PathBuf>,
-    /// Regeln der Session für `--allowedTools` (`worktrees::session_rules`).
+    /// Regeln der Session (`worktrees::session_rules`): Claude bekommt sie als `allow` und `deny` der Regeldatei,
+    /// Codex und der eigene Agent als `--allowedTools`.
     pub allowed_rules: Vec<String>,
+    /// Die Datei, in die Claude seine Regeln per `--settings` bekommt (`<Datenordner>/regeln/<Session>-<main|side>.json`);
+    /// codex und der eigene Agent lesen sie nicht.
+    pub rules_file: PathBuf,
     /// `Some` in der Betriebsart Claude Code + LM Studio.
     pub local: Option<LocalBackend>,
     /// Ordner, in den der Agent alle Arbeitsdateien außerhalb der Repositories legen soll; der
@@ -344,10 +350,67 @@ fn build_command(opts: &SpawnOptions) -> io::Result<Command> {
     Ok(command)
 }
 
+/// Schreibt `{"permissions": {"allow": …, "deny": …}}` atomar (temporäre Datei im selben Ordner, dann
+/// umbenennen): Claude liest die Datei nur beim Start, auch bei `--resume`. Nebenfragen und Ping teilen sich
+/// eine Datei und schreiben sie gleichzeitig: Jeder Schreibvorgang hat darum eine eigene temporäre Datei
+/// (`<Datei>.json.<pid>-<n>.tmp`), der letzte Umbenenner gewinnt. Ein Fehler nennt Pfad und Grund und bricht
+/// den Start ab; ohne die Verbote startet Claude nie.
+fn write_rules_file(path: &Path, allow: &[&str], deny: &[String]) -> io::Result<()> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let text = serde_json::json!({ "permissions": { "allow": allow, "deny": deny } }).to_string();
+    let temporary = path.with_extension(format!(
+        "json.{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = path
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(&temporary, text))
+        .and_then(|()| fs::rename(&temporary, path));
+    written.map_err(|error: io::Error| {
+        let _ = fs::remove_file(&temporary);
+        io::Error::other(format!(
+            "Claude-Start abgebrochen: Die Regeldatei {} lässt sich nicht schreiben ({error}).",
+            path.display()
+        ))
+    })
+}
+
+/// Eine Regeldatei unter dem Temp-Ordner, je Aufruf eine eigene.
+#[cfg(test)]
+pub(crate) fn test_rules_file() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    std::env::temp_dir()
+        .join(format!("verwalter-regeln-test-{}", std::process::id()))
+        .join(format!(
+            "{}-main.json",
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+}
+
+/// Der Teil `permissions.<key>` (`allow` oder `deny`) der Datei, auf die `--settings` in `args` zeigt.
+#[cfg(test)]
+pub(crate) fn rules_in_settings(args: &[String], key: &str) -> Vec<String> {
+    let at = args
+        .iter()
+        .position(|arg| arg == "--settings")
+        .expect("--settings");
+    let text = fs::read_to_string(&args[at + 1]).expect("Regeldatei");
+    let json: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    json["permissions"][key]
+        .as_array()
+        .expect("Liste")
+        .iter()
+        .map(|rule| rule.as_str().expect("Text").to_owned())
+        .collect()
+}
+
 /// Alles, was Systemprompt, Werkzeugliste und Modell bestimmt. Eine Nebenfrage (`side.rs`) setzt
 /// dieselben Argumente, damit sie den Prompt-Cache des Hauptprozesses liest (ADR 044). Für die Tests
-/// in `agent_types` im ganzen Crate sichtbar. Ein Fehler heißt: Die Schreibverbote passen nicht ins Budget
-/// (`worktrees::write_denials`); der Start der Session scheitert dann mit dieser Meldung.
+/// in `agent_types` im ganzen Crate sichtbar. Ein Fehler heißt: Die Schreibverbote lassen sich nicht bilden
+/// (`worktrees::write_denials`) oder die Regeldatei nicht schreiben; der Start der Session scheitert dann mit
+/// dieser Meldung.
 pub(crate) fn common_args(
     command: &mut Command,
     opts: &SpawnOptions,
@@ -412,8 +475,8 @@ pub(crate) fn common_args(
             .arg("--append-system-prompt")
             .arg(texts.join("\n\n"));
     }
-    // `--allowedTools` nimmt mehrere Werte; die nächste Option (`--add-dir`, `--resume`,
-    // `--session-id`) beendet die Liste.
+    // Bei Codex und dem eigenen Agenten nimmt `--allowedTools` mehrere Werte; die nächste Option
+    // (`--add-dir`, `--resume`, `--session-id`) beendet die Liste.
     // Die Werkzeuge des Verwalters lesen nur, wählen in der eigenen Oberfläche aus oder fragen im
     // eigenen Kasten: keine Rückfrage je Aufruf.
     let mut allowed_rules: Vec<&str> = opts
@@ -425,24 +488,36 @@ pub(crate) fn common_args(
     if opts.verwalter_mcp.is_some() {
         allowed_rules.push(VERWALTER_MCP_RULE);
     }
-    if !allowed_rules.is_empty() {
-        command.arg("--allowedTools").args(&allowed_rules);
-    }
-    // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084). Nur Claude liest sie:
-    // Codex und der eigene Agent starten über einen Unterbefehl in `leading_args` und überlesen
-    // `--disallowedTools`; ein Budget- oder Namensfehler soll ihren Start nicht abbrechen.
-    let mut disallowed: Vec<String> = if opts.leading_args.is_empty() {
+    // Dazu die Schreibverbote der Ordner, die der Agent nur lesen darf (S2, ADR 084), und die Verbote der
+    // Session, etwa Push und Merge in einem Vorhaben eines laufenden Sprints (S4).
+    let claude = opts.leading_args.is_empty();
+    let mut disallowed: Vec<String> = if claude {
         worktrees::write_denials(&opts.allowed_rules).map_err(io::Error::other)?
     } else {
         Vec::new()
     };
-    // Und die Verbote der Session, etwa Push und Merge in einem Vorhaben eines laufenden Sprints (S4).
     disallowed.extend(worktrees::tool_denials(&opts.allowed_rules));
     if session_tools_token.is_some() {
         disallowed.extend(BLOCKED_TOOLS.iter().map(|tool: &&str| (*tool).to_owned()));
     }
-    if !disallowed.is_empty() {
-        command.arg("--disallowedTools").args(&disallowed);
+    if claude {
+        // Claude bekommt Freigaben und Verbote in einer Datei (ADR 093, Nachtrag Taiga 496): Die Befehlszeile
+        // ist unter Windows auf 32 767 Einheiten begrenzt. Das Selbstverbot sperrt den Ordner der Datei, denn
+        // in `auto` ersetzte der Agent sie sonst per `Write`; er gilt ab dem nächsten Start.
+        if let Some(folder) = opts.rules_file.parent() {
+            disallowed.push(format!("Edit({}/**)", worktrees::rule_path(folder)));
+        }
+        write_rules_file(&opts.rules_file, &allowed_rules, &disallowed)?;
+        command.arg("--settings").arg(&opts.rules_file);
+    } else {
+        // Codex und der eigene Agent starten über einen Unterbefehl in `leading_args` und lesen
+        // `--allowedTools`; `--disallowedTools` überlesen sie.
+        if !allowed_rules.is_empty() {
+            command.arg("--allowedTools").args(&allowed_rules);
+        }
+        if !disallowed.is_empty() {
+            command.arg("--disallowedTools").args(&disallowed);
+        }
     }
     for dir in &opts.add_dirs {
         command.arg("--add-dir").arg(dir);
@@ -482,6 +557,7 @@ pub(crate) fn preview_parts(global: &crate::behavior::Behavior) -> Vec<PromptPar
         add_dirs: Vec::new(),
         allowed_rules: Vec::new(),
         local: None,
+        rules_file: PathBuf::new(),
         scratchpad: Some(PathBuf::from("<Scratchpad der Session>")),
         artifacts: Some(PathBuf::from("<Artefakte des Vorhabens>")),
         artifact_folders: Vec::new(),
@@ -951,7 +1027,7 @@ pub(crate) mod denial_error_tests {
     use super::*;
 
     /// Optionen mit einem eigenen `-wt-`-Worktree, dessen Name die Verbote nicht ausnehmen können (der
-    /// Namensfehler gilt auf jeder Plattform, anders als das Budget): `leading_args` ist der Unterbefehl von
+    /// Namensfehler gilt auf jeder Plattform): `leading_args` ist der Unterbefehl von
     /// Codex oder des eigenen Agenten, leer bei Claude.
     pub(crate) fn options_with_odd_worktree(leading_args: Vec<String>) -> SpawnOptions {
         SpawnOptions {
@@ -972,6 +1048,7 @@ pub(crate) mod denial_error_tests {
                 "Read(/x/repo-wt-ä/**)".to_owned(),
             ],
             local: None,
+            rules_file: crate::agents::claude::process::test_rules_file(),
             scratchpad: None,
             artifacts: None,
             artifact_folders: Vec::new(),
@@ -1013,6 +1090,118 @@ pub(crate) mod denial_error_tests {
                 !args.contains(&"--disallowedTools".to_owned()),
                 "{who}: {args:?}"
             );
+        }
+    }
+    fn plain_options(leading_args: Vec<String>) -> SpawnOptions {
+        SpawnOptions {
+            allowed_rules: vec![
+                "Read(//x/repo/**)".to_owned(),
+                "Edit(//x/own/**)".to_owned(),
+            ],
+            rules_file: crate::agents::claude::process::test_rules_file(),
+            ..options_with_odd_worktree(leading_args)
+        }
+    }
+
+    fn args_of(options: &SpawnOptions) -> Vec<String> {
+        build_command(options)
+            .expect("Start")
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn claude_gets_its_rules_in_a_settings_file() {
+        let options = plain_options(Vec::new());
+        let args = args_of(&options);
+        assert!(!args.contains(&"--allowedTools".to_owned()), "{args:?}");
+        assert!(!args.contains(&"--disallowedTools".to_owned()), "{args:?}");
+        let at = args
+            .iter()
+            .position(|arg| arg == "--settings")
+            .expect("--settings");
+        assert_eq!(Path::new(&args[at + 1]), options.rules_file);
+        assert_eq!(
+            rules_in_settings(&args, "allow"),
+            vec!["Read(//x/repo/**)", "Edit(//x/own/**)"]
+        );
+        let deny = rules_in_settings(&args, "deny");
+        assert_eq!(&deny[..2], ["Edit(//x/repo/**)", "Write(//x/repo/**)"]);
+    }
+
+    #[test]
+    fn the_settings_file_denies_edits_to_its_own_folder() {
+        // Hauptprozess und Nebenfrage (`side.rs` ruft dieselbe `common_args`) tragen dasselbe Verbot am Ende.
+        let main = plain_options(Vec::new());
+        let side = SpawnOptions {
+            rules_file: main.rules_file.with_file_name("x-side.json"),
+            ..plain_options(Vec::new())
+        };
+        let folder = main.rules_file.parent().expect("Ordner");
+        let expected = format!("Edit({}/**)", worktrees::rule_path(folder));
+        for options in [&main, &side] {
+            let deny = rules_in_settings(&args_of(options), "deny");
+            assert_eq!(deny.last(), Some(&expected), "{deny:?}");
+        }
+        assert_eq!(
+            rules_in_settings(&args_of(&main), "deny"),
+            rules_in_settings(&args_of(&side), "deny")
+        );
+    }
+
+    #[test]
+    fn a_start_fails_when_the_rules_file_cannot_be_written() {
+        let mut options = plain_options(Vec::new());
+        // `regeln` ist eine Datei statt eines Ordners.
+        let blocker = options.rules_file.with_file_name("regeln-ist-eine-datei");
+        fs::create_dir_all(blocker.parent().expect("Ordner")).expect("Ordner");
+        fs::write(&blocker, "x").expect("Datei");
+        options.rules_file = blocker.join("s-main.json");
+        let error = build_command(&options).expect_err("Fehler");
+        let text = error.to_string();
+        assert!(text.starts_with("Claude-Start abgebrochen:"), "{text}");
+        assert!(text.contains("s-main.json"), "{text}");
+    }
+
+    #[test]
+    fn parallel_writers_leave_a_whole_rules_file() {
+        // Eigener Ordner: Andere Tests schreiben ihre Regeldateien neben `test_rules_file()`.
+        let path = test_rules_file()
+            .with_file_name("parallel")
+            .join("s-side.json");
+        let allow = ["Read"];
+        let deny = vec!["Edit(x/**)".to_owned()];
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..50 {
+                        write_rules_file(&path, &allow, &deny).expect("Ok");
+                    }
+                });
+            }
+        });
+        let json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("Datei")).expect("JSON");
+        assert_eq!(json["permissions"]["allow"][0], "Read");
+        assert_eq!(json["permissions"]["deny"][0], "Edit(x/**)");
+        let rest: Vec<_> = fs::read_dir(path.parent().expect("Ordner"))
+            .expect("Ordner")
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(rest.is_empty(), "{rest:?}");
+    }
+
+    #[test]
+    fn codex_and_the_own_agent_keep_allowed_tools_and_get_no_settings() {
+        for (who, leading_args) in subcommands() {
+            let args = args_of(&plain_options(leading_args));
+            assert!(
+                args.contains(&"--allowedTools".to_owned()),
+                "{who}: {args:?}"
+            );
+            assert!(!args.contains(&"--settings".to_owned()), "{who}: {args:?}");
         }
     }
 }
