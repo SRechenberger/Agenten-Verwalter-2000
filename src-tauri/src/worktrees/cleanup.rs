@@ -657,8 +657,12 @@ mod tests {
         );
         fs::remove_dir_all(&gone).expect("Ordner weg");
         fs::remove_dir_all(&locked).expect("Ordner weg");
+        let listed_gone = managed::wt_folders(&fixture.repo)
+            .into_iter()
+            .find(|entry| entry.path.ends_with("repo-wt-gone"))
+            .expect("von Git gelistet");
         let prepared = prepare_stock(std::slice::from_ref(&fixture.repo));
-        assert_eq!(prepared.pruned, [path_text(&gone)]);
+        assert_eq!(prepared.pruned, [path_text(&listed_gone.path)]);
         assert!(
             listed(&fixture.repo)
                 .iter()
