@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bestand aufräumen – Mock</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --line: #d9d9d4; --text: #1f2328; --muted: #646a73;
+    --accent: #2f6fdb; --accent-text: #ffffff; --warn: #a15c00; --chip: #eef1f6; --mark: #e8f0ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17191c; --panel: #1f2226; --line: #363a40; --text: #e6e8eb; --muted: #9aa1ab;
+      --accent: #5b8ff0; --accent-text: #0d1117; --warn: #e0a24a; --chip: #2a2f36; --mark: #22324d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17191c; --panel: #1f2226; --line: #363a40; --text: #e6e8eb; --muted: #9aa1ab;
+    --accent: #5b8ff0; --accent-text: #0d1117; --warn: #e0a24a; --chip: #2a2f36; --mark: #22324d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 20px; }
+  .variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 20px; }
+  .variant { border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 14px; }
+  .variant h2 { font-size: 15px; margin: 0 0 6px; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 3px; background: var(--mark); color: var(--text); margin-left: 6px; }
+  .why { color: var(--muted); margin: 0 0 12px; }
+  .card { border: 1px solid var(--line); border-radius: 3px; padding: 10px; margin-bottom: 12px; }
+  .card__head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .card__title { font-weight: 600; margin-right: auto; }
+  button { font: inherit; font-size: 13px; padding: 3px 9px; border-radius: 3px; border: 1px solid var(--line);
+           background: var(--panel); color: var(--text); cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.hi { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .dialog { border: 1px solid var(--line); border-radius: 3px; padding: 12px; background: var(--panel);
+            box-shadow: 0 4px 18px rgb(0 0 0 / 0.12); }
+  .dialog h3 { font-size: 15px; margin: 0 0 6px; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .status { font-size: 12px; background: var(--chip); border-radius: 3px; padding: 4px 8px; margin: 0 0 8px; }
+  ul { list-style: none; margin: 0 0 10px; padding: 0; border-top: 1px solid var(--line); }
+  li { border-bottom: 1px solid var(--line); }
+  label { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; padding: 6px 2px; }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  .size { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .dirty { color: var(--warn); }
+  .disabled { opacity: 0.6; }
+  .actions { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+  .callouts { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  .callouts li { border: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>„Bestand aufräumen“ in der Karte Worktrees (#501)</h1>
+  <p class="lead">Mock zum Plan „Hotfix 0.83.2“. Bestand sind Worktrees, die Git kennt und der Verwalter nicht führt. Heute lassen sie sich nur in der Karte „Plattenplatz knapp“ aufräumen. Beispieldaten aus dem Windows-Bericht vom 15.12.</p>
+
+  <div class="variants">
+    <section class="variant" aria-label="Variante A">
+      <h2>Variante A: eigener Knopf und Dialog <span class="badge">Empfehlung</span></h2>
+      <p class="why">Die Vorwahl gilt nur fürs Löschen: Sauberer und gemergter Bestand ist vorgewählt. „Übernehmen“ bleibt wie heute.</p>
+
+      <div class="card">
+        <div class="card__head">
+          <span class="card__title">Worktrees</span>
+          <button class="hi">Bestand aufräumen (4) …</button>
+          <button>Bestand übernehmen (4) …</button>
+          <button>Neuer Worktree …</button>
+        </div>
+      </div>
+
+      <div class="dialog" role="dialog" aria-label="Bestand aufräumen">
+        <h3>Bestand aufräumen</h3>
+        <p class="note">Diese Ordner (<span class="mono">.worktrees/</span> im Repository oder <span class="mono">-wt-</span> daneben) kennt Git, der Verwalter führt sie nicht. Gelöscht wird mit <span class="mono">git worktree remove</span> ohne <span class="mono">--force</span>; der Branch bleibt.</p>
+        <p class="status">Eben abgerufen: origin je Repository · 2 Einträge ohne Ordner bereinigt (git worktree prune)</p>
+        <ul>
+          <li><label><input type="checkbox" checked>
+            <span><span class="mono">document-reader-wt-chore-platform-0-13-update</span><br><span class="note">chore/platform-0-13-update · sauber und gemergt</span></span>
+            <span class="size">1,8 GB</span></label></li>
+          <li><label><input type="checkbox" checked>
+            <span><span class="mono">document-reader/.worktrees/ref-1011</span><br><span class="note">losgelöst · sauber und gemergt</span></span>
+            <span class="size">410 MB</span></label></li>
+          <li><label><input type="checkbox">
+            <span><span class="mono">document-reader/.worktrees/ref-mr283-287</span><br><span class="note">losgelöst · sauber, nicht gemergt</span></span>
+            <span class="size">395 MB</span></label></li>
+          <li class="disabled"><label><input type="checkbox" disabled>
+            <span><span class="mono">document-reader-wt-feat-order-preview</span><br><span class="note dirty">feat/order-preview · 2 ungesicherte Dateien: erst sichern, Git entfernt ihn sonst nicht</span></span>
+            <span class="size">2,3 GB</span></label></li>
+        </ul>
+        <div class="actions">
+          <button>Abbrechen</button>
+          <button class="primary">Löschen (2 · 2,2 GB)</button>
+        </div>
+      </div>
+      <ul class="callouts">
+        <li>Die Zeile oben bestätigt <span class="mono">git fetch</span> und <span class="mono">prune</span>, damit „gemergt“ dem Stand von origin entspricht.</li>
+        <li>Nach dem Löschen sind die Zahlen im Knopf und in „Bestand übernehmen“ wieder gleich.</li>
+      </ul>
+    </section>
+
+    <section class="variant" aria-label="Variante B">
+      <h2>Variante B: ein Dialog „Bestand“ mit zwei Aktionen</h2>
+      <p class="why">Ein Knopf weniger, aber dieselbe Häkchenliste dient zwei Aktionen mit verschiedener Vorwahl: Beim Übernehmen ist heute alles gewählt, beim Löschen soll nur Gemergtes gewählt sein. Ein falscher Klick löscht dann, was übernommen werden sollte.</p>
+
+      <div class="card">
+        <div class="card__head">
+          <span class="card__title">Worktrees</span>
+          <button class="hi">Bestand (4) …</button>
+          <button>Neuer Worktree …</button>
+        </div>
+      </div>
+
+      <div class="dialog" role="dialog" aria-label="Bestand">
+        <h3>Bestand</h3>
+        <p class="note">Übernehmen nimmt die gewählten Ordner in die Buchführung auf; Löschen entfernt sie mit <span class="mono">git worktree remove</span> ohne <span class="mono">--force</span>.</p>
+        <ul>
+          <li><label><input type="checkbox" checked>
+            <span><span class="mono">document-reader-wt-chore-platform-0-13-update</span><br><span class="note">chore/platform-0-13-update · sauber und gemergt</span></span>
+            <span class="size">1,8 GB</span></label></li>
+          <li><label><input type="checkbox" checked>
+            <span><span class="mono">document-reader/.worktrees/ref-1011</span><br><span class="note">losgelöst · sauber und gemergt</span></span>
+            <span class="size">410 MB</span></label></li>
+          <li><label><input type="checkbox" checked>
+            <span><span class="mono">document-reader/.worktrees/ref-mr283-287</span><br><span class="note">losgelöst · sauber, nicht gemergt</span></span>
+            <span class="size">395 MB</span></label></li>
+          <li><label><input type="checkbox" checked>
+            <span><span class="mono">document-reader-wt-feat-order-preview</span><br><span class="note dirty">feat/order-preview · 2 ungesicherte Dateien</span></span>
+            <span class="size">2,3 GB</span></label></li>
+        </ul>
+        <div class="actions">
+          <button>Abbrechen</button>
+          <button>Löschen (4)</button>
+          <button class="primary">Übernehmen (4)</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

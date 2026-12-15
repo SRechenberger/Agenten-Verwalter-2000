@@ -132,6 +132,19 @@ pub struct UnmanagedWorktree {
     pub size_bytes: Option<f64>,
 }
 
+// Der Bestand für „Bestand aufräumen“ (Story 503): der frische Bestand nach `git worktree prune` und
+// `git fetch origin` je Repository mit Git. `fetched` zählt die Repositories, deren Abruf gelang,
+// `fetch_failed` die, deren Abruf scheiterte (deren Zustand ist dann der vom letzten Abruf); `pruned` nennt
+// die Ordner der Einträge, die Git ohne Ordner ausgetragen hat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct StockCleanup {
+    pub items: Vec<UnmanagedWorktree>,
+    pub fetched: u32,
+    pub fetch_failed: u32,
+    pub pruned: Vec<String>,
+}
+
 // Freier Platz auf dem Dateisystem, auf dem die Worktrees eines Repositorys liegen. `volume` ist die
 // Kennung des Dateisystems (Unix `st_dev`, Windows Laufwerkswurzel).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

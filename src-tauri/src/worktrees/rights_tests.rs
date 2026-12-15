@@ -52,7 +52,7 @@ fn canonical(unit: u16) -> u16 {
     canonical_table()[usize::from(unit)]
 }
 
-enum Token {
+pub(super) enum Token {
     Unit(u16),
     /// `*`
     Name,
@@ -131,7 +131,7 @@ fn matches(tokens: &[Token], path: &[u16]) -> bool {
 
 /// Die Muster der `Edit`-Verbote, kompiliert: Claude Code prüft auch Write nur gegen sie (Gegenprobe der Lane
 /// rechte, Fix-Runde 1). Ein `Write`-Verbot gibt es nur zu `<Ordner>/**`, mit `Edit`-Verbot daneben.
-fn compiled(denials: &[String]) -> Vec<Vec<Token>> {
+pub(super) fn compiled(denials: &[String]) -> Vec<Vec<Token>> {
     let patterns = |tool: &str| -> Vec<String> {
         denials
             .iter()
@@ -157,7 +157,7 @@ fn compiled(denials: &[String]) -> Vec<Vec<Token>> {
 }
 
 /// Sperrt eines der Verbote den absoluten Pfad `path` (oder einen Vorfahren)?
-fn is_denied(denials: &[Vec<Token>], path: &str) -> bool {
+pub(super) fn is_denied(denials: &[Vec<Token>], path: &str) -> bool {
     let units: Vec<u16> = path.encode_utf16().collect();
     let ends = (1..=units.len()).filter(|&end| end == units.len() || units[end] == u16::from(b'/'));
     ends.into_iter()

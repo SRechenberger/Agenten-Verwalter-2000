@@ -3,6 +3,8 @@
 import {
   deletedText,
   gbText,
+  isStockLocked,
+  isStockPreselected,
   lossText,
   needsBasePick,
   selectedBytes,
@@ -11,6 +13,10 @@ import {
   stateMarks,
   stateSentence,
   stationWorktreeText,
+  stockDeleteLabel,
+  stockFailedPaths,
+  stockNote,
+  stockStatusLine,
 } from './worktreeTexts.ts';
 
 const clean = { missing: false, dirtyFiles: 0, unpushedCommits: 0, pushed: false, merged: false };
@@ -142,6 +148,72 @@ const cases: { name: string; actual: () => unknown; expected: unknown }[] = [
     name: 'worktree_station_line_reads_when_planned_read',
     actual: () => stationWorktreeText('/home/x/Repo-wt-feat-a', 'read'),
     expected: 'Worktree: …-wt-feat-a · liest',
+  },
+  {
+    name: 'stock_clean_and_merged_is_preselected_and_free',
+    actual: (): boolean[] => {
+      const state = { ...clean, merged: true, pushed: true };
+      return [isStockPreselected(state), isStockLocked(state)];
+    },
+    expected: [true, false],
+  },
+  {
+    name: 'stock_clean_but_not_merged_is_free_and_not_preselected',
+    actual: () => [isStockPreselected(clean), isStockLocked(clean)],
+    expected: [false, false],
+  },
+  {
+    name: 'stock_with_unsaved_files_is_locked_and_never_preselected',
+    actual: (): boolean[] => {
+      const state = { ...clean, dirtyFiles: 2, merged: true };
+      return [isStockPreselected(state), isStockLocked(state)];
+    },
+    expected: [false, true],
+  },
+  {
+    name: 'stock_without_a_folder_is_not_preselected',
+    actual: () => isStockPreselected({ ...clean, missing: true, merged: true }),
+    expected: false,
+  },
+  {
+    name: 'stock_note_names_the_state_and_the_hint_for_unsaved_files',
+    actual: () => [
+      stockNote({ ...clean, merged: true }),
+      stockNote(clean),
+      stockNote({ ...clean, dirtyFiles: 1 }),
+      stockNote({ ...clean, dirtyFiles: 2 }),
+    ],
+    expected: [
+      'sauber und gemergt',
+      'sauber, nicht gemergt',
+      '1 ungesicherte Datei: erst sichern, Git entfernt ihn sonst nicht',
+      '2 ungesicherte Dateien: erst sichern, Git entfernt ihn sonst nicht',
+    ],
+  },
+  {
+    name: 'stock_status_line_names_fetch_and_pruned_entries',
+    actual: () => [stockStatusLine(2, 0, 2), stockStatusLine(1, 0, 1), stockStatusLine(1, 0, 0)],
+    expected: [
+      'Eben abgerufen: origin je Repository · 2 Einträge ohne Ordner bereinigt (git worktree prune)',
+      'Eben abgerufen: origin je Repository · 1 Eintrag ohne Ordner bereinigt (git worktree prune)',
+      'Eben abgerufen: origin je Repository · kein Eintrag ohne Ordner',
+    ],
+  },
+  {
+    name: 'stock_status_line_says_the_state_is_from_the_last_fetch_when_it_fails',
+    actual: () => stockStatusLine(1, 1, 0),
+    expected:
+      'Abruf von origin gescheitert (1 von 2 Repositories): Stand vom letzten Abruf · kein Eintrag ohne Ordner',
+  },
+  {
+    name: 'stock_delete_label_counts_and_sums',
+    actual: () => stockDeleteLabel(2, 2_200_000_000),
+    expected: 'Löschen (2 · 2,2 GB)',
+  },
+  {
+    name: 'stock_failed_ids_become_paths',
+    actual: () => stockFailedPaths(['unmanaged:/a/b-wt-x', 'worktree:4']),
+    expected: ['/a/b-wt-x', 'worktree:4'],
   },
   {
     name: 'base_must_be_picked_without_default_when_bases_exist',

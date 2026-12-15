@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::managed;
 use super::model::{CleanupItem, CleanupKind, DiskCleanup, WorktreeState};
 use super::space::dir_size;
 use crate::git;
@@ -195,6 +196,45 @@ pub fn proposal(
         }
     }
     items
+}
+
+/// Was `prepare_stock` getan hat: Abrufe, die gelangen und scheiterten, und die Ordner der ausgetragenen
+/// Einträge ohne Ordner.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct StockPrepared {
+    pub fetched: u32,
+    pub fetch_failed: u32,
+    pub pruned: Vec<String>,
+}
+
+/// Bereitet „Bestand aufräumen“ vor: je Repository `git worktree prune` (nennt vorher, welche Einträge keinen
+/// Ordner mehr haben) und `git fetch origin`, damit „gemergt“ dem Stand von `origin` entspricht. Scheitert der
+/// Abruf, zählt er nur als gescheitert: Der Zustand ist dann der vom letzten Abruf.
+pub fn prepare_stock(repositories: &[PathBuf]) -> StockPrepared {
+    let mut prepared = StockPrepared::default();
+    for repository in repositories {
+        prepared.pruned.extend(
+            managed::wt_folders(repository)
+                .into_iter()
+                .filter(|entry| !entry.path.exists())
+                .map(|entry| path_text(&entry.path)),
+        );
+        let _ = git::worktree_prune(repository);
+        if git::fetch_origin(repository).is_ok() {
+            prepared.fetched += 1;
+        } else {
+            prepared.fetch_failed += 1;
+        }
+    }
+    prepared
+}
+
+/// Nur der Bestand aus einem Vorschlag: „Bestand aufräumen“ bietet nie einen Worktree des Verwalters an.
+pub fn stock_only(proposal: Vec<Candidate>) -> Vec<Candidate> {
+    proposal
+        .into_iter()
+        .filter(|candidate| candidate.item.kind == CleanupKind::Unmanaged)
+        .collect()
 }
 
 /// Wie wichtig die Reihenfolge ist: erst Build-Ordner, dann Bestand, zuletzt Worktrees. Ein Build-Ordner
@@ -546,5 +586,121 @@ mod tests {
         };
         assert_eq!(describe(1), "Bestand b: 1 ungesicherte Datei");
         assert_eq!(describe(2), "Bestand b: 2 ungesicherte Dateien");
+    }
+
+    /// Ein Haupt-Checkout mit `origin` und ein Worktree `repo-wt-<name>` daneben, den der Verwalter nicht führt.
+    fn stock_worktree(fixture: &crate::worktrees::test_support::Fixture, name: &str) -> PathBuf {
+        let folder = fixture.repo.with_file_name(format!("repo-wt-{name}"));
+        crate::worktrees::test_support::git(
+            &fixture.repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                name,
+                &folder.to_string_lossy(),
+                "origin/dev",
+            ],
+        );
+        folder
+    }
+
+    fn listed(repository: &Path) -> Vec<PathBuf> {
+        git::worktree_list(repository)
+            .expect("Liste")
+            .into_iter()
+            .map(|entry| entry.path)
+            .collect()
+    }
+
+    #[test]
+    fn prune_drops_a_stock_entry_without_a_folder_and_names_it() {
+        let fixture = crate::worktrees::test_support::fixture();
+        let gone = stock_worktree(&fixture, "gone");
+        let kept = stock_worktree(&fixture, "kept");
+        fs::remove_dir_all(&gone).expect("Ordner weg");
+        let listed_gone = managed::wt_folders(&fixture.repo)
+            .into_iter()
+            .find(|entry| !entry.path.exists())
+            .expect("von Git gelistet");
+        let prepared = prepare_stock(std::slice::from_ref(&fixture.repo));
+        assert_eq!(prepared.pruned, [path_text(&listed_gone.path)]);
+        assert_eq!((prepared.fetched, prepared.fetch_failed), (1, 0));
+        let after = managed::wt_folders(&fixture.repo);
+        assert_eq!(after.len(), 1, "nur der mit Ordner bleibt: {after:?}");
+        assert!(
+            listed(&fixture.repo)
+                .iter()
+                .any(|path| path.ends_with("repo-wt-kept"))
+        );
+        assert!(kept.exists());
+    }
+
+    #[test]
+    fn a_failed_fetch_counts_and_keeps_the_stock() {
+        let fixture = crate::worktrees::test_support::fixture();
+        stock_worktree(&fixture, "old");
+        crate::worktrees::test_support::git(&fixture.repo, &["remote", "remove", "origin"]);
+        let prepared = prepare_stock(std::slice::from_ref(&fixture.repo));
+        assert_eq!((prepared.fetched, prepared.fetch_failed), (0, 1));
+        assert_eq!(managed::wt_folders(&fixture.repo).len(), 1);
+    }
+
+    #[test]
+    fn only_stock_is_offered_for_cleaning_up() {
+        let dir = TempDir::new("cleanup-stock-only");
+        let stock = UnmanagedFact {
+            repository: PathBuf::from("repo"),
+            path: PathBuf::from("wt"),
+            branch: None,
+            state: safe(),
+        };
+        let all = proposal(&[fact(1, dir.path(), safe())], &[stock], false);
+        assert_eq!(all.len(), 2);
+        let only = stock_only(all);
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].item.kind, CleanupKind::Unmanaged);
+    }
+
+    #[test]
+    fn a_stock_folder_with_unsaved_files_is_not_removed_and_a_clean_one_is() {
+        let fixture = crate::worktrees::test_support::fixture();
+        let dirty = stock_worktree(&fixture, "dirty");
+        let clean = stock_worktree(&fixture, "clean");
+        fs::write(dirty.join("neu.txt"), "n\n").expect("Datei");
+        let facts: Vec<UnmanagedFact> = managed::wt_folders(&fixture.repo)
+            .into_iter()
+            .map(|entry| UnmanagedFact {
+                state: managed::state(&fixture.repo, &entry.path, "", None, false),
+                repository: fixture.repo.clone(),
+                path: entry.path,
+                branch: entry.branch,
+            })
+            .collect();
+        let proposed = stock_only(proposal(&[], &facts, false));
+        let id_of = |folder: &Path| {
+            proposed
+                .iter()
+                .find(|candidate| {
+                    candidate
+                        .item
+                        .path
+                        .ends_with(&*folder.file_name().expect("Name").to_string_lossy())
+                })
+                .map(|candidate| candidate.item.id.clone())
+                .expect("vorgeschlagen")
+        };
+        let wanted = [id_of(&dirty), id_of(&clean)];
+        let result = run(&wanted, &proposed, &mut |_| Err("kein Worktree".to_owned()));
+        assert_eq!(result.failed, [wanted[0].clone()]);
+        assert!(dirty.exists(), "ungesicherte Dateien bleiben");
+        assert!(!clean.exists());
+        assert!(
+            crate::worktrees::test_support::git_succeeds(
+                &fixture.repo,
+                &["rev-parse", "--verify", "clean"]
+            ),
+            "der Branch bleibt"
+        );
     }
 }
