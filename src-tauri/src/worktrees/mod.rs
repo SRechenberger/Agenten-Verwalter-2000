@@ -341,8 +341,8 @@ pub const SPRINT_DENIED_TOOLS: [&str; 4] = [
     "Bash(git -C * push *)",
 ];
 /// Kennzeichen eines Verbots unter den Regeln einer Session: `!<Regel>` geht nicht nach `allow` der Regeldatei,
-/// sondern nach `deny` (`tool_denials`; bei Codex und dem eigenen Agenten nach `--disallowedTools`). Codex und der eigene Agent lesen nur `Read`- und
-/// `Edit`-Regeln und übergehen es.
+/// sondern nach `deny` (`tool_denials`; bei Codex und dem eigenen Agenten nach
+/// `--disallowedTools`). Codex und der eigene Agent lesen nur `Read`- und `Edit`-Regeln und übergehen es.
 const DENY_MARK: &str = "!";
 
 /// Die Verbote als Regeln mit Kennzeichen, zum Anhängen an die Regeln einer Session.
@@ -395,9 +395,10 @@ pub struct ProjectWorktreeDirs {
     pub scope: WorktreeScope,
 }
 
-/// Die Regeln einer Session für `--allowedTools` (ADR 093). Schreibweise belegt am 2026-09-30 mit Claude Code
-/// 2.1.284: ein absoluter Pfad beginnt mit `//`, das Laufwerk klein und ohne Doppelpunkt; `Edit`-Regeln decken
-/// alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude (`rule_path`):
+/// Die Regeln einer Session: für Claude `allow` der Regeldatei, für Codex und den eigenen Agenten `--allowedTools`
+/// (ADR 093). Schreibweise belegt am 2026-09-30 mit Claude Code 2.1.284: ein absoluter Pfad beginnt mit `//`, das
+/// Laufwerk klein und ohne Doppelpunkt; `Edit`-Regeln decken alle Schreibwerkzeuge ab, `Write(…)` ignoriert Claude
+/// (`rule_path`):
 /// - je aktiver Worktree des Vorhabens `Edit` und `Read`; eine Station bekommt `Edit` nur für ihren eigenen
 ///   bei `write`, die übrigen nur mit `Read`
 /// - je Haupt-Checkout und inneres Repository `Read` ohne `Edit`, daraus macht `write_denials` die Verbote,
